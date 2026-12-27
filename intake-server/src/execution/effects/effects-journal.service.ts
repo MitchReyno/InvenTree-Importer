@@ -15,6 +15,7 @@ import {
   insertSupportedEffect,
   insertSupportedIntent,
   insertSupportedResult,
+  selectIntentTimes,
   selectLatestSend,
   selectOpenWrites,
   selectPreviousSupportedIntents,
@@ -224,4 +225,10 @@ export async function recordSupportedConflict(
     await lockRun(client, runId)
     await insertSupportedConflict(client, readIntentId, runId, operationKey, reason)
   })
+}
+
+/** When each of these requests was about to be sent, by intent. */
+export async function sentTimes(client: Pool | PoolClient, intentIds: readonly string[]) {
+  const rows = await selectIntentTimes(client, [...intentIds])
+  return new Map(rows.map((row) => [row.id, row.sentAt]))
 }

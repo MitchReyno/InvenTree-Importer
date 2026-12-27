@@ -1,5 +1,6 @@
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ChangeReads } from './match/change-reads.service.ts'
+import type { MadeByLot } from './earlier-rounds.service.ts'
 import type { ManualMaterial } from './model.ts'
 
 interface Standing {
@@ -7,22 +8,34 @@ interface Standing {
   targetPartPk: string | null
 }
 
+interface Scope {
+  catalogue: readonly CatalogueBinding[]
+  madeBefore: (lotId: string) => Pick<MadeByLot, 'parameter'>
+  /** Whether the deployment changes existing Parts. */
+  changesExistingParts: boolean
+  /** The lots with a datasheet to put on their manufacturer part. */
+  datasheetLots?: ReadonlySet<string>
+}
+
 /**
  * What to read for each lot's confirmed changes and gaps fills. A fill's own emptiness is already
- * read with the lot's facts, so it needs only the Part's lock and its template.
+ * read with the lot's facts, so it needs only the Part's lock and its template. A deployment that
+ * can't change existing Parts reads only the fills an earlier round made, to know they are done.
  */
 export function changeReads(
   { partChanges, partFills }: Pick<ManualMaterial, 'partChanges' | 'partFills'>,
   standings: readonly Standing[],
-  catalogue: readonly CatalogueBinding[],
-  /** The lots with a datasheet to put on their manufacturer part. */
-  datasheetLots: ReadonlySet<string> = new Set(),
+  { catalogue, madeBefore, changesExistingParts, datasheetLots = new Set() }: Scope,
 ): Map<string, ChangeReads> {
   const reads = new Map<string, ChangeReads>()
   for (const { lotId, targetPartPk } of standings) {
-    const changes = partChanges.get(lotId)
+    const changes = changesExistingParts ? partChanges.get(lotId) : undefined
     const part = changes?.part_pk ?? targetPartPk
-    const fills = (partFills.get(lotId) ?? []).filter((fill) => fill.part_pk === part)
+    const fills = (partFills.get(lotId) ?? []).flatMap((fill) => {
+      const { part_pk, template_pk: template, value } = fill
+      const made = Boolean(madeBefore(lotId).parameter(part_pk, template, value))
+      return part_pk === part && (changesExistingParts || made) ? [{ template, value, made }] : []
+    })
     if (part === null || (!changes && !fills.length)) {
       continue
     }
@@ -32,7 +45,12 @@ export function changeReads(
         value,
         expected: { row: expected.row_pk, data: expected.data },
       })),
-      ...fills.map(({ template_pk: template, value }) => ({ template, value, expected: null })),
+      ...fills.map(({ template, value, made }) => ({
+        template,
+        value,
+        expected: null,
+        ...(made ? { made } : {}),
+      })),
     ]
     const companies = (changes?.companies ?? []).map(({ role, company, name, number }) => {
       const datasheet =

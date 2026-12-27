@@ -272,16 +272,14 @@ export function manualService(
               ),
             )
           }
-          const previous = history.contributions.find(
-            (value) => value.contribution_key === lot.contribution_key,
-          )
-          if (previous) {
+          const live = history.lots.get(lot.contribution_key)?.live
+          if (live) {
             issues.push(
               issue(
                 'original_contribution_already_approved',
                 'This contribution already has an approval; inspect its original run.',
                 lot.id,
-                previous.run_id,
+                live.runId,
               ),
             )
           }
@@ -318,9 +316,7 @@ export function manualService(
           )
           const reviews = await currentReviews(client, batchId, material)
           const previouslyApproved = material.effects.some((value) =>
-            history.contributions.some(
-              (previous) => previous.contribution_key === value.contribution_key,
-            ),
+            Boolean(history.lots.get(value.contribution_key)?.live),
           )
           if (
             binding &&
@@ -351,8 +347,8 @@ export function manualService(
           preparations_truncated: truncated,
           cursor: capture.snapshot.cursor,
         }
-        // Runs are never left out or refused for size: a batch holds at most 100 subjects, and each
-        // lot is approved once.
+        // Runs are never left out or refused for size: a batch holds at most 100 subjects, and a
+        // lot is approved again only after a round that never made it.
         validate('ManualWorkspace', result)
         return result
       })

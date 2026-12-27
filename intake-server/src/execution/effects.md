@@ -127,7 +127,7 @@ The read and the create are separate requests, so the Part can still go between 
 
 These rules cover every effect and plan version the effects executor runs. `supportedStates` works them all out, and every reader of certainty or of a create's record uses it.
 
-**Refused.** `effects/write-refusals.ts` says, for each kind, what InvenTree's 400 means, on 1.5.0 and 1.7.8 alike. When every send got a retained 400 holding a JSON object that names no record, a create or update stored nothing: its certainty is `none`, it is marked `rejected`, and it is never sent, checked or offered again. The run goes on with what doesn't need it.
+**Refused.** `effects/write-refusals.ts` says, for each kind, what InvenTree's 400 means (1.5.0 and 1.7.8). When every send got a retained 400 holding a JSON object that names no record, a create or update stored nothing: its certainty is `none`, it is marked `rejected`, and its run never sends, checks or offers it again. [A later round may](claims.md). The run goes on with what doesn't need it.
 An update keeps the PK it was sent to, which is how the page tells it from a create. One lost send among its attempts leaves it unknown, since that one may have landed.
 A refused Part image or tags update isn't read back. A refused link is, because its key on another item names a conflict, and on its own item confirms it.
 An upload isn't settled this way, because InvenTree can keep the file and then answer 400. Any other status, a page that isn't JSON, or a body over 64 KiB stays unknown.
@@ -135,7 +135,7 @@ An upload isn't settled this way, because InvenTree can keep the file and then a
 **Lost.** Any other create or upload with no PK takes one of three answers through `recover` (`effects/create-answers.ts`). None sends a write or searches for the record:
 
 - **`name_record`.** Apply reads the record the operator named and compares it with the journalled request, as any check does. Only a match attributes it, and only while no other effect on the target has it.
-- **`settle_not_made`.** Accepted from five minutes after the send. It records `create_not_made`. For stock, apply first reads the Part's 100 newest items since the day before the send (`effects/answer-apply.service.ts`). The Part's own deleted-record 404 ends that read, since its stock went with it. An item equal to what was sent contradicts the answer, unless it is another effect's, is proven older (`effects/stock-age.ts`), or is one the operator has ruled out. The result then lists it, and the operator either names it or answers again with every ID shown. A look that didn't finish settles nothing.
+- **`settle_not_made`.** Accepted from five minutes after the send. It records `create_not_made`, and [each later round is guarded](claims.md#what-guards-a-released-claim). For stock, apply first reads the Part's 100 newest items since the day before the send (`effects/answer-apply.service.ts`). The Part's own deleted-record 404 ends that read, since its stock went with it. An item equal to what was sent contradicts the answer, unless it is another effect's, is proven older (`effects/stock-age.ts`), or is one the operator has ruled out. The result then lists it, and the operator either names it or answers again with every ID shown. A look that didn't finish settles nothing.
 - **`keep_as_found`.** Offered when the latest check read a record of the right kind, on the right Part or item, that differs. It records `record_kept_as_found`, also for an effect whose PK was known all along. The run writes nothing more to that record.
 
 Review's offer, recovery selection, the runner and apply all ask `answerOffered`. A create interrupted before its result is first closed as `transport_loss`.
@@ -198,10 +198,10 @@ InvenTree has no conditional link, so a barcode applied to the item between the 
 
 ## Effects plan 5: stock details, tags and notes
 
-`bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It is written for InvenTree 1.7, where `/4` is for 1.5.0. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
+`bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It is for InvenTree 1.7, and `/4` for 1.5.0. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
 It also makes [changes to an existing Part](existing-part-changes.md) and places [datasheets](datasheets.md). Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
 
-**Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, and a price with its currency. It leaves out the notes, because InvenTree 1.7 drops a stock item's `notes` without an error.
+**Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, and a price with its currency. InvenTree 1.7 drops a stock item's `notes` silently, so none are sent.
 `stock-line-details.ts` admits only values InvenTree stores as sent, so the create's reply can be compared with them. All are text in the plan; the status becomes a number only in the request.
 
 **Tags.** InvenTree ignores tags on a stock create, so a line with tags has a `stock_tags` step after its link and before its note and photos (`effects/stock-tags.service.ts`):
@@ -215,11 +215,11 @@ A deleted item, in either read, follows [Effects on a deleted record](#effects-o
 An unknown step stops the run's later steps. `effects/tags-recovery.ts`'s `tagsRecovery` offers `resend_tags` once a read-back newer than the latest update found no tags, and `verify_effect` otherwise. A resend starts again from the read.
 `stepRecovery` (`effects/step-recovery.ts`) joins this rule with `linkRecovery` for Review, the runner and the journal.
 
-**Notes.** A line with notes has a `stock_note` step after its tags and before its photos: one note on the item, titled `Import notes`, settled as any create is. No search adopts one.
+**Notes.** A line with notes has a `stock_note` step after its tags and before its photos: one note on the item, `Import notes`, settled as any create is. No search adopts it.
 InvenTree cleans a note's HTML on save. `inventory/note-html.ts` encodes the text so cleaning changes nothing, and the reply must hold exactly that HTML. The step holds the HTML's digest, so long notes count once towards the plan's 256 KiB. Preparation blocks `expression(`, which InvenTree removes.
 InvenTree saves a note even for a deleted item (#1339), so the item is read first.
 
-Migrations `0092` (tags) and `0102` (notes) admit these steps. `0092` also raises the journal's limits on steps and requests to 64 KiB, for the longest notes.
+Migrations `0092` (tags) and `0103` (notes) admit these steps. `0092` also raises the journal's limits on steps and requests to 64 KiB.
 
 ## Effects plan 5: catalogue creates
 
@@ -234,7 +234,7 @@ An effect that names a record this run will make holds `<field>_operation_key` i
 - **Refused** creates settle, and rule out what needs them. The result row's `refused_fields` names the fields InvenTree objected to, so the interface can point at the draft.
 - **Unknown** creates stop the run, and are never looked for by name. They take the operator's answer ([A refused write, and a create with no retained record](#a-refused-write-and-a-create-with-no-retained-record)).
 - **Read before sending.** A child category reads its parent, and a link reads its category and template. A Part reads every record its spec names, the run's own included. A record that is gone is [proven deleted](#effects-on-a-deleted-record), and rules out what needs it.
-- **Used once.** `executor_record_identity` keeps each created record's PK by draft. A later run of the source binds it as `prior` and creates nothing. A plan prepared before that is refused at approval.
+- **Used once.** `executor_record_identity` keeps each created record's PK by draft. A later run of the source binds a made one as `prior` and creates nothing. A plan prepared before that is refused at approval.
 - **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers catalogue creates only.
 
 Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, and `review/catalogue-material.ts` checks the text, options and values.

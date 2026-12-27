@@ -1,4 +1,4 @@
-/** Helpers for the stage-briefs cases. The two files share them so each half can run on its own worker. */
+/** Helpers for the suites that seal, read and page a stage's brief. */
 
 import { receiptAttempts } from './stage-sessions.ts'
 

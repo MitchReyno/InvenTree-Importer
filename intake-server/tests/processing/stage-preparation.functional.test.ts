@@ -694,7 +694,7 @@ describe('stage-preparation', () => {
     )
   })
 
-  test('a later preparation reports the earlier datasheet conflict when no upload was sent', async (t) => {
+  test('a file an earlier round withheld for a datasheet already there can go with a later lot', async (t) => {
     const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const {
       batchId,
@@ -726,7 +726,11 @@ describe('stage-preparation', () => {
       },
     )
     assert.strictEqual(first.state, 'settled_incomplete')
-    assert.deepEqual(await blockedCodes(fixture, batchId, [stock]), ['datasheet_transfer_conflict'])
+    const later = await plan(fixture, await prepared(fixture, batchId, [stock]))
+    assert.deepEqual(
+      later.partAttachments.map(({ version, prior }) => [version.versionId, prior]),
+      [[pdf.version, null]],
+    )
     assert.strictEqual(
       (await fixture.fake.records()).filter(
         (row) => row.method === 'POST' && row.path === '/api/attachment/',

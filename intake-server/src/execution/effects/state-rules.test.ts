@@ -11,9 +11,11 @@ import type { SupportedState } from './effects-state.service.ts'
 import {
   createdRecord,
   dependencyMet,
+  neverMade,
   neverSent,
   recordUsable,
   resumable,
+  rulingStep,
   withDeletedTargets,
   withUnconfirmedDependencies,
   withUnmadeNeeds,
@@ -293,6 +295,32 @@ describe('state-rules', () => {
     assert.ok(stateOf(gone, tags.operationKey).targetDeleted)
   })
 
+  test('only a step that certainly made nothing and never will may be made by a later run', () => {
+    const sent = { createIntentId: 'sent' }
+    for (const state of [
+      { ...sent, rejected: true },
+      { ...sent, conflict: 'create_not_made' },
+      { conflict: 'part_missing' },
+      { conflict: 'earlier_stock_found' },
+      { ruledOutBy: 'not_made' },
+      { targetDeleted: true },
+    ] as const) {
+      assert.isTrue(neverMade(supportedState(state)), JSON.stringify(state))
+    }
+    for (const state of [
+      {},
+      { dependencyUnconfirmed: true },
+      sent,
+      { ...sent, certainty: 'unknown' },
+      { ...sent, certainty: 'confirmed', recordDeleted: true },
+      { ...sent, conflict: 'record_kept_as_found' },
+      { ...sent, conflict: 'part_missing' },
+      { ...sent, conflict: 'own_record_missing' },
+    ] as const) {
+      assert.isFalse(neverMade(supportedState(state)), JSON.stringify(state))
+    }
+  })
+
   describe('a create that settled without a usable record', () => {
     const NOT_MADE: readonly Partial<SupportedState>[] = [
       { rejected: true },
@@ -331,6 +359,21 @@ describe('state-rules', () => {
         ])
       }
       assert.sameMembers(ruledOut({ [keys.createPart]: KEPT }, 'kept_as_found'), NEEDS_PART)
+    })
+
+    test('is named to each step it ruled out, and to no other', () => {
+      const sent = {
+        [keys.createPart]: { conflict: 'record_kept_as_found' as const, remotePks: ['900'] },
+        [keys.createLocation]: { rejected: true },
+      }
+      const states = withUnmadeNeeds(plan, run(sent))
+      const ruling = (key: string) => rulingStep(plan, states, stateOf(states, key))?.operationKey
+
+      assert.strictEqual(ruling(keys.parameter), keys.createPart)
+      // The line needs both, and a record never made comes first.
+      assert.strictEqual(ruling(keys.createdStock), keys.createLocation)
+      assert.isUndefined(ruling(keys.createLocation))
+      assert.isUndefined(ruling(keys.existingStock))
     })
 
     test('a stock line that stopped before its create rules out its own steps', () => {

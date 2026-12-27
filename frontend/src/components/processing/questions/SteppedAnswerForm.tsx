@@ -122,7 +122,8 @@ export function SteppedAnswerForm<Input>({
   }, [position])
 
   const retrying = submission.current !== null
-  const shownStanding = refusedStale ? 'closed' : standing
+  // The read says why once it catches up; until then the refusal alone holds the send.
+  const shownStanding = refusedStale && canSendNew(standing) ? 'closed' : standing
   const stale = !canSendNew(shownStanding)
   const started = drafts.some(draftStarted)
   // The warning is for what the form holds; a clean form has nothing it can't send.

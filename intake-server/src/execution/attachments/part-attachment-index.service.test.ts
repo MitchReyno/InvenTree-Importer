@@ -72,27 +72,30 @@ describe('part-attachment-index.service', () => {
     })
   })
 
-  test('a datasheet withheld from its Part is not planned again unseen', async () => {
+  test('a datasheet withheld from its Part can be sent again, once its run is over', async () => {
     const { plan, fills, steps } = existingPartPlan()
     const run = await effectsRun(plan)
     await withholdDatasheet(run.context, steps.datasheet)
 
-    const again = priorPartTransfer(run.client, plan, {
-      ...newRecordsPlan().transfer,
-      partSubjectId: fills.datasheet.partSubjectId,
-      destinationKey: `existing:${EXISTING_PART}`,
-      part: EXISTING_PART,
-      partOperationKey: null,
-      version: fills.datasheet.version,
-    })
-    await expect(again).rejects.toMatchObject({ code: 'datasheet_transfer_conflict' })
+    const again = () =>
+      priorPartTransfer(run.client, plan, {
+        ...newRecordsPlan().transfer,
+        partSubjectId: fills.datasheet.partSubjectId,
+        destinationKey: `existing:${EXISTING_PART}`,
+        part: EXISTING_PART,
+        partOperationKey: null,
+        version: fills.datasheet.version,
+      })
+    await expect(again()).rejects.toMatchObject({ code: 'part_transfer_history_unconfirmed' })
+    run.tables.executor_guard![0]!.active_run = null
+    assert.isNull(await again())
   })
 
   test('a history its own approval does not bear out is refused', async () => {
     for (const [table, change, code] of [
       ['executor_part_transfer', { artifact_key: testId('e', 9) }, 'part_transfer_history_invalid'],
       ['executor_part_transfer', { version_id: testId('e', 9) }, 'part_transfer_history_invalid'],
-      ['executor_part_transfer', { run_id: LATER_RUN.runId }, 'part_transfer_history_missing'],
+      ['executor_part_transfer', { run_id: LATER_RUN.runId }, 'run_authority_missing'],
     ] as const) {
       const { find, tables } = await uploaded()
       Object.assign(tables[table]![0]!, change)

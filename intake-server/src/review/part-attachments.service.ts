@@ -1,3 +1,4 @@
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -50,8 +51,8 @@ export async function selectedPartTransfers(
   material: ManualMaterial,
   parts: PartBinding[],
   stageTransfers: boolean,
-  /** Whether a new Part's PDF is attached as its datasheet, as `/5` does. */
-  placesDatasheets = false,
+  placesDatasheets: boolean,
+  claims: ClaimsReader = claimsReader(client),
 ) {
   const evidence = retainedEvidence(material.mediaInputs ?? new Map())
   const selections: PartTransfer[][] = []
@@ -89,7 +90,7 @@ export async function selectedPartTransfers(
     for (const file of files) {
       const transfer: PartTransfer = { ...destination, ...file }
       try {
-        transfer.prior = await priorPartTransfer(client, source, transfer)
+        transfer.prior = await priorPartTransfer(client, source, transfer, claims)
       } catch (error) {
         if (!(error instanceof TransferRefusal)) {
           throw error

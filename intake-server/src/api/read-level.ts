@@ -16,7 +16,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * attention read; level 11 added the answers an unknown effect takes, and what they and refusals
  * rule out, and where InvenTree put stock sent with no location, to the run reads; level 12 added
  * why a page extract failed, and where a fetched file came from, to the media snapshot, and the
- * datasheet address a Part can fetch to the records read.
+ * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
+ * lot to the operator review and the records read, and what can be prepared again to the run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -48,6 +49,11 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   extract_failure: 12,
   fetched_from: 12,
   datasheet_fetch: 12,
+  last_round: 13,
+  last_planned: 13,
+  claimed_by: 13,
+  may_prepare_again: 13,
+  prepared_again: 13,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -60,7 +66,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
 const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
-  conflict: { create_not_made: 11, record_kept_as_found: 11 },
+  conflict: { create_not_made: 11, record_kept_as_found: 11, earlier_stock_found: 13 },
 }
 
 /**

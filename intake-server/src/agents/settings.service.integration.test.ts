@@ -11,7 +11,7 @@ import {
   readAgentSettings,
   saveAgentSettings,
   unsavedAgentSettings,
-} from '#/agents/settings.service.ts'
+} from './settings.service.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import {
   type Fixture,
@@ -20,6 +20,13 @@ import {
   sealedInput,
 } from '#test/support/agent-settings-batch.ts'
 import { withEfforts, withoutEfforts } from '#test/support/agent-effort.ts'
+import {
+  RESEARCH_A,
+  IMAGES,
+  withInstructions,
+  currentRevision,
+  saveInstructions,
+} from '#test/support/step-instructions.ts'
 
 useSystemClock()
 
@@ -489,6 +496,55 @@ describe('saving and reading agent settings', () => {
             "UPDATE agent_provider_settings SET default_effort='High' WHERE provider='claude'",
           ),
         ).rejects.toMatchObject({ code: '23514' })
+      } finally {
+        await fixture.dispose()
+      }
+    })
+  })
+
+  describe('saved step instructions', () => {
+    // One code point, two UTF-16 units.
+    const ASTRAL = '\u{1F50C}'
+
+    test('each step’s instructions save with the revision check, within 1,000 characters', async () => {
+      const fixture = await processingFixture()
+      try {
+        const first = await saveInstructions(fixture, { research: RESEARCH_A, images: IMAGES })
+        assert.ok(!('replayed' in first))
+        assert.deepEqual(first.stage_instructions, { research: RESEARCH_A, images: IMAGES })
+        assert.deepEqual(
+          (await readAgentSettings(fixture.api.pool, fixture.config)).stage_instructions,
+          {
+            research: RESEARCH_A,
+            images: IMAGES,
+          },
+        )
+        // 1,000 characters fit, whatever their UTF-16 length.
+        const full = await saveInstructions(fixture, { examine: ASTRAL.repeat(1000) })
+        assert.ok(!('replayed' in full))
+        assert.strictEqual(full.stage_instructions.examine, ASTRAL.repeat(1000))
+        const saved = await currentRevision(fixture)
+        for (const [refused, code] of [
+          [{ research: 'x'.repeat(1001) }, 'invalid_agent_settings'],
+          [{ research: `${ASTRAL.repeat(1000)}x` }, 'invalid_agent_settings'],
+          [{ research: 'Datasheet\u0000first' }, 'invalid_agent_settings'],
+          [{ inventory: 'Count the reels.' }, 'invalid_contract'],
+          [{ research: '' }, 'invalid_contract'],
+        ] as const) {
+          await expect(
+            saveAgentSettings(
+              fixture.api.pool,
+              fixture.config,
+              withInstructions(saved, refused as AgentSettingsUpdateDto['stage_instructions']),
+            ),
+            JSON.stringify(refused).slice(0, 40),
+          ).rejects.toMatchObject({ message: code })
+        }
+        assert.strictEqual(await currentRevision(fixture), saved)
+        // An empty box is saved as no key: the step has no instructions.
+        const cleared = await saveInstructions(fixture, {})
+        assert.ok(!('replayed' in cleared))
+        assert.deepEqual(cleared.stage_instructions, {})
       } finally {
         await fixture.dispose()
       }

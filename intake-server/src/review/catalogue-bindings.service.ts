@@ -19,12 +19,13 @@ import {
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
 import { draftIssue, draftName, refusedValueIssues } from './catalogue-material.ts'
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
 
 interface KnownCatalogue {
   catalogue: CatalogueBinding[]
-  /** The drafts an earlier run claimed whose record can't be used; `catalogue` counts each as new. */
+  /** The drafts an earlier run used that can't be used now; `catalogue` counts each as new. */
   refused: { binding: CatalogueBinding; code: PriorRefusal }[]
 }
 
@@ -45,6 +46,7 @@ export async function knownCatalogueBindings(
   source: { targetId: string; originalSourceKey: string },
   material: Pick<ManualMaterial, 'catalogue' | 'partChanges'>,
   parts: readonly PartBinding[],
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<KnownCatalogue> {
   const records = new Map(material.catalogue.map(({ record }) => [record.draftId, record]))
   const known = new Map<string, CatalogueBinding>()
@@ -58,10 +60,11 @@ export async function knownCatalogueBindings(
     }
     const record = records.get(draftId) ?? fail('catalogue_draft_missing', 409)
     const specDigest = catalogueSpecDigest(record.spec)
-    const found = await findPriorRecord(client, source, {
+    const found = await findPriorRecord(claims, source, {
       draftId,
       operationKey: catalogueCreateKey(record),
       specDigest,
+      record,
     })
     const prior = typeof found === 'string' ? null : found
     const binding: CatalogueBinding = { ...record, specDigest, prior }
@@ -117,6 +120,8 @@ const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
     'was changed after an earlier round used it. Change it back, or draft a new one.',
   prior_record_unconfirmed:
     'was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added, or draft a new one.',
+  claim_name_changed:
+    'was renamed or moved since you said a round made nothing for it. If that was wrong, InvenTree would have both. Change it back, or draft a new one.',
 }
 
 export function priorDraftIssues(

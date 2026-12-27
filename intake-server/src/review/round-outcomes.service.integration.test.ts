@@ -1,0 +1,118 @@
+import { assert, describe, test } from 'vitest'
+import type { BatchRecordsDto, ManualRunDto, OperatorReviewDto } from '@invimport/contracts'
+import { catalogueBatch } from '#test/support/catalogue-batch.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { releasedBatch } from '#test/support/released-batch.ts'
+import type { manualFixture } from '#test/support/manual.ts'
+import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+
+useSystemClock()
+
+const { tolerance, supplier } = PART_144
+
+/** What the pages read of the batch's rounds. */
+function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: string, lotId: string) {
+  const read = async <T>(path: string) => {
+    const { status, value } = await fixture.http(path)
+    assert.strictEqual(status, 200, JSON.stringify(value))
+    return value as T
+  }
+  return {
+    lot: async () => {
+      const { lots } = await read<OperatorReviewDto>(`/batches/${batchId}/operator-review`)
+      return lots.find(({ lot_id }) => lot_id === lotId)!
+    },
+    part: async () => {
+      const { records } = await read<BatchRecordsDto>(`/batches/${batchId}/records`)
+      return records.find((item) => item.match_target)!
+    },
+    effects: async (runId: string) =>
+      (await read<ManualRunDto>(`/runs/${runId}`)).supported_effects!,
+  }
+}
+
+describe('round-outcomes.service', () => {
+  test('each page says what a refused round did, and which round took it up', async (t) => {
+    const batch = await releasedBatch(t)
+    const { accepted, companyPart, company, price, round, valueChange } = batch
+    const { lot, part, effects } = pages(batch.fixture, batch.batchId, batch.a)
+    assert.notProperty(await lot(), 'last_round')
+    await accepted(valueChange(tolerance, '1%'))
+    const mouser = await company(supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    await price(REFUSED_PRICE)
+
+    const first = await round()
+
+    const one = { round_number: '1', run_id: first.runId }
+    const refused = await lot()
+    assert.isFalse(refused.approved)
+    assert.deepEqual(refused.last_round, {
+      ...one,
+      outcome: 'not_made',
+      rejected: true,
+      refused_fields: ['purchase_price_currency'],
+      live: false,
+    })
+    const changes = (await part()).part_changes!
+    assert.deepEqual(
+      changes.map(({ kind, last_planned, claimed_by }) => [kind, last_planned, claimed_by]),
+      [
+        ['parameter', { ...one, outcome: 'made', planned: '1%' }, undefined],
+        ['supplier_part', { ...one, outcome: 'made', planned: 'SKU-1' }, undefined],
+      ],
+    )
+    const again = new Map(
+      (await effects(first.runId)).map(({ kind, may_prepare_again }) => [kind, may_prepare_again]),
+    )
+    assert.isTrue(again.get('create_stock'))
+    assert.isTrue(again.get('link_stock_barcode'))
+    assert.isUndefined(again.get('parameter_change'))
+
+    await accepted(valueChange(tolerance, '2%', { base: '1%' }))
+    assert.isTrue((await part()).part_changes![0]!.last_planned!.confirmed_since)
+    await accepted(valueChange(tolerance, '1%', { base: '2%' }))
+    await price(TAKEN_PRICE)
+    await batch.setValue(tolerance, '5%')
+    const second = await round()
+
+    const two = { round_number: '2', run_id: second.runId }
+    const added = await lot()
+    assert.isTrue(added.approved)
+    const item = second.states.find(({ kind }) => kind === 'create_stock')!.remotePks[0]
+    assert.deepEqual(added.last_round, { ...two, outcome: 'made', live: true, stock_item: item })
+    const later = (await part()).part_changes!
+    assert.deepEqual(later[0]!.last_planned, { ...two, outcome: 'made', planned: '1%' })
+    // The second round left the supplier part out, since the first had added it.
+    assert.deepEqual(later[1]!.last_planned, { ...one, outcome: 'made', planned: 'SKU-1' })
+    assert.deepEqual(later[0]!.claimed_by, added.last_round)
+    const earlier = await effects(first.runId)
+    const stock = earlier.find(({ kind }) => kind === 'create_stock')!
+    assert.deepEqual(stock.prepared_again, two)
+    assert.notProperty(stock, 'may_prepare_again')
+    assert.isTrue((await effects(second.runId)).every((effect) => !effect.may_prepare_again))
+  })
+
+  test('a lot never sent names the step that ruled it out', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a } = batch.capture
+    const { lot, effects } = pages(batch.fixture, snapshot.id, a.id)
+    const { runId } = await importRounds(batch.fixture, batch).saidNotMade('part_drop_response')
+
+    assert.deepEqual((await lot()).last_round, {
+      round_number: '1',
+      run_id: runId,
+      outcome: 'not_made',
+      ruled_out_by: { kind: 'create_part', conflict: 'create_not_made' },
+      live: false,
+    })
+    const results = await effects(runId)
+    const again = (kind: string) =>
+      results.filter((effect) => effect.kind === kind).map((effect) => effect.may_prepare_again)
+    assert.deepEqual(again('create_part'), [true])
+    assert.isTrue(again('parameter').every(Boolean))
+    // InvenTree has the category, so a later round uses it.
+    assert.deepEqual(again('create_category'), [undefined])
+  })
+})

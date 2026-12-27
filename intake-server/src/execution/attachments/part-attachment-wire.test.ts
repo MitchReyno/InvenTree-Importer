@@ -67,6 +67,23 @@ describe('part-attachment-wire', () => {
     ])
   })
 
+  test('a file whose name was taken is known by the suffix InvenTree gives it, and no other', () => {
+    const name = 'bench-10000000-0000-4000-8000-000000000001'
+    const named = (filename: unknown) =>
+      attachmentDifferences({ filename }, wire).includes('filename')
+    assert.isFalse(named(`${name}_aB3xY9z.pdf`))
+    for (const other of [
+      `${name}_aB3xY9.pdf`,
+      `${name}_aB3xY9z.png`,
+      `${name}_aB3xY9z_aB3xY9z.pdf`,
+      `${name}-aB3xY9z.pdf`,
+      `x${name}.pdf`,
+      undefined,
+    ]) {
+      assert.isTrue(named(other), String(other))
+    }
+  })
+
   test('known metadata requires PK/model/Part/artifact/size and exact downloaded bytes', () => {
     const value = {
       pk: '17',

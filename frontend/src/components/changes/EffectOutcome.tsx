@@ -27,8 +27,8 @@ type OperatorAnswer = 'create_not_made' | 'record_kept_as_found'
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
  * intake barcode belonged to another item, a link was settled without the barcode, a stock item
- * held other tags, or the record it was written to, or made, was deleted before the write was
- * confirmed.
+ * held other tags, the record it was written to, or made, was deleted before the write was
+ * confirmed, or an item may be the one an earlier round made.
  */
 const CONFLICTS: Record<Exclude<Conflict, OperatorAnswer>, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
@@ -59,6 +59,8 @@ const CONFLICTS: Record<Exclude<Conflict, OperatorAnswer>, string> = {
     'the company was no longer a manufacturer or supplier in InvenTree, as this needs',
   part_not_purchaseable:
     'the Part was not purchaseable in InvenTree, which refuses manufacturer and supplier parts of it',
+  earlier_stock_found:
+    'InvenTree has a stock item that may be the one an earlier round made for this lot, after you said it made nothing',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -198,6 +200,10 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
     }
     return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted. It isn’t sent again.`
   }
+  if (conflict === 'earlier_stock_found') {
+    const item = effect.existing_record ? ` It is stock item #${effect.existing_record.pk}.` : ''
+    return `Not added: ${CONFLICTS[conflict]}.${item} If it is this lot’s, exclude the lot. If it isn’t, add the lot again as a new one.`
+  }
   // The item is attributed only once an update was sent, and one that was lost may still land.
   if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
     return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. They aren’t sent again, but a lost update may still replace the item’s tags later, so check them in InvenTree.`
@@ -227,7 +233,7 @@ function unknownStatus(
   }
   const record = createdRecord(effect)
   return record
-    ? `The new ${record} may have been created; it is never created again for this draft`
+    ? `The new ${record} may have been created; this round never creates it again`
     : 'Effect is unknown; no create retry is allowed'
 }
 

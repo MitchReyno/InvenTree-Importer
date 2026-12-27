@@ -46,9 +46,12 @@ import {
   parameterChoiceIssue,
   parameterStateIssues,
   templateNames,
+  undoneIssue,
+  undoneValue,
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
+import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 
 /**
  * A fact pass 3 records about the target: shown present, shown absent, or unknown because no read
@@ -208,6 +211,8 @@ export interface StageOptions {
   placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
   catalogue?: readonly CatalogueBinding[]
+  /** What earlier rounds of each lot made of its changes to an existing Part. */
+  madeBefore?: (lotId: string) => MadeByLot
 }
 
 function changesUnavailable(material: Pick<ManualMaterial, 'partChanges'>, why: string) {
@@ -244,6 +249,7 @@ export async function stageScope(
     changesExistingParts = false,
     placesDatasheets = false,
     catalogue = [],
+    madeBefore = () => NOTHING_MADE,
   }: StageOptions = {},
 ): Promise<StageScope> {
   const newParts = placesDatasheets ? newPartMakers(material, parts) : []
@@ -427,7 +433,10 @@ export async function stageScope(
           document: selected.document,
           artifactKey: selected.artifactKey,
         })
-      } else if (selected) {
+      } else if (
+        selected &&
+        !madeBefore(lotId).datasheet(facts.target.pk, selected.version.digest)
+      ) {
         issues.push(
           issue(
             'datasheet_present',
@@ -447,6 +456,7 @@ export async function stageScope(
       }
       const staleTemplates: string[] = []
       const states: ParameterFact[] = []
+      const gone: { name: string; made: Made }[] = []
       for (const confirmed of fills.get(lotId) ?? []) {
         if (!validParameterFillValue(confirmed.value)) {
           issues.push(
@@ -459,12 +469,29 @@ export async function stageScope(
           continue
         }
         const missing = known.missing.find((item) => item.template === confirmed.template)
+        const read = facts.changes?.parameters.find(
+          (item) => item.template === confirmed.template,
+        ) ?? { template: confirmed.template, state: 'unknown' as const }
+        const made = madeBefore(lotId).parameter(
+          facts.target.pk,
+          confirmed.template,
+          confirmed.value,
+        )
+        if (made && !missing && read.state === 'held') {
+          continue
+        }
+        if (made && !missing && read.state === 'unknown') {
+          states.push(read)
+          continue
+        }
+        if (made && missing && !made.confirmedSince) {
+          const name = undoneValue(confirmed.value, confirmed.template, nameOf)
+          gone.push({ name, made })
+          continue
+        }
         if (missing) {
-          const read = facts.changes?.parameters.find(
-            (item) => item.template === confirmed.template,
-          )
           if (changesExistingParts) {
-            states.push(read ?? { template: confirmed.template, state: 'unknown' })
+            states.push(read)
           }
           parameters.push({
             lotId,
@@ -478,7 +505,7 @@ export async function stageScope(
           staleTemplates.push(confirmed.template)
         }
       }
-      issues.push(...parameterStateIssues(lotId, states, nameOf))
+      issues.push(...parameterStateIssues(lotId, states, nameOf), ...undoneIssue(lotId, gone, true))
       if (staleTemplates.length) {
         issues.push(
           issue(
@@ -587,7 +614,15 @@ export async function stageScope(
       const changes = material.partChanges.get(lotId)
       const partSubjectId = snapshot.lots.find((item) => item.id === lotId)?.part_subject_id
       return changes && partSubjectId
-        ? [{ lotId, partSubjectId, changes, facts: lots.get(lotId)?.changes }]
+        ? [
+            {
+              lotId,
+              partSubjectId,
+              changes,
+              facts: lots.get(lotId)?.changes,
+              made: madeBefore(lotId),
+            },
+          ]
         : []
     })
     const scope = existingPartScope(changed, parameters, catalogue, nameOf)
@@ -602,8 +637,10 @@ export async function stageScope(
       ),
     )
   }
-  const placed = manufacturerDatasheetScope(makers, (subject) =>
-    selectedDatasheet(material, subject),
+  const placed = manufacturerDatasheetScope(
+    makers,
+    (subject) => selectedDatasheet(material, subject),
+    madeBefore,
   )
   versions.push(...placed.versions)
   issues.push(...placed.issues)

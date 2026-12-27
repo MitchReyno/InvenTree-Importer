@@ -21,6 +21,7 @@ export type IssueLink = { label: string; href: string }
 const PART_ISSUES: ReadonlySet<string> = new Set([
   'catalogue_value_refused',
   'existing_value_changed',
+  'made_change_undone',
   'part_locked',
   'parameter_template_deleted',
   'parameter_value_refused',

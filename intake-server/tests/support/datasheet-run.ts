@@ -15,10 +15,14 @@ export const asks = ([method, asked]: Call, kind: string) =>
   method === 'matchList' && (asked as { kind: string }).kind === kind
 
 /** A run whose manufacturer part gets a datasheet, and whose replies a test may change as it goes. */
-export async function startDatasheets(on: DatasheetOn = 'held', version = BOOK) {
+export async function startDatasheets(
+  on: DatasheetOn = 'held',
+  version = BOOK,
+  state?: Parameters<typeof effectsRun>[2],
+) {
   const { plan } = datasheetPlan(on, version)
   let instead: Instead = () => undefined
-  const run = await effectsRun(plan, (call) => instead(call))
+  const run = await effectsRun(plan, (call) => instead(call), state)
   const { records, calls } = run.inventory
   // `supplier_part.json`'s manufacturer part, cut to what the run reads.
   records.set(`other:${HELD_MAKER_PART}`, { pk: HELD_MAKER_PART, part: '144', MPN: 'MPN-1' })
