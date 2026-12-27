@@ -19,7 +19,7 @@ const scripts = {
     "node --test 'src/**/*.functional.test.ts' 'tests/**/*.functional.test.ts'",
 }
 const SERVER = "import { createServer } from '#/api/server.ts'"
-const listed = 'tests/a/flow.test.ts'
+const listed = 'tests/a/flow.functional.test.ts'
 const crossArea = { file: listed, reason: 'cross-area', areas: ['a', 'b'], why: 'a feeds b' }
 
 /** A repository with an intake package, checked with the subject placement rules on or off. */
@@ -69,6 +69,28 @@ test('a listed test under tests/ passes and an unlisted one fails', (t) => {
   assert.deepEqual(check(t, { 'src/a/x.test.ts': '' }, { register: [] }), [])
 })
 
+test('only a functional test may sit under tests/, whatever the register says', (t) => {
+  const moved = (name) => {
+    const file = 'tests/a/' + name
+    const source = name.includes('integration') ? "import '#test/support/db.ts'" : ''
+    return check(t, { [file]: source }, { register: [{ ...crossArea, file }] })
+  }
+  for (const name of ['flow.functional.test.ts', 'flow.functional.serial.test.ts']) {
+    assert.deepEqual(
+      moved(name).filter((finding) => finding.startsWith('belongs-in-src')),
+      [],
+    )
+  }
+  for (const name of ['flow.test.ts', 'flow.policy.test.ts', 'flow.integration.test.ts']) {
+    assert.deepEqual(moved(name), ['belongs-in-src tests/a/' + name])
+  }
+  // Beside a support module, a test is still a test.
+  assert.deepEqual(check(t, { 'tests/support/app.test.ts': '' }, { register: [] }), [
+    'belongs-in-src tests/support/app.test.ts',
+    'unlisted-tests-file tests/support/app.test.ts',
+  ])
+})
+
 test('the register rules are off until the package turns them on', (t) => {
   assert.deepEqual(check(t, { [listed]: SERVER }, { subjectPlacement: false }), [])
 })
@@ -113,7 +135,7 @@ test('an entry needs a known reason, a why and one line per file', (t) => {
 })
 
 test('a register that is not a list of entries is refused whole', (t) => {
-  for (const register of [{}, [null], ['tests/a/flow.test.ts'], 'text']) {
+  for (const register of [{}, [null], [listed], 'text']) {
     assert.deepEqual(check(t, { [listed]: '' }, { register }), [
       'invalid-placement-entry tests/placement.json',
     ])

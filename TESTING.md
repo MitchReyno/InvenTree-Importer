@@ -10,7 +10,7 @@
 
 **Node packages.** The intake server, contracts, the media decoder and the test kit name a test's kind in its file name and put the test beside its subject.
 `x.test.ts` is a unit test; `x.policy.test.ts`, `x.integration.test.ts` and `x.functional.test.ts` name the other kinds, and contracts also has `x.contract.test.ts`, with `x.deep.test.ts` for a slow contract test.
-[The intake placement rules](intake-server/TESTING.md#layout-and-scripts) say where the file goes, and all four packages follow them: beside its one subject and named for it, in the closest directory that holds its several subjects, or directly in `tests/<area>/` when its subjects span several areas or sit outside `src`.
+[The intake placement rules](intake-server/TESTING.md#layout-and-scripts) say where the file goes: beside its one subject and named for it, or in the closest directory that holds its several subjects. In the intake server only a functional test may sit under `tests/`. In the other packages a test whose subject is outside `src` sits in `tests/<area>/`.
 A test under `tests/` is listed in that package's `tests/placement.json` with its reason. Fixtures, support modules and compile-only cases stay under `tests/`.
 
 **Intake server.** A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets.

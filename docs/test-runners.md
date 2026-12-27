@@ -47,7 +47,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
-- A test's suffix names a kind its package has, and the file sits under `src` beside source, or directly in an area of `tests`.
+- A test's suffix names a kind its package has, and the file sits under `src` beside source, or directly in an area of `tests`. In the intake server only functional tests may sit under `tests` (`belongs-in-src`).
   The kind gives the tier: every kind is `local` in contracts, the media decoder and the test kit, and the intake server's integration and functional kinds need PostgreSQL and real processes.
   A test under a retired directory such as `tests/unit/local/` is reported as `legacy-location`.
 - Each test file has one owning CI script. For the intake server, plain unit files belong to `test:unit`, policy files to `test:policy`, integration files to `test:pg` and functional files to `test:functional:parallel` or `test:functional:serial` according to suffix.

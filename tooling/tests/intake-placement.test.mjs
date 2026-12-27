@@ -343,7 +343,12 @@ test('name selectors agree with Node in both roots', async (t) => {
       ran,
     )
   }
-  assert.deepEqual(findings, [])
+  // The scripts still select every kind in both roots, but only functional ones belong under tests/.
+  assert.deepEqual(findings, [
+    ['belongs-in-src', 'tests/a/x.integration.test.ts'],
+    ['belongs-in-src', 'tests/a/x.policy.test.ts'],
+    ['belongs-in-src', 'tests/a/x.test.ts'],
+  ])
 })
 test('wrong collector and missing collector are reported', (t) => {
   assert.deepEqual(checkTree(t, { [unit]: '' }, { test: namedScripts.test }).findings, [
@@ -419,7 +424,9 @@ for (const root of ['src', 'tests']) {
       const child = "import '" + prefix + "support/process.ts'"
       const path = root + '/a/x'
       const check = (suffix, source) =>
-        checkTree(t, { [path + suffix + '.test.ts']: source }).findings.map(([rule]) => rule)
+        checkTree(t, { [path + suffix + '.test.ts']: source })
+          .findings.map(([rule]) => rule)
+          .filter((rule) => rule !== 'belongs-in-src')
       assert.deepEqual(check('.integration', db), [])
       assert.deepEqual(check('.integration', ''), ['pg-without-db'])
       assert.ok(check('.integration', db + ';' + child).includes('integration-reaches-process'))

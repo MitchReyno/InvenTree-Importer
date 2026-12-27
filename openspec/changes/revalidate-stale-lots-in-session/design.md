@@ -343,12 +343,12 @@ Examine's pack is unchanged: an identical identity's result says nothing was sto
 
 Core flows touched:
 
-| Flow                | What changes                                                                                           | Evidence                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `processing-rework` | An identity change keeps the lot and asks the session to decide                                        | `intake-server/tests/processing/facts-identity-sequence.integration.test.ts`, updated: a republish no longer releases; the new sequence test joins the flow |
-| `processing-stages` | Research and Images continue through an identity change; `keep_output`                                 | `intake-server/tests/processing/stage-briefs.functional.test.ts`, extended                                                                                  |
-| `processing-match`  | The identity revision follows content; settlement continues every live session whose binding continues | `intake-server/tests/processing/match.integration.test.ts`, extended with an equal identity keeping the revision and outcome                                |
-| `processing-images` | Images keeps or revises its crops after a region correction                                            | `intake-server/src/agents/tools/image-tools.service.functional.test.ts`, extended with `keep_output` of an `images/1`                                       |
+| Flow                | What changes                                                                                           | Evidence                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `processing-rework` | An identity change keeps the lot and asks the session to decide                                        | `intake-server/src/processing/facts-identity-sequence.integration.test.ts`, updated: a republish no longer releases; the new sequence test joins the flow |
+| `processing-stages` | Research and Images continue through an identity change; `keep_output`                                 | `intake-server/tests/processing/stage-briefs.functional.test.ts`, extended                                                                                |
+| `processing-match`  | The identity revision follows content; settlement continues every live session whose binding continues | `intake-server/src/processing/match.integration.test.ts`, extended with an equal identity keeping the revision and outcome                                |
+| `processing-images` | Images keeps or revises its crops after a region correction                                            | `intake-server/src/agents/tools/image-tools.service.functional.test.ts`, extended with `keep_output` of an `images/1`                                     |
 
 ## Migration, rollout and recovery
 

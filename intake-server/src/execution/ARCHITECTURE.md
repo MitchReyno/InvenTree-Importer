@@ -175,7 +175,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - the apply worker killed after a stock create's result committed and before its link was sent. After `pnpm dev` restarted, `verify_effect` on the stock line and `resume_effect` on the link, then on the photo, completed the run with one stock item carrying one key.
 - the runner holding another user's token at dispatch (`writer_identity_changed`), and the local stack's `inventree-server` stopped at dispatch (`writer_identity_unreadable`). Each run waited with nothing sent and its round said why; once the designated writer's token was back, or the server healthy again, it started by itself, across runner restarts, and completed with one stock item carrying one key.
 
-**Not yet qualified end to end** through a designated `/4` deployment. For some, task 1's real-server recordings (`tests/fixtures/inventree-1.5.0/`, checked by `tests/inventory/inventree-1.5.0-recordings.test.ts` and its parity test) cover the endpoint behaviour they rely on, as each item says:
+**Not yet qualified end to end** through a designated `/4` deployment. For some, task 1's real-server recordings (`tests/fixtures/inventree-1.5.0/`, checked by `src/inventory/inventree-1.5.0-recordings.test.ts` and its parity test) cover the endpoint behaviour they rely on, as each item says:
 
 - a new Part's tags; recorded: a Part create stores its tags;
 - a new Part's parameters and parameter fills on an existing Part (`parameter`, `parameter_fill`); recorded: a parameter create and a parameter update;

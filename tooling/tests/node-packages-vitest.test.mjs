@@ -138,7 +138,7 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(projectOf('test-kit', 'src/x.policy.test.ts'), null)
   assert.equal(projectOf('media-decoder', 'src/x.deep.test.ts'), null)
   assert.equal(projectOf('intake-server', 'src/batches/batches.test.ts'), 'unit')
-  assert.equal(projectOf('intake-server', 'tests/db/table-ownership.policy.test.ts'), 'policy')
+  assert.equal(projectOf('intake-server', 'src/db/table-ownership.policy.test.ts'), 'policy')
   assert.equal(projectOf('intake-server', 'src/header/routes.integration.test.ts'), 'integration')
   assert.equal(projectOf('intake-server', 'tests/app/world.integration.test.ts'), 'integration')
   for (const directory of ['src/header', 'tests/app']) {
