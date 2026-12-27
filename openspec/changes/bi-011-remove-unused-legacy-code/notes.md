@@ -757,7 +757,9 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 9** (`d20dad02f`, the same reviewer, for this merge). No runtime fault and the merge is sound. One blocking finding, a wrong count of test files in the round 8 entry above, now corrected.
 
-- **Before round 10.** Merged `main` for #1453, which moves every non-functional server test into `src`. The one conflict was `tests/placement.json`, where `main`'s side stands. This change's two new tests moved by the same rules: the migration's to `src/processing/`, beside `0088`'s, and the simulated batch's to `src/agents/`. Compared this change's added and removed lines file by file, by name, before and after the merge: all 419 files are identical outside the register and these notes.
+- **Before round 10.** Merged `main` for #1453, which moves every non-functional server test into `src`. The one conflict was `tests/placement.json`, where `main`'s side stands. This change's two new tests moved by the same rules: the migration's to `src/processing/`, beside `0088`'s, and the simulated batch's to `src/agents/`. Compared this change's added and removed lines file by file, by name, before and after the merge: identical outside the register and these notes.
+
+- **Round 10** (`a37c60899`, the same reviewer, for this merge). No runtime fault, the merge is sound and both tests are in the right place. The reviewer repeated the comparison with the same result. One blocking finding, a wrong file count in the entry above, now removed.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 
