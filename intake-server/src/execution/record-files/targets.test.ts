@@ -6,6 +6,7 @@ import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts
 import { datasheetPlan, HELD_MAKER_PART } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
+  createdEarlierFor,
   createdFor,
   lotsOfStep,
   planSteps,
@@ -107,6 +108,32 @@ describe('targets', () => {
       ['create_location'],
     )
     assert.isEmpty(createdFor(plan, [other]))
+  })
+
+  test('what an earlier round made for a Part or stock is named with that round’s run', () => {
+    const prior = (pk: string) => ({ runId: id(951), intentId: id(952), pk })
+    const priors = { eprom: prior('811'), resistanceLink: prior('812'), acme: prior('813') }
+    const { plan } = cataloguePlan({ priors })
+    const [part] = plan.effects.filter(({ kind }) => kind === 'create_part')
+    const stock = planSteps(plan).filter(({ kind }) => kind === 'create_stock')
+
+    // The company has a file of its own, from the round that made it.
+    assert.sameDeepMembers(createdEarlierFor(plan, [part!]), [
+      { kind: 'create_category', pk: '811', name: 'EPROM', runId: id(951) },
+      { kind: 'create_category_link', pk: '812', runId: id(951) },
+    ])
+    assert.isEmpty(createdEarlierFor(plan, stock))
+  })
+
+  test('a new category names the one an earlier round made around it', () => {
+    const { plan } = cataloguePlan({
+      priors: { memory: { runId: id(951), intentId: id(952), pk: '811' } },
+    })
+    const [part] = plan.effects.filter(({ kind }) => kind === 'create_part')
+
+    assert.deepEqual(createdEarlierFor(plan, [part!]), [
+      { kind: 'create_category', pk: '811', name: 'Memory', runId: id(951) },
+    ])
   })
 
   test('a record’s lots are the stock lines that use it', () => {

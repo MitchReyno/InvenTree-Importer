@@ -1,4 +1,9 @@
-import type { CatalogueTarget } from '#/execution/effects/catalogue-plan.ts'
+import {
+  CATALOGUE_CREATES,
+  partDraftIds,
+  referencesOf,
+  type CatalogueTarget,
+} from '#/execution/effects/catalogue-plan.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-keys.ts'
 import type { EffectKind, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
@@ -209,4 +214,53 @@ export function createdFor(plan: EffectsPlan, steps: readonly PlanStep[]): PlanS
     }
   }
   return all.filter((step) => found.has(step.operationKey))
+}
+
+/** A record with no file of its own that an earlier round made. */
+export interface EarlierRecord {
+  kind: EffectKind
+  pk: string
+  name?: string
+  runId: string
+}
+
+/**
+ * The categories, templates, links and locations these steps use that an earlier round made. That
+ * round may have made nothing in them, so no file of it would name them.
+ */
+export function createdEarlierFor(plan: EffectsPlan, steps: readonly PlanStep[]): EarlierRecord[] {
+  const places = new Set(
+    plan.operations
+      .filter((line) => steps.some((step) => step.operationKey === line.operationKey))
+      .map((line) => line.location),
+  )
+  const locations = (plan.locations ?? []).flatMap(({ prior, spec: { name } }): EarlierRecord[] =>
+    prior && places.has(prior.pk)
+      ? [{ kind: 'create_location', pk: prior.pk, name, runId: prior.runId }]
+      : [],
+  )
+
+  const made = new Set(
+    steps.flatMap(({ kind, partSubjectId }) => (kind === 'create_part' ? partSubjectId : [])),
+  )
+  const wanted = plan.parts.filter((part) => made.has(part.subjectId)).flatMap(partDraftIds)
+  const drafts = new Set(wanted)
+  for (let id = wanted.pop(); id !== undefined; id = wanted.pop()) {
+    const draft = plan.catalogue?.find((item) => item.draftId === id)
+    for (const reference of draft && !draft.prior ? referencesOf(draft) : []) {
+      if ('draftId' in reference && !drafts.has(reference.draftId)) {
+        drafts.add(reference.draftId)
+        wanted.push(reference.draftId)
+      }
+    }
+  }
+  const catalogue = (plan.catalogue ?? []).flatMap((draft): EarlierRecord[] => {
+    const kind = CATALOGUE_CREATES[draft.kind]
+    if (!draft.prior || !drafts.has(draft.draftId) || RECORDS[kind]) {
+      return []
+    }
+    const name = 'name' in draft.spec ? { name: draft.spec.name } : {}
+    return [{ kind, pk: draft.prior.pk, ...name, runId: draft.prior.runId }]
+  })
+  return [...catalogue, ...locations]
 }

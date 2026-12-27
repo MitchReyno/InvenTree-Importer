@@ -48,7 +48,7 @@ import {
   selectObservationSetVersion,
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
-import { selectLatestFillConfirmations } from './selections.repository.ts'
+import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
@@ -247,4 +247,10 @@ export function templateLabels(client: PoolClient, batchId: string, templates: r
 
 export function observationLabels(client: PoolClient, batchId: string, ids: readonly string[]) {
   return selectObservationLabels(client, batchId, ids)
+}
+
+/** When each value and company part was last confirmed, by `lot:part:template` or `lot:part:role`. */
+export async function confirmationTimes(client: PoolClient, batchId: string, lotIds: string[]) {
+  const { rows } = await selectConfirmationTimes(client, batchId, lotIds)
+  return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
 }

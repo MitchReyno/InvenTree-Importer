@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ManualRunDto } from '@invimport/contracts'
+import type { ManualRunDto, SupportedEffectResultDto } from '@invimport/contracts'
 import {
   BARCODE_KEY,
   DRAFTS,
@@ -148,7 +148,7 @@ describe('a refused create', () => {
 
   it('names the fields InvenTree refused in plain words', () => {
     expect(textFor(KEYS.accessTime, 'units')).toBe(
-      'InvenTree refused this parameter template’s units, so nothing was created. It isn’t sent again. To send a corrected one, make a new draft for a new lot.',
+      'InvenTree refused this parameter template’s units, so nothing was created. It isn’t sent again.',
     )
     expect(textFor(KEYS.eprom, 'name', 'parent')).toMatch(
       /^InvenTree refused this category’s name and parent category, so/,
@@ -163,12 +163,25 @@ describe('a refused create', () => {
     expect(textFor(PARAMETER_KEY)).toBe(
       'InvenTree refused this value, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
     )
-    expect(textFor(LOT)).toMatch(/To send a corrected value, add a new lot\.$/)
+  })
+
+  it('says to correct it once a lot that needs it can go again, or which round took it up', () => {
+    const wayOn = (key: string, later: Partial<SupportedEffectResultDto>) =>
+      refusalText({ ...resultOf(key, { [key]: refusal() }).effect, ...later })
+
+    const again = { may_prepare_again: true } as const
+    const prepared = { prepared_again: { round_number: '3', run_id: null } }
+
+    expect(wayOn(LOT, {})).toMatch(/It isn’t sent again\.$/)
+    expect(wayOn(LOT, again)).toMatch(/again\. Correct it in Review, then prepare again\.$/)
+    expect(wayOn(LOT, { ...again, kind: 'create_location' })).toMatch(/Correct it in Capture, then/)
+    expect(wayOn(PARAMETER_KEY, again)).not.toMatch(/instead/)
+    expect(wayOn(PARAMETER_KEY, prepared)).toMatch(/again\. Prepared again in round 3\.$/)
   })
 
   it('says InvenTree may have the record when it names no field', () => {
     expect(textFor(KEYS.maker)).toBe(
-      'InvenTree refused this manufacturer without naming a field, so nothing was created. It isn’t sent again. To send a corrected one, make a new draft for a new lot. It may already have the same record.',
+      'InvenTree refused this manufacturer without naming a field, so nothing was created. It isn’t sent again. It may already have the same record.',
     )
   })
 })

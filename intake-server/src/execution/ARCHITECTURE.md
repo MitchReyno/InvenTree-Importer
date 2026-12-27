@@ -4,7 +4,7 @@
 
 **Include** — Server authority, ownership, cancellation, certainty and the binding between a target and its permitted capabilities.
 
-**Exclude** — Read [effect rules](effects.md) before changing writes and [cutover](cutover.md) before switching a deployment.
+**Exclude** — Read [effect rules](effects.md) before changing writes, [claims](claims.md) before changing what a later round may make and [cutover](cutover.md) before switching a deployment.
 
 The [server architecture](../../ARCHITECTURE.md) describes the manual approval boundary. No import, web startup, migration or scheduler acknowledgment launches physical apply.
 
@@ -21,7 +21,7 @@ Check [target designation](#designated-targets) and the exact capability before 
 
 Migration `0003_executor.sql` depends only on `0001_foundation.sql`. There is no dependency on capture SQL, shared browser DTO changes or migration 0002.
 Executor tables retain deployment, original-source mappings, approval bytes/digest, run, operations, cancellation/recovery selections and request/result/effect/verification authority.
-Composite FKs bind exact parents. Immutable triggers and narrow runtime grants prevent rewriting/deleting history. The retained source guard has a mutable active-run pointer but immutable identity; contribution uniqueness also spans all original-source aliases for a target.
+Composite FKs bind exact parents. Immutable triggers and narrow runtime grants prevent rewriting/deleting history. The retained source guard has a mutable active-run pointer but immutable identity; a contribution's [chain of claims](claims.md) also spans all original-source aliases for a target.
 DBA/migrator DDL remains trusted, not a tenant security boundary.
 
 The manual API supplies original source/contribution authority from retained server-owned lineage through its constrained native-source bridge.
@@ -37,8 +37,8 @@ Changed bytes or actor under the same preparation conflict; exact replay adopts 
 `loadRun` additionally returns the verified retained `planDigest`; consumers do not read executor approval SQL for it. `source.service.ts` owns source locking/history and qualified deployment lookup.
 The delivery grant is read-only over executor authority, with only shared outbox acknowledgment updates; approval/apply grants stay separate.
 
-Original approved contributions stay pinned even after cancellation, safe partial settlement, a later round, stock consumption or deletion.
-Safe new contributions may proceed only after no unresolved source history remains. Original pending/proven-not-sent work uses `selectRecovery`, not a fresh preparation/run.
+An approved contribution stays its run's even after cancellation, stock consumption or deletion. Only one that an over run certainly never made can be approved again ([claims](claims.md)).
+A new round may proceed only after no unresolved source history remains. A step that can still be sent uses `selectRecovery`, not a fresh preparation/run.
 Unknown creates block siblings, old recovery selections and later source rounds until a check or [the operator's answer](effects.md#a-refused-write-and-a-create-with-no-retained-record) settles them. No barcode/payload search, broad retry or replacement-stock action exists.
 
 `deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter.
@@ -74,11 +74,11 @@ Guard-establishing upserts, exact cancellation/attempt aggregates and compare-an
 Nullable left joins retain unresolved attempts, and cancellation versions stay BigInt internally with exact decimal text at the original attachment/recovery interfaces.
 No transaction, retry, checkout, dispatch order or authority rule is added by this mapping layer.
 
-Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `cutover` (with the target and origin claims), `sources`, `guards`, `approvals`, `runs`, `operations`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, `record-files/record-files` and `record-files/record-file-requests`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
+Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `cutover` (with the target and origin claims), `sources`, `guards`, `approvals`, `runs`, `operations`, `claims`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, `record-files/record-files` and `record-files/record-file-requests`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
 The writer's advisory lock and ping are in `writer-lock.repository.ts` and still run on the dedicated writer connection.
 Use cases are the `*.service.ts` files, which call those repositories on the caller's pool or client in the order the statements ran before.
 Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts`, `attachments/model.ts` and `effects/model.ts`, since a repository imports no service.
-Other modules reach the executor tables through `deployments.service.ts`, `cutover.service.ts`, `runs.service.ts` and `effects/identities.service.ts`.
+Other modules reach the executor tables through `deployments.service.ts`, `cutover.service.ts`, `runs.service.ts`, `claims.service.ts` and `effects/identities.service.ts`.
 Statements that also name `target`, `command` or `outbox` stay in these repositories until `db`'s own move, as the [ownership map](../../table-ownership.json) lists.
 
 `apply.service.ts` revalidates bytes, command/build/deployment, source ownership, cancellation version and selected recovery under ordered target → source → run locks.
@@ -161,7 +161,7 @@ It is held by an owned-disposable target like the earlier owned-fake capabilitie
 Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
 Migration `0098` admits the three changes to an existing Part and their conflicts.
-Migration `0102` adds the tables that keep a round's provenance files, their requests and what the preparation knew.
+The `record_files` migration adds the tables that keep a round's provenance files, their requests and what the preparation knew.
 Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
 Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 

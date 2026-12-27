@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, IsoTime, PositivePk, Digest } from './scalars.ts'
+import { RoundRef } from './round-ref.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -108,7 +109,9 @@ export const MAX_PART_FILES = 2
  * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
  * value, the Part already has a manufacturer or supplier part of that company, the company is no
  * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
- * answer for an unknown effect: it made nothing, or its record is kept as it is.
+ * answer for an unknown effect: it made nothing, or its record is kept as it is. Or an item
+ * InvenTree has may be the one an earlier round of a stock line made, though the operator said that
+ * round made nothing.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -136,6 +139,7 @@ export const SupportedEffectConflict = Type.Union(
       'part_not_purchaseable',
       'create_not_made',
       'record_kept_as_found',
+      'earlier_stock_found',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -246,7 +250,7 @@ export const SupportedEffectResult = object({
    * update, link or tags step still names the record it was sent to in `remote_pks`.
    */
   rejected: Type.Optional(Type.Literal(true)),
-  /** The fields InvenTree's refusal of a `/5` catalogue create or an update names, such as `units`. */
+  /** The fields InvenTree's refusal names, such as `units`. */
   refused_fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
   ),
@@ -283,6 +287,10 @@ export const SupportedEffectResult = object({
   parent_deleted: Type.Optional(Type.Literal(true)),
   /** The confirmed stock item a link, tags step or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
+  /** This round never made it, and a lot that needs it can be prepared and approved again. */
+  may_prepare_again: Type.Optional(Type.Literal(true)),
+  /** This round never made it, and this later one was approved to. */
+  prepared_again: Type.Optional(RoundRef),
 })
 export const effectsSchemas = {
   InventoryModel,

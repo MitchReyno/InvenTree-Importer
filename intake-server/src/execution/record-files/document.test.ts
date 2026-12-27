@@ -27,7 +27,7 @@ interface Doc {
   values: ({ step: string } & Record<string, unknown>)[]
   values_left_out?: string
   files: Record<string, unknown>[]
-  created_with: { kind: string; name?: string }[]
+  created_with: { kind: string; pk: string; name?: string; run_id?: string }[]
   related: { model: string; pk: string }[]
 }
 
@@ -153,6 +153,21 @@ describe('document', () => {
     })
     assert.property(values, 'location')
     assert.deepInclude(doc.created_with[0], { kind: 'create_location', name: 'Shelf C' })
+  })
+
+  test('stock in a location an earlier round made says which run made it', () => {
+    const prior = { runId: id(951), intentId: id(952), pk: '611' }
+    const file = { ...prior, operationKey: id(953), artifactKey: id(954) }
+    const planned = newRecordsPlan({
+      version: 5,
+      earlier: { part: { ...prior, pk: '612' }, location: prior, company: null, file },
+    })
+    const [line] = planned.plan.operations
+    const { doc } = fileOf(documentInput(planned.plan), line!.operationKey)
+
+    assert.deepEqual(doc.created_with, [
+      { kind: 'create_location', pk: '611', name: 'Shelf C', run_id: id(951) },
+    ])
   })
 
   test('an agent’s accepted value is the agent’s, and the operator’s only agrees with one', () => {

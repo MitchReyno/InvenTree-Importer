@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { parse } from 'node:path'
 import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
 import {
   FIRST_PKS,
@@ -148,9 +148,9 @@ async function fileNameTaken(client: Client, { modelType, modelId: pk, filename 
 }
 
 /**
- * Checks an upload's record and file name inside the transaction that stores it. The
- * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
- * Parts; categories and locations are refused. Null stores the upload.
+ * Checks an upload's record inside the transaction that stores it. The `*_attachment_upload.json`
+ * recordings cover manufacturer parts, supplier parts, companies and Parts; categories and
+ * locations are refused. Null stores the upload.
  */
 export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
   const { modelType, modelId: pk } = upload
@@ -165,14 +165,16 @@ export async function fifthUploadRefusal(client: Client, upload: Upload): Promis
 }
 
 /**
- * The name an upload is stored under. For one that is taken, Django 5.2.16's storage adds `_` and
- * seven random characters before the extension (`core/files/storage/base.py:67-115`).
+ * The name an upload's file is stored under. Read from the source, not recorded: `rename_attachment`
+ * (common/models.py:1920) keeps the name in the record's own folder, and Django's
+ * `Storage.get_alternative_name` (django/core/files/storage/base.py) adds `_` and seven random
+ * letters or digits before the extension while that name is taken. The fake counts instead.
  */
-export async function storedFileName(client: Client, upload: Upload) {
-  if (!(await fileNameTaken(client, upload))) {
-    return upload.filename
+export async function storedFilename(client: Client, upload: Upload) {
+  const { name, ext } = parse(upload.filename)
+  let filename = upload.filename
+  for (let copy = 1; await fileNameTaken(client, { ...upload, filename }); copy += 1) {
+    filename = `${name}_copy${String(copy).padStart(3, '0')}${ext}`
   }
-  const dot = upload.filename.lastIndexOf('.')
-  const random = randomBytes(4).toString('hex').slice(0, 7)
-  return `${upload.filename.slice(0, dot)}_${random}${upload.filename.slice(dot)}`
+  return filename
 }

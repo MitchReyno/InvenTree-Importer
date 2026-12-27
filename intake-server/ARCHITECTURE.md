@@ -100,7 +100,7 @@ For a `/7` batch (by `batchInputVersion`, the rule Start uses), preparation also
 Its first locked step blocks a selected lot without searching while it has an open match question, a pending search or identity work, no outcome in force, or an executable target its outcome didn't decide; then pass 3 reruns Match's search outside the locks, within the same read budget, each read journalled as a list-read intent and result (migration `0052`, `manual_list_read_intent`/`manual_list_read_result`), and checks the import reference in the retained contribution history as a local result.
 Pass 3 keeps every Part and stock item the search finds, not the five a question shows, and any unavailable read, a follow-up read included, makes the validation unavailable.
 Every proof of absence, in Match's searches, pass 3 and the executor's re-read, goes through `proveCompleteList` (`inventory/complete-list.ts`): one response with a stable total, as many unique rows as it states, each the scoped Part's; anything else is unknown.
-The lot's target is compared with its outcome by `targetAgrees` (contracts) on `resolvedTarget` (`review/resolved-target.ts`, which includes an earlier run's output for the lot's draft), at preparation and again at approval.
+The lot's target is compared with its outcome by `targetAgrees` (contracts) on `resolvedTarget` (`review/resolved-target.ts`, which includes an earlier run's output for the lot's draft), at preparation and again at approval. Pass 3 covers that Part too, but none of its stock.
 Pass 3's facts about the target are present, absent or unknown, and a plan depending on an unknown one is blocked. Publication records each lot's validation (`manual_match_validation`) with the search generation, identity and outcome revisions and key digest it pinned.
 Approval refuses a `/7` lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
 Every issue about an earlier approval names its run only when the operator may read it (`review/run-access.service.ts`).
@@ -108,7 +108,7 @@ Each validation binds its ordered read intents and results, and the preparation 
 A lot with no remote reads binds an empty journal. A `/5` preparation journals its [catalogue draft checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new drafts need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
 
 New approval, executor reservation/run, command/outbox, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
-Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and approved contributions never become replacement stock.
+Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and an approved contribution can be approved again only when its run is over and never made it ([claims](src/execution/claims.md)).
 
 Start, cancellation and selected safe recovery are durable original-run commands. Only the explicit `review/runner/runner-main.ts` process receives private runner configuration.
 Public DBOS registration/enqueue/inspection delivers commands; it grants no physical ownership. An already claimed dispatch is inspection-only on scheduler recovery.
@@ -132,7 +132,7 @@ The one schema-level dependency is `capture_instruction`'s composite foreign key
 Migration `0008_operator_review.sql` adds append-only capture tables: lot lineage, lot retirement, warning dispositions and versioned batch/evidence-group instructions.
 Those four writes, and the review-context reads, use Drizzle on the caller-owned client. An unknown evidence group still fails as `group_not_found` from SQLSTATE `23503`.
 
-`GET /api/v1/batches/:id/operator-review` is a repeatable-read projection. It returns each active lot's review state (`unreviewed`, `reviewed`, `changed_after_review`), typed blocking issues and warnings with any current dismissal, lineage, retired lots and the latest instructions.
+`GET /api/v1/batches/:id/operator-review` is a repeatable-read projection. It returns each active lot's review state (`unreviewed`, `reviewed`, `changed_after_review`), typed blocking issues and warnings with any current dismissal, lineage, retired lots, the last round each lot was approved in and what became of it there (`last_round`), and the latest instructions.
 Review state uses the same exact-bytes rule as preparation.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
@@ -140,7 +140,7 @@ A subject's review bytes are a `manual-subject-review/3` document: its facts, it
 Unresolved warnings block review, preparation and approval. Blocking issues cannot be dismissed. The gate also applies to lots created before T08, so an older unapproved preparation for a lot with no supporting evidence refuses approval until the warning is resolved.
 
 Bulk edits, restructures (split, merge with explicit same-contribution confirmation, move between Part proposals) and instructions lock the batch, check the expected revision and commit one capture revision.
-Restructures refuse lots with an original contribution approval. With `preview: true` the server applies the command inside a savepoint, reports the exact impact and rolls back; previews keep no idempotency record and return no new IDs.
+Restructures refuse lots a round still has, and a split or merge also refuses one the operator said wasn't made (`lot_said_not_made`). With `preview: true` the server applies the command inside a savepoint, reports the exact impact and rolls back; previews keep no idempotency record and return no new IDs.
 
 Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; the snapshot marks them with an optional server-projected `retired: true`, which active lots omit so their bytes are unchanged.
 Capture edits, notes, media links and attachment selections refuse them with `lot_retired`, and selection for review or preparation treats them as blocking.

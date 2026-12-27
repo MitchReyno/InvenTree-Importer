@@ -28,6 +28,10 @@ export const supportedOperations = pgTable(
   (table) => [primaryKey({ columns: [table.runId, table.operationKey] })],
 )
 
+/**
+ * Migration `released_claims` lets a later run claim what a settled run never made: in this table, the two
+ * identity tables and `executor_operation`, `replacesRunId` is the run whose claim a row follows.
+ */
 export const partTransfers = pgTable(
   'executor_part_transfer',
   {
@@ -40,6 +44,7 @@ export const partTransfers = pgTable(
     runId: uuid('run_id').notNull(),
     operationKey: uuid('operation_key').notNull(),
     artifactKey: uuid('artifact_key').notNull(),
+    replacesRunId: uuid('replaces_run_id'),
   },
   (table) => [
     primaryKey({
@@ -50,6 +55,7 @@ export const partTransfers = pgTable(
         table.destinationKey,
         table.versionId,
         table.blobDigest,
+        table.runId,
       ],
     }),
   ],
@@ -64,8 +70,13 @@ export const partIdentities = pgTable(
     runId: uuid('run_id').notNull(),
     operationKey: uuid('operation_key').notNull(),
     specDigest: bytea('spec_digest').notNull(),
+    replacesRunId: uuid('replaces_run_id'),
   },
-  (table) => [primaryKey({ columns: [table.targetId, table.originalKey, table.partSubjectId] })],
+  (table) => [
+    primaryKey({
+      columns: [table.targetId, table.originalKey, table.partSubjectId, table.runId],
+    }),
+  ],
 )
 
 /** What a source's draft was created as; the last four are catalogue drafts. */
@@ -81,8 +92,11 @@ export const recordIdentities = pgTable(
     runId: uuid('run_id').notNull(),
     operationKey: uuid('operation_key').notNull(),
     specDigest: bytea('spec_digest').notNull(),
+    replacesRunId: uuid('replaces_run_id'),
   },
-  (table) => [primaryKey({ columns: [table.targetId, table.originalKey, table.draftId] })],
+  (table) => [
+    primaryKey({ columns: [table.targetId, table.originalKey, table.draftId, table.runId] }),
+  ],
 )
 
 export const supportedRecoveries = pgTable('executor_supported_recovery', {
@@ -166,7 +180,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
 // upload whose own record is gone, which `/5` tags use too; 0092 a `/5` stock item that held other
 // tags. 0098 adds what stops a `/5` change to an existing Part; 0099 a lost create the operator
-// said made nothing, and a record they kept as it is.
+// said made nothing, and a record they kept as it is; `released_claims` an item an earlier run of
+// the lot may have made.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -191,6 +206,7 @@ export type SupportedConflictReason =
   | 'part_not_purchaseable'
   | 'create_not_made'
   | 'record_kept_as_found'
+  | 'earlier_stock_found'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),
@@ -203,7 +219,7 @@ export const supportedConflicts = pgTable('executor_supported_conflict', {
 export type RecordFileEnd =
   'done' | 'failed' | 'stopped' | 'cancelled' | 'not_settled' | 'unavailable' | 'interrupted'
 
-/** Migration 0102: a request to send a round's provenance files; at most one is open. */
+/** A request to send a round's provenance files; at most one is open. */
 export const recordFileRequests = pgTable('executor_record_file_request', {
   id: uuid().primaryKey(),
   sequence: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
@@ -338,6 +354,7 @@ export const executorOperations = pgTable(
     contributionKey: uuid('contribution_key').notNull(),
     requestBytes: bytea('request_bytes').notNull(),
     requestDigest: bytea('request_digest').notNull(),
+    replacesRunId: uuid('replaces_run_id'),
   },
   (table) => [primaryKey({ columns: [table.runId, table.operationKey] })],
 )

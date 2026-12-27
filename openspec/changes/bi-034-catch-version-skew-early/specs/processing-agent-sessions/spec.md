@@ -168,7 +168,7 @@ A `/6` session's `publish` SHALL decide, under the Capture lock and before any p
 
 ### Requirement: A turn without a free VM connection goes back to the queue
 
-A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy, or idle for another waiter it was started for. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait with a lower manifest revision, requeue if another route connection is busy, and fail as before if the route had none.
+A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy, or idle for another waiter it was started for. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait with a lower manifest revision, requeue if another route connection is busy, and if the route had none, fail with `agent_login_required` for a subscription turn without tools and `agent_vm_unavailable` for any other. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
 
 #### Scenario: All of a provider's connections are busy
 
@@ -187,6 +187,12 @@ A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free 
 - **GIVEN** no Claude relay connected to the coordinator
 - **WHEN** a Claude tool turn's wait ends
 - **THEN** the session fails with `agent_vm_unavailable`, and its summary and recovery name the agent VM connection rather than the session configuration
+
+#### Scenario: The connection closes before the command is sent
+
+- **GIVEN** a turn that has claimed a guest connection and recorded its command
+- **WHEN** the connection closes before the command is sent to the guest
+- **THEN** the session fails with `agent_vm_unavailable`, not as an unclassified failure
 
 #### Scenario: Cancelled while waiting
 

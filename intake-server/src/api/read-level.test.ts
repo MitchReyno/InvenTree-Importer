@@ -15,6 +15,7 @@ function read() {
     extract_failure: 'pdf_encrypted',
     fetched_from: { url: 'https://maker.example/a.pdf' },
     datasheet_fetch: { lot_id: 'lot', url: 'https://maker.example/a.pdf' },
+    last_round: { round_number: '1' },
     record_files: { state: 'ended' },
     record_file_counts: [{ model: 'part', count: '1' }],
     batch_archived: true,
@@ -40,8 +41,9 @@ describe('read-level', () => {
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { record_files: _files, record_file_counts: _counts, ...twelve } = read()
-    assert.deepEqual(forReadLevel(at('13'), read()) as unknown, twelve)
+    const { record_files: _files, record_file_counts: _counts, ...thirteen } = read()
+    assert.deepEqual(forReadLevel(at('13'), read()) as unknown, thirteen)
+    const { last_round: _round, ...twelve } = thirteen
     assert.deepEqual(forReadLevel(at('12'), read()) as unknown, twelve)
     const {
       extract_failure: _failure,
@@ -114,6 +116,26 @@ describe('read-level', () => {
     ])
   })
 
+  test('a level before released lots gets nothing of what a round did, nor its new conflict', () => {
+    const round = { round_number: '1', run_id: 'r', outcome: 'not_made' }
+    const value = {
+      lots: [{ approved: false, last_round: { ...round, live: false } }],
+      fills: [{ kind: 'part_image', last_planned: round, claimed_by: { ...round, live: true } }],
+      effects: [
+        { certainty: 'none', may_prepare_again: true },
+        { certainty: 'none', prepared_again: { round_number: '2', run_id: null } },
+        { certainty: 'none', conflict: 'earlier_stock_found' },
+      ],
+    }
+    assert.deepEqual(forReadLevel(at('13'), value), value)
+    const none = { certainty: 'none' }
+    assert.deepEqual(forReadLevel(at('12'), value) as unknown, {
+      lots: [{ approved: false }],
+      fills: [{ kind: 'part_image' }],
+      effects: [none, none, none],
+    })
+  })
+
   test('an older level gets no item of a group it doesn’t know', () => {
     const value = {
       items: [
@@ -122,7 +144,7 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.deepEqual(forReadLevel(at('12'), value), value)
+    assert.strictEqual(forReadLevel(at('14'), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 

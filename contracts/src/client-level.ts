@@ -25,6 +25,8 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * steps that answer or a refusal rules out;
  * level 12 reads page extracts of a PDF, why one failed, where a fetched file came from, and the
  * datasheet a record can fetch;
+ * level 13 reads what the last round did with a lot and with each change to an existing Part, what
+ * can be prepared again, and that stock wasn't sent because it may be an earlier round's;
  * level 14 reads how many provenance files a preparation can attach, and what became of a round's.
  */
 export const READ_LEVEL = 14

@@ -286,23 +286,42 @@ describe('record-files-pass.service', () => {
     assert.isFalse(await send(round))
   })
 
-  test('a request left sending by a runner that died is ended, and sent only when asked', async () => {
-    const round = await recordFilesRound()
-    await send(round, {
-      start: async () => {
-        // The runner dies here: nothing after its claim is written.
-        round.tables.manual_run![0]!.stream_id = 'gone'
-        throw new Error('killed')
-      },
-    }).catch(() => undefined)
-    const [request] = round.requests()
-    Object.assign(request!, { state: 'sending', end_code: null, ended_at: null })
-    round.tables.manual_run![0]!.stream_id = round.tables.ui_stream![0]!.id
+  describe('a request left sending by a runner that died', () => {
+    async function killed() {
+      const round = await recordFilesRound()
+      await send(round, {
+        start: async () => {
+          // The runner dies here: nothing after its claim is written.
+          round.tables.manual_run![0]!.stream_id = 'gone'
+          throw new Error('killed')
+        },
+      }).catch(() => undefined)
+      const [request] = round.requests()
+      Object.assign(request!, { state: 'sending', end_code: null, ended_at: null })
+      round.tables.manual_run![0]!.stream_id = round.tables.ui_stream![0]!.id
+      return round
+    }
 
-    await send(round)
+    test('is ended, and its files are sent only when asked', async () => {
+      const round = await killed()
 
-    assert.deepEqual(ends(round), ['interrupted'])
-    assert.isFalse(await send(round))
+      await send(round)
+
+      assert.deepEqual(ends(round), ['interrupted'])
+      assert.isFalse(await send(round))
+    })
+
+    test('says nothing of a step resumed since, whose files are sent', async () => {
+      const round = await killed()
+      round.queueNext()
+      round.dispatches()[1]!.state = 'finished'
+
+      await send(round)
+      await send(round)
+
+      assert.deepEqual(ends(round), ['interrupted', 'done'])
+      assert.strictEqual(round.requests()[1]!.dispatch_sequence, 2n)
+    })
   })
 
   describe('files being sent stop', () => {

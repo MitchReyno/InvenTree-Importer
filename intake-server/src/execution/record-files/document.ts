@@ -11,7 +11,7 @@ import {
   type WrittenRecord,
 } from './outcomes.ts'
 import { sentValues, type NamedRecord, type SentValue } from './sent-values.ts'
-import { createdFor, lotsOfStep, type PlanStep } from './targets.ts'
+import { createdEarlierFor, createdFor, lotsOfStep, type PlanStep } from './targets.ts'
 import { boundedName, boundedText, TEXT_LIMITS } from './text.ts'
 
 /** InvenTree 1.5.0's `Attachment.comment` length (`common/models.py:2150`). */
@@ -102,7 +102,7 @@ function documentOf(
   follows: string | null,
   detail: Detail,
 ) {
-  const { plan, basis, approval, states } = input
+  const { plan, basis, approval } = input
   const lotIds = new Set(record.steps.flatMap((step) => lotsOfStep(plan, step)))
   const changes = record.steps.map((step) => changeOf(input, step, detail))
   const values = record.steps.flatMap((step) => valuesOf(basis, step, detail))
@@ -126,14 +126,27 @@ function documentOf(
     changes,
     ...(detail.values ? { values } : { values_left_out: String(values.length) }),
     files: filesOf(input, record),
-    created_with: createdFor(plan, record.steps).flatMap((step) => {
-      const pk = resolvedPk({ operationKey: step.operationKey }, states)
-      const { name } = step.input
-      return pk ? [{ kind: step.kind, pk, ...(name ? { name: boundedName(name) } : {}) }] : []
-    }),
+    created_with: createdWith(input, record),
     related: relatedTo(input, record, lotIds),
     related_note: 'Records of the same lots that this round had written to when this was made.',
   }
+}
+
+/** The records with no file of their own that this record uses, and the run that made one earlier. */
+function createdWith({ plan, states }: DocumentInput, { steps }: WrittenRecord) {
+  const named = (name: string | undefined) => (name ? { name: boundedName(name) } : {})
+
+  const now = createdFor(plan, steps).flatMap(({ kind, operationKey, input }) => {
+    const pk = resolvedPk({ operationKey }, states)
+    return pk ? [{ kind, pk, ...named(input.name) }] : []
+  })
+  const earlier = createdEarlierFor(plan, steps).map(({ kind, pk, name, runId }) => ({
+    kind,
+    pk,
+    ...named(name),
+    run_id: runId,
+  }))
+  return [...now, ...earlier]
 }
 
 function changeOf(input: DocumentInput, step: PlanStep, detail: Detail) {

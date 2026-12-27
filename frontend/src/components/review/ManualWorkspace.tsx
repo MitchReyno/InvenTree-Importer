@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -105,6 +106,8 @@ function commandMessage(error: unknown) {
         'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
       prior_part_spec_changed:
         'An earlier round used a new Part these lots need, and that Part has been edited since. Changes › Added shows what was sent for it; to go on, change it back in Review › Records, or choose another Part for its lots in Review › Lots.',
+      claim_name_changed:
+        'You said an earlier round made nothing for a new Part or record these lots need, and it has been renamed or moved since. If that answer was wrong, InvenTree would have both. Change it back, or choose another for these lots: a Part in Review › Records, a location or supplier in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       prior_record_unconfirmed:
         'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. If it is a location or supplier, choose or draft another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       prior_record_spec_changed:
@@ -112,10 +115,12 @@ function commandMessage(error: unknown) {
       run_writes_unavailable:
         'This server isn’t set up to start or recover runs while you sign in with InvenTree. It needs a deployment ID.',
     }
-    return (
-      messages[error.code] ??
-      'The command was not accepted. Inspect current review or original-run results.'
-    )
+    if (messages[error.code]) {
+      return messages[error.code]
+    }
+    if (classifyFailure(error).kind !== 'uncertain') {
+      return 'The command was not accepted. Inspect current review or original-run results.'
+    }
   }
   return 'The command outcome is not confirmed. Refresh retained results before deciding what to do next.'
 }
@@ -334,7 +339,17 @@ export function ManualWorkspace({
     if (!processingFresh.commandsReadyNow()) {
       throw new Error('processing_fresh_read_required')
     }
-    await processing!.answer(batch.id, questionId, input, key)
+    try {
+      await processing!.answer(batch.id, questionId, input, key)
+    } catch (failure) {
+      if (confirmedAnswerRefusal(failure)?.kind === 'stale') {
+        // The form says why from this read.
+        void queryClient.invalidateQueries({
+          queryKey: serverQueryKey(scope, 'processing', batch.id),
+        })
+      }
+      throw failure
+    }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batch.id) }),
       queryClient.invalidateQueries({

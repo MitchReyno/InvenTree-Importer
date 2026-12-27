@@ -65,6 +65,8 @@ import { syntheticTurn } from './synthetic-turn.ts'
 import { nativeDriver } from './turn/turn-runtime.ts'
 import {
   classifyTurnEnd,
+  crashedTurnsAfter,
+  MAX_CRASHED_TURNS,
   retainTurn,
   settlementPath,
   turnRetention,
@@ -373,6 +375,7 @@ export async function interruptSessionState(
   if (!changed) {
     return 'unchanged'
   }
+  // TODO(#1466): not counted as a crashed turn, so a turn that brings its worker down can repeat.
   // A turn that started and was interrupted ends a run of startup timeouts.
   await updateStartupTimeouts(client, 0, session.attemptId)
   await retainTurn(
@@ -1089,13 +1092,21 @@ export async function runSessionTurn(
           next = 'queued'
         }
       }
+      const crashedTurns = crashedTurnsAfter(end, sessionNow[0].crashedTurns)
+      if (crashedTurns >= MAX_CRASHED_TURNS) {
+        next = 'failed'
+      }
       // Job and attempt first, then the session row, as the tool handlers lock them.
       const settled = (await setSessionState(client, attemptId, current.jobId, next)) || next
       await retainTurn(client, path, diagnostic)
       await revokeSessionCapability(client, attemptId)
       await releaseSessionSlot(client, attemptId)
       // A turn that settled any other way ends a run of startup timeouts.
-      await updateSessionSettled(client, 'settled', clock.wallNow(), 0, attemptId)
+      await updateSessionSettled(
+        client,
+        { progress: 'settled', finishedAt: clock.wallNow(), startupTimeouts: 0, crashedTurns },
+        attemptId,
+      )
       await publish(client, current.batchId, 'processing_changed')
       return { state: settled, path }
     })

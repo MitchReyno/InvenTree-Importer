@@ -1,4 +1,5 @@
 import { smallerFileAdvice, TOO_LARGE_FOR_INVENTREE } from '@invimport/contracts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import {
@@ -48,6 +49,7 @@ import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
   catalogueFor,
   knownCatalogueBindings,
+  lotOfDraft,
   draftedValueIssues,
   priorDraftIssues,
   partCategoryPk,
@@ -56,7 +58,6 @@ import {
 import {
   catalogueDetailReads,
   madeCatalogueReads,
-  madeRecordIssue,
   madeRecordUsable,
   catalogueNotes,
   observeCatalogueClashes,
@@ -64,6 +65,7 @@ import {
 import { planWithBasis } from './record-basis.service.ts'
 import type { EncodedRecordBasis } from '#/execution/record-files/basis.ts'
 import { draftName } from './catalogue-material.ts'
+import { madePartIssue, madeRecordIssue } from './made-record-issues.ts'
 import { redactRuns } from './run-access.service.ts'
 import { blockedPreparation } from './preparation/preparation-issues.service.ts'
 import { retainedPreparation } from './runs.service.ts'
@@ -121,6 +123,7 @@ import {
   stageScope,
 } from './stage-plan.service.ts'
 import { changeReads } from './change-requests.ts'
+import { madeByEarlierRounds, type MadeByLot } from './earlier-rounds.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 import { log } from '#/events/log.ts'
 
@@ -184,6 +187,8 @@ interface PreparationContext {
   partTransfers: PartTransfer[]
   /** Each selected `/7` lot's settled Match outcome, which pass 3 measures against. */
   matchStandings: ValidationStanding[]
+  /** What earlier rounds of each lot made of its changes to an existing Part. */
+  madeBefore: (lotId: string) => MadeByLot
 }
 
 /** The observation a draft in this scope chose a record from. */
@@ -192,6 +197,13 @@ function draftObservation({ capture, material }: PreparationContext, model: stri
     .flatMap(({ names }) => names)
     .find((name) => name.model === model && name.pk === pk)
   return capture.snapshot.observations.find((item) => item.id === chosen?.observationId)
+}
+
+/** A lot of this plan whose stock is of a drafted Part. */
+function lotOfPart({ capture, material }: PreparationContext, partSubjectId: string) {
+  return material.effects.find(({ lot_id: lotId }) =>
+    capture.snapshot.lots.some((lot) => lot.id === lotId && lot.part_subject_id === partSubjectId),
+  )!.lot_id
 }
 
 async function boundedRead(
@@ -235,10 +247,17 @@ async function observePreparation(
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
       made?: CatalogueBinding
+      /** What to say of a record an earlier round made, once `found` with something else, or not. */
+      madeIssue?: (found: boolean) => ManualIssueDto
     }
   >()
   for (const read of madeCatalogueReads(catalogueFor(context.catalogue, context.parts))) {
-    requests.set(`${read.model}:${read.pk}`, { ...read, label: draftName(read.made) })
+    requests.set(`${read.model}:${read.pk}`, {
+      ...read,
+      label: draftName(read.made),
+      madeIssue: (found) =>
+        madeRecordIssue(read.made, lotOfDraft(context.material, read.made.draftId), found),
+    })
   }
   for (const effect of context.material.effects) {
     if (effect.part_id !== null) {
@@ -296,6 +315,8 @@ async function observePreparation(
           category_id: partCategoryPk(part, context.catalogue),
           tags: part.spec.tags,
         },
+        madeIssue: (found) =>
+          madePartIssue(part.spec.name, lotOfPart(context, part.subjectId), found),
       })
     }
   }
@@ -340,7 +361,7 @@ async function observePreparation(
           outcome = 'found'
           if (request.made) {
             if (!madeRecordUsable(context.catalogue, request.made, mapping)) {
-              issues.push(madeRecordIssue(context.material, request.made, true))
+              issues.push(request.madeIssue!(true))
             }
           } else if (
             label !== request.label ||
@@ -349,10 +370,11 @@ async function observePreparation(
               !partIdentitySatisfies(observed.partIdentity, request.partIdentity))
           ) {
             issues.push(
-              issue(
-                'target_choice_changed',
-                'An existing-record identity changed. Read it again in Capture and review the choice.',
-              ),
+              request.madeIssue?.(true) ??
+                issue(
+                  'target_choice_changed',
+                  'An existing-record identity changed. Read it again in Capture and review the choice.',
+                ),
             )
           }
         } catch (error) {
@@ -363,12 +385,11 @@ async function observePreparation(
             error,
           })
           issues.push(
-            request.made
-              ? madeRecordIssue(context.material, request.made, false)
-              : issue(
-                  'inventory_read_unavailable',
-                  'A complete target read could not be verified. No executable preparation was created.',
-                ),
+            request.madeIssue?.(false) ??
+              issue(
+                'inventory_read_unavailable',
+                'A complete target read could not be verified. No executable preparation was created.',
+              ),
           )
         }
         const receipt = Buffer.from(
@@ -486,7 +507,8 @@ export async function prepareSelection(
       commandScope(config, 'manual_prepare', batchId, key),
       normalizedScope(input),
       async () => {
-        const selected = await checkedSelection(client, config, batchId, input)
+        const claims = claimsReader(client)
+        const selected = await checkedSelection(client, config, batchId, input, claims)
         if (selected.issues.length) {
           return blockedPreparation(client, batchId, selected.issues)
         }
@@ -505,13 +527,14 @@ export async function prepareSelection(
         // outcome, or a target its outcome didn't decide is blocked without a validation search.
         const binding = selected.binding!
         const parts = effectsCapable(binding.capability)
-          ? await knownPartBindings(client, selected.capture.source, selected.material)
+          ? await knownPartBindings(client, selected.capture.source, selected.material, claims)
           : []
         const { catalogue, refused } = await knownCatalogueBindings(
           client,
           selected.capture.source,
           selected.material,
           parts,
+          claims,
         )
         const unusable = [
           ...priorDraftIssues(selected.material, refused),
@@ -541,6 +564,7 @@ export async function prepareSelection(
               parts,
               stageEffectsAdmitted(binding.capability),
               datasheetPlacementAdmitted(binding.capability),
+              claims,
             )
           : { transfers: [], issue: null }
         if (selectedTransfers.issue) {
@@ -569,6 +593,13 @@ export async function prepareSelection(
           catalogue,
           partTransfers,
           matchStandings: gate.standings,
+          madeBefore: await madeByEarlierRounds(
+            client,
+            config.targetId,
+            batchId,
+            selected.material,
+            claims,
+          ),
         }
         await appendEvent(client, selected.capture.streamId, 'manual_preparation_started', {
           batch_id: batchId,
@@ -627,21 +658,20 @@ export async function prepareSelection(
     { batchId, commandId: retained.commandId },
     retained.matchStandings,
     deadline,
-    existingPartChangesAdmitted(retained.binding.capability)
-      ? changeReads(
-          retained.material,
-          retained.matchStandings,
-          retained.catalogue,
-          datasheetPlacementAdmitted(retained.binding.capability)
-            ? datasheetLots(retained.capture.snapshot, retained.material)
-            : undefined,
-        )
-      : undefined,
+    changeReads(retained.material, retained.matchStandings, {
+      catalogue: retained.catalogue,
+      madeBefore: retained.madeBefore,
+      changesExistingParts: existingPartChangesAdmitted(retained.binding.capability),
+      ...(datasheetPlacementAdmitted(retained.binding.capability)
+        ? { datasheetLots: datasheetLots(retained.capture.snapshot, retained.material) }
+        : {}),
+    }),
   )
   const notes = readIssues.length
     ? []
     : await catalogueNotes(match.reader, retained.catalogue, deadline)
   return transaction(pool, async (client) => {
+    const claims = claimsReader(client)
     const capture = await lockedCapture(client, config, batchId)
     const material = await materializeWithMedia(
       client,
@@ -653,7 +683,14 @@ export async function prepareSelection(
     const reviews = await currentReviews(client, batchId, material)
     const issues = [...readIssues, ...material.issues, ...warningIssues(material)]
     issues.push(
-      ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
+      ...(await historyIssues(
+        client,
+        config,
+        capture.source,
+        material,
+        capture.guard.activeRunId,
+        claims,
+      )),
     )
     issues.push(
       ...(await publishValidations(
@@ -682,6 +719,7 @@ export async function prepareSelection(
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
             placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             catalogue: retained.catalogue,
+            madeBefore: retained.madeBefore,
           },
         )
       : EMPTY_STAGE_SCOPE
@@ -729,7 +767,7 @@ export async function prepareSelection(
             retained.parts,
             retained.partTransfers,
             {
-              ...(await knownRecordBindings(client, capture.source, material)),
+              ...(await knownRecordBindings(client, capture.source, material, claims)),
               catalogue: retained.catalogue,
             },
             stage,

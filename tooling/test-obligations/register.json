@@ -152,6 +152,16 @@
       "test": "intake-server/src/agents/session-tools.integration.test.ts"
     },
     {
+      "file": "intake-server/src/execution/effects/identities.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/prepare-selection.service.released-catalogue.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/execution/guards.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/execution/claims.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/inventory/credential-store.ts",
       "kind": "functional-test",
       "test": "intake-server/src/inventory/inventory-credential.functional.test.ts"
@@ -190,6 +200,11 @@
       "file": "intake-server/src/review/run-commands.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/access/access.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/runs.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/prepare-selection.service.released.integration.test.ts"
     }
   ],
   "flows": [
@@ -506,7 +521,7 @@
       "specs": ["inventory-target-protection", "processing-match"],
       "process": true,
       "server": [
-        "intake-server/src/processing/match.integration.test.ts",
+        "intake-server/src/processing/match/settle.service.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
@@ -579,7 +594,7 @@
       "process": false,
       "server": [
         "intake-server/src/capture/evidence-observations.integration.test.ts",
-        "intake-server/src/processing/stage-outputs-stale-edits.integration.test.ts"
+        "intake-server/src/processing/currentness.service.stale-edits.integration.test.ts"
       ],
       "ui": []
     },

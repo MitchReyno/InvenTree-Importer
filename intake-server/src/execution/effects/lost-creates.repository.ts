@@ -31,6 +31,26 @@ export function selectNotMadeReads(client: Pool | PoolClient, runId: string) {
   )
 }
 
+/** The stock items the operator said aren't what a create made, each time they answered for it. */
+export function selectRuledOutStock(
+  client: Pool | PoolClient,
+  runId: string,
+  operationKey: string,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ ruledOutPks: supportedRecoveries.ruledOutPks })
+      .from(supportedRecoveries)
+      .where(
+        and(
+          eq(supportedRecoveries.runId, runId),
+          eq(supportedRecoveries.operationKey, operationKey),
+          eq(supportedRecoveries.kind, 'settle_not_made'),
+        ),
+      ),
+  )
+}
+
 /** The requests and replies a check kept, by intent. */
 export function selectCheckReplies(client: Pool | PoolClient, intentIds: string[]) {
   return executeDatabaseQuery(
