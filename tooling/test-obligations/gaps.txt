@@ -81,7 +81,6 @@ intake-server/src/capture/lot-history.repository.ts integration-test
 intake-server/src/capture/lots.repository.ts integration-test
 intake-server/src/capture/observations.repository.ts integration-test
 intake-server/src/capture/privileges.repository.ts integration-test
-intake-server/src/capture/routes.ts integration-test
 intake-server/src/capture/settings.repository.ts integration-test
 intake-server/src/capture/subjects.repository.ts integration-test
 intake-server/src/db/command.repository.ts integration-test
@@ -101,6 +100,7 @@ intake-server/src/execution/approvals.repository.ts integration-test
 intake-server/src/execution/attachments/attachment-recoveries.repository.ts integration-test
 intake-server/src/execution/attachments/attachments.repository.ts integration-test
 intake-server/src/execution/cutover.repository.ts integration-test
+intake-server/src/execution/deployments.repository.ts integration-test
 intake-server/src/execution/effects/identities.repository.ts integration-test
 intake-server/src/execution/effects/supported-assessments.repository.ts integration-test
 intake-server/src/execution/effects/supported-recoveries.repository.ts integration-test

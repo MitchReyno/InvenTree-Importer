@@ -21,6 +21,22 @@ import { confirmImages, crops } from './stage-images.ts'
 /** A reel whose note names its MPN and maker, which Research's amendment merges. */
 export const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
 
+/** InvenTree's 1N4148W-7-F, with no image and stock in location 44. */
+export const DIODE_3104: MatchFakeRecords = {
+  categories: [{ pk: 90, name: 'Diodes' }],
+  parts: [{ pk: 3104, name: '1N4148W-7-F', category: 90 }],
+  manufacturerParts: [
+    {
+      pk: 5104,
+      part: 3104,
+      manufacturer: 61,
+      manufacturer_name: 'Diodes Inc.',
+      mpn: '1N4148W-7-F',
+    },
+  ],
+  stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
+}
+
 export async function snapshot(fixture: Fixture, batchId: string) {
   return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
 }
