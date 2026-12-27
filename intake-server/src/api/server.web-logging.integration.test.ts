@@ -6,9 +6,8 @@ import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import pg from 'pg'
+import pg, { type Pool } from 'pg'
 import WebSocket from 'ws'
-import type { Pool } from 'pg'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
@@ -23,7 +22,7 @@ import { loggedServer, until } from '#test/support/web-logging.ts'
 
 useSystemClock()
 
-describe('web-logging', () => {
+describe('what a web request logs', () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
   function databaseError() {

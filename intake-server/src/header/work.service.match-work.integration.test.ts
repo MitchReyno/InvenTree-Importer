@@ -1,13 +1,15 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import type {
-  BatchAttentionDto,
-  BatchMatchDto,
-  CaptureObservationDto,
-  CaptureSnapshotDto,
-  HeaderWorkDto,
-  MatchWorkDto,
+import {
+  type BatchAttentionDto,
+  type BatchMatchDto,
+  type CaptureObservationDto,
+  type CaptureSnapshotDto,
+  type HeaderWorkDto,
+  type MatchWorkDto,
+  MAX_HEADER_BATCH_STEPS,
+  READ_LEVEL_HEADER,
 } from '@invimport/contracts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
@@ -21,15 +23,16 @@ import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
-import { MAX_HEADER_BATCH_STEPS, READ_LEVEL_HEADER } from '@invimport/contracts'
 
 useSystemClock()
 
-describe('header-match-work', () => {
+describe('Match work in the header and attention reads', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
   const MPN = 'RC0603FR-0710KL'
+
   const OTHER_MPN = '1N4148W-7-F'
+
   const MAKER = '61'
 
   /** RES-0144 under packet A's MPN, so packet A's search asks and packet B's comes back clear. */

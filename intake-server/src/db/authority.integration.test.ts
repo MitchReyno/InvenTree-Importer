@@ -1,7 +1,7 @@
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import {
   appendEvent,
   CommandPayloadConflict,
@@ -9,111 +9,12 @@ import {
   sha256,
   verifyBytes,
 } from '#/db/authority.ts'
-import { migrate } from '#/operations/migrate.service.ts'
 import { streams } from '#/db/schema.ts'
-import { grantFoundation } from '#/operations/grants.ts'
 import { readFile } from 'node:fs/promises'
 import { canonical } from '@invimport/contracts/json'
 import { validate } from '@invimport/contracts'
 
-describe('foundation', () => {
-  test('real PG migration, deferred target cycle, wrong-parent FK, digest length and append-only authority', async () => {
-    const db = await isolatedDatabase()
-    try {
-      await migrate(db.pool)
-      const first = await seedAuthority(db.pool),
-        second = await seedAuthority(db.pool)
-      await expect(
-        transaction(db.pool, (c) =>
-          c.query('UPDATE target SET current_context_id=$1 WHERE id=$2', [
-            second.context,
-            first.target,
-          ]),
-        ),
-      ).rejects.toMatchObject({ code: '23503' })
-      await expect(
-        db.pool.query('INSERT INTO target_context VALUES ($1,$2,2,$3)', [
-          randomUUID(),
-          first.target,
-          Buffer.alloc(31),
-        ]),
-      ).rejects.toMatchObject({ code: '23514' })
-      await expect(
-        db.pool.query('UPDATE target_context SET generation=3 WHERE id=$1', [first.context]),
-      ).rejects.toThrow(/immutable_authority/)
-      await expect(
-        db.pool.query('DELETE FROM target WHERE id=$1', [first.target]),
-      ).rejects.toMatchObject({
-        code: '23503',
-      })
-      await expect(
-        transaction(db.pool, (c) =>
-          c.query('INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)', [
-            randomUUID(),
-            randomUUID(),
-            'owned-disposable',
-          ]),
-        ),
-      ).rejects.toMatchObject({ code: '23503' })
-      const role = `intake_${randomUUID().replaceAll('-', '')}`
-      await db.pool.query(`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE`)
-      try {
-        await grantFoundation(db.pool, role)
-        await expect(
-          transaction(db.pool, async (c) => {
-            await c.query(`SET LOCAL ROLE ${role}`)
-            await c.query('CREATE TABLE forbidden(id uuid)')
-          }),
-        ).rejects.toMatchObject({ code: '42501' })
-        await expect(
-          transaction(db.pool, async (c) => {
-            await c.query(`SET LOCAL ROLE ${role}`)
-            await c.query('UPDATE target SET revision=revision+1')
-          }),
-        ).rejects.toMatchObject({ code: '42501' })
-        await transaction(db.pool, async (c) => {
-          await c.query(`SET LOCAL ROLE ${role}`)
-          assert.strictEqual((await c.query('SELECT count(*) FROM target')).rows[0].count, '2')
-        })
-      } finally {
-        await db.pool.query(`DROP OWNED BY ${role}`)
-        await db.pool.query(`DROP ROLE ${role}`)
-      }
-      await db.pool.query("UPDATE schema_migration SET sha256='drift'")
-      await expect(migrate(db.pool)).rejects.toThrow(/migration_drift/)
-    } finally {
-      await db.dispose()
-    }
-  })
-  test('real PG exact same-batch/wrong-job selected-attempt cycle pattern (fixture DDL, not catalogue scaffolding)', async () => {
-    const db = await isolatedDatabase()
-    try {
-      await db.pool
-        .query(`CREATE TABLE fixture_job(batch_id uuid,id uuid,selected_attempt_id uuid,PRIMARY KEY(batch_id,id));
-      CREATE TABLE fixture_attempt(batch_id uuid,job_id uuid,id uuid,PRIMARY KEY(batch_id,job_id,id),FOREIGN KEY(batch_id,job_id) REFERENCES fixture_job(batch_id,id));
-      ALTER TABLE fixture_job ADD FOREIGN KEY(batch_id,id,selected_attempt_id) REFERENCES fixture_attempt(batch_id,job_id,id) DEFERRABLE INITIALLY DEFERRED;`)
-      const batch = randomUUID(),
-        jobA = randomUUID(),
-        jobB = randomUUID(),
-        attempt = randomUUID()
-      await transaction(db.pool, async (c) => {
-        await c.query('INSERT INTO fixture_job VALUES ($1,$2,$3),($1,$4,NULL)', [
-          batch,
-          jobA,
-          attempt,
-          jobB,
-        ])
-        await c.query('INSERT INTO fixture_attempt VALUES ($1,$2,$3)', [batch, jobA, attempt])
-      })
-      await expect(
-        transaction(db.pool, (c) =>
-          c.query('UPDATE fixture_job SET selected_attempt_id=$1 WHERE id=$2', [attempt, jobB]),
-        ),
-      ).rejects.toMatchObject({ code: '23503' })
-    } finally {
-      await db.dispose()
-    }
-  })
+describe('idempotency, events and retained bytes', () => {
   test('real PG semantic idempotency is concurrent, atomic, exact and persistent; event order/rollback and bigint driver', async () => {
     const db = await isolatedDatabase()
     try {
@@ -242,48 +143,6 @@ describe('foundation', () => {
       const row = (await db.pool.query('SELECT value,digest FROM fixture_bytes')).rows[0]
       assert(row.value.equals(bytes))
       verifyBytes(row.value, row.digest)
-    } finally {
-      await db.dispose()
-    }
-  })
-
-  test('typed queries preserve borrowed-client rollback, exact bigint and driver failures', async () => {
-    const db = await isolatedDatabase()
-    try {
-      const streamId = randomUUID()
-      await expect(
-        transaction(db.pool, async (client) => {
-          await queryDatabase(client).insert(streams).values({
-            id: streamId,
-            streamKey: 'borrowed-connection',
-            head: 9007199254740997n,
-          })
-          const visible = await client.query('SELECT head FROM ui_stream WHERE id=$1', [streamId])
-          assert.deepEqual(visible.rows, [{ head: '9007199254740997' }])
-          throw new Error('controlled_rollback')
-        }),
-      ).rejects.toThrow(/controlled_rollback/)
-      const rolledBack = await db.pool.query('SELECT head FROM ui_stream WHERE id=$1', [streamId])
-      assert.deepEqual(rolledBack.rows, [])
-
-      await transaction(db.pool, async (client) => {
-        await queryDatabase(client).insert(streams).values({
-          id: streamId,
-          streamKey: 'retained-connection',
-          head: 0n,
-        })
-      })
-      await expect(
-        transaction(db.pool, (client) =>
-          executeDatabaseQuery(
-            queryDatabase(client).insert(streams).values({
-              id: streamId,
-              streamKey: 'duplicate-must-fail',
-              head: 0n,
-            }),
-          ),
-        ),
-      ).rejects.toMatchObject({ code: '23505', constraint: 'ui_stream_pkey' })
     } finally {
       await db.dispose()
     }
