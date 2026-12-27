@@ -1903,3 +1903,40 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted. Confirming that fix found the sibling: an item whose Part was deleted, which takes its stock with it (`parentDeleted`). It is left out too.
 
 **Impact check.** `recordDeleted` and `parentDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) ask `recordDeleted` already, and the effect rows say `parentDeleted`. `placedStock` was the one that asked neither, and `runs.service.ts` is its only caller.
+
+## Preparing again: task 15
+
+### Readers of a claim (2026-12-27)
+
+On `844dc74af`. Searched `intake-server/src` for the four claim tables by SQL name and by Drizzle name, for `selectApprovedContributions`, `selectSourceContributions`, `stockSourceHistory`, `sourceHistory`, `historyIssues`, `contributionApprovals`, `selectSourcePartIdentity`, `selectSourceRecordIdentity`, `selectPartTransfers`, `priorPartTransfer`, `findPriorRecord`, `knownPartBindings` and `.approved`, then `frontend/src` for `approved`, both `already_approved` codes and the prior codes. Every match:
+
+| Where                                                                                                  | What it asks                            | Changes                                                                        |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------ |
+| `execution/authority.service.ts` `reserveApprovedStock`                                                | Is any selected lot approved            | Yes: any live claim                                                            |
+| `execution/authority.service.ts` `loadRun`, `selectRunOperations`                                      | This run's own lots                     | No: by run                                                                     |
+| `execution/source.service.ts` `stockSourceHistory`                                                     | Lots of the source with an approval     | Yes: with the claim. Its five callers follow                                   |
+| `review/authority.service.ts` `historyIssues`; `selection`, `prepare-selection`, `approve-preparation` | Why a lot can't be prepared or approved | Through the source history                                                     |
+| `review/manual.service.ts` workspace and tree                                                          | The lot's issue; lots left unticked     | Through the source history                                                     |
+| `operator-review/projection.service.ts`; `inbox`, `attention`                                          | `approved`, and counts from it          | Through the source history                                                     |
+| `operator-review/operator-review.service.ts` `requireUnapproved`                                       | May a lot be split, merged or moved     | Yes: a live claim, or for a split or merge one released on the operator's word |
+| `capture/capture.service.ts` lot exclusion                                                             | May a lot be left out                   | Yes: a live claim                                                              |
+| `review/effects-plan.service.ts` `knownPartBindings`, `findPriorRecord`                                | The earlier Part or record to reuse     | Yes: the live claim, before the values are compared                            |
+| `review/catalogue-bindings.service.ts`                                                                 | The same for catalogue drafts           | Through `findPriorRecord`                                                      |
+| `execution/effects/effects-index.service.ts` `requireSupportedIndex`                                   | This run's own Parts and records        | Yes: it takes the first row of the subject, so it must name the run            |
+| `execution/effects/effects-index.service.ts` `retainSupportedIndex`                                    | Adds rows                               | Yes: names the claim it follows                                                |
+| `execution/effects/effects-index.service.ts` `requirePriorPart`, `requirePriorRecord`                  | The run a `prior` names                 | No: by run                                                                     |
+| `execution/attachments/part-attachment-index.service.ts` `confirmedTransfer`                           | The earlier upload of a file            | Yes: skips a released one                                                      |
+| `execution/attachments/part-attachment-index.service.ts` `requirePartTransfers`                        | This run's own uploads                  | No: by run                                                                     |
+| `processing/match/local-reads` `contributionApprovals`                                                 | Was this lot approved                   | Yes: a live claim                                                              |
+| `processing/match/local-reads` `selectCompetingLots`                                                   | Other batches' lots with no approval    | Yes: a second bounded read, then the helper                                    |
+| `execution/effects/answer-facts.service.ts` `takenRecords`                                             | Records attributed to another step      | No: a record made keeps its claim                                              |
+| `frontend` `ReviewTable`, `DecisionPanel`, `LotStatusChips`, `proposed-lots`, `batchState`             | `approved` from the review              | No code change; a released lot gains a mark                                    |
+| `frontend` `changes/model.ts`, `ReviewQueue`, `ManualWorkspace`, `command-failure`, `match-view`       | The two codes, and Match's words        | Texts                                                                          |
+| `frontend` `catalogue-results.ts`, `existing-part-results.ts`, `lost-records.ts`                       | The way on after a refusal              | From the claim                                                                 |
+
+### Facts checked for the design
+
+- **A gap in migration numbers is fine.** `migrate` runs every file in the folder that isn't recorded, in name order, and compares only the digests of recorded ones. So 0101 can be applied before 0100 exists, and 0100 after it. Both may list the conflict reasons again, so whichever merges second must hold both sets; `migrate.integration.test.ts` fails if a reason is lost.
+- **InvenTree refuses a second Part of the same name.** The model only refuses when neither IPN nor revision is null (`part/models.py:1061`), but the create serializer defaults both to empty text (`part/serializers.py:813`), and the app sends neither. The name is compared exactly.
+- **A company** is refused for the same name with the same email (`company/models.py:122`), and the app sends no email. **A location or category** is refused for the same name under the same parent (`InvenTree/models.py:1265`). **A template** is refused for the same name in any case (`common/models.py:2720`). **A category link** is refused for the same pair (`part/models.py:374`).
+- **A create can outlast five minutes.** D11 already has this limit, and it is why the new round looks for the item again.

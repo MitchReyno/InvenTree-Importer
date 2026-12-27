@@ -36,7 +36,7 @@
 | 11. `/5` changes to existing Parts                        | Behaviour, migration          | Tasks 10, 12                                                                              | "Existing-Part changes expect the value Review showed", "Apply expected-state changes on existing Parts", "Supported record edits" (populated parameter; manufacturer or supplier part on an existing Part), "Target effect capability gating" for existing-Part changes, "Target semantic read allowlist" (Part parameter, manufacturer part and supplier part reads)                                                                 |
 | 13. Changes to existing Parts in Review and Changes       | UI                            | Task 11                                                                                   | "Supported record edits" (its Records actions for a populated parameter, and a manufacturer or supplier part on an existing Part); the preview and result rows of "Existing-Part changes expect the value Review showed" and "Apply expected-state changes on existing Parts"                                                                                                                                                          |
 | 14. Settling a create with no record ID                   | Behaviour, migration, UI      | Task 12                                                                                   | "Apply refused writes", "Apply answers for a lost create", "Apply stock that contradicts an answer", "Apply values InvenTree rewrites", "Apply keeping a changed record", "Apply what a settled create rules out", "Added failures", "Added answers for a lost create"                                                                                                                                                                 |
-| 15. Releasing what a settled run never made               | Behaviour, migration, UI      | Task 14                                                                                   | "Claims released by an earlier run", "Preparation cumulative contribution history"                                                                                                                                                                                                                                                                                                                                                     |
+| 15. Releasing what a settled run never made               | Behaviour, migration, UI      | Task 14                                                                                   | "Claims released by an earlier run", "A create answered as not made is guarded when sent again", "Preparation cumulative contribution history"                                                                                                                                                                                                                                                                                         |
 | 6. Datasheets: extracts, fetched copies and placement     | Behaviour, dependency, UI     | Task 11                                                                                   | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads)                                                                                                                                                                                        |
 | 7. Provenance and the import archive                      | Behaviour                     | Task 11                                                                                   | "Provenance and archive in the plan", "Import archive in the plan", "Apply generated provenance attachments", "Target semantic read allowlist" (supplier part and company attachment reads)                                                                                                                                                                                                                                            |
 | 8. `/5` provisioning, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7, 13, 14, 15; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                            |
@@ -443,34 +443,43 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - PR delivery: PR-N.
 
-- Outcome: A lot, Part, draft or upload that a run can no longer make can be prepared and approved again, with a corrected value, without typing the lot again (design D11, "Preparing again").
+- Outcome: A lot, Part, draft or upload that a run can no longer make can be prepared and approved again, with a corrected value, without typing the lot again (design D12).
 
 - Scope and approach:
-  - **One helper** says which claim is live. Approved contributions, Part and draft identities, transfers, Capture, Review and Match's lot approvals all ask it.
-  - **Migration:** the claims' unique keys include the run. The old run keeps its rows.
+  - **One helper** (`execution/claims.service.ts`) says which claim is live, from the run's own settled steps. Every reader in D12's table asks it. Nothing about a release is stored.
+  - **Migration 0101:** the claims' unique keys include the run, and `replaces_run_id` chains each claim to the one it follows, so the database still refuses two claims racing for one key. It also adds the reason `earlier_stock_found`.
   - **Reservation** checks for a live claim under the target and source locks.
-  - **Pages:** the way on after a refusal is to correct the value and prepare again. Added and Records must agree on it: today a refused change is never sent again in Added, and Records still calls it "Confirmed".
+  - **"Nothing was made":** a new Part or record keeps its name, parent or pair (`claim_name_changed`), and a new stock create is looked for first (`earlier_stock_found`).
+  - **Pages:** Added, Records, the lot page, Ready to add and Match all take the way on from the claim. Records gains what a round did with each change, fill and added part.
+  - **Records while reading:** a neutral state while InvenTree is read, and no green "Confirmed" when the page's read failed.
+  - **Uploads:** `attachmentDifferences` allows the suffix InvenTree gives a name already taken.
 
 - Prerequisites: task 14.
 
 - Acceptance: listed in the task map.
 
-- TDD approach: RED with PG tests that prepare and approve again after a refusal, "Nothing was made" and a ruled-out step, and that refuse it for every claim still kept. The sequence test gains a second preparation racing a settle, and checks that at most one claim is live. GREEN once implemented.
+- TDD approach: RED with PG tests for each cell of D12's table: prepare and approve again where a claim is released, and refuse it where one is kept. The sequence test gains a second preparation racing a settle, and checks that at most one claim is live. GREEN once implemented.
 
 - Verification: preparation, approval, identity, Match and sequence PG tests; frontend tests; contract regeneration if a reply changes.
 
-- Risks: a released upload can be sent again to a Part that already has its file, if the operator's answer was wrong. InvenTree then stores the second file under a name with a suffix, and `attachmentDifferences` compares the whole name, so the upload wouldn't confirm. Allow for the suffix here.
+- Risks: a released upload can be sent again to a Part that already has its file, if the operator's answer was wrong. The Part then has the file twice.
   A reader left on the old rows would refuse a released lot, or allow a claimed one. The search for claim readers is recorded in `notes.md`.
 
 - [ ] 15.1 Baseline: run the preparation, approval, identity and Match tests.
 
 - [ ] 15.2 RED: add the preparation, approval and sequence tests above.
 
-- [ ] 15.3 GREEN: implement the helper, migration and reservation check, and move every reader.
+- [ ] 15.3 GREEN: the helper, migration 0101 and the reservation check, then every server reader in D12's table.
 
-- [ ] 15.4 Pages and docs.
+- [ ] 15.4 The guards for "Nothing was made": the kept name, and the look before a new stock create.
 
-- [ ] 15.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [ ] 15.5 The suffix of an upload's name.
+
+- [ ] 15.6 The contracts, and Added, Records, the lot page, Ready to add and Match. Records' states while reading and after a failed read.
+
+- [ ] 15.7 Search again for claim readers, and update the package docs.
+
+- [ ] 15.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 6. Datasheets: extracts, fetched copies and placement
 

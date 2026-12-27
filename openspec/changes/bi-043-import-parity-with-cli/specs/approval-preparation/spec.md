@@ -237,7 +237,7 @@ Preparation SHALL build the batch's archive from its present retained evidence a
 
 ### Requirement: Claims released by an earlier run
 
-A run SHALL claim each lot, Part, catalogue draft and upload it was approved for. The claim SHALL be released once that run can never make it: its create was refused or answered as not made, or its step was never sent and is ruled out. A claim SHALL be kept while its step can still be sent, once a record was made, even one deleted since, and for a record kept as found. At most one run SHALL hold a live claim.
+A run SHALL claim each lot, Part, draft and upload it was approved for. Once the run has settled, the claim SHALL be released if its step was never made: refused, answered as not made, or never sent and never to be. A claim SHALL be kept while its step can still be sent, once a record was made, even one deleted since, and for a record kept as found. At most one run SHALL hold a live claim.
 
 #### Scenario: Refused lot prepared again
 
@@ -256,3 +256,31 @@ A run SHALL claim each lot, Part, catalogue draft and upload it was approved for
 - **GIVEN** a settled run whose stock was never sent and can still be resumed
 - **WHEN** its lot is prepared again
 - **THEN** it is blocked with `original_contribution_already_approved`.
+
+#### Scenario: Partly made run
+
+- **GIVEN** a run that made a Part, whose stock line InvenTree then refused
+- **WHEN** the lot is corrected, prepared and approved again
+- **THEN** the new round adds the stock to that Part and creates no second Part.
+
+#### Scenario: Two approvals of one released lot
+
+- **GIVEN** two preparations of a lot whose claim was released
+- **WHEN** both are approved
+- **THEN** one is accepted, and the other is refused with `original_contribution_already_approved`.
+
+### Requirement: A create answered as not made is guarded when sent again
+
+A Part or draft answered as not made SHALL stay claimed while its name, parent or pair differs from what was sent. A lot answered as not made SHALL be looked for again before its new create is sent.
+
+#### Scenario: The item lands after all
+
+- **GIVEN** a stock create the operator said made nothing, whose item InvenTree then stored
+- **WHEN** the lot's next round comes to its create
+- **THEN** nothing is sent, and the line names the item it found.
+
+#### Scenario: Renamed after "Nothing was made"
+
+- **GIVEN** a new Part the operator said was never made
+- **WHEN** it is given another name and prepared again
+- **THEN** it is blocked with `claim_name_changed`, and giving it back the name it was sent with clears that.
