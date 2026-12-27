@@ -157,7 +157,6 @@ jobs:
           - file: src/processing/facts-identity-sequence.integration.test.ts
             kind: integration
           - file: src/agents/category-lookup/serve.service.sequence.integration.test.ts
-            timeout: 1800000
             kind: integration
           - file: src/agents/raw-output/storage.service.connection.integration.test.ts
             kind: integration

@@ -99,6 +99,10 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Code review of task 2, round 2**, at `681291c51`: nothing blocks. Review's note followed the agent's reason, which may not end in a full stop, so it now comes before it. The deep sequence run passes with the trigger.
 
+**Code review of task 2, round 3**, at `15dfd306b`: nothing blocks.
+
+**CI at `15dfd306b`** failed one tooling test, made by this change: the sequence test's entry in `deep.yml` set a timeout, which only a moved file may, and the test counts the entries. The timeout is gone and the count is 8. The tooling suite had not been run locally.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
