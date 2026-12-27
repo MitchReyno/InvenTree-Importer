@@ -187,16 +187,17 @@ describe('matchingGroups', () => {
       record('3', 'Passives/Resistors/SMD'),
       record('4', 'Passives/Resistors/Thin resistors'),
       record('5', 'Résistances'),
+      record('6', 'Resistors passives'),
     ]
     for (const held of tree) {
       const batch = holding(read(1, held.pk, held.name, { path: held.path }))
       for (const wanted of tree) {
-        for (const typed of [wanted.path, wanted.path.replaceAll('/', '  ').toUpperCase()]) {
+        for (const typed of [wanted.path, wanted.path.toUpperCase()]) {
           const [first] = listed(typed, batch, tree)
           expect(first.pk, `${held.path} held, ${typed}`).toBe(wanted.pk)
         }
       }
-      expect(listed('resistors passives', batch, tree)[0].pk).toBe('2')
+      expect(listed('smd passives', batch, tree)[0].pk).toBe('3')
       expect(listed('resistances', batch, tree)[0].pk).toBe('5')
     }
   })

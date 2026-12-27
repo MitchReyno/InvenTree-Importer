@@ -54,7 +54,7 @@ test('a numeric query never fuzzy-substitutes another record', () => {
 
 test('a number finds its ID first, then the names it is written in', () => {
   const numbered = [
-    { pk: '3', name: 'SMD 0805', secondary: ['LEDs'] },
+    { pk: '1', name: 'SMD 0805', secondary: ['LEDs'] },
     { pk: '2', name: '0805', secondary: ['Resistors'] },
     { pk: '805', name: 'Relays', secondary: ['0805'] },
   ]
@@ -64,12 +64,12 @@ test('a number finds its ID first, then the names it is written in', () => {
 
   expect(found('0805')).toEqual([
     ['2', 'exact_name'],
-    ['3', 'prefix'],
+    ['1', 'prefix'],
   ])
   expect(found('805')).toEqual([
     ['805', 'exact_id'],
+    ['1', 'prefix'],
     ['2', 'prefix'],
-    ['3', 'prefix'],
   ])
 })
 
