@@ -14,7 +14,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 `test:files`, `scripts/run-media-pg.cjs`, the deep workflow and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
 
 - Usage, from `intake-server`: `node scripts/run-test-files.cjs [--name-pattern=<regex>] [--concurrency=<n>] [--timeout=<ms>|none] [--no-sweep] [--checkout=<dir>] [--] <file>...`.
-  Cases get the 60-second deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
+  Cases get the two-minute deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
 - It prints one line per file, `test-file <pass|fail> <file> runner=<runner> passed=<n> failed=<n> skipped=<n>`, and exits non-zero when a file failed.
 - Every test loads `tests/support/quiet-logs.ts` first, so a record the test does not capture is written nowhere and needs no clock: every Vitest project loads it as a setup file (`tooling/test-placement/node-projects.cjs`), and `test:functional:mounted` and this runner preload it with `--import` for the files on the built-in runner.
   A test that reads records calls `captureLogs` from `tests/support/logs.ts`. A `vm-mounted` file started directly, with `npx tsx --test <file>`, has no preload and writes its records to stderr; add `--import ./tests/support/quiet-logs.ts` to match the script.
@@ -32,7 +32,7 @@ An image built while those functions took a logger or a clock fails on its first
 
 ## Distinct test tiers
 
-Every intake-server test script runs with a default test-runner timeout of 60 seconds, for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name.
+Every intake-server test script runs with a default test-runner timeout of [two minutes](../docs/test-runners.md#hang-limits), for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name.
 It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started. Code that can block the event loop still needs a process deadline.
 
 Under the built-in runner, a `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's.

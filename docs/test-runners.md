@@ -90,7 +90,7 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 
 ## Hang limits
 
-The time limits inside the test jobs only stop a run that is stuck. They are the same for every kind of test, and `tooling/tests/ci-time-limits.test.mjs` holds them equal.
+The time limits inside the test jobs only stop a run that is stuck. These defaults are the same for every kind of test, and `tooling/tests/ci-time-limits.test.mjs` holds them equal.
 
 | Limit                  | Value      | Set in                                                                                                                         |
 | ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -98,9 +98,9 @@ The time limits inside the test jobs only stop a run that is stuck. They are the
 | A step that runs tests | 20 minutes | The workflow. The job goes on to upload its reports                                                                            |
 | A job that runs tests  | 30 minutes | The workflow. GitHub cancels the job, so no report is kept                                                                     |
 
-- A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check.
+- A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
 - Contracts' deep comparison is one case of about 13 minutes on CI and has 18, so that Vitest names it before its step is stopped.
-- `pytest` has no limit for one case. `pnpm test:tooling` stops a file after five minutes.
+- `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
 - `deep.yml` does ten times the work and sets its own limits.
 
 ## Run profiles and the test kit

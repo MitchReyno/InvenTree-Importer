@@ -80,7 +80,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-unit
           --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
       - name: Keep the test speed data
@@ -140,7 +140,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-policy
           --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-policy.json"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
@@ -337,6 +337,7 @@ jobs:
       # Reporting scripts come from the workflow's commit, not the measured one.
       - uses: actions/checkout@v5
         if: ${{ always() }}
+      # TODO(#1445): a lone shard's report downloads without its directory and reads as missing.
       - uses: actions/download-artifact@v7
         if: ${{ always() }}
         continue-on-error: true
@@ -373,7 +374,7 @@ jobs:
               args+=(--junit "intake-server=${shard}junit.xml")
             fi
           done
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" "${args[@]}"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-pg "${args[@]}"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -431,7 +432,7 @@ jobs:
               args+=(--junit "intake-server=${shard}junit.xml")
             fi
           done
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" "${args[@]}"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-functional "${args[@]}"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
         continue-on-error: true

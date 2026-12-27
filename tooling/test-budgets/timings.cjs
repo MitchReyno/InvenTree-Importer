@@ -4,7 +4,9 @@
 // judges no time; report.cjs does that for every job at once. See docs/test-runners.md, "Speed budgets".
 //
 // Usage:
-//   node tooling/test-budgets/timings.cjs <speed.json>
+//   node tooling/test-budgets/timings.cjs <speed.json> --artifact <name>
+//                                               the artifact the job keeps this file in, by which
+//                                               report.cjs knows the job
 //     [--junit <package>=<junit.xml>]...        node:test reports; a file's time is its summed case time
 //     [--vitest <package>=<report.json>]...     Vitest JSON reports. A Node package's file takes its
 //                                               kind from its path, as its JUnit rows do
@@ -18,7 +20,7 @@
 //
 // Fails only for a collected file of a named package that no report of its runner lists.
 
-const { existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { basename, dirname, join, relative, sep } = require('node:path')
 
 const ROOT = join(__dirname, '../..')
@@ -203,7 +205,7 @@ function readCollection(path) {
 function parseArguments(argv) {
   const [output, ...flags] = argv
   if (!output || output.startsWith('--')) {
-    throw new Error('usage: timings.cjs <speed.json> [--vitest <package>=<report.json>]...')
+    throw new Error('usage: timings.cjs <speed.json> --artifact <name> [<report flag>...]')
   }
   const options = { output, junit: [], vitest: [], vitestProjects: {}, packages: [] }
   for (let index = 0; index < flags.length; index += 2) {
@@ -220,6 +222,8 @@ function parseArguments(argv) {
       options.vitestProjects[packageName] = path
     } else if (flag === '--collection') {
       options.collection = value
+    } else if (flag === '--artifact') {
+      options.artifact = value
     } else if (flag === '--package') {
       options.packages.push(value)
     } else if (flag === '--elapsed-file') {
@@ -227,6 +231,9 @@ function parseArguments(argv) {
     } else {
       throw new Error(`unknown argument: ${flag}`)
     }
+  }
+  if (!options.artifact) {
+    throw new Error('--artifact is needed: the report knows each job by it')
   }
   for (const { packageName } of options.vitest) {
     if (!placedByPath(packageName) && !options.vitestProjects[packageName]) {
@@ -259,6 +266,15 @@ function readJson(path) {
 /** A report's directory and name, which tell one shard's from another's without the runner's path. */
 function reportName(path) {
   return `${basename(dirname(path))}/${basename(path)}`
+}
+
+/** The projects that were timed and yet have no file in the reports: their run ended without one. */
+function projectsWithoutReport(packageName, projectList, files, elapsed) {
+  const listed = new Set(projectList.map(({ projectName }) => projectName))
+  const reported = new Set(files.map((file) => `${file.package} ${file.project}`))
+  return [...listed]
+    .map((project) => `${packageName} ${project}`)
+    .filter((run) => Object.hasOwn(elapsed, run) && !reported.has(run))
 }
 
 /** One job's timings, and what its reports leave out. */
@@ -296,7 +312,18 @@ function measure(options) {
   }
   const elapsed =
     options.elapsedFile && existsSync(options.elapsedFile) ? readJson(options.elapsedFile) : {}
-  return { files, elapsed, missing: missing.map(reportName), unreported }
+  const unfinished = Object.entries(options.vitestProjects)
+    .filter(([, path]) => existsSync(path))
+    .flatMap(([packageName, path]) =>
+      projectsWithoutReport(packageName, readJson(path), files, elapsed),
+    )
+  return {
+    artifact: options.artifact,
+    files,
+    elapsed,
+    missing: [...missing.map(reportName), ...unfinished],
+    unreported,
+  }
 }
 
 module.exports = { measure, nodeTestKind, parseArguments, readJunit, readVitest }
@@ -304,6 +331,8 @@ module.exports = { measure, nodeTestKind, parseArguments, readJunit, readVitest 
 if (require.main === module) {
   const options = parseArguments(process.argv.slice(2))
   const timings = measure(options)
+  // A job that failed early has not made its report directory; it still says what is missing.
+  mkdirSync(dirname(options.output), { recursive: true })
   writeFileSync(options.output, `${JSON.stringify(timings, null, 2)}\n`)
   for (const name of timings.missing) {
     console.error(`timings: missing report ${name}`)

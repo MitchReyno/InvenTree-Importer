@@ -7,13 +7,14 @@
 //   node tooling/test-budgets/report.cjs <directory> --suite <frontend|intake>...
 //     [--budgets <budgets.json>] [--allow <allow.json>] [--reference <reference.json>]
 //
-// The directory holds each job's `test-speed-*` artifact, with the speed.json timings.cjs wrote.
+// The directory holds the downloaded `test-speed-*` artifacts, each with the speed.json timings.cjs
+// wrote. Each file names its artifact, because a lone artifact is downloaded without its directory.
 // Prints Markdown for the job summary. Fails for an enforced budget a file, test or gate exceeds
 // without an allow entry, and for timings a named suite's jobs did not leave, since nothing then
 // shows that their budgets were met.
 
-const { existsSync, readFileSync } = require('node:fs')
-const { join } = require('node:path')
+const { readFileSync, readdirSync } = require('node:fs')
+const { basename, join } = require('node:path')
 
 const DEFAULT_BUDGETS = join(__dirname, 'budgets.json')
 const DEFAULT_ALLOW = join(__dirname, 'allow.json')
@@ -263,21 +264,49 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
+/** Every readable speed.json at or below the directory, by the artifact it names. */
+function readTimings(directory) {
+  const timings = new Map()
+  let entries = []
+  try {
+    entries = readdirSync(directory, { recursive: true })
+  } catch (error) {
+    // Nothing was downloaded, so no job left timings.
+    if (error.code !== 'ENOENT') {
+      throw error
+    }
+  }
+  for (const entry of entries.filter((path) => basename(path) === 'speed.json')) {
+    try {
+      const job = readJson(join(directory, entry))
+      timings.set(job.artifact, job)
+    } catch (error) {
+      // A download may be cut short. The job then shows as having no timings.
+      if (!(error instanceof SyntaxError)) {
+        throw error
+      }
+      console.error(`test speed: ${entry} could not be read: ${error.message}`)
+    }
+  }
+  return timings
+}
+
 function run(argv) {
   const options = parseArguments(argv)
   const budgets = readJson(options.budgets)
   const allow = readJson(options.allow)
   const reference = readJson(options.reference)
+  const timings = readTimings(options.directory)
   const jobs = []
   const absent = []
   for (const [artifact, job] of options.suites.flatMap((suite) => Object.entries(SUITES[suite]))) {
-    const path = join(options.directory, artifact, 'speed.json')
-    if (!existsSync(path)) {
-      absent.push(`${job}: no timings; see that job for why`)
+    const own = timings.get(artifact)
+    if (!own) {
+      absent.push(`${job}: no timings could be read; see that job for why`)
       continue
     }
-    const { files, elapsed, missing } = readJson(path)
-    absent.push(...missing.map((name) => `${job}: no report \`${name}\``))
+    const { files, elapsed, missing } = own
+    absent.push(...missing.map((name) => `${job}: no report for \`${name}\``))
     // Each job had a runner of its own, so its speed is told from its own files alone.
     jobs.push({ job, files, elapsed, result: evaluate(files, elapsed, budgets, allow, reference) })
   }

@@ -115,7 +115,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend
           --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
           --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
@@ -178,7 +178,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend-component
           --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
           --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
@@ -308,7 +308,7 @@ jobs:
       - name: Every collected file ran, and the test timings
         if: ${{ !cancelled() }}
         run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json"
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-packages
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-unit.json"
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-other.json"
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-deep.json"

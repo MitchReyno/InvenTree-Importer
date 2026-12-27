@@ -72,12 +72,19 @@ class SelectionTests(unittest.TestCase):
     def test_e2e_package_selects_its_job_and_the_typescript_lint(self):
         for path in (
             "e2e/journeys/capture.spec.ts",
-            "e2e/playwright.config.ts",
-            "e2e/package.json",
             "e2e/tests/fixture-teardown.test.ts",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake_static", "formatting")
+                self.assertTrue(select_checks([path])["e2e"])
+        # Tooling tests, which the intake job runs, read these.
+        for path in (
+            "e2e/playwright.config.ts",
+            "e2e/package.json",
+            "e2e/scripts/ci.cjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake", "intake_static", "formatting")
                 self.assertTrue(select_checks([path])["e2e"])
         self.assert_checks(["e2e/README.md"], "markdown")
 
@@ -1128,7 +1135,7 @@ class WorkflowRouteTests(unittest.TestCase):
             self.assertIn(job, jobs)
             self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
             self.assertNotIn("needs:", jobs[job])
-            self.assertIn("name: test-speed-intake-" + job + "\n", jobs[job])
+            self.assertIn("          name: test-speed-intake-" + job + "\n", jobs[job])
             self.assertIn("TEST_VITEST_JSON:", jobs[job])
         self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
         for inputs in (
