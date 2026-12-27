@@ -1,34 +1,30 @@
 import { assert, describe, test } from 'vitest'
 import { overrideReason, overrideText, RESPONSE_GUIDANCE } from './value-notice-words.ts'
 
-const COMPANY = {
-  id: '5e1f0c2a-7b3d-4e8f-9a10-000000000001',
-  target_context_id: 'a'.repeat(64),
-  model: 'company' as const,
-  pk: '12',
-  label: 'Vishay',
-  observed_at: '2026-12-01T00:00:00.000Z',
-}
-
 describe('overrideText', () => {
   const words = (
     field: Parameters<typeof overrideText>[0],
     value: Parameters<typeof overrideText>[1],
-  ) => overrideText(field, value, 'operator', [COMPANY])
+  ) => overrideText(field, value, 'operator', 'Vishay')
 
   test('each field’s value is its display text', () => {
     assert.strictEqual(words('quantity', '480'), '480')
     assert.strictEqual(words('packaging', { kind: 'reel', seal: 'sealed' }), 'reel, sealed')
     assert.strictEqual(words('condition', 'attention'), 'Needs attention')
     assert.strictEqual(words('manufacturer', { company_pk: '12' }), 'Vishay')
-    assert.strictEqual(words('manufacturer', { company_pk: '99' }), 'company 99')
+    assert.strictEqual(overrideText('manufacturer', { company_pk: '99' }, 'operator'), 'company 99')
     assert.strictEqual(words('manufacturer', { name: 'New Maker' }), 'New Maker')
+  })
+
+  test('an agent reads back the text it wrote, not a label for it', () => {
+    assert.strictEqual(overrideText('condition', ' attention ', 'agent'), 'attention')
+    assert.strictEqual(overrideText('manufacturer', { name: 'Vishay' }, 'agent'), 'Vishay')
   })
 
   test('a state is worded for who gave it, never left blank', () => {
     assert.strictEqual(words('date_code', { cleared: true }), 'cleared')
     assert.strictEqual(words('date_code', { unknown: true }), 'marked unknown')
-    assert.strictEqual(overrideText('quantity', { unknown: true }, 'agent', []), 'not determined')
+    assert.strictEqual(overrideText('quantity', { unknown: true }, 'agent'), 'not determined')
   })
 
   test('long text is cut by code point to what a revision’s value takes', () => {

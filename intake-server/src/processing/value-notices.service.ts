@@ -1,10 +1,9 @@
 import type { PoolClient } from 'pg'
 import {
-  lotFields,
   overrideReason,
-  overrideText,
   type BatchMatchDto,
   type CaptureSnapshotDto,
+  type LotField,
   type RevisionChangeDto,
 } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -16,13 +15,14 @@ import { batchReadConfig } from './field-questions.service.ts'
 import { lockJob, selectJobStanding } from './jobs/jobs.repository.ts'
 import { decidedPartOf, readMatchLots } from './match/read.service.ts'
 import { unseal } from './model.ts'
-import { selectLatestLotFacts } from './proposals.repository.ts'
+import { selectLatestLotFacts, selectProposalsWithStale } from './proposals.repository.ts'
 import { processingSnapshot } from './read.service.ts'
 import { leadInputVersion } from './stage-policy.service.ts'
 import {
   operatorFacts,
   operatorIdentityOf,
   overridesOf,
+  placedFields,
   withLatestFacts,
   type AnsweredFields,
   type FoundOverride,
@@ -73,22 +73,15 @@ async function operatorIdentities(
   return identities
 }
 
-/** Match's lots on the same Parts as these, which the model reads a lot's identity with. */
+/** Match's state for these lots, which the model reads each lot's identity with. */
 async function matchOf(
   client: PoolClient,
   capture: CaptureSnapshotDto,
   lotIds: readonly string[],
 ): Promise<BatchMatchDto> {
-  const parts = new Set(
-    capture.lots
-      .filter((lot) => lotIds.includes(lot.id))
-      .flatMap((lot) => (lot.part_subject_id ? [lot.part_subject_id] : [])),
-  )
   const lots = []
-  for (const lot of capture.lots.filter((item) => !item.retired)) {
-    if (lotIds.includes(lot.id) || (lot.part_subject_id && parts.has(lot.part_subject_id))) {
-      lots.push(...(await readMatchLots(client, capture.id, lot.id)))
-    }
+  for (const lotId of lotIds) {
+    lots.push(...(await readMatchLots(client, capture.id, lotId)))
   }
   return {
     batch_id: capture.id,
@@ -136,9 +129,31 @@ async function overridesInForce(
     processing: withLatestFacts(current, facts),
     match: await matchOf(client, capture, [...identities.keys()]),
   }
-  return given.flatMap((lotId) =>
-    overridesOf(capture, lotId, lotFields(input, lotId), identities.get(lotId), answered),
+  const placed = given.map((lotId) => ({ lotId, fields: placedFields(input, lotId) }))
+  const fields = placed.flatMap((item) => [...item.fields.values()])
+  const outputs = await publishedOutputs(client, fields, facts)
+  return placed.flatMap(({ lotId, fields }) =>
+    overridesOf(capture, lotId, fields, outputs, identities.get(lotId), answered),
   )
+}
+
+/**
+ * The outputs these fields are from, as they were published. One not already read is read by ID,
+ * as the Processing read leaves out an output whose work has ended though Match still holds the
+ * identity it gave.
+ */
+async function publishedOutputs(
+  client: PoolClient,
+  fields: readonly LotField[],
+  facts: readonly LatestFacts[],
+) {
+  const outputs = new Map(facts.map((item) => [item.id, item.value]))
+  const ids = new Set(fields.map((field) => field.proposal_id).filter((id) => !outputs.has(id)))
+  const rows = ids.size ? (await selectProposalsWithStale(client, [...ids])).rows : []
+  for (const row of rows) {
+    outputs.set(row.id, unseal(row.value_bytes, row.value_digest))
+  }
+  return outputs
 }
 
 const named = (found: FoundOverride) => `${found.lotId}:${found.field}:${found.pair}`
@@ -166,8 +181,6 @@ async function tellLineage(
   const worded = untold.map((item) => ({
     ...item,
     lot: write.capture.lots.find((lot) => lot.id === item.lotId)?.label ?? item.lotId,
-    agentText: overrideText(item.field, item.agent, 'agent', item.observations),
-    operatorText: overrideText(item.field, item.operator, 'operator', item.observations),
   }))
   const changes = worded.map((item): RevisionChangeDto => ({
     kind: 'override',
@@ -213,7 +226,7 @@ export async function valueNotices(client: PoolClient, binding: CaptureBinding, 
   if (!write.lotIds.length || capture.archived || !(await processingVisible(client))) {
     return
   }
-  // TODO(#1368): a batch with no Examine lead has Research values too, and they aren't judged.
+  // TODO(#1490): a batch with no Examine lead has Research values too, and they aren't judged.
   if ((await leadInputVersion(client, capture.id)) !== 'bench-intake-input/7') {
     return
   }

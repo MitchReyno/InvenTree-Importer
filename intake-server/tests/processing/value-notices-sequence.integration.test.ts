@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Random orders of the values Examine and Research give and the operator replaces, through every
 // writer, with a lead's reads and publishes split around them, against design "Verification
-// strategy"'s override and wake invariants, checked after every step.
+// strategy"'s override and wake invariants, checked after every step: what is due is told, and what
+// is told is true by a record of what was published and sent (`ValueRecord`).
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { runs } from '@invimport/test-kit'
@@ -14,6 +15,7 @@ import {
   RELIED_VALUE_FIELDS,
   valueOverride,
   type BatchMatchDto,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type FieldQuestionsDto,
   type LotField,
@@ -36,13 +38,14 @@ import { operatorReviewService } from '#/operator-review/operator-review.service
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { catalogue } from '#test/support/field-figures.ts'
+import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
 import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { ageNotices, overrideItems } from '#test/support/value-notices.ts'
+import { ValueRecord, type StoredOutput } from '#test/support/value-record.ts'
 
 useSystemClock()
 
@@ -57,14 +60,35 @@ const STEPS = 14
 /** A run forms its batch and takes about twenty steps, each reading the whole batch again. */
 const RUN_MS = 120_000
 
-/** The Parts InvenTree holds: one per MPN, one with no maker listed. */
+/** The companies the operator can choose; an agent's "Vishay" is another's name in part. */
+const COMPANIES = new Map([
+  ['61', 'Lite-On'],
+  ['62', 'Abracon'],
+  ['63', 'Vishay Dale'],
+  ['64', 'Texas Instruments'],
+  ['65', 'STMicroelectronics'],
+])
+const makerOf = (pk: string) => ({ pk, name: COMPANIES.get(pk)! })
+
+/**
+ * The Parts InvenTree holds: two found by their MPN, and two by their name, of which one lists no
+ * maker and one lists two.
+ */
 const PARTS = [
-  { pk: '415', mpn: 'LTST-C191KRKT', maker: { pk: '61', name: 'Lite-On' } },
-  { pk: '416', mpn: 'ABM3-16.000MHZ', maker: { pk: '62', name: 'Abracon' } },
-  { pk: '417', mpn: '1N914', maker: undefined },
-] as const
-const MPNS = PARTS.map((part) => part.mpn)
-const MAKERS = ['Lite-On', 'Vishay'] as const
+  { pk: '415', name: 'Part 415', rows: [{ mpn: 'LTST-C191KRKT', maker: makerOf('61') }] },
+  { pk: '416', name: 'Part 416', rows: [{ mpn: 'ABM3-16.000MHZ', maker: makerOf('62') }] },
+  { pk: '417', name: '1N914', rows: [] },
+  {
+    pk: '418',
+    name: 'LM358',
+    rows: [
+      { mpn: 'LM358AP', maker: makerOf('64') },
+      { mpn: 'LM358DT', maker: makerOf('65') },
+    ],
+  },
+]
+const MPNS = ['LTST-C191KRKT', 'ABM3-16.000MHZ', '1N914', 'LM358'] as const
+const MAKERS = ['Lite-On', 'Vishay', 'STMicroelectronics'] as const
 
 const lot = fc.nat(1)
 const mpn = fc.nat(MPNS.length - 1)
@@ -98,7 +122,8 @@ const event = fc.oneof(
     value: fc.constantFrom('first', 'second', 'clear', 'unknown', 'inherit'),
   }),
   step('default', 2, { value: fc.constantFrom('reel', 'bag', 'unset') }),
-  step('start', 2, { lot, mpn }),
+  step('start', 3, { lot, mpn, both: fc.boolean(), dale: fc.boolean() }),
+  step('link', 1, { lot }),
   step('answer_field', 2, {}),
   step('answer_question', 2, { lot, value: fc.constantFrom('480', '500') }),
   step('match', 4, { pick: fc.nat(5) }),
@@ -115,7 +140,8 @@ const event = fc.oneof(
   step('idle', 4, { seconds: fc.constantFrom(0, 30, 61, 301), chat: fc.boolean() }),
   step('acknowledge', 1, {}),
 )
-type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
+/** `merge_lots` leaves one lot, so it only ends a run (`closing`). */
+type Event = (typeof event extends fc.Arbitrary<infer T> ? T : never) | { kind: 'merge_lots' }
 
 const reel: Event = {
   kind: 'facts',
@@ -146,10 +172,35 @@ const opening = fc
         { kind: 'move', from: 1 },
         { kind: 'same_item', lot: 0 },
       ],
+      [
+        { kind: 'read' },
+        { kind: 'identity', lot: 1, mpn: 3, maker: 2 },
+        { kind: 'match', pick: 0 },
+      ],
+      [
+        { kind: 'read' },
+        { kind: 'identity', lot: 0, mpn: 0, maker: 1 },
+        { kind: 'start', lot: 0, mpn: 1, both: true, dale: false },
+      ],
     ],
-    { minLength: 3, maxLength: 4 },
+    { minLength: 3, maxLength: 5 },
   )
   .map((scripts) => scripts.flat())
+
+/** How some runs end: the lots merged, whose packaging differs, and the merged lot examined. */
+const closing = fc
+  .option(fc.constantFrom('first' as const, 'inherit' as const), { nil: undefined })
+  .map((other): Event[] =>
+    other
+      ? [
+          { kind: 'stock', lot: 0, field: 'packaging', value: 'second' },
+          { kind: 'stock', lot: 1, field: 'packaging', value: other },
+          { kind: 'merge_lots' },
+          { kind: 'read' },
+          { ...reel, quantity: '480' } as Event,
+        ]
+      : [],
+  )
 
 /** The batch as a browser reads it, with each lot's fields as the model places them now. */
 async function readNow(batch: Batch) {
@@ -190,15 +241,20 @@ async function readNow(batch: Batch) {
           }
         : job,
     )
-    fields.set(
-      item.id,
-      lotFields({ capture, processing: { ...processing, jobs } as never, match }, item.id),
-    )
+    // The lot alone on its Part, as a sibling's value isn't one its sessions gave it.
+    const alone = { ...capture, lots: [item] }
+    const own = { ...match, lots: match.lots.filter((entry) => entry.lot_id === item.id) }
+    const read = { capture: alone, processing: { ...processing, jobs } as never, match: own }
+    fields.set(item.id, lotFields(read, item.id))
   }
   return { capture, processing, match, fields }
 }
 
 type Now = Awaited<ReturnType<typeof readNow>>
+
+/** The steps after which the server counts a lot's items again. */
+const COUNTED = new Set<Event['kind']>(['correct', 'same_item', 'move', 'media'])
+const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
 /** The operator's value for a field, from Capture and the Part InvenTree lists for a decision. */
 function operatorValue(now: Now, item: Lot, field: ValueField): OperatorValue | undefined {
@@ -219,13 +275,15 @@ function operatorValue(now: Now, item: Lot, field: ValueField): OperatorValue | 
     choice?.mode === 'set'
       ? PARTS.find((part) => part.pk === choice.value.pk)
       : undefined
-  if (!decided?.maker) {
-    // The Part with no maker is named by its MPN, and lists none.
+  if (decided?.rows.length !== 1) {
+    // A Part that lists none gives nothing, and what one listing several gives is only checked for
+    // being true.
     return undefined
   }
+  const [row] = decided.rows
   return field === 'mpn'
-    ? { via: 'match', value: decided.mpn }
-    : { via: 'match', value: { company_pk: decided.maker.pk } }
+    ? { via: 'match', value: row.mpn }
+    : { via: 'match', value: { company_pk: row.maker.pk } }
 }
 
 interface Expected {
@@ -238,35 +296,27 @@ interface Expected {
 }
 
 /** Every override of a lot: the agent's values as `given` had them against the operator's `now`. */
-function overridesIn(given: Now, now: Now, item: Lot): Expected[] {
+function overridesIn(given: Now, now: Now, item: Lot, record: ValueRecord): Expected[] {
   return [...RELIED_VALUE_FIELDS, 'mpn' as const, 'manufacturer' as const].flatMap((field) => {
-    const agent = given.fields.get(item.id)?.find((entry) => entry.key === field)
+    const placed = given.fields.get(item.id)?.find((entry) => entry.key === field)
     const operator = operatorValue(now, item, field)
-    if (!agent || !operator || !('value' in operator)) {
+    const output = placed && record.output(placed.proposal_id)
+    if (output?.lot !== item.id || !operator || !('value' in operator)) {
       return []
     }
-    // The Part's own maker resolves an agent's name for it, as a company the batch observed does.
-    const listed = PARTS.flatMap((part) => (part.maker ? [part.maker] : [])).filter(
-      (entry) =>
-        typeof operator.value === 'object' &&
-        'company_pk' in operator.value &&
-        entry.pk === operator.value.company_pk,
-    )
-    if (operator.via === 'match' && agent.determined) {
-      const same =
-        field === 'mpn'
-          ? partNumber(agent.text) === partNumber(operator.value as string)
-          : listed.some((entry) => companiesAgree(entry.name, agent.text))
-      if (same) {
-        return []
-      }
+    const company = field === 'manufacturer' ? output.companyPk : undefined
+    const agent: LotField = company ? { ...placed!, value: { company_pk: company } } : placed!
+    const { value } = operator
+    const same =
+      field === 'mpn'
+        ? partNumber(agent.text) === partNumber(value as string)
+        : typeof value === 'object' &&
+          'company_pk' in value &&
+          companiesAgree(COMPANIES.get(value.company_pk)!, agent.text)
+    if (same) {
+      return []
     }
-    const override = valueOverride({
-      field,
-      agent,
-      operator,
-      observations: now.capture.observations,
-    })
+    const override = valueOverride({ field, agent, operator })
     return override
       ? [
           {
@@ -282,8 +332,8 @@ function overridesIn(given: Now, now: Now, item: Lot): Expected[] {
   })
 }
 
-/** Each lineage's told overrides, checking that none repeats and each names two values. */
-async function toldByLineage(batch: Batch) {
+/** Each lineage's told overrides, checking that none repeats and that each new one is true. */
+async function toldByLineage(batch: Batch, record: ValueRecord, checked: Set<string>) {
   const lineages = await batch.fixture.db.pool.query<{ id: string }>(
     'SELECT id FROM processing_job WHERE batch_id=$1',
     [batch.batchId],
@@ -300,6 +350,11 @@ async function toldByLineage(batch: Batch) {
         assert.isString(change.agent_value)
         assert.isString(change.operator_value)
         keys.add(key)
+        if (!checked.has(`${id}:${key}`)) {
+          record.check(id, change)
+          checked.add(`${id}:${key}`)
+          saw(`true ${change.field} (${change.via})`)
+        }
       }
     }
     told.set(id, keys)
@@ -347,6 +402,21 @@ async function run(
   const responding = sessionResponses(batch, LABELS, () => lead)
   const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
   const refs = await catalogue(batch)
+  const dale = { ...refs.company, observation_id: randomUUID(), pk: '63' }
+  await observeMaker(batch, dale.observation_id, dale.pk, COMPANIES.get(dale.pk)!)
+  const record = new ValueRecord(PARTS, COMPANIES)
+  const checked = new Set<string>()
+  // Forming the batch published these.
+  const formed = await pool.query<{ id: string; lineage: string; value: string }>(
+    `SELECT p.id, a.job_id AS lineage, convert_from(p.value_bytes,'UTF8') AS value
+     FROM processing_proposal p JOIN processing_attempt a ON a.id=p.attempt_id
+     JOIN processing_job j ON j.id=a.job_id AND j.batch_id=$1
+     JOIN processing_message m ON m.id=p.message_id ORDER BY a.number, m.sequence`,
+    [batchId],
+  )
+  for (const { id, lineage, value } of formed.rows) {
+    record.stored(id, lineage, JSON.parse(value) as StoredOutput)
+  }
   await grantMedia(pool, fixture.api.name, 'api')
   // By ID, as a merged amendment renames its lot.
   const opened = await snapshotOf(fixture, batchId)
@@ -379,13 +449,29 @@ async function run(
       ],
     }
   }
-  const edit = async (change: object) =>
-    (
-      await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: (await snapshotOf(fixture, batchId)).revision,
-        change,
-      })
-    ).status
+  const edit = async (change: object) => {
+    const before = await snapshotOf(fixture, batchId)
+    const { status } = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: before.revision,
+      change,
+    })
+    if (status === 200) {
+      record.edited(change as CaptureEditDto['change'], before)
+    }
+    return status
+  }
+
+  /** Records what the lead published about a lot. */
+  const gave = (
+    published: { ok?: unknown; id?: unknown },
+    schema: string,
+    lotId: string,
+    values: Parameters<ValueRecord['publish']>[1]['values'],
+  ) => {
+    if (published.ok) {
+      record.publish(String(published.id), { lot: lotId, lineage: batch.leadJob, schema, values })
+    }
+  }
 
   /** Runs one event: the lots a writer judged, or none for one that writes no value. */
   const act = async (step: Event, before: Now): Promise<{ outcome: string; lots: number[] }> => {
@@ -425,6 +511,11 @@ async function run(
             },
           }),
         )
+        gave(published, 'examine-facts/1', relied.lot.id, {
+          quantity: step.quantity === 'undetermined' ? 'not determined' : step.quantity,
+          packaging: `${step.packaging}, opened`,
+          condition: step.condition,
+        })
         return written(published.ok ? 'published' : String(published.error), step.lot)
       }
       case 'identity': {
@@ -452,6 +543,10 @@ async function run(
             },
           }),
         )
+        gave(published, 'examine-identity/2', relied.lot.id, {
+          mpn: MPNS[step.mpn],
+          manufacturer: MAKERS[step.maker],
+        })
         return written(published.ok ? 'published' : String(published.error), step.lot)
       }
       case 'quantity': {
@@ -495,20 +590,49 @@ async function run(
         if (item.part_subject_id) {
           return written('has a Part')
         }
+        const beside = lotOf(fresh, 1 - step.lot)
+        const both = step.both && !beside.part_subject_id
         const status = await edit({
           kind: 'start_part',
           label: item.label,
-          lot_ids: [item.id],
+          lot_ids: both ? [item.id, beside.id] : [item.id],
           spec: {
             name: item.label,
             category: refs.category,
             parameters: [],
-            manufacturer: { company: refs.company, mpn: MPNS[step.mpn] },
+            manufacturer: { company: step.dale ? dale : refs.company, mpn: MPNS[step.mpn] },
             supplier: null,
             tags: [],
           },
         })
-        return written(status, step.lot)
+        return written(status, step.lot, ...(both ? [1 - step.lot] : []))
+      }
+      case 'link': {
+        const part = lotOf(fresh, 1 - step.lot).part_subject_id
+        const item = lotOf(fresh, step.lot)
+        if (!part || part === item.part_subject_id) {
+          return written('no other Part')
+        }
+        return written(await edit({ kind: 'lot', id: item.id, part_subject_id: part }), step.lot)
+      }
+      case 'merge_lots': {
+        const review = operatorReviewService(pool, fixture.config)
+        const change = {
+          kind: 'merge_lots' as const,
+          lot_ids: [...lotIds],
+          label: 'Merged',
+          quantity: '960',
+          part_subject_id: null,
+          confirm_same_physical_contribution: true as const,
+        }
+        const expected = { expected_revision: fresh.revision, preview: false }
+        await review.restructure(batchId, randomUUID(), { ...expected, change })
+        const merged = (await snapshotOf(fixture, batchId)).lots.find(
+          (item) => item.label === 'Merged',
+        )!
+        record.merged(lotIds, merged.id, '960')
+        lotIds.fill(merged.id)
+        return written(200, 0)
       }
       case 'answer_field': {
         const { questions } = (await fixture.http(`/batches/${batchId}/field-questions`))
@@ -524,6 +648,9 @@ async function run(
           expected_capture_revision: fresh.revision,
           answer: { kind: 'number', value: '42' },
         })
+        if (answered.status === 200) {
+          record.sent(asked.lot_id, 'quantity', '42', 'answer')
+        }
         const index = lotIds.indexOf(asked.lot_id)
         return written(answered.status, index)
       }
@@ -546,6 +673,9 @@ async function run(
             { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
           ],
         })
+        if (answered.status === 200) {
+          record.sent(item.id, 'quantity', step.value, 'answer')
+        }
         return written(answered.status, step.lot)
       }
       case 'match': {
@@ -569,6 +699,13 @@ async function run(
           },
         )
         saw(`match option ${option.id.replace(/_\d+$/, '')} ${answered.status}`)
+        if (answered.status === 200) {
+          const { lots, parts } = await snapshotOf(fixture, batchId)
+          const item = lots.find((entry) => entry.id === asked.lot_id)
+          const choice = parts.find((part) => part.id === item?.part_subject_id)?.choice
+          const adds = /^(add_stock|fill_gaps)_/.test(option.id) && choice?.mode === 'set'
+          record.identified(asked.lot_id, adds ? { part: choice.value.pk } : undefined)
+        }
         const index = lotIds.indexOf(asked.lot_id)
         return written(answered.status, ...(index < 0 ? [] : [index]))
       }
@@ -613,6 +750,18 @@ async function run(
           }),
         )
         saw(`research ${step.choice ? 'choice' : 'amendment'} ${published.ok}`)
+        if (published.ok) {
+          record.publish(String(published.id), {
+            lot: item.id,
+            lineage: research.job_id,
+            schema: values.schema_version,
+            values: {
+              mpn: MPNS[step.mpn],
+              manufacturer: step.choice ? 'Lite-On' : MAKERS[step.maker],
+            },
+            ...(step.choice ? { companyPk: refs.company.pk } : {}),
+          })
+        }
         if (published.ok && step.merge) {
           const merged = await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
           trace.push(`  ${merged.join()}`)
@@ -680,7 +829,10 @@ async function run(
             change: { quantity: { mode: 'set', value: step.value } },
           })
           .then(
-            () => written(200, 0, 1),
+            () => {
+              lotIds.forEach((id) => record.sent(id, 'quantity', step.value))
+              return written(200, 0, 1)
+            },
             () => written('refused'),
           )
       }
@@ -833,12 +985,21 @@ async function run(
   /** What the writer judged is told: before its own stale rows, and after them. */
   const checkTold = async (step: Event, before: Now, lots: readonly number[]) => {
     const now = await readNow(batch)
-    const told = await toldByLineage(batch)
+    if (COUNTED.has(step.kind)) {
+      // Counting an item again moves the lot's own count, which the operator sent with it.
+      for (const item of now.capture.lots) {
+        const was = before.capture.lots.find((entry) => entry.id === item.id)
+        if (item.quantity.mode === 'set' && !sameJson(was?.quantity, item.quantity)) {
+          record.sent(item.id, 'quantity', item.quantity.value)
+        }
+      }
+    }
+    const told = await toldByLineage(batch, record, checked)
     const due = lots.flatMap((index) => {
       const item = lotOf(now.capture, index)
       // A decision unpins the research/1 choice it replaces before it is judged.
-      const hidden = step.kind === 'start' ? overridesIn(before, now, item) : []
-      return [...overridesIn(now, now, item), ...hidden]
+      const hidden = step.kind === 'start' ? overridesIn(before, now, item, record) : []
+      return [...overridesIn(now, now, item, record), ...hidden]
     })
     for (const expected of due) {
       const { lineage, live } = await originator(batch, expected.proposalId)
@@ -896,34 +1057,32 @@ describe('value-notices-sequence', () => {
             minLength: STEPS,
             maxLength: STEPS,
           }),
+          closing,
         ],
-        async (opened, events, responses) => {
+        async (opened, events, responses, closed) => {
           const batch = await formedBatch(t, { stageInputs: true, identify: true })
           const { fake, reader } = await fakeMatchReader(t, batch.fixture)
           await fake.seedMatch({
             parts: PARTS.map((part) => ({
               pk: Number(part.pk),
-              name: part.maker ? `Part ${part.pk}` : part.mpn,
+              name: part.name,
               ipn: `IPN-${part.pk}`,
             })),
             manufacturerParts: PARTS.flatMap((part) =>
-              part.maker
-                ? [
-                    {
-                      pk: Number(part.pk) * 10,
-                      part: Number(part.pk),
-                      mpn: part.mpn,
-                      manufacturer: Number(part.maker.pk),
-                      manufacturer_name: part.maker.name,
-                    },
-                  ]
-                : [],
+              part.rows.map((row, index) => ({
+                pk: Number(part.pk) * 10 + index,
+                part: Number(part.pk),
+                mpn: row.mpn,
+                manufacturer: Number(row.maker.pk),
+                manufacturer_name: row.maker.name,
+              })),
             ),
           })
           const trace: string[] = []
           try {
             const said = responses as Response[]
-            await run(batch, reader, { events: [...opened, ...events], responses: said }, trace)
+            const steps = [...opened, ...events, ...closed]
+            await run(batch, reader, { events: steps, responses: said }, trace)
           } catch (error) {
             throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
           }

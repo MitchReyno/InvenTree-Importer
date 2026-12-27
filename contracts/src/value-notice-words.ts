@@ -1,4 +1,3 @@
-import type { CaptureSnapshotDto } from './capture.ts'
 import { packagingText, STOCK_CONDITION_LABELS } from './capture-stock.ts'
 import type { RecordValue, ValueField } from './value-in-force.ts'
 
@@ -36,15 +35,19 @@ function plainText(value: string, field: ValueField) {
     : value
 }
 
-/** A value of the record's form as an override shows it, by who gave it. */
+/**
+ * A value of the record's form as an override shows it, by who gave it. `company` names a
+ * manufacturer given as a catalogue company.
+ */
 export function overrideText(
   field: ValueField,
   value: RecordValue,
   given: 'agent' | 'operator',
-  observations: CaptureSnapshotDto['observations'],
+  company?: string,
 ): string {
   if (typeof value === 'string') {
-    return cut(plainText(value, field), MAX_VALUE_TEXT)
+    // An agent reads back what it wrote; a condition's label is the operator's choice.
+    return cut(given === 'agent' ? value.trim() : plainText(value, field), MAX_VALUE_TEXT)
   }
   if ('cleared' in value) {
     return CLEARED
@@ -58,10 +61,7 @@ export function overrideText(
   if ('name' in value) {
     return cut(value.name, MAX_VALUE_TEXT)
   }
-  const company = observations.find(
-    (item) => item.model === 'company' && item.pk === value.company_pk,
-  )
-  return cut(company?.label ?? `company ${value.company_pk}`, MAX_VALUE_TEXT)
+  return cut(company || `company ${value.company_pk}`, MAX_VALUE_TEXT)
 }
 
 /** One override as its reason words it, both values as `overrideText` gives them. */

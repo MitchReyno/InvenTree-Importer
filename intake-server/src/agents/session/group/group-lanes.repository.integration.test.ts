@@ -53,8 +53,8 @@ describe('group-lanes.repository', () => {
       )
     const read = () =>
       transaction(batch.fixture.runner.pool, async (client) => ({
-        all: (await selectLanePendingCount(client, lane, false))[0].total,
-        waking: (await selectLanePendingCount(client, lane, true))[0].total,
+        all: (await selectLanePendingCount(client, lane))[0].total,
+        waking: (await selectLanePendingCount(client, lane, [batch.leadJob]))[0].total,
         items: (await selectLaneItems(client, lane, 10)).length,
         withdrawn:
           (await selectWithdrawnOnly(client, batch.leadJob, batch.leadAttempt)).rows[0]

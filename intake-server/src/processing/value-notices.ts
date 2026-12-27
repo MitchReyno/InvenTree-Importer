@@ -1,34 +1,41 @@
 import {
   coarseField,
   companiesAgree,
-  observedManufacturer,
+  LOT_VALUE_FIELDS,
+  lotFields,
   operatorFactValue,
+  overrideText,
   RELIED_VALUE_FIELDS,
   specReferenceLabel,
   valueOverride,
   type CaptureSnapshotDto,
+  type ExamineIdentityV2Dto,
   type LotField,
+  type LotFieldsInput,
   type ManufacturerValue,
   type MatchOutcomeDto,
   type OperatorValue,
+  type OverrideVia,
   type ProcessingFieldDto,
   type ProcessingSnapshotDto,
   type RecordValue,
   type ReliedField,
+  type ResearchIdentityV1Dto,
+  type ResearchV1Dto,
   type ValueField,
 } from '@invimport/contracts'
 import { mpnKey } from './match/keys.ts'
 import type { PartIdentity } from './match/outcome.ts'
 
-type Observations = CaptureSnapshotDto['observations']
-
 /** The fields the operator's write set by answering a question; any other it set by an edit. */
 export type AnsweredFields = readonly ValueField[]
 
 /** What the operator said the lot is: their own Part's identifiers, or a Match decision's Part. */
-export type OperatorIdentity =
-  | { kind: 'edit'; mpn: string; manufacturer: ManufacturerValue; name?: string }
-  | { kind: 'match'; part: PartIdentity }
+export interface OperatorIdentity {
+  kind: 'edit' | 'match'
+  mpn?: string
+  manufacturer?: { value: ManufacturerValue; name: string }
+}
 
 /** The lot's Match decision in force, and what the search it rests on said of its Part. */
 export interface DecidedPart {
@@ -39,7 +46,7 @@ export interface DecidedPart {
 
 /**
  * A lot's operator identity, from its Part's choice in Capture and its Match decision. A new-Part
- * decision names no Part, so it gives none.
+ * decision names no Part, so it gives none, and a decided Part gives only what it lists.
  */
 export function operatorIdentityOf(
   capture: CaptureSnapshotDto,
@@ -50,143 +57,230 @@ export function operatorIdentityOf(
   const choice = capture.parts.find((part) => part.id === lot?.part_subject_id)?.choice
   const maker = choice?.mode === 'create' ? choice.spec.manufacturer : undefined
   if (maker) {
-    if ('pk' in maker.company) {
-      return { kind: 'edit', mpn: maker.mpn, manufacturer: { company_pk: maker.company.pk } }
-    }
     const name = (specReferenceLabel(capture, maker.company) ?? '').replace(/ \(new\)$/, '')
-    const company = observedManufacturer(capture.observations, name)
-    return {
-      kind: 'edit',
-      mpn: maker.mpn,
-      manufacturer: company ? { company_pk: company.pk } : { name },
-      name,
-    }
+    const value = 'pk' in maker.company ? { company_pk: maker.company.pk } : { name }
+    return { kind: 'edit', mpn: maker.mpn, manufacturer: { value, name } }
   }
   const linked = choice?.mode === 'set' && choice.value.pk === decided?.targetPartPk
   const adds = decided?.decision === 'add_stock' || decided?.decision === 'fill_gaps'
-  return linked && adds && decided.identity ? { kind: 'match', part: decided.identity } : undefined
+  if (!linked || !adds || !decided.identity) {
+    return undefined
+  }
+  const { mpn, manufacturer: company } = decided.identity
+  return {
+    kind: 'match',
+    ...(mpn ? { mpn } : {}),
+    ...(company ? { manufacturer: { value: { company_pk: company.pk }, name: company.name } } : {}),
+  }
 }
 
-/** The Part's company as a catalogue observation, so an agent's name for it resolves to it. */
-function partCompany(part: PartIdentity, targetContextId: string): Observations {
-  return part.manufacturer
-    ? [
-        {
-          id: '00000000-0000-4000-8000-000000000000',
-          target_context_id: targetContextId,
-          model: 'company',
-          pk: part.manufacturer.pk,
-          label: part.manufacturer.name,
-          observed_at: '1970-01-01T00:00:00.000Z',
-          mapping: { manufacturer: true },
-        } as Observations[number],
-      ]
-    : []
+/** What the lots' fields are read from. */
+export type ValueInputs = Pick<LotFieldsInput, 'capture' | 'processing' | 'match'>
+
+/**
+ * The input with this lot alone on its Part. `lotFields` answers what stands for a lot, and gives
+ * a sibling's value where the lot has none of its own or the sibling's is read first.
+ */
+function lotAlone(input: ValueInputs, lotId: string): ValueInputs {
+  return {
+    ...input,
+    capture: { ...input.capture, lots: input.capture.lots.filter((lot) => lot.id === lotId) },
+    ...(input.match
+      ? { match: { ...input.match, lots: input.match.lots.filter((lot) => lot.lot_id === lotId) } }
+      : {}),
+  }
+}
+
+/** The fields the model places for the lot, by key: each names the output its value is from. */
+export type PlacedFields = ReadonlyMap<ValueField, LotField>
+
+export function placedFields(input: ValueInputs, lotId: string): PlacedFields {
+  const fields = lotFields(lotAlone(input, lotId), lotId)
+  return new Map(
+    LOT_VALUE_FIELDS.flatMap((field) => {
+      const placed = fields.find((item) => item.key === field)
+      return placed ? [[field, placed] as const] : []
+    }),
+  )
+}
+
+/** A value as its session published it, or that it could not determine one. */
+interface Published {
+  /** Undefined when not determined. */
+  value: unknown
+  /** The chosen company's name, for a manufacturer chosen from the catalogue. */
+  company?: string
+}
+
+type Output = { schema_version: string; subject_id?: string | null } & Record<string, unknown>
+
+const UNDETERMINED: Published = { value: undefined }
+
+const spaced = (text: string) => text.trim().replace(/\s+/g, ' ')
+
+/**
+ * What an output itself says of the lot's field, or undefined when it says nothing of it. A session
+ * is only ever told of a value found here: the field model's answer can be another lot's, or a
+ * value resolved or merged from what was published, so it says where to look and no more.
+ */
+export function publishedValue(
+  output: unknown,
+  lotId: string,
+  agent: LotField,
+  capture: CaptureSnapshotDto,
+): Published | undefined {
+  const said = output as Output | undefined
+  if (said?.subject_id !== lotId) {
+    return undefined
+  }
+  const field = agent.key as ValueField
+
+  /** The one of these names the model selected, as it was written. */
+  const written = (names: readonly (string | undefined)[]) => {
+    const name = names.find((item) => item && spaced(item) === spaced(agent.text))
+    return name ? { value: name.trim() } : undefined
+  }
+
+  switch (said.schema_version) {
+    case 'examine-facts/1': {
+      const fact = said[field] as { value?: unknown; determined?: false } | undefined
+      return fact && (fact.determined === false ? UNDETERMINED : { value: fact.value })
+    }
+    case 'examine-identity/2': {
+      const { candidates, maker, undetermined } = output as ExamineIdentityV2Dto
+      if (field !== 'mpn' && field !== 'manufacturer') {
+        return undefined
+      }
+      if (!agent.determined) {
+        return undetermined?.[field] ? UNDETERMINED : undefined
+      }
+      const names = candidates.map((candidate) => candidate[field])
+      return written(field === 'manufacturer' ? [maker?.name, ...names] : names)
+    }
+    case 'research-identity/1': {
+      const amendment = output as ResearchIdentityV1Dto
+      return field === 'mpn' || field === 'manufacturer' ? written([amendment[field]]) : undefined
+    }
+    case 'research/1': {
+      const choice = (output as ResearchV1Dto).manufacturer
+      if (field === 'mpn') {
+        return written([choice?.mpn])
+      }
+      if (field !== 'manufacturer' || choice?.company.choice !== 'existing') {
+        return undefined
+      }
+      const { observation_id: observed, pk } = choice.company.reference
+      const label = capture.observations.find((item) => item.id === observed)?.label
+      return { value: { company_pk: pk }, ...(label ? { company: label } : {}) }
+    }
+    default:
+      return undefined
+  }
 }
 
 /**
- * The operator's value for the lot's MPN or manufacturer, and the companies the agent's is
- * resolved against. A blank on the decided Part is no value, and a spelling Match compares as the
- * same part number or company is the agent's own value.
+ * Whether the agent's own identifier is the operator's: a spelling Match compares as the same part
+ * number, the same catalogue company, or a name Match reads as that company's.
  */
-function identityValue(
-  field: 'mpn' | 'manufacturer',
-  agent: LotField,
-  given: OperatorIdentity,
-  via: 'edit' | 'answer',
-  capture: CaptureSnapshotDto,
-): { operator: OperatorValue | undefined; observations: Observations } {
-  const observations = capture.observations
-  if (given.kind === 'edit') {
-    if (field === 'mpn') {
-      return { operator: { via, value: given.mpn }, observations }
-    }
-    const same =
-      given.name !== undefined && agent.determined && companiesAgree(agent.text, given.name)
-    return {
-      operator: same ? undefined : { via, value: given.manufacturer },
-      observations,
-    }
+function sameIdentifier(field: ValueField, said: Published, given: OperatorIdentity) {
+  if (said.value === undefined) {
+    return false
   }
-  const known = [
-    ...partCompany(given.part, observations[0]?.target_context_id ?? ''),
-    ...observations,
-  ]
-  const { mpn, manufacturer } = given.part
-  if (field === 'manufacturer') {
-    return {
-      operator: manufacturer ? { via: 'match', value: { company_pk: manufacturer.pk } } : undefined,
-      observations: known,
-    }
+  if (field === 'mpn') {
+    return given.mpn !== undefined && mpnKey(String(said.value)) === mpnKey(given.mpn)
   }
-  const same = mpn !== undefined && agent.determined && mpnKey(mpn) === mpnKey(agent.text)
-  return {
-    operator: mpn === undefined || same ? undefined : { via: 'match', value: mpn },
-    observations: known,
+  const maker = given.manufacturer
+  if (!maker) {
+    return false
   }
+  const chosen =
+    typeof said.value === 'object' ? (said.value as { company_pk?: string }) : undefined
+  if (chosen && 'company_pk' in maker.value) {
+    return chosen.company_pk === maker.value.company_pk
+  }
+  return companiesAgree(said.company ?? String(said.value), maker.name)
 }
 
-/** One value of an agent's the operator replaced, both in the record's form. */
+/** One value of an agent's the operator replaced, both in the record's form and as told. */
 export interface FoundOverride {
   lotId: string
   field: ValueField
   coarse: Extract<ProcessingFieldDto, 'identity' | 'quantity'>
   proposalId: string
-  agent: RecordValue
-  operator: RecordValue
-  via: 'edit' | 'answer' | 'match'
+  agentText: string
+  operatorText: string
+  via: OverrideVia
   pair: string
-  /** The companies the two values' names are read from. */
-  observations: Observations
 }
 
-/** The lot's overrides among the fields the model placed. */
+/**
+ * The lot's overrides: what its sessions published for it, against what the operator sent. Every
+ * value told goes through here, so nothing the model filled in from elsewhere is.
+ */
 export function overridesOf(
   capture: CaptureSnapshotDto,
   lotId: string,
-  fields: readonly LotField[],
+  placed: PlacedFields,
+  /** Each output `placed` names, by proposal, as it was published. */
+  outputs: ReadonlyMap<string, unknown>,
   identity: OperatorIdentity | undefined,
   answered: AnsweredFields,
 ): FoundOverride[] {
-  const found: FoundOverride[] = []
-
-  const judge = (
-    field: ValueField,
-    value: { operator: OperatorValue | undefined; observations: Observations } | undefined,
-  ) => {
-    const agent = fields.find((item) => item.key === field)
-    if (!agent || !value?.operator || !('value' in value.operator)) {
-      return
-    }
-    const override = valueOverride({ field, agent, ...value })
-    if (override) {
-      found.push({
-        lotId,
-        field,
-        coarse: coarseField(field),
-        proposalId: agent.proposal_id,
-        ...override,
-        via: value.operator.via,
-        observations: value.observations,
-      })
-    }
-  }
-
   const viaOf = (field: ValueField) => (answered.includes(field) ? 'answer' : 'edit')
 
-  for (const field of RELIED_VALUE_FIELDS) {
-    judge(field, {
-      operator: operatorFactValue(capture, lotId, field, viaOf(field)),
-      observations: capture.observations,
-    })
-  }
-  for (const field of ['mpn', 'manufacturer'] as const) {
-    const agent = fields.find((item) => item.key === field)
-    if (agent && identity) {
-      judge(field, identityValue(field, agent, identity, viaOf(field), capture))
+  /** The operator's value for the field, when they gave one. */
+  const operatorOf = (field: ValueField): OperatorValue | undefined => {
+    if (field !== 'mpn' && field !== 'manufacturer') {
+      return operatorFactValue(capture, lotId, field, viaOf(field))
     }
+    const value = field === 'mpn' ? identity?.mpn : identity?.manufacturer?.value
+    const via = identity?.kind === 'match' ? 'match' : viaOf(field)
+    return value === undefined ? undefined : { via, value }
   }
-  return found
+
+  return LOT_VALUE_FIELDS.flatMap((field) => {
+    const agent = placed.get(field)
+    const operator = operatorOf(field)
+    const said = agent && publishedValue(outputs.get(agent.proposal_id), lotId, agent, capture)
+    if (!said || !operator || !('value' in operator)) {
+      return []
+    }
+    const identifier = field === 'mpn' || field === 'manufacturer'
+    if (identifier && identity && sameIdentifier(field, said, identity)) {
+      return []
+    }
+    const determined = said.value !== undefined
+    const override = valueOverride({
+      field,
+      agent: { ...agent, determined, value: said.value } as LotField,
+      operator,
+    })
+    return override
+      ? [
+          {
+            lotId,
+            field,
+            coarse: coarseField(field),
+            proposalId: agent.proposal_id,
+            agentText: publishedText(field, said),
+            operatorText: overrideText(
+              field,
+              override.operator,
+              'operator',
+              identity?.manufacturer?.name,
+            ),
+            via: operator.via,
+            pair: override.pair,
+          },
+        ]
+      : []
+  })
+}
+
+/** A published value as its session is told it, unchanged but for spaces around it. */
+function publishedText(field: ValueField, said: Published) {
+  const value = said.value === undefined ? { unknown: true as const } : said.value
+  return overrideText(field, value as RecordValue, 'agent', said.company)
 }
 
 /** The lot's facts the operator gave, read from Capture alone. */

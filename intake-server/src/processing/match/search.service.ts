@@ -91,16 +91,64 @@ interface Hit {
   part: MatchPart
   matched: { key: MatchKeyDto; reason: MatchReasonDto }[]
   exact: boolean
-  /** The manufacturer Part that matched, one whose maker agrees first. */
-  maker?: { row: MatchManufacturerPart; agrees: boolean }
+  /** The Part's manufacturer Parts that matched. */
+  makers: MatchManufacturerPart[]
 }
 
-function partIdentity(partPk: string, row: MatchManufacturerPart | undefined): PartIdentity {
-  return {
+/**
+ * The MPN and maker a Part gives a lot found by these keys, from the manufacturer Parts it lists.
+ * One listing several gives only what the keys settle: the maker's own row for their MPN, or their
+ * maker with no MPN. `count` is how many it lists, when that was read.
+ */
+function partIdentity(
+  partPk: string,
+  listed: readonly MatchManufacturerPart[],
+  count: number | undefined,
+  keys: readonly MatchKeyDto[],
+): PartIdentity {
+  const named = keys.flatMap((key) =>
+    key.kind === 'mpn' || key.kind === 'type' ? listed.map((row) => matchedRow(key, row)) : [],
+  )
+
+  const of = (
+    row: MatchManufacturerPart | undefined,
+    maker: MatchManufacturerPart | undefined,
+  ): PartIdentity => ({
     part_pk: partPk,
     ...(row?.MPN?.trim() ? { mpn: row.MPN.trim() } : {}),
-    ...(row ? { manufacturer: { pk: row.manufacturer, name: row.manufacturer_name } } : {}),
+    ...(maker ? { manufacturer: { pk: maker.manufacturer, name: maker.manufacturer_name } } : {}),
+  })
+
+  const exact = named.find((item) => item.mpn && item.maker)
+  if (exact) {
+    return of(exact.row, exact.row)
   }
+  const byMpn = named.filter((item) => item.mpn).map((item) => item.row)
+  if (byMpn.length) {
+    return of(byMpn[0], soleMaker(byMpn))
+  }
+  if (count === 1) {
+    return of(listed[0], listed[0])
+  }
+  return of(undefined, soleMaker(named.filter((item) => item.maker).map((item) => item.row)))
+}
+
+/** A manufacturer Part against one key: whether its MPN and its maker are the key's. */
+function matchedRow(
+  key: Extract<MatchKeyDto, { kind: 'mpn' | 'type' }>,
+  row: MatchManufacturerPart,
+) {
+  const mpn = key.kind === 'mpn' ? key.mpn : key.type
+  return {
+    row,
+    mpn: Boolean(row.MPN) && mpnKey(row.MPN!) === mpnKey(mpn),
+    maker: makerAgrees(key, row),
+  }
+}
+
+/** The row whose maker every one of these shares, or none. */
+function soleMaker(rows: readonly MatchManufacturerPart[]) {
+  return rows.every((row) => row.manufacturer === rows[0].manufacturer) ? rows[0] : undefined
 }
 
 function budgeted(deadline: number, now: number) {
@@ -149,7 +197,7 @@ function add(
   reason: MatchReasonDto,
   exact: boolean,
 ) {
-  const hit = hits.get(part.pk) ?? { part, matched: [], exact: false }
+  const hit = hits.get(part.pk) ?? { part, matched: [], exact: false, makers: [] }
   if (hit.matched.length < MAX_MATCHED_BY) {
     hit.matched.push({ key, reason })
   }
@@ -235,10 +283,7 @@ async function searchKey(
               ? 'mpn_and_manufacturer'
               : 'mpn_only'
         add(hits, row.part_detail, key, reason, agrees)
-        const hit = hits.get(row.part_detail.pk)!
-        if (!hit.maker || (agrees && !hit.maker.agrees)) {
-          hit.maker = { row, agrees }
-        }
+        hits.get(row.part_detail.pk)!.makers.push(row)
       }
       // A Part named by its type or MPN, with no manufacturer Part, is a possible match.
       const named = await everyRow((page) =>
@@ -440,7 +485,7 @@ async function candidate(
   }
   const gaps = detailed(scope, part.pk)
     ? await partGaps(reader, part, supplierPk, deadline)
-    : { missing: [], parameters_known: false, maker: undefined }
+    : { missing: [], parameters_known: false, makers: undefined }
   const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline)
   const locations = detailed(scope, part.pk)
     ? { stock_locations: await stockLocations(reader, part.pk, deadline) }
@@ -461,7 +506,12 @@ async function candidate(
       stock,
       ...locations,
     },
-    identity: partIdentity(part.pk, hit.maker?.row ?? gaps.maker),
+    identity: partIdentity(
+      part.pk,
+      [...hit.makers, ...(gaps.makers?.rows ?? [])],
+      gaps.makers?.count,
+      keys,
+    ),
   }
 }
 
@@ -490,7 +540,7 @@ async function partGaps(
   // TODO(#1419): InvenTree refuses this list for a Part that isn't purchaseable, which fails the Match.
   const manufacturer = await rows(
     reader.list(
-      { kind: 'list_manufacturer_parts', part: part.pk, limit: 1, offset: 0 },
+      { kind: 'list_manufacturer_parts', part: part.pk, limit: SEARCH_PAGE, offset: 0 },
       budgeted(deadline, clock.now()),
     ),
   )
@@ -510,7 +560,7 @@ async function partGaps(
   }
   const parameters = await missingParameters(reader, part, deadline)
   missing.push(...parameters.missing)
-  return { missing, parameters_known: parameters.known, maker: manufacturer.rows[0] }
+  return { missing, parameters_known: parameters.known, makers: manufacturer }
 }
 
 /** The Part's stock with the lot's batch codes, read in full, up to `stockLimit` items. */
@@ -714,18 +764,6 @@ export async function remoteCandidates(
   }
 }
 
-/** Of a Part's manufacturer Parts, the one the lot's keys name, by MPN and maker or by MPN. */
-function namedMaker(listed: readonly MatchManufacturerPart[], keys: readonly MatchKeyDto[]) {
-  const named = keys.flatMap((key) =>
-    key.kind === 'mpn'
-      ? listed
-          .filter((row) => row.MPN && mpnKey(row.MPN) === mpnKey(key.mpn))
-          .map((row) => ({ row, agrees: makerAgrees(key, row) }))
-      : [],
-  )
-  return (named.find(({ agrees }) => agrees) ?? named[0])?.row ?? listed[0]
-}
-
 /** The chosen Part's identity, or nothing when it can't be read: the choice stands without it. */
 async function chosenIdentity(
   reader: MatchReader,
@@ -740,7 +778,7 @@ async function chosenIdentity(
         budgeted(deadline, clock.now()),
       ),
     )
-    return [partIdentity(partPk, namedMaker(read.rows, keys))]
+    return [partIdentity(partPk, read.rows, read.count, keys)]
   } catch (error) {
     if (error instanceof Unavailable) {
       return []

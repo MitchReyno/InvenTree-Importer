@@ -81,8 +81,8 @@ async function assertWoken(batch: Batch, session: Session) {
 }
 
 /** The lead, finished, that counted the LED lot at 500. */
-async function finishedLead(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+async function finishedLead(t: TestContext, options: Parameters<typeof formedBatch>[1] = {}) {
+  const batch = await formedBatch(t, { stageInputs: true, ...options })
   const led = await ledLot(batch)
   await publishFacts(batch, led, { quantity: '500' })
   const session = { attemptId: batch.leadAttempt, jobId: batch.leadJob, wakes: batch.leadJob }
@@ -199,6 +199,100 @@ describe('value notices and an idle session', () => {
     assert.deepEqual(await continuation(batch, session), SETTLING as never)
     await ageNotices(batch, session.jobId, 61)
     await assertWoken(batch, session)
+  })
+
+  describe('a group holding two lots', () => {
+    /** The finished group, with a notice on each lot's lineage, aged as given. */
+    async function told(t: TestContext) {
+      const { batch } = await finishedLead(t, { lotsPerSession: { research: 2, images: 2 } })
+      const { pool } = batch.fixture.db
+      const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
+      const held = []
+      for (const lot of lots) {
+        held.push((await batch.successors(lot.id)).find((row) => row.stage === 'research')!)
+      }
+      const [first, second] = held
+      assert.strictEqual(first.attempt_id, second.attempt_id, 'one group holds both lots')
+      const group = await pool.query<{ lineage_id: string }>(
+        'SELECT lineage_id FROM processing_lot_group WHERE attempt_id=$1',
+        [first.attempt_id],
+      )
+      const session = {
+        attemptId: first.attempt_id,
+        jobId: first.job_id,
+        wakes: group.rows[0].lineage_id,
+      }
+      await running(batch.fixture, session.attemptId)
+      await finished(batch, session)
+      for (const [index, { job_id: jobId }] of held.entries()) {
+        await notify(batch, jobId, `value:${randomUUID()}:1:${jobId}`, {
+          kind: 'value',
+          lot_id: lots[index].id,
+          field: 'quantity',
+          to: '480',
+          ref: 'a'.repeat(64),
+        })
+      }
+      return { batch, session, jobs: held.map((row) => row.job_id) }
+    }
+
+    /** Asleep, though the sweep may still pass it to the wake, which decides. */
+    const assertParked = async (batch: Batch, session: Session) => {
+      assert.strictEqual(await queues(batch, session), false, 'a wake queued it')
+      assert.deepEqual(await continuation(batch, session), SETTLING as never)
+    }
+
+    test('sleeps until the newest notice on any of them has settled', async (t) => {
+      const { batch, session, jobs } = await told(t)
+      await assertAsleep(batch, session)
+      await ageNotices(batch, jobs[0], 61)
+      await assertParked(batch, session)
+      await ageNotices(batch, jobs[1], 61)
+      await assertWoken(batch, session)
+    })
+
+    test('wakes once one lot’s has waited its longest, whatever follows on the other', async (t) => {
+      const { batch, session, jobs } = await told(t)
+      await ageNotices(batch, jobs[1], 270)
+      await assertParked(batch, session)
+      await ageNotices(batch, jobs[1], 31)
+      await assertWoken(batch, session)
+    })
+  })
+
+  test('a notice settles from when it was written, not when its transaction began', async (t) => {
+    const { batch, led, session } = await finishedLead(t)
+    const key = `override:${randomUUID()}:${session.jobId}`
+    const began = await transaction(batch.fixture.api.pool, async (client) => {
+      const { rows } = await client.query<{ now: Date }>('SELECT now(), pg_sleep(0.2)')
+      await notifyRevision(
+        client,
+        session.jobId,
+        key,
+        {
+          fields: ['quantity'],
+          reason: 'A value changed.',
+          changes: [
+            {
+              kind: 'value',
+              lot_id: led.lot.id,
+              field: 'quantity',
+              to: '480',
+              ref: 'a'.repeat(64),
+            },
+          ],
+        },
+        { origin: { by: 'operator' }, briefRevision: '1' },
+      )
+      return rows[0].now
+    })
+    const [{ created_at: written }] = (
+      await batch.fixture.db.pool.query<{ created_at: Date }>(
+        'SELECT created_at FROM agent_session_inbox WHERE idempotency_key=$1',
+        [key],
+      )
+    ).rows
+    assert.isAtLeast(written.getTime() - began.getTime(), 200)
   })
 
   test('a finished group waits for a notice on a lot it holds', async (t) => {

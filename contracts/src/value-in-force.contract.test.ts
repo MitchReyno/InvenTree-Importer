@@ -78,7 +78,6 @@ function sides(
     field,
     agent: given,
     operator: operatorFactValue(read, LOT, field),
-    observations: read.observations,
   }
 }
 
@@ -158,11 +157,7 @@ describe('operatorFactValue', () => {
       { via: 'edit', value: { cleared: true } },
     )
     assert.deepEqual(
-      operatorFactValue(
-        capture({}, { defaults: {}, lots: [{ lot_id: LOT, batch: { mode: 'unknown' } }] }),
-        LOT,
-        'date_code',
-      ),
+      operatorFactValue(capture({ quantity: { mode: 'unknown' } }), LOT, 'quantity'),
       { via: 'edit', value: { unknown: true } },
     )
     assert.deepEqual(
@@ -228,6 +223,20 @@ describe('operatorFactValue', () => {
     )
   })
 
+  test('an unknown stock detail is not given, as a merge of lots that disagree leaves it', () => {
+    const unknown = { mode: 'unknown' }
+    const read = capture(
+      {},
+      {
+        defaults: { packaging: { mode: 'set', value: { kind: 'reel' } } },
+        lots: [{ lot_id: LOT, packaging: unknown, batch: unknown, condition: unknown }],
+      },
+    )
+    for (const field of ['packaging', 'date_code', 'condition'] as const) {
+      assert.strictEqual(operatorFactValue(read, LOT, field), undefined, field)
+    }
+  })
+
   test('a stock selection left unset gives nothing, even over a set default', () => {
     const defaults = { packaging: { mode: 'set', value: { kind: 'reel' } } }
     const read = (own: object) => capture({}, { defaults, lots: [{ lot_id: LOT, ...own }] })
@@ -273,12 +282,13 @@ describe('operatorFactValue', () => {
     for (const read of reads) {
       const values = fields.map((field) => {
         const operator = operatorFactValue(read, LOT, field)
-        const { value } = valueInForce({ field, agent: undefined, operator, observations: [] })
+        const { value } = valueInForce({ field, agent: undefined, operator })
+        const given = operator !== undefined
         return {
           field,
           value,
-          from: { kind: 'operator' },
-          used: 'accepted',
+          from: given ? { kind: 'operator' } : null,
+          used: given ? 'accepted' : 'blank',
           ref: valueRef(LOT, field, value),
         }
       })

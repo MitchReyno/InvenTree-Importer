@@ -5,12 +5,12 @@ import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { randomUUID } from 'node:crypto'
-import { catalogue } from '#test/support/field-figures.ts'
+import { catalogue, ledLot, observeMaker } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { toldValues } from '#test/support/value-notices.ts'
+import { publishIdentity, toldValues } from '#test/support/value-notices.ts'
 
 useSystemClock()
 
@@ -159,6 +159,47 @@ describe('value notices for a Match decision', () => {
     }
   })
 
+  test('the maker the lead wrote is told once, whatever companies are observed later', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const { fake, reader } = await fakeMatchReader(t, fixture)
+    await fake.seedMatch(part({}))
+    const led = await ledLot(batch)
+    await publishIdentity(batch, led, { mpn: MPN, manufacturer: 'Vishay' })
+    assert.deepEqual(await settleMatch(fixture, reader), ['question'])
+    const { questions } = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+    const [asked] = questions.filter((item) => item.state === 'open')
+    const answered = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+      expected_question_revision: asked.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    const told = [['manufacturer: Vishay -> Diodes Incorporated (match)']]
+    assert.deepEqual(await toldValues(batch, batch.leadJob), told)
+    // Review would read "Vishay" as this company from now on.
+    await observeMaker(batch, randomUUID(), '63', 'Vishay Dale')
+    // The count the lead gave, so the write judges the lot and tells nothing of its own.
+    const quantity = { mode: 'set', value: '500' }
+    await edit(fixture, batchId, { kind: 'lot', id: led.lot.id, quantity })
+    assert.deepEqual(await toldValues(batch, batch.leadJob), told)
+  })
+
+  test('a Part found by its name that lists several makers’ is told of none it wasn’t called', async (t) => {
+    const row = { part: 415, manufacturer: 3, manufacturer_name: 'Texas Instruments' }
+    const lot = await identifying(t, {
+      parts: [{ pk: 415, name: 'LM358', ipn: 'OPA-0415' }],
+      manufacturerParts: [
+        { ...row, pk: 4151, mpn: 'LM358AP' },
+        { ...row, pk: 4152, mpn: 'LM358DT', manufacturer: 4, manufacturer_name: 'ST' },
+      ],
+    })
+    await lot.amend('LM358', 'ST')
+    assert.deepEqual(await lot.applied(), ['merged'])
+    assert.deepEqual(await lot.settle(), ['question'])
+    await lot.answer('add_stock_1')
+    assert.deepEqual(await lot.toldResearch(), [])
+  })
+
   test('a maker InvenTree lists only once the lot is decided is told when Check again finds it', async (t) => {
     const lot = await identifying(t, part(undefined))
     await lot.amend(MPN, 'Vishay')
@@ -188,6 +229,38 @@ describe('value notices for a Match decision', () => {
 })
 
 describe('value notices for Match answered in one batch', () => {
+  test('a Part found by its IPN replaces an MPN the lead gave otherwise', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const { fake, reader } = await fakeMatchReader(t, fixture)
+    await fake.seedMatch(part({}))
+    const binned = { kind: 'ipn', value: 'DIO-0415' }
+    for (const [label, mpn] of [
+      ['led 0603 red', '1N914'],
+      ['16 mhz crystal', MPN],
+    ]) {
+      await publishIdentity(
+        batch,
+        await ledLot(batch, label),
+        { mpn, manufacturer: 'Diodes' },
+        { match_notes: [{ kind: 'alias', text: 'Its bin label.', key: binned }] },
+      )
+    }
+    assert.deepEqual(await settleMatch(fixture, reader), ['question', 'question'])
+    const { questions } = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+    const answered = await fixture.http(`/batches/${batchId}/match/answers`, {
+      answers: questions
+        .filter((item) => item.state === 'open')
+        .map((item) => ({
+          question_id: item.id,
+          expected_question_revision: item.revision,
+          option_id: 'add_stock_1',
+        })),
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [[`mpn: 1N914 -> ${MPN} (match)`]])
+  })
+
   test('an exact match is the agent’s own MPN and maker, so nobody is told', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
@@ -243,6 +316,92 @@ describe('value notices for Match answered in one batch', () => {
 })
 
 describe('value notices for Research’s identity', () => {
+  test('each lot of a shared Part is told of its own Research’s choice, once', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true, identify: true })
+    const { fixture, batchId } = batch
+    const { reader } = await fakeMatchReader(t, fixture)
+    const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
+    const jobs = await Promise.all(
+      lots.map(async (lot) =>
+        (await batch.successors(lot.id)).find((row) => row.stage === 'research')!,
+      ),
+    )
+
+    /** One lot's Research publishes, having read its inbox. */
+    const publish = async (index: number, kind: string, values: (from: object) => object) => {
+      // An amendment may not rely on the count.
+      const counts = kind === 'research/1' ? ['quantity'] : []
+      const job = jobs[index]
+      const { note, reliesOn } = citations((await inputOf(fixture, job.attempt_id)).manifest)
+      const researcher = await running(fixture, job.attempt_id)
+      const page = await result(tools(batch).read_inbox(researcher, { after_seq: '0' }))
+      const token = page.read_token
+      await result(tools(batch).read_inbox(researcher, { after_seq: '0', read_token: token }))
+      const published = await result(
+        tools(batch).propose(researcher, {
+          proposal: {
+            schema_version: kind,
+            subject_id: lots[index].id,
+            summary: 'What Research found.',
+            sources: [note],
+            relies_on: { ...reliesOn, fields: [...reliesOn.fields, ...counts] },
+            ...values({ confidence: 'high', sources: [note] }),
+          },
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+    }
+
+    for (const index of [0, 1]) {
+      await publish(index, 'research-identity/1', (evidence) => ({
+        resolution: 'resolved',
+        mpn: MPN,
+        mpn_evidence: evidence,
+        manufacturer: 'Lite-On',
+        manufacturer_evidence: evidence,
+      }))
+    }
+    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await settleMatch(fixture, reader)
+    const refs = await catalogue(batch)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Diode',
+      lot_ids: lots.map((lot) => lot.id),
+      spec: {
+        name: 'Diode',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: MPN },
+        supplier: null,
+        tags: [],
+      },
+    })
+    for (const index of [0, 1]) {
+      await publish(index, 'research/1', (evidence) => ({
+        manufacturer: {
+          company: { choice: 'existing', reference: refs.company, ...evidence },
+          mpn: `1N91${index}`,
+          ...evidence,
+        },
+      }))
+    }
+    const told = async () => [
+      await toldValues(batch, jobs[0].job_id),
+      await toldValues(batch, jobs[1].job_id),
+    ]
+    const both = [[[`mpn: 1N910 -> ${MPN} (edit)`]], [[`mpn: 1N911 -> ${MPN} (edit)`]]]
+    assert.deepEqual(await told(), both)
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [])
+    // It stales the first lot's choice, so the model turns to the other's for both lots.
+    await edit(fixture, batchId, {
+      kind: 'lot',
+      id: lots[0].id,
+      quantity: { mode: 'set', value: '480' },
+    })
+    assert.deepEqual(await told(), both)
+  })
+
   test('the operator’s MPN replaces the one Research amended, told once', async (t) => {
     const lot = await identifying(t)
     await lot.amend(MPN, 'Diodes')

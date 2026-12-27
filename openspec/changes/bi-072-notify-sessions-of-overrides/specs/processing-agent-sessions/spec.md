@@ -60,6 +60,34 @@ When the operator's value for a lot's MPN, manufacturer, quantity, packaging, da
 - **WHEN** the operator sets lot A's quantity to 480
 - **THEN** the edit is applied and no notice is sent
 
+### Requirement: An override names only what was published and what was sent
+
+An `override` notice SHALL name a value only as the told session's own output gave it for that lot, and the operator's value only as they gave it. Another lot's value, a detail a merge left undecided, and a manufacturer Part the lot was not called, of several its InvenTree Part lists, SHALL NOT be told. A part number or manufacturer that Match compares as the same SHALL NOT be an override.
+
+#### Scenario: Two lots on one Part
+
+- **GIVEN** the lead named an MPN for lot A and none for lot B
+- **WHEN** the operator starts one Part for both lots with another MPN
+- **THEN** the lead's `override` notice names lot A alone
+
+#### Scenario: Merged lots that disagree
+
+- **GIVEN** lots A and B with different packaging set by the operator
+- **WHEN** the operator merges them and the lead publishes the merged lot's packaging
+- **THEN** no `override` notice is sent for its packaging
+
+#### Scenario: A Part that lists several manufacturer Parts
+
+- **GIVEN** a lot named LM358 from ST, and an InvenTree Part named LM358 that lists LM358AP from Texas Instruments and LM358DT from ST
+- **WHEN** the operator adds the lot's stock to that Part
+- **THEN** no `override` notice is sent
+
+#### Scenario: A manufacturer whose name starts another's
+
+- **GIVEN** the lead named Vishay as the manufacturer, and the batch holds the company Vishay Dale
+- **WHEN** the operator confirms Lite-On
+- **THEN** the lead is told Lite-On replaced Vishay
+
 ### Requirement: An override is told once for each pair of values
 
 An `override` notice SHALL be sent once for each session, lot, field and pair of agent and operator values, however many writes, retries or republishes reach it, and one write SHALL give each session at most one override item and one value item for each time it works out notices, apart from the parts of a long item. A session that publishes the same value again after its notice SHALL NOT be told again, and a new value on either side SHALL be told once.
@@ -84,13 +112,19 @@ An `override` notice SHALL be sent once for each session, lot, field and pair of
 
 ### Requirement: Override and value notices wait for a quiet period before waking a session
 
-An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them pending for it is a minute old, or the oldest is five minutes old. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
+An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them on any lot it holds was written a minute ago, or the oldest five minutes ago. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
 
 #### Scenario: Several edits in Review
 
 - **GIVEN** a finished lead
 - **WHEN** the operator overrides three lots' quantities over 40 seconds
 - **THEN** the lead is resumed once, a minute after the third edit, and receives the three notices in that turn
+
+#### Scenario: Edits to several lots of one session
+
+- **GIVEN** a finished session holding lots A and B, with a notice on lot A a minute old
+- **WHEN** a notice on lot B is 20 seconds old
+- **THEN** the session is not resumed until lot B's is a minute old, or lot A's five
 
 #### Scenario: Edits without a pause
 

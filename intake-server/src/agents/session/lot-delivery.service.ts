@@ -61,7 +61,8 @@ export async function deliveryLineages(
 
 /**
  * The group's pending items: every one for a session in a turn, and for a parked one only those
- * that may wake it now, or, with `waking` false, those that are still to.
+ * that may wake it now, or, with `waking` false, those that are still to. Value notices settle
+ * across every lineage it reads, so edits to several of its lots wake it once.
  */
 export async function groupPendingInbox(
   client: PoolClient,
@@ -81,7 +82,7 @@ export async function groupPendingInbox(
     const [row] = await selectLanePendingCount(
       client,
       await laneFilter(client, group, lane),
-      waking,
+      waking ? lineages : undefined,
     )
     pending += row.total
   }

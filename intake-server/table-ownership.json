@@ -424,7 +424,7 @@
         {
           "file": "src/agents/session/group/group-lanes.repository.ts",
           "function": "selectLanePendingCount",
-          "fingerprint": "5a10912bfaa5573e",
+          "fingerprint": "780f5b7edd8f7ccd",
           "count": 1
         },
         {
@@ -585,7 +585,7 @@
         "owner": "agents",
         "file": "src/agents/tools/inbox.repository.ts",
         "name": "wakingInboxItem",
-        "fingerprint": "0329075be62e6a4c"
+        "fingerprint": "41e1759231b56d6c"
       },
       "constants": [],
       "consumers": [
@@ -598,7 +598,7 @@
         {
           "file": "src/agents/session/group/group-lanes.repository.ts",
           "function": "selectLanePendingCount",
-          "fingerprint": "5a10912bfaa5573e",
+          "fingerprint": "780f5b7edd8f7ccd",
           "count": 1
         },
         {

@@ -72,6 +72,7 @@ export async function publishIdentity(
   batch: Batch,
   led: Led,
   candidate: { mpn?: string; manufacturer?: string },
+  more: object = {},
 ) {
   const lead = await running(batch.fixture, batch.leadAttempt)
   const published = await result(
@@ -86,6 +87,7 @@ export async function publishIdentity(
           { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
         ],
         candidates: [{ ...candidate, confidence: 'high', sources: [led.reading] }],
+        ...more,
       },
     }),
   )

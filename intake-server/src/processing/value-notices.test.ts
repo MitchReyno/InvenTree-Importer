@@ -1,6 +1,5 @@
 import { assert, describe, test } from 'vitest'
 import {
-  lotFields,
   type CaptureSnapshotDto,
   type ExamineFactsV1Dto,
   type ExamineIdentityV2Dto,
@@ -21,6 +20,7 @@ import {
   operatorFacts,
   operatorIdentityOf,
   overridesOf,
+  placedFields,
   withLatestFacts,
   type DecidedPart,
   type OperatorIdentity,
@@ -101,7 +101,7 @@ function overrides(
     candidate?: { mpn?: string; manufacturer?: string }
   },
   identity?: OperatorIdentity,
-  answered: Parameters<typeof overridesOf>[4] = [],
+  answered: Parameters<typeof overridesOf>[5] = [],
 ) {
   const base = examineIdentity()
   const { mpn, manufacturer } = given.candidate ?? {}
@@ -136,11 +136,15 @@ function overrides(
       ]
     : []
   const processing = withLatestFacts(processingSnapshot(read, { jobs: [job] }), facts)
-  return overridesOf(read, LOT, lotFields({ capture: read, processing }, LOT), identity, answered)
+  const outputs = new Map(
+    processing.jobs.flatMap((job) => job.proposals.map((item) => [item.id, item.value] as const)),
+  )
+  const placed = placedFields({ capture: read, processing }, LOT)
+  return overridesOf(read, LOT, placed, outputs, identity, answered)
 }
 
 const shown = (found: ReturnType<typeof overrides>) =>
-  found.map((item) => [item.field, item.agent, item.operator, item.via])
+  found.map((item) => [item.field, item.agentText, item.operatorText, item.via])
 
 describe('value-notices', () => {
   describe('facts', () => {
@@ -199,11 +203,11 @@ describe('value-notices', () => {
       assert.deepEqual(identity, {
         kind: 'edit',
         mpn: 'LTST-C190',
-        manufacturer: { company_pk: '61' },
+        manufacturer: { value: { company_pk: '61' }, name: 'Lite-On' },
       })
       assert.deepEqual(shown(overrides(read, { candidate }, identity)), [
         ['mpn', 'LTST-C191KRKT', 'LTST-C190', 'edit'],
-        ['manufacturer', { name: 'Vishay' }, { company_pk: '61' }, 'edit'],
+        ['manufacturer', 'Vishay', 'Lite-On', 'edit'],
       ])
     })
 
@@ -245,13 +249,13 @@ describe('value-notices', () => {
     })
 
     test('a decided Part replaces only what it lists and what differs', () => {
-      const against = (part: DecidedPart['identity']) =>
-        shown(overrides(linked, { candidate }, { kind: 'match', part: part! })).map(
-          ([field, , operator, via]) => [field, operator, via],
-        )
+      const against = (identity: DecidedPart['identity']) =>
+        shown(
+          overrides(linked, { candidate }, operatorIdentityOf(linked, LOT, decided({ identity }))),
+        ).map(([field, , operator, via]) => [field, operator, via])
       assert.deepEqual(against(decided().identity), [
         ['mpn', 'LTST-C190', 'match'],
-        ['manufacturer', { company_pk: '61' }, 'match'],
+        ['manufacturer', 'Lite-On', 'match'],
       ])
       // A spelling Match reads as the same part number, and a Part that lists no maker.
       assert.deepEqual(against({ part_pk: '415', mpn: 'ltst-c191 krkt' }), [])

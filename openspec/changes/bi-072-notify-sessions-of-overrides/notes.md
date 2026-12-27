@@ -304,8 +304,8 @@ No blocking findings, so the review loop stops here. All 8 non-blocking findings
 
 ### Readings chosen where the design left a shape open
 
-- **`valueInForce`'s input** is `{ field, agent, operator, observations }`: the `lotFields` field for that key (or none), the operator's value in the record's form with how it came (`edit`, `answer`, `match`), and the batch's catalogue observations. A new-Part Match decision is its own operator state (`{ via: 'match', decision: 'new_part' }`), so the agent's value stays in force (D1).
-- **The record's form.** Quantity and MPN are their text. Packaging, date code and condition are what `stockFactConfirm` (Review's Keep) sets; when Keep is blocked, the agent's value as given. A manufacturer is `{ company_pk }` when Match's company rule (`observedManufacturer`, now exported from `records-proposed.ts`) finds it in the catalogue, otherwise `{ name }`, the name a confirmation drafts. Companies compare by key only, so the operator choosing the same company through another observation is not an override. "Could not determine" is `{ unknown: true }`.
+- **`valueInForce`'s input** is `{ field, agent, operator }`: the `lotFields` field for that key (or none), and the operator's value in the record's form with how it came (`edit`, `answer`, `match`). A new-Part Match decision is its own operator state (`{ via: 'match', decision: 'new_part' }`), so the agent's value stays in force (D1).
+- **The record's form.** Quantity and MPN are their text. Packaging, date code and condition are what `stockFactConfirm` (Review's Keep) sets; when Keep is blocked, the agent's value as given. A manufacturer is the name the agent wrote, `{ name }`, or `{ company_pk }` for a company it chose. (PR-A resolved a name to an observed company; PR-D's review found that told an agent a name it never gave.) Companies compare by key only, so the operator choosing the same company through another observation is not an override. "Could not determine" is `{ unknown: true }`.
 - **`operatorFactValue`** follows BI-071 exactly, including a lot quantity left `unset`, which `quantityGiven` counts as given; it is read as `{ cleared: true }`. Only a set stock default counts when inherited, as `decided` reads it.
 - **`overridePair`** is the SHA-256 of `{ agent, operator }` with sorted keys. **`valueOverride`**, D1's override condition, is in the module beside `valueInForce`, so task 5 and the sequence test use one rule.
 - **The field-to-coarse-field mapping** is `coarseField`. `LOT_VALUE_FIELDS` and `RELIED_VALUE_FIELDS` live in `processing.ts`, beside `ProcessingField`, so `sessions.ts` and `brief.ts` use them without an import cycle.
@@ -1073,7 +1073,7 @@ Searched `acked_seq`, `selectPending` and `PendingInbox` in `intake-server/src`.
 
 5. **A cancelled originator** is found from its job as well as its lineage, since `selectLineageLive` only looks for a session row. An override that still stands is told at the next write once it works again.
 
-6. **A batch with no Examine lead isn't judged** (`TODO(#1368)`).
+6. **A batch with no Examine lead isn't judged** (`TODO(#1490)`).
 
 7. **NS-11 and overrides don't meet.** BI-071 withdraws the agent's quantity only where the operator gave none, and an override needs one they gave. The reliance half (task 9) must read the latest facts. D9 and task 9 now say so.
 
@@ -1087,7 +1087,7 @@ Searched `acked_seq`, `selectPending` and `PendingInbox` in `intake-server/src`.
 
 12. **Once the operator has identified a lot, an MPN Examine then gives isn't told.** The field model puts Match's merged identity first, and that is the operator's, so it places no agent MPN and D1 has no agent value to compare. The lead sees the operator's identity in its brief. Research's catalogue choice is still placed, and is told.
 
-13. **A Match batch answer never makes an override.** It is taken only for exact matches, where the MPN and maker already agree.
+13. **A Match batch answer seldom makes an override.** It is taken for any exact match, usually the lot's own MPN and maker. A match by IPN or NSN is exact too, and its Part's MPN can then replace the agent's.
 
 ### What the call costs (task 5.5)
 
@@ -1167,7 +1167,68 @@ Held up:
 - **B1:** `main` took migration 0099. This one is now 0100.
 - Non-blocking: a group settles each lot separately, so edits across its lots wake it more often than the spec says (N1); the quiet period runs from the writing transaction's start (N2); an interrupted session loses Start fresh in the chat panel while notices settle (N3).
 
-**The rule the four share:** what a session is told must be what it published for that lot, and what the operator sent. The lot's field model answers another question, what stands for the lot, and falls back to other lots and to resolved or derived values.
+**The rule the four share:** what a session is told must be what it published for that lot, and what the operator sent. The lot's field model answers another question, what stands for the lot, and falls back to other lots and to resolved or derived values. Every override now passes one gate, `overridesOf` with `publishedValue` (design D1).
+
+#### What changed
+
+| Finding   | Fix                                                                                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1        | `partGaps` reads a page, and `partIdentity` is the one selector for a found and a chosen Part                                                                     |
+| B2        | `operatorFactValue` doesn't give a stock detail left `unknown`                                                                                                    |
+| B3        | The model reads the lot alone on its Part, and the proposal must be about that lot                                                                                |
+| B4        | An agent's maker is told, and its pair made, from the name it wrote. The operator's company is compared by its own name                                           |
+| N2        | `ValueRecord` (`tests/support/value-record.ts`) holds what each lineage published and what the operator sent, and checks every new notice without the field model |
+| N3        | An edit compares part numbers by `mpnKey`, as a decision does                                                                                                     |
+| N4        | Reading 13 and task 5 corrected. A Part found by its IPN in a batch answer does replace the lead's MPN, and has a case                                            |
+| Waking N1 | `wakingInboxItem` takes every lineage the session reads                                                                                                           |
+| Waking N2 | Migration `0101_inbox_written_at.sql` dates an item by `clock_timestamp()`. It is a default because the roles that write system notices may not name `created_at` |
+| Waking N3 | A session interrupted while only its notices settle keeps Start fresh and the word interrupted                                                                    |
+
+Decisions, each the closest reading of the finding:
+
+- **A maker that agrees gives no MPN when the Part lists several.** Taking that row whole, as the finding's order reads, would tell a lead that gave LM358 from ST that its MPN was replaced by LM358DT, which the finding's own example forbids.
+- **An MPN that several makers list, none the lot's, gives the MPN and no maker.**
+- **A name that agrees with a drafted company is the agent's own value too,** as for a catalogue company.
+- **`observedManufacturer` is unchanged,** so what Review and planning resolve is unchanged. Only its export is gone. An exact name isn't preferred over a prefix there.
+
+#### Impact check of these fixes
+
+Searches were over `intake-server/src`, `contracts/src` and `frontend/src`, tests left out.
+
+- **Readers of `operatorFactValue`:** `overridesOf` and `operatorFacts`, both in `value-notices.ts`. Tasks 9 and 10 will read it for `values` references: a lot merged from lots that disagree then shows Examine's value, or blank, not "unknown".
+- **What sets a stock detail to `unknown`:** `carriedStock` alone. The stock editor sends set, inherit or clear (`records/stock-details.ts`), `StockFieldUndecided` offers inherit, and the bulk and quick edits cover quantity and location. The API accepts it. Merging also marks a supplier, purchase date or tags `unknown`, which no override reads.
+- **Readers of `valueInForce`, `valueOverride` and `overridePair`:** `overridesOf` only. The maker's form in a pair changed before release, so no stored pair needs changing.
+- **Stability of a pair:** both sides come from stored rows, the name written and the company's key, so a company observed later changes neither. The operator's displayed name is not in the digest.
+- **Readers of a Part's stored identity (`part_identities`):** `decidedPartOf`, for `operatorIdentities`. The `manufacturer_part` gap still reads the list's count.
+- **Reads of InvenTree:** `partGaps` asks for up to 100 manufacturer Parts where it asked for one, in the same single request.
+- **Where the gate reads an output:** by ID. The Processing read leaves out an output whose work has ended, though Match still holds the identity it gave. Taking outputs from that read silenced a maker found by Check again, which the existing case caught.
+- **Siblings of the gate:** `lotFields` is also read by Review, planning, outcomes and field questions, which ask what stands for a lot. None tells a session what it published.
+- **Every wake decision:** `resumeOwed`, `groupNeedsWake`, `resumeWithdrawn`, `noticesSettling` and the runner's turn-end check. For a group each goes through `groupPendingInbox`, so all judge the same lineages. `selectWithdrawnOnly` and `selectPendingLineages` serve sessions with one lineage. `selectPendingGroups` passes a superset, and `groupNeedsWake` decides.
+- **Order between a wake and its claim:** a notice that lands between them is young, so the claim puts the session back without a turn, and the sweep wakes it once that one settles. It can't loop, since each notice also wakes it at five minutes.
+- **A lot that joins or leaves a group** changes the lineages at the next read. A held lot's notices neither wake the group nor keep it asleep, as nothing on that lineage is read.
+- **Readers of an inbox item's `created_at`:** the wake predicate, the history pages' order and cursor, the span checks (`ownItemInSession` and the peer items) and the instruction list. Items of one lineage are written under its row lock, so time and sequence agree. An item written in the transaction that ends a lot's time in a session used to equal the end and be left out, and is now later and left out. In a joining transaction it equalled the start and was kept, and is now later and kept.
+- **State:** nothing new is stored, so nothing new is cleared. The migration changes a default and no row.
+
+#### The two-way sequence test
+
+The generator now also draws two lots started on one Part, a lot linked to the other's Part, a Part with two makers found by its name, a company whose name an agent's starts, and an ending that merges two lots whose packaging differs and examines the result. With each fix turned off in turn it failed on the notice in question:
+
+| Fix off | Runs before it failed | What it said                       |
+| ------- | --------------------- | ---------------------------------- |
+| B1      | 4                     | Told one of several the Part lists |
+| B2      | 3                     | Told what nobody sent              |
+| B3      | 2                     | Told of another lot's value        |
+| B4      | 1                     | Told a value it didn't give        |
+
+The deep profile then passed 40 runs from seed 1286080958 in 19 minutes. No run respells an MPN (N3) or publishes Research's catalogue choice; integration cases cover both. Its idle steps nearly always hold another pending item, so the quiet period rests on `lot-delivery.service.integration.test.ts`.
+
+### Coordinator's pass on the round 1 fixes
+
+- **Silence where a session should be told.** The gate compares the model's text with what was published. Both come through the same whitespace rule as Match's merged identity (`keyText`), so no published name is missed.
+- **Merging and quantity.** A merged lot's quantity is the one the operator types, so its explicit "unknown" is always theirs. Only stock details are left unknown by a merge.
+- **Settling across a group.** A younger notice another lane has already read still holds the group for its minute. The longest wait bounds it.
+- **A wait list with nothing in it** can't reach the chat panel: the contract requires at least one.
+- **No Examine lead.** #1368 closed with the plan's half fixed, so what is left here is #1490.
 
 ## Open items
 

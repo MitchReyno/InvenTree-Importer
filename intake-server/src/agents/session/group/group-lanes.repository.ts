@@ -35,13 +35,17 @@ function laneConditions(lane: LaneFilter) {
   )
 }
 
-/** `waking` counts only the items that may wake an idle session now. */
-export function selectLanePendingCount(client: PoolClient, lane: LaneFilter, waking: boolean) {
+/** `wakes` counts only the items that may wake an idle session reading those lineages now. */
+export function selectLanePendingCount(
+  client: PoolClient,
+  lane: LaneFilter,
+  wakes?: readonly string[],
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ total: count() })
       .from(agentSessionInbox)
-      .where(and(laneConditions(lane), waking ? wakingInboxItem() : undefined)),
+      .where(and(laneConditions(lane), wakes ? wakingInboxItem(undefined, wakes) : undefined)),
   )
 }
 

@@ -11,7 +11,14 @@ import { valueNotices } from '#/processing/value-notices.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
-import { catalogue, facts, estimate, ledLot, type Batch } from '#test/support/field-figures.ts'
+import {
+  catalogue,
+  facts,
+  estimate,
+  ledLot,
+  observeMaker,
+  type Batch,
+} from '#test/support/field-figures.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -99,16 +106,16 @@ describe('value notices for the facts Examine gave', () => {
     assert.match(key, new RegExp(`^override:[0-9a-f-]{36}:\\d+:${batch.leadJob}$`))
   })
 
-  test('each stock field, cleared and unknown values included, is told in one item', async (t) => {
+  test('each stock field, a cleared one included, is told in one item', async (t) => {
     const { setStock, told } = await counted(t)
     await setStock({
       packaging: { mode: 'set', value: { kind: 'reel', seal: 'sealed' } },
       batch: { mode: 'clear' },
-      condition: { mode: 'unknown' },
+      condition: { mode: 'set', value: 'damaged' },
     })
     assert.deepEqual(await told(), [
       [
-        'condition: Unopened -> marked unknown (edit)',
+        'condition: new -> Damaged (edit)',
         'date_code: 2318 -> cleared (edit)',
         'packaging: bag, opened -> reel, sealed (edit)',
       ],
@@ -400,6 +407,40 @@ describe('value notices at the other writers', () => {
     assert.deepEqual(await told(), [])
   })
 
+  test('merged lots that disagree leave a detail undecided, which nobody sent', async (t) => {
+    const { batch, lotId, setStock } = await counted(t)
+    const { fixture, batchId } = batch
+    await setStock({ packaging: { mode: 'set', value: { kind: 'reel', seal: 'sealed' } } })
+    const crystal = await batch.lot('16 mhz crystal')
+    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+      batchId,
+      randomUUID(),
+      {
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
+        preview: false,
+        change: {
+          kind: 'merge_lots',
+          lot_ids: [lotId, crystal.id],
+          label: 'Merged',
+          quantity: '960',
+          part_subject_id: null,
+          confirm_same_physical_contribution: true,
+        },
+      },
+    )
+    const merged = await ledLot(batch, 'Merged')
+    const held = (await snapshotOf(fixture, batchId)).stock!.lots
+    assert.deepEqual(held.find((item) => item.lot_id === merged.lot.id)?.packaging, {
+      mode: 'unknown',
+    })
+    const before = await toldValues(batch, batch.leadJob)
+    await publishFacts(batch, merged, COUNTED)
+    // The control: the quantity they did send is told.
+    assert.deepEqual((await toldValues(batch, batch.leadJob)).slice(before.length), [
+      ['quantity: 500 -> 960 (edit)'],
+    ])
+  })
+
   test('a retired lot and an archived batch tell nobody', async (t) => {
     const { batch, lotId, set, told } = await counted(t)
     const { fixture, batchId } = batch
@@ -481,6 +522,39 @@ describe('value notices for the identity Examine gave', () => {
     assert.deepEqual(await toldValues(batch, batch.leadJob), [
       ['manufacturer: Vishay -> Lite-On (edit)', 'mpn: LTST-C190KRKT -> LTST-C191KRKT (edit)'],
     ])
+  })
+
+  test('lots on one Part: only the lot the lead identified is told of', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const led = await ledLot(batch)
+    const crystal = await batch.lot('16 mhz crystal')
+    await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: 'Vishay' })
+    await startPart(batch, [led.lot.id, crystal.id], 'LTST-C191KRKT')
+    const [item, ...more] = await overrideItems(batch, batch.leadJob)
+    assert.deepEqual(more, [])
+    assert.sameMembers(
+      item.overrides.map((change) => `${change.lot_id} ${change.field}`),
+      [`${led.lot.id} mpn`, `${led.lot.id} manufacturer`],
+    )
+  })
+
+  test('a maker already observed under a longer name isn’t told in its place', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const led = await ledLot(batch)
+    await observeMaker(batch, randomUUID(), '63', 'Vishay Dale')
+    await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Vishay' })
+    await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [
+      ['manufacturer: Vishay -> Lite-On (edit)'],
+    ])
+  })
+
+  test('another spelling of the lead’s part number replaces nothing', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const led = await ledLot(batch)
+    await publishIdentity(batch, led, { mpn: 'ltst-c191 krkt', manufacturer: 'Lite-On Inc' })
+    await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [])
   })
 
   test('confirming the identity Examine gave tells nobody', async (t) => {
