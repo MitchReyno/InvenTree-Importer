@@ -28,11 +28,11 @@ Rejected: leaving each test to drop its own role. That is the duplication this c
 
 No persisted product state. The helper's resources live for one test:
 
-| Resource | Set by | Cleared by | Read by |
-| --- | --- | --- | --- |
-| Isolated database | `mediaWorld` | `close()` | The test, through `db` |
-| Blob store directory | `mediaWorld` | `close()` | The test, through `store` and `root` |
-| Restricted role | `mediaWorld` or `openMediaRole` | `close()` or `dropMediaRoles` | The test, through the role url |
+| Resource             | Set by                          | Cleared by                    | Read by                              |
+| -------------------- | ------------------------------- | ----------------------------- | ------------------------------------ |
+| Isolated database    | `mediaWorld`                    | `close()`                     | The test, through `db`               |
+| Blob store directory | `mediaWorld`                    | `close()`                     | The test, through `store` and `root` |
+| Restricted role      | `mediaWorld` or `openMediaRole` | `close()` or `dropMediaRoles` | The test, through the role url       |
 
 `close()` does not end pools the caller opened. A pool left open on a role makes `DROP ROLE` fail; the database and directory are still removed, and the error surfaces.
 
