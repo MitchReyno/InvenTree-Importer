@@ -56,13 +56,17 @@ function hostnameOf(url: URL) {
     .toLowerCase()
 }
 
+/** All of IPv6 given out for public use; `ipaddr.js` also calls some addresses outside it unicast. */
+const PUBLIC_IPV6 = ipaddr.IPv6.parseCIDR('2000::/3')
+
 /** Refuses every address that isn't on the public internet, in any form it can be written. */
 export function publicSourceAddress(value: string): SourceAddress {
   if (!isIP(value) || value.includes('%')) {
     return refuseFetch('datasheet_address_refused')
   }
   const address = ipaddr.process(value)
-  if (address.range() !== 'unicast') {
+  const allocated = address.kind() === 'ipv4' || address.match(PUBLIC_IPV6)
+  if (address.range() !== 'unicast' || !allocated) {
     refuseFetch('datasheet_address_refused')
   }
   return { address: address.toString(), family: address.kind() === 'ipv4' ? 4 : 6 }

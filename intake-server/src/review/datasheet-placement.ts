@@ -44,7 +44,8 @@ export function newPartMakers(
 
 /**
  * The datasheets the lots' manufacturer parts get, one each, with the whole document beside pages
- * cut from it unless InvenTree would refuse its size. One that has a datasheet already gets none, and one that couldn't be read blocks.
+ * cut from it unless InvenTree would refuse its size. One that has a datasheet already gets none,
+ * and one that couldn't be read blocks.
  */
 export function manufacturerDatasheetScope(
   makers: readonly PlacedMaker[],

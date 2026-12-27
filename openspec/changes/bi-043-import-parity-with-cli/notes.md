@@ -2246,3 +2246,22 @@ PR-M's head after its second review, `844dc74af`. A page that says InvenTree has
 **Adversarial pass.** Tried the manufacturer part deleted, its Part deleted, and another Part deleted, for a manufacturer part that is held, added to an existing Part, or made with a new one, with one file sent and one not. Removing the new check fails `state-rules.existing-parts.test.ts`.
 
 **The merge of `48a23de73`** followed, which joins main `7f57070f0`. It changes test files, CI and archived plans, and no code this change reads. CI's slowest runs take about five times an idle run here, so the datasheet service's tests are now five files by subject, the largest at 0.8 s. The case for a new Part's own files joined the first one, which ran the same plan.
+
+### The coordinator's pass before the first review (2026-12-27)
+
+On `91f8793ba`, over the whole change since `48a23de73`.
+
+**Fixed, `Introduced`.** The fetch let through IPv6 addresses outside `2000::/3`, such as `::127.0.0.1`, since `ipaddr.js` calls them unicast. A machine here has no route to one, so nothing was reached. Only `2000::/3` is allowed now, as the agent VM's own policy has it (`guest_destinations.py`).
+
+| Tried                                                                                 | Result                                                                                      |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 29 addresses: decimal, hex, mapped, NAT64, 6to4, link-local, carrier, other ports     | Refused, but for the fault above and the public ones                                        |
+| A host with one public and one private address; a name for InvenTree's own IP address | Refused                                                                                     |
+| The fetch ends while a name lookup still runs                                         | The refusal is given, and the late answer starts no request                                 |
+| The same command sent again while the first still fetches                             | Both may ask the site, and one file is kept (by reading)                                    |
+| The same pages asked for again after a cut failed                                     | A new cut, since only a queued or made one is reused (by reading)                           |
+| A manufacturer part with more attachments than one page lists                         | A datasheet among those shown counts; otherwise preparation blocks and says so (by reading) |
+| A datasheet added in InvenTree between preparing and sending                          | The list just before the upload stops it (by reading). One added after that list isn't seen |
+| `INTAKE_INVENTREE_URL`, which the fetch doesn't read                                  | The dev script passes it on as `INTAKE_READ_ORIGIN`, which it does                          |
+
+**Impact check.** `publicSourceAddress` has one caller, `pinSource`. IPv4 addresses are judged as before.
