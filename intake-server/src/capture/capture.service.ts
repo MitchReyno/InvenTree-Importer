@@ -143,9 +143,11 @@ const inherit = { mode: 'inherit' } as const
 /** A batch's retained inventory read observations, oldest first, as the snapshot carries them. */
 async function batchObservations(client: PoolClient, batchId: string) {
   const rows = await selectObservations(client, batchId)
-  return rows.map(({ mapping, ...row }) => ({
+  return rows.map(({ mapping, path, structural, ...row }) => ({
     ...row,
     ...(mapping ? { mapping } : {}),
+    ...(path ? { path } : {}),
+    ...(structural === null ? {} : { structural }),
     observed_at: row.observed_at.toISOString(),
   }))
 }
@@ -1068,6 +1070,8 @@ async function observeDefault(
     label: value.label,
     observedAt: value.observed_at,
     mapping: mapping ?? null,
+    path: null,
+    structural: null,
   })
   return { observation_id: value.id, target_context_id: b.target_context_id, pk: record.pk }
 }
@@ -1459,6 +1463,8 @@ export async function lockCaptureForOperatorCommand(
         label: observation.label,
         observedAt: observation.observed_at,
         mapping: observation.mapping ?? null,
+        path: observation.path ?? null,
+        structural: observation.structural ?? null,
       })
     },
 
@@ -1890,6 +1896,8 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
             label: observation.label,
             observedAt: observation.observed_at,
             mapping: observation.mapping ?? null,
+            path: observation.path ?? null,
+            structural: observation.structural ?? null,
           })
           await appendEvent(c, b.stream_id, 'capture_observation', {
             batch_id: id,

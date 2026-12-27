@@ -14,7 +14,8 @@ const FUZZY_THRESHOLD = 0.4
 
 /**
  * Exact ID, exact name and name-prefix tiers precede Fuse suggestions, where name matches precede
- * secondary-only matches; ties keep numeric ID order. A numeric query matches IDs only, so it can never substitute another record.
+ * secondary-only matches; ties keep numeric ID order. A number is matched as an ID
+ * first, then only as written in a name, such as `0805`, never fuzzily.
  */
 export function rankReferences<T extends RankableReference>(
   records: readonly T[],
@@ -32,12 +33,25 @@ export function rankReferences<T extends RankableReference>(
     return left < right ? -1 : left > right ? 1 : 0
   }
 
-  if (/^\d+$/.test(q)) {
-    return records
-      .filter((record) => record.pk === q)
-      .map((record) => ({ record, tier: 'exact_id' }))
-  }
   const names = new Map(records.map((record) => [record, normalizeReferenceText(record.name)]))
+  if (/^\d+$/.test(q)) {
+    const named = (record: T) => record.pk !== q && names.get(record)!.includes(q)
+
+    const whole = (record: T) => Number(names.get(record) !== q)
+
+    return [
+      ...records
+        .filter((record) => record.pk === q)
+        .map((record) => ({ record, tier: 'exact_id' as const })),
+      ...records
+        .filter(named)
+        .sort((left, right) => whole(left) - whole(right) || byId(left, right))
+        .map((record) => ({
+          record,
+          tier: whole(record) ? ('prefix' as const) : ('exact_name' as const),
+        })),
+    ]
+  }
   const exact = records.filter((record) => names.get(record) === q).sort(byId)
   const prefix = records
     .filter((record) => names.get(record) !== q && names.get(record)!.startsWith(q))
