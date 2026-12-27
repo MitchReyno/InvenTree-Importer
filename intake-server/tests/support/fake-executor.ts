@@ -510,13 +510,13 @@ export function fakeExecutor({
       match: 'AS taken(pk)',
       reply: ([, runId, key, kinds, pks]) => takenBy(tables, { runId, key, kinds, pks }),
     },
-    // `selectWitnessedCreate`
+    // `selectWitnessedCreates`
     {
-      match: 'SELECT i.request_digest,a.deployment_id,a.plan_digest',
-      reply: ([intentId]) =>
+      match: 'SELECT i.id,i.request_digest,a.deployment_id,a.plan_digest',
+      reply: ([intentIds]) =>
         tables.executor_deployment!.flatMap((row) =>
           creates(tables, row.id)
-            .filter((create) => create.id === intentId)
+            .filter((create) => (intentIds as string[]).includes(create.id as string))
             .map((create) => ({ ...create, deployment_id: row.id })),
         ),
     },

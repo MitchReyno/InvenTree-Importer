@@ -112,14 +112,19 @@ describe('ownership.service', () => {
 
   test('every witness must name an intent this database keeps, exactly', async () => {
     await gate.witness(INTENT, PLAN, REQUEST, DEPLOYMENT)
-    const row = { deployment_id: DEPLOYMENT, request_digest: REQUEST, plan_digest: PLAN }
+    const row = {
+      id: INTENT,
+      deployment_id: DEPLOYMENT,
+      request_digest: REQUEST,
+      plan_digest: PLAN,
+    }
     const reconcile = (rows: object[]) =>
       reconcileWitnesses(
         fakePool([
           { match: 'to_regclass', reply: () => [{ media: 'x', supported: 'x' }] },
           {
             match: 'FROM executor_intent',
-            reply: ([intent]) => (intent === INTENT ? rows : []),
+            reply: ([intents]) => ((intents as string[]).includes(INTENT) ? rows : []),
           },
         ]).pool,
         root,
@@ -132,8 +137,44 @@ describe('ownership.service', () => {
       [{ ...row, deployment_id: testId('a', 3) }],
       [{ ...row, request_digest: PLAN }],
       [{ ...row, plan_digest: REQUEST }],
+      [{ ...row, id: testId('a', 3) }],
     ]) {
       await expect(reconcile(rows)).rejects.toThrow('restore_history_missing')
+    }
+  })
+
+  test('many witnesses are asked of the database a few times, and each is still checked', async () => {
+    const intents = Array.from({ length: 450 }, (_, n) => testId('b', n + 1))
+    for (const intent of intents) {
+      await gate.witness(intent, PLAN, REQUEST, DEPLOYMENT)
+    }
+    const asked: string[][] = []
+    const reconcile = (changed?: string) =>
+      reconcileWitnesses(
+        fakePool([
+          { match: 'to_regclass', reply: () => [{ media: 'x', supported: 'x' }] },
+          {
+            match: 'FROM executor_intent',
+            reply: ([ids]) => {
+              asked.push(ids as string[])
+              return (ids as string[]).toReversed().map((id) => ({
+                id,
+                deployment_id: DEPLOYMENT,
+                request_digest: id === changed ? PLAN : REQUEST,
+                plan_digest: PLAN,
+              }))
+            },
+          },
+        ]).pool,
+        root,
+      )
+
+    await reconcile()
+
+    assert.sameMembers(asked.flat(), intents)
+    assert.isAtMost(asked.length, 3)
+    for (const changed of [intents[0], intents[449]]) {
+      await expect(reconcile(changed)).rejects.toThrow('restore_history_missing')
     }
   })
 

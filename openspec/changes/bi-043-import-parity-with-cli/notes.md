@@ -2387,3 +2387,33 @@ What 7.6 changed from the plan, and what trying to break it found. All of it is 
 - **A queued dispatch that can never be delivered** holds files back. One with a delivery conflict isn't counted.
 - **#1353** is fixed in the inspection it names: `/2` and later runs only, since earlier plans have no steps that can be ruled out.
 - **Impact.** Readers of a run's snapshot (`manual.service.ts`, `run-commands.service.ts`, `imports.service.ts`) take the new optional field unchanged. Older pages lose `record_files` and `record_file_counts` through read level 13. `endRequest`'s callers are the pass and the test helper. The two new joined statements are listed in `table-ownership.json`.
+
+### Building PR-G: sequences and measurements (2026-12-27)
+
+**Sequence test.** 7.7 asked for the answers and fifth-effects tests to be extended. A test of its own does it instead (`record-files-apply.service.sequence.integration.test.ts`), since those two check one create and one tags update and a third subject would have made each seed slower for all three. Its two rounds of one source have effect faults, file faults, crashes, stops, **Try again**, a Review edit, a deleted item and the second round's approval, each between any two requests. Before every upload it compares the file with the journal and with what InvenTree holds. After every step it checks kept bytes, repeated uploads, duplicates in InvenTree, and that sending files left twelve tables of effects, sources and claims as they were.
+
+- Twelve default seeds must reach all eleven outcomes. Forty more passed (25 to 64), after one was traced to the test leaving its planned fault set while it settled the rounds.
+- With the look before a repeat upload taken out it fails at seed 5. With a second file for a resumed step taken out it fails at seed 1.
+- A download that serves other bytes than were stored isn't injected. The app would then send the file again, and InvenTree isn't known to do that.
+
+**Measured** on a laptop running other sessions (load 11 to 20), against the fake and the test database. Compare the numbers with each other, not with a server's.
+
+| Measured                                   | Result                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Ten new-Part lots' files                   | 40 files, 160 requests, 12.1 s. The round's own 60 steps took 210 requests and 84 s |
+| The health check, 100 witnesses            | 271 to 504 ms before, 16 to 21 ms after                                             |
+| The health check, 2,000 witnesses          | 7.5 to 13.1 s before, 169 to 240 ms after                                           |
+| The health check, 10,000 witnesses         | 29.7 to 46.9 s before, 748 to 926 ms after                                          |
+| The next round's wait while files are sent | 130 to 398 ms over five tries, from its approval to the files' child ending         |
+
+- **The health check was fixed here** (Pre-existing: BI-042's rounds paid it too). It ran two statements for each witness, before every request. Ten-lot rounds with files leave about 100 witnesses each, so 2,000 is about twenty rounds, when each file would have waited over half a minute for its checks, and the next round for at least one of them. It now reads witnesses 200 at a time, with one statement for each 200. It still checks each one whole.
+- **What is left grows with the count:** at 10,000 a request waits just under a second. Stopping that needs a rule for not reading old witnesses again, which weakens the check, so it isn't done here.
+- **The wait was measured with the child in this process,** so a real child's exit isn't in it. `supervisor.functional.test.ts` covers the real one in CI and wasn't run locally.
+
+**Trying to break the batched health check.** An intent kept twice, or one missing while another is kept twice, is still refused, since both the rows and the different IDs are counted. A changed witness is refused in the first batch and in the last. A witness file that can't be read refuses as it did. Its other callers, the cutover's two checks, pass a client inside their own transaction, and still run one statement at a time. The sequence, fourth-effects, fifth-effects and activation tests pass with it.
+
+**7.4's proposal cases have no test of their own.** A basis holds when it was made, so one built again at approval would have another digest and be refused. `preparations.repository.integration.test.ts` approves a preparation, which shows that approval only reads the kept one. A proposal that agrees later, or an output replaced since, therefore can't reach it.
+
+**7.1's baseline** was run for preparation, approval and fifth effects. The attachment, stock-journal and sequence files were first run after the code.
+
+**Docs.** `execution/record-files.md` is new. The intake-server README has nothing about effects, so its architecture guide links to it instead.

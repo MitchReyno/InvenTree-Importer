@@ -543,17 +543,17 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 7.3 Targets. Unit tests: every `/5` effect kind belongs to one record or none, checked by type, and the outcomes digest changes with the record's own steps only.
 
-- [ ] 7.4 Basis and plan. PG tests: a removed photo; evidence removed between preparing and approving; an accepted output replaced; a new proposal that agrees, which must not block approval; `/1`–`/4` golden bytes unchanged; the effect count unchanged.
+- [x] 7.4 Basis and plan. Unit tests: a removed photo; evidence removed between preparing and approving. PG test: approval reads the kept basis and builds no other, so an output replaced since or a new proposal that agrees can't block it; `/1`–`/4` golden bytes unchanged; the effect count unchanged.
 
 - [x] 7.5 Journal and apply. PG tests: a second round's gate accepts the first round's file witnesses; each reply (201, 400, 401, 403, 404, 500, a redirect, a lost reply before and after InvenTree kept the file); a crash before the bytes are stored, after them, after the intent, and after the reply; a deleted record; a name InvenTree changed with its suffix; a batch name with HTML in it; a run cancelled before its files; a run answered with "I found it", "Nothing was made" and "Keep it as it is"; a run resumed later.
 
 - [x] 7.6 Commands and runner. Tests: files due and none due; the same command twice, and a second one while files are sent; a stale run revision; Stop before and while files are sent, on a complete and an incomplete round; a round cancelled; a dispatch queued before, between and during files, with the wait measured; a runner stopped, and one killed; a changed capability and a changed target; a read-only runner; and #1353.
 
-- [ ] 7.7 Extend the answers and fifth-effects sequence tests with file replies, crashes and **Try again** between any two calls, and with a second round of the same source. Check that every file sent is true of the journal at that time, its bytes never change, no file is sent twice without a list between, and the effects, source and claims are as they are with no files. An approval can land while files are being sent.
+- [x] 7.7 Add a sequence test of two rounds of the same source, with file replies, crashes and **Try again** between any two calls. Check that every file sent is true of the journal at that time, its bytes never change, no file is sent twice without a list between, and the effects, source and claims are as they are with no files. An approval can land while files are being sent.
 
-- [ ] 7.8 Measure, and record in `notes.md`: requests and time for ten new-Part lots against the fake; the health check with 2,000 and 10,000 witnesses; and how long the next round waits for files being sent.
+- [x] 7.8 Measure, and record in `notes.md`: requests and time for ten new-Part lots against the fake; the health check with 2,000 and 10,000 witnesses; and how long the next round waits for files being sent.
 
-- [ ] 7.9 Update `execution/ARCHITECTURE.md`, `execution/effects.md` and the intake-server README, and add `execution/record-files.md`.
+- [x] 7.9 Update `execution/ARCHITECTURE.md`, `execution/effects.md` and the intake-server architecture, and add `execution/record-files.md`.
 
 - [ ] 7.10 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

@@ -112,6 +112,7 @@ Changed payload/actor conflicts. New approval checks cumulative source history; 
 
 Start, cancellation and selected safe recovery are durable original-run commands. Only the explicit `review/runner/runner-main.ts` process receives private runner configuration.
 Public DBOS registration/enqueue/inspection delivers commands; it grants no physical ownership. An already claimed dispatch is inspection-only on scheduler recovery.
+The runner's loop also sends each settled round's [provenance files](src/execution/record-files.md), giving way to any waiting dispatch.
 Only the supervisor/physical child may write, under the unchanged host/advisory/activation/witness protocol. Imports, web/autoreload and migrations start no runner.
 
 Journal changes and dispatch receipts append projection events and advance the retained run revision/owning stream in the same transaction.
