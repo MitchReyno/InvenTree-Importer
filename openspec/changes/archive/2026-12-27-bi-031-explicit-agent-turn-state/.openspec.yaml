@@ -5,7 +5,7 @@ x-planning:
   type: Maintenance
   priority: High
   size: L
-  decision: Planned
+  decision: Done
   conditions: "BI-029 PR-A and PR-B and BI-077's host profile and bridge
     retirement PRs have merged, so no other change is waited for. Within BI-031,
     task 9, folded in from the cancelled BI-080, waits for PR-E."

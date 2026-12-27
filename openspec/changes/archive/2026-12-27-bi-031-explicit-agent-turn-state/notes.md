@@ -1195,7 +1195,7 @@ No entry was a limit of this plan, so none was dropped or deferred.
 
 ## Open items
 
-Defects in today's code, recorded in the [known-issues register](../../../docs/KNOWN_ISSUES.md):
+Defects in today's code, recorded in the [known-issues register](../../../../docs/KNOWN_ISSUES.md):
 
 - [#420](https://github.com/MitchReyno/InvenTree-Importer/issues/420) (Medium): a turn loses its completed output when its CLI refuses an operator message. This change fixes Claude only; the entry stays open for Codex.
 - [#421](https://github.com/MitchReyno/InvenTree-Importer/issues/421) (Medium): the out-of-memory kill is not exercised on the real VM.
@@ -1299,7 +1299,7 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
   - \#420 has to be narrowed to Codex when this merges.
 - **The Linux `--init` loop found a race in a test, once in 30 runs.** A second send after a failing CLI's refusal is refused with the exit's own code when the exit was seen first. The code is right; the test accepted only `agent_input_closed`. `child.test.ts` still pins the latch.
 - **Impact of the fixes:** tests, a fixture and notes only. `inboxActions` has one caller, and modes without `agent` skip the new wait.
-- **Open: the guest-side turn on the real VM.** It launches through the VM's shared turn keeper, which needs Mitch's go-ahead each time. Task 5.5 stays unticked until it has run.
+- **The guest-side turn on the real VM** waited for Mitch's go-ahead, as it launches through the VM's shared turn keeper. It has since run: see [below](#pr-d-guest-side-turn).
 
 ### PR-D review round 2 (Claude Opus 5.6, at `cc119b771`)
 
@@ -1359,3 +1359,22 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 
 - **#1406, pre-existing:** a rerun intake shard still reports its first attempt's failure. Found in #1396's CI.
 - **#420, pre-existing:** Codex's refused steer still fails the turn. The issue now covers Codex only.
+
+### PR-D guest-side turn
+
+- **2026-12-27T14:33+11:00, with Mitch's go-ahead, on `bench-agent-m1-local` while his `pnpm dev` ran with no turn in flight.** Two images were built on the guest image that `pnpm dev` had just built from `main` at `7f57070f`: one adding only the fake CLI, and a control that also put back the three source files #1396 changed. Each ran one turn through `smoke.sh`, with its own pairing directory and synthetic credentials.
+- **The turn:** the fake CLI closed its input, an operator chat was handed to the guest, and the CLI was released to print a success and exit about 0.4 s later, inside the one-second wait.
+
+| Guest           | Session | Stored failure                                         | Turn journal        | Chat          |
+| --------------- | ------- | ------------------------------------------------------ | ------------------- | ------------- |
+| With the change | queued  | none                                                   | `done`              | still pending |
+| Without it      | failed  | `agent_turn_failed`, caused by `agent_delivery_failed` | `agent_turn_failed` | still pending |
+
+- **What the control shows:** the write really was refused at that moment, so the first result is the change and not a turn that ended before the write.
+- The five personal services kept their start times, the keeper stayed open with no runs left, and both images were removed. The one-off test and `smoke.sh` mode were not kept.
+
+## Final open items
+
+- **Pre-existing:** #420, Codex's refused steer still fails the turn. #1192, the rest of the turn runner and worker start. #1406, a rerun intake shard still reports its first attempt's failure.
+- **Introduced:** none.
+- **BI-032** changes the same memory requirement. BI-031 synced first, and BI-032's delta now carries the merged text its design describes.
