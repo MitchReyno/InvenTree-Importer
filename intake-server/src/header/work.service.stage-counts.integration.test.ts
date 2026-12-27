@@ -19,9 +19,11 @@ import { leadSession, lotSession } from '#test/support/sessions.ts'
 
 useSystemClock()
 
-describe('header-stage-counts', () => {
+describe('stage counts in the header and attention reads', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
   type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
+
   type HeaderRead = Awaited<ReturnType<typeof headerWork>>
 
   const none = {

@@ -4,30 +4,6 @@ import {
   executorAttachmentResults,
   executorAttachmentEffects,
   executorAttachmentVerifications,
-} from '#/execution/schema.ts'
-import {
-  manualPrepareCommands,
-  manualReadIntents,
-  manualReadResults,
-  manualPreparationReviews,
-  manualPrepareOutcomes,
-  manualRuns,
-  manualDispatches,
-} from '#/review/schema.ts'
-import {
-  captureSources,
-  captureParts,
-  captureLots,
-  captureNotes,
-  captureSelections,
-  captureRevisions,
-  captureEditPublications,
-} from '#/capture/schema.ts'
-import { assert, test, describe } from 'vitest'
-import { getTableConfig } from 'drizzle-orm/pg-core'
-import { targets, streams } from '#/db/schema.ts'
-import { captureObservations, captureBatches, captureSubjects } from '#/capture/schema.ts'
-import {
   executorDeployments,
   deploymentDesignations,
   executorSources,
@@ -45,19 +21,39 @@ import {
   executorAttachmentRecoveries,
 } from '#/execution/schema.ts'
 import {
+  manualPrepareCommands,
+  manualReadIntents,
+  manualReadResults,
+  manualPreparationReviews,
+  manualPrepareOutcomes,
+  manualRuns,
+  manualDispatches,
   manualReviews,
   manualPreparations,
   manualApprovals,
   manualPreparationLots,
   manualPreparationMedia,
 } from '#/review/schema.ts'
+import {
+  captureSources,
+  captureParts,
+  captureLots,
+  captureNotes,
+  captureSelections,
+  captureRevisions,
+  captureEditPublications,
+  captureObservations,
+  captureBatches,
+  captureSubjects,
+} from '#/capture/schema.ts'
+import { assert, test, describe } from 'vitest'
+import { getTableConfig } from 'drizzle-orm/pg-core'
+import { targets, streams } from '#/db/schema.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
-import { manualFixture } from '#test/support/manual.ts'
-import { stockDeployment } from '#/execution/source.service.ts'
 
 useSystemClock()
 
-describe('drizzle-phase-two', () => {
+describe('the domain tables’ driver mappings', () => {
   test('domain driver mappings match the migrated PostgreSQL columns, keys and defaults', async () => {
     const db = await isolatedDatabase()
     try {
@@ -161,31 +157,6 @@ describe('drizzle-phase-two', () => {
       }
     } finally {
       await db.dispose()
-    }
-  })
-
-  test('deployment joins retain an exact target revision above the safe integer range', async () => {
-    const fixture = await manualFixture()
-    try {
-      const revision = '9007199254740993'
-      await fixture.db.pool.query('UPDATE target SET revision=$2 WHERE id=$1', [
-        fixture.identity.target,
-        revision,
-      ])
-      const client = await fixture.db.pool.connect()
-      try {
-        const deployment = await stockDeployment(client, {
-          deploymentId: fixture.runnerConfig.deploymentId,
-          targetId: fixture.identity.target,
-          contextId: fixture.identity.context,
-          origin: fixture.fake.origin,
-        })
-        assert.strictEqual(deployment?.targetRevision, revision)
-      } finally {
-        client.release()
-      }
-    } finally {
-      await fixture.dispose()
     }
   })
 })

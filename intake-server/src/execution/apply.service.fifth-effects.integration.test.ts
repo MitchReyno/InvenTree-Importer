@@ -15,8 +15,9 @@ import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 
 useSystemClock()
 
-describe('fifth-effects', () => {
+describe('applying /5 stock details and tags', () => {
   const TAGS = ['NOS', 'shelf 3']
+
   const DETAILS: StockLineDetails = {
     batch: '9402',
     packaging: 'Tube, sealed',
@@ -25,6 +26,7 @@ describe('fifth-effects', () => {
     purchase_price: '0.35',
     purchase_price_currency: 'AUD',
   }
+
   const DETAILED = { details: DETAILS, tags: TAGS }
 
   /** One reserved run of lot A's line, and what its tags step does. */
