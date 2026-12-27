@@ -767,6 +767,8 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Before round 12.** CI passed on `6b12f92e6`, but `main` had taken #1462, #1479, #1493 and #1494. #1462 took migration `0100`, so this change's is now `0101`; the two change different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only there. #1494 splits the proposed-records and driver-mapping test files, so this change's edits to them moved with their cases. #1462's new tests came without the removed synthetic route and test options, and the two `ARCHITECTURE.md` lines both sides changed have `main`'s new rule without naming `/7`. #1497 then moved the Match cases; they lost the same options, and the cases this change removed stay removed.
 
+- **Round 12** (`261873cd9`, the same reviewer, on the merges only). No runtime fault, and no case lost. The merge had dropped this change's edit to the "Observation corrections" line of the Processing guide, and a new test from #1462 gave its reads the removed `pipeline` field. Both are put right.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |
