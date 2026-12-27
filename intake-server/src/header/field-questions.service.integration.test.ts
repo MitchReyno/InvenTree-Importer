@@ -128,7 +128,7 @@ describe('field questions in the header', () => {
     // Every other claimed job has finished, so only a question or a waiting lot lists the batch.
     await batch.fixture.db.pool.query(
       `UPDATE processing_job SET state='ready'
-       WHERE batch_id=$1 AND stage<>'examine' AND state<>'unclaimed'`,
+       WHERE batch_id=$1 AND stage<>'examine' AND current_attempt_id IS NOT NULL`,
       [batch.batchId],
     )
   }
@@ -342,10 +342,10 @@ describe('field questions in the header', () => {
     ...['facts', 'facts', 'facts', 'facts', 'identity', 'answer', 'answer', 'quantity'],
   ]
 
-  /** Applies one event. A refused one changes nothing, so another is drawn in its place, often one not seen yet. */
-  async function applyNext(batches: readonly Batch[], next: Next, applied: ReadonlySet<string>) {
+  /** Applies one event, often one not seen yet. A refused one changes nothing, so another is drawn. */
+  async function applyNext(batches: readonly Batch[], next: Next, seen: ReadonlySet<string>) {
     for (;;) {
-      const unseen = DRAWN.filter((name) => !applied.has(name))
+      const unseen = DRAWN.filter((name) => !seen.has(name))
       const batch = pick(next, batches)
       const name = pick(next, unseen.length && next() < 0.5 ? unseen : DRAWN)
       if (await EVENTS[name](batch, next)) {
@@ -378,9 +378,9 @@ describe('field questions in the header', () => {
     }
   }
 
-  async function* eventsOf(batches: readonly Batch[], next: Next, applied: ReadonlySet<string>) {
+  async function* eventsOf(batches: readonly Batch[], next: Next, seen: ReadonlySet<string>) {
     for (let step = 0; step < STEPS; step += 1) {
-      yield await applyNext(batches, next, applied)
+      yield await applyNext(batches, next, seen)
     }
     yield* endings(batches)
   }
@@ -411,14 +411,17 @@ describe('field questions in the header', () => {
         const memory = fieldQuestionMemory(manualClock().clock)
         const next = seededRandom(seed)
         const events: string[] = []
+        // Kept for each seed, so a seed run alone draws the same events.
+        const drawn = new Set<string>()
         const pages = new Map<string, Awaited<ReturnType<typeof page>>>()
         for (const batch of batches) {
           pages.set(batch.batchId, await page(batch))
         }
-        for await (const { batch, name } of eventsOf(batches, next, applied)) {
+        for await (const { batch, name } of eventsOf(batches, next, drawn)) {
           await quiet(batch)
           events.push(`${batches.indexOf(batch)}:${name}`)
           applied.add(name)
+          drawn.add(name)
 
           const seen = await outside(batch, memory)
           const where = `seed ${seed}, after ${events.join(', ')}`
@@ -450,10 +453,12 @@ describe('field questions in the header', () => {
           assert.isFalse(seen.waitingTruncated, where)
         }
       }
-      // The run reached what it is for; a fixed seed keeps this from varying.
-      assert.isAbove(moves.opened, 3, JSON.stringify(moves))
-      assert.isAbove(moves.closed, 3, JSON.stringify(moves))
-      assert.sameMembers([...applied], Object.keys(EVENTS))
+      // The committed seeds reach what the test is for; a replayed one need not.
+      if (process.env.HEADER_QUESTION_SEED === undefined) {
+        assert.isAbove(moves.opened, 3, JSON.stringify(moves))
+        assert.isAbove(moves.closed, 3, JSON.stringify(moves))
+        assert.sameMembers([...applied], Object.keys(EVENTS))
+      }
     },
   )
 })
