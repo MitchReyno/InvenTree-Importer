@@ -771,7 +771,9 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 13** (`260e4568b`, the same reviewer). It confirmed round 12's fixes and found nothing new.
 
-- **Before round 14.** Merged `main` for #1467, #1498 and #1499. #1467 took migration `0101`, so this change's is now `0102`; `0101` only adds a column to `agent_session`. #1498 splits the stage brief, output and profile test files, so each case this change edits, renames or removes was matched by name where it went. Every test title and every line was then counted across the old base, both sides and the result. On `260e4568b` the speed check failed for `start-fresh-eligibility.service.test.ts`: its first case compiles the contract schemas, as in the files listed under #1101, so it is listed there too.
+- **Before round 14.** Merged `main` for #1467, #1498 and #1499. #1467 took migration `0101`, so this change's is now `0102`; `0101` only adds a column to `agent_session`. #1498 splits the stage brief, output and profile test files, so each case this change edits, renames or removes was matched by name where it went. Every test title and every line was then counted across the old base, both sides and the result. On `260e4568b` the speed check failed for `start-fresh-eligibility.service.test.ts`: the first of its cases to read eligibility compiles the contract schemas, as in the files listed under #1101, so it is listed there too. #1471, frontend only, merged with no conflict.
+
+- **Round 14** (`9ea36312c`, the same reviewer, on the merges only). No fault in code, tests or the migration, and nothing lost in the split. The note above named the wrong slow case and left out #1471. Both are put right.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 
