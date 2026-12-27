@@ -1,0 +1,943 @@
+import { assert, chai, describe, test, type TestContext } from 'vitest'
+import type { ManualPreparationResultDto, ManualPreviewDto } from '@invimport/contracts'
+import { loadRun, snapshot } from '#/execution/authority.service.ts'
+import { settleRun } from '#/execution/apply.service.ts'
+import { claimsReader, type ClaimChain } from '#/execution/claims.service.ts'
+import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
+import { decodeEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { neverMade } from '#/execution/effects/state-rules.ts'
+import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { generator } from '#test/support/continuation.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
+import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { releasedBatch } from '#test/support/released-batch.ts'
+import { releasedCatalogue } from '#test/support/released-catalogue.ts'
+import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+import { seedOriginal } from '#test/support/stage-images.ts'
+import { selectDatasheet } from '#test/support/stage-preparation.ts'
+
+useSystemClock()
+
+/**
+ * Two lots taken through round after round, by an operator who doesn't always answer truly, while
+ * someone else works in the same InvenTree and a second window approves its own preparation.
+ */
+describe('released-sequence', () => {
+  /** What the default seeds must reach, which their openings see to. */
+  const REACHED = [
+    'released',
+    'released_twice',
+    'added_after_release',
+    'earlier_stock_found',
+    'made_change_undone',
+    'claim_name_changed',
+    'rival_refused_while_held',
+    'rival_added',
+    'one_of_two',
+    'landed_late',
+    'second_file',
+    'prior_record_spec_changed',
+  ]
+  const DEFAULT_SEEDS = 8
+  const SEEDS = Number(process.env.RELEASE_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
+  // A wide search runs as several processes, each from its own first seed.
+  const FIRST_SEED = Number(process.env.RELEASE_SEQUENCE_FIRST_SEED ?? 1)
+  const STEPS = 4
+  const DRAIN_ROUNDS = 30
+
+  type Random = ReturnType<typeof generator>
+  type Batch = Awaited<ReturnType<typeof releasedBatch | typeof releasedCatalogue>>
+  class Crash extends Error {}
+
+  interface Round {
+    runId: string
+    plan: EffectsPlan
+    /** How often the operator had confirmed the Part's new value when this round was approved. */
+    confirmations: number
+  }
+
+  interface World {
+    batch: Batch
+    lots: string[]
+    /** Confirms the change of the existing Part again, or null when the batch has none. */
+    confirmChange: (() => Promise<void>) | null
+    undoChange: (() => Promise<void>) | null
+    /** Gives the new category another name, or its first name back; null when it has none. */
+    rename: ((away: boolean) => Promise<void>) | null
+    renamed: boolean
+    confirmations: number
+    rounds: Round[]
+    /** The items each lot's creates made and the round that did, whatever the journal knows. */
+    items: Map<string, Map<string, string>>
+    /** Items that no longer count: ones the operator disowned, or that landed past every look. */
+    excused: Set<string>
+    /** A create InvenTree has not stored yet, by its lot. */
+    pending: Map<string, { item: object; details: object; runId: string }>
+    /** The lots whose earlier stock the running dispatch has already looked for. */
+    looked: Set<string>
+    /** A preparation another window made and hasn't approved. */
+    rival: ManualPreviewDto | null
+    /** Creates of a file that the operator said made nothing. */
+    disownedFiles: number
+    neverMade: Set<string>
+    /** While a seed's opening runs, nothing happens but what it says. */
+    opening: boolean
+    reached: Set<string>
+    log: string[]
+  }
+
+  const nameOf = (world: World, lot: string) => 'ab'[world.lots.indexOf(lot)] ?? lot
+
+  /** The existing Part's lots: one also changes a value, adds a supplier part and uploads a file. */
+  async function existingParts(t: TestContext) {
+    const batch = await releasedBatch(t)
+    const { fixture, batchId, a, accepted, valueChange, companyPart, company } = batch
+    await selectDatasheet(
+      fixture,
+      batchId,
+      a,
+      await seedOriginal(fixture, batchId, 'application/pdf'),
+    )
+    await accepted(valueChange(PART_144.tolerance, '1%'))
+    const mouser = await company(PART_144.supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    return {
+      batch,
+      lots: [a, batch.b],
+      confirmChange: () => accepted(valueChange(PART_144.tolerance, '1%', { base: '1%' })),
+      undoChange: async () => {
+        await batch.setValue(PART_144.tolerance, '5%')
+      },
+      rename: null,
+    }
+  }
+
+  async function newParts(t: TestContext) {
+    const batch = await releasedCatalogue(t)
+    return {
+      batch,
+      lots: [batch.capture.a.id, batch.capture.b.id],
+      confirmChange: null,
+      undoChange: null,
+      rename: async (away: boolean) => {
+        await (away
+          ? batch.renameDraft('Memory', 'Memories')
+          : batch.renameDraft('Memories', 'Memory'))
+      },
+    }
+  }
+
+  const pool = ({ batch }: World) => batch.fixture.db.pool
+
+  async function rows(world: World, sql: string, values: unknown[] = []) {
+    return (await pool(world).query(sql, values)).rows as Record<string, string>[]
+  }
+
+  async function approvedRound(world: World, runId: string) {
+    const [row] = (
+      await pool(world).query(
+        `SELECT a.plan_bytes, a.plan_digest FROM executor_run r
+         JOIN executor_approval a ON a.id = r.approval_id WHERE r.id = $1`,
+        [runId],
+      )
+    ).rows
+    const plan = decodeEffectsPlan(row.plan_bytes, row.plan_digest)
+    world.rounds.push({ runId, plan, confirmations: world.confirmations })
+  }
+
+  /** Takes a lost create's item away as if InvenTree hadn't stored it yet. */
+  async function notYetStored(world: World, lot: string, runId: string, pk: string) {
+    const [item] = await rows(
+      world,
+      'SELECT part, location, quantity FROM fake_stock WHERE pk = $1',
+      [pk],
+    )
+    const [detail] = await rows(world, 'SELECT fields FROM fake_stock_detail WHERE item = $1', [pk])
+    await world.batch.fake.deleteItem(pk)
+    world.items.get(lot)?.delete(pk)
+    world.pending.set(lot, {
+      item: item!,
+      details: (detail?.fields as unknown as object) ?? {},
+      runId,
+    })
+  }
+
+  /** Stores a late create's item now. One that lands past a later round's look can't be caught. */
+  async function land(world: World) {
+    const [entry] = world.pending
+    if (!entry) {
+      return
+    }
+    const [lot, { item, details, runId }] = entry
+    world.pending.delete(lot)
+    const pk = await world.batch.fake.addItem(item as never)
+    await rows(
+      world,
+      `INSERT INTO fake_stock_detail (item, fields) VALUES ($1, $2)
+       ON CONFLICT (item) DO UPDATE SET fields = excluded.fields`,
+      [pk, details],
+    )
+    itemsOf(world, lot).set(pk, runId)
+    if (world.looked.has(lot) || (await sentLater(world, lot, runId))) {
+      world.excused.add(pk)
+    }
+    world.reached.add('landed_late')
+    world.log.push(`    landed ${pk} for ${nameOf(world, lot)}`)
+  }
+
+  function itemsOf(world: World, lot: string) {
+    const items = world.items.get(lot) ?? new Map<string, string>()
+    world.items.set(lot, items)
+    return items
+  }
+
+  async function sentLater(world: World, lot: string, runId: string) {
+    const later = world.rounds.slice(world.rounds.findIndex((round) => round.runId === runId) + 1)
+    for (const round of later) {
+      const states = await world.batch.states(round.runId)
+      if (states.find((state) => state.operationKey === lot)?.createIntentId) {
+        return true
+      }
+    }
+    return false
+  }
+
+  /** What each lot's rounds claim, each Part and draft too. The reader refuses an unsound history. */
+  async function claimed(world: World) {
+    const claims = claimsReader(pool(world))
+    const chains = new Map<string, ClaimChain>()
+    const plan = world.rounds.at(-1)!.plan
+    const lines = world.rounds.flatMap((round) => round.plan.operations)
+    for (const [key, chain] of await claims.lots(plan.targetId, [
+      ...new Set(lines.map((line) => line.contributionKey)),
+    ])) {
+      chains.set(`lot ${key}`, chain)
+    }
+    const effects = world.rounds.flatMap((round) => round.plan.effects)
+    for (const { kind, partSubjectId, input } of effects) {
+      const isRecord = kind === 'create_category' || kind === 'create_template'
+      const chain =
+        kind === 'create_part'
+          ? await claims.part(plan, partSubjectId)
+          : isRecord || kind === 'create_manufacturer' || kind === 'create_category_link'
+            ? await claims.record(plan, partSubjectId)
+            : null
+      if (chain) {
+        chains.set(`${kind} ${partSubjectId}`, chain)
+      }
+      if (kind === 'part_attachment') {
+        for (const [key, upload] of await claims.uploads(plan, input.blob_sha256!)) {
+          chains.set(`upload ${key}`, upload)
+        }
+      }
+    }
+    return chains
+  }
+
+  /**
+   * After every step:
+   * - only the last round to claim a lot, Part, draft or file can have it, and only that round when
+   *   anything it claims was made or may have been;
+   * - a step never made stays so, and once its round is over its claim is released;
+   * - InvenTree has at most one item of each lot, one new Part, one new category and one file, but
+   *   for what the operator wrongly said wasn't there and what landed past the last look;
+   * - a change a round made is planned again only once the operator confirmed it again.
+   */
+  async function invariants(world: World) {
+    if (!world.rounds.length) {
+      return
+    }
+    const [guard] = await rows(world, 'SELECT active_run::text AS run FROM executor_guard')
+    for (const [key, { claims, live, last }] of await claimed(world)) {
+      for (const claim of claims) {
+        const step = `${claim.runId}:${claim.operationKey}`
+        const over = neverMade(claim.state!)
+        assert.ok(over || !world.neverMade.has(step), `${key} stays never made`)
+        if (over) {
+          world.neverMade.add(step)
+        }
+        assert.ok(claim === last || over, `${key} was followed only once released`)
+      }
+      const held =
+        guard?.run === last.runId || last.states.some(({ certainty }) => certainty === 'unknown')
+      assert.strictEqual(live, held || !neverMade(last.state!) ? last : null, `${key} is claimed`)
+      if (!live) {
+        world.reached.add(claims.length > 1 ? 'released_twice' : 'released')
+      }
+      if (last.state?.conflict === 'earlier_stock_found') {
+        world.reached.add('earlier_stock_found')
+      }
+    }
+
+    const standing = new Set((await world.batch.fake.items()).map(({ pk }) => pk))
+    for (const [lot, items] of world.items) {
+      const own = [...items.keys()].filter((pk) => standing.has(pk) && !world.excused.has(pk))
+      assert.isAtMost(own.length, 1, `lot ${nameOf(world, lot)} has one item`)
+    }
+    if ('made' in world.batch && world.rename) {
+      const names = await rows(
+        world,
+        "SELECT name FROM fake_match_category WHERE name IN ('Memory', 'Memories')",
+      )
+      assert.isAtMost(names.length, 1, 'one new category')
+      const parts = (await newPartRows(world)).map(({ name }) => name)
+      assert.lengthOf(new Set(parts), parts.length, 'one of each new Part')
+    } else {
+      const files = await rows(
+        world,
+        "SELECT filename FROM fake_part_attachment WHERE model_type = 'part'",
+      )
+      assert.isAtMost(files.length, 1 + world.disownedFiles, 'one file')
+      if (files.length > 1) {
+        world.reached.add('second_file')
+      }
+      await assertChangedOnce(world)
+    }
+  }
+
+  async function assertChangedOnce(world: World) {
+    let made: Round | null = null
+    for (const round of world.rounds) {
+      const change = round.plan.effects.find(({ kind }) => kind === 'parameter_change')
+      if (!change) {
+        continue
+      }
+      assert.ok(!made || round.confirmations > made.confirmations, 'a made change is done')
+      const state = (await world.batch.states(round.runId)).find(
+        ({ operationKey }) => operationKey === change.operationKey,
+      )
+      made = state?.certainty === 'confirmed' ? round : made
+    }
+  }
+
+  /** Approves a preparation, and gives its run or why not. */
+  async function approve(world: World, preview: ManualPreviewDto, by: string) {
+    const { status, value } = await world.batch.approve(preview)
+    world.log.push(`    ${by} approves: ${status} ${value.code ?? ''}`)
+    if (status !== 200) {
+      assert.strictEqual(status, 409, JSON.stringify(value))
+      return null
+    }
+    const runId = value.run_id as string
+    if (!world.rounds.some((round) => round.runId === runId)) {
+      await approvedRound(world, runId)
+    }
+    return runId
+  }
+
+  /** What lands between two calls of one dispatch. */
+  function events(world: World, random: Random, runId: string, crashes: boolean) {
+    return async (phase: string, request: string, intentId?: string) => {
+      const [intent] = intentId
+        ? await rows(
+            world,
+            `SELECT operation_key::text AS key, convert_from(request_bytes, 'UTF8') AS request
+             FROM executor_supported_intent WHERE id = $1`,
+            [intentId],
+          )
+        : []
+      const lot = world.lots.find((id) => id === intent?.key)
+      if (lot && phase === 'intent_committed' && intent?.request?.includes('list_newest_stock')) {
+        world.looked.add(lot)
+      }
+      if (lot && phase === 'response_received' && request === 'create') {
+        await received(world, random, runId, lot)
+      }
+      if (world.opening || random.chance(0.95)) {
+        return
+      }
+      const event = random.pick(['land', 'rival', 'undo', 'crash'] as const)!
+      world.log.push(`    ${phase}/${request}: ${event}`)
+      if (event === 'land') {
+        await land(world)
+      } else if (event === 'rival' && world.rival) {
+        // The round holds its source until it is over, so no other can be approved.
+        assert.isNull(await approve(world, world.rival, 'rival'))
+        world.reached.add('rival_refused_while_held')
+      } else if (event === 'undo') {
+        await world.undoChange?.()
+      } else if (event === 'crash' && crashes) {
+        throw new Crash('crash')
+      }
+    }
+  }
+
+  /** Notes the item a stock create made; one whose reply is lost may not be stored yet. */
+  async function received(world: World, random: Random, runId: string, lot: string) {
+    const known = new Set([...world.items.values()].flatMap((items) => [...items.keys()]))
+    const [made] = await rows(
+      world,
+      `SELECT pk::text FROM fake_stock
+       WHERE request_id IS NOT NULL AND NOT pk::text = ANY ($1) ORDER BY pk DESC LIMIT 1`,
+      [[...known]],
+    )
+    const [fault] = await rows(world, 'SELECT fault FROM fake_control')
+    if (made) {
+      itemsOf(world, lot).set(made.pk!, runId)
+      if (fault!.fault !== 'none' && (world.opening || random.chance(0.8))) {
+        world.log.push(`    ${made.pk} isn’t stored yet`)
+        await notYetStored(world, lot, runId, made.pk!)
+      }
+    }
+  }
+
+  async function apply(
+    world: World,
+    random: Random,
+    runId: string,
+    { recoveryIds = [] as string[], settling = false, crashes = true } = {},
+  ) {
+    world.looked.clear()
+    const checkpoint = events(world, random, runId, crashes)
+    // Approved while the round is settling, so it lands on either side of the release.
+    const racing: Promise<unknown>[] = []
+    const lines = world.rounds.find((round) => round.runId === runId)!.plan.operations.length
+    let results = 0
+    try {
+      await world.batch.apply(runId, {
+        recoveryIds,
+        checkpoint: async (phase, request, intentId) => {
+          await checkpoint(phase, request, intentId)
+          results += phase === 'result_committed' && request === 'create' ? 1 : 0
+          if (settling && world.rival && !racing.length && results >= lines) {
+            racing.push(approve(world, world.rival, 'racing rival'))
+          }
+        },
+      })
+    } catch (error) {
+      if (error instanceof chai.AssertionError) {
+        throw error
+      }
+      world.log.push(`    stopped: ${(error as Error).message}`)
+      // What the runner does once a child that failed is gone (`review/runner/runner.service.ts`).
+      await settleRun(pool(world), await loadRun(pool(world), runId))
+    }
+    await Promise.all(racing)
+    world.looked.clear()
+    await world.batch.fake.fault('none')
+    await invariants(world)
+  }
+
+  interface Open {
+    runId: string
+    state: SupportedState
+    action: ReturnType<typeof supportedEffectResultState>['recovery_action']
+  }
+
+  /** Each step of any round that an answer or a recovery can still move. */
+  async function openSteps(world: World): Promise<Open[]> {
+    const open: Open[] = []
+    for (const { runId } of world.rounds) {
+      const states = await world.batch.states(runId)
+      const { state: run } = await snapshot(pool(world), runId)
+      const recoveryRequired = run === 'recovery_required'
+      const settled = states.every(({ certainty }) => certainty !== 'unknown')
+      for (const state of states) {
+        const { recovery_action: action } = supportedEffectResultState(
+          state,
+          { inactive: true, recoveryRequired },
+          states,
+        )
+        // A stopped round that knows every result is over once one of them is checked.
+        const useful = action !== 'verify_effect' || (recoveryRequired && settled)
+        if (state.certainty === 'unknown' || (action && useful)) {
+          open.push({ runId, state, action })
+        }
+      }
+    }
+    // A round with an unknown step holds the source, so nothing of another is sent before that.
+    const isUnknown = ({ state }: Open) => state.certainty === 'unknown'
+    return [...open.filter(isUnknown), ...open.filter((step) => !isUnknown(step))]
+  }
+
+  /** The item this round's create made, while it stands. */
+  async function ownItem(world: World, runId: string, state: SupportedState) {
+    const standing = new Set((await world.batch.fake.items()).map(({ pk }) => pk))
+    const items = [...(world.items.get(state.operationKey) ?? [])]
+    return items.find(([pk, madeBy]) => madeBy === runId && standing.has(pk))?.[0]
+  }
+
+  /** What a lost create really made, of the kinds whose records these batches tell apart. */
+  async function landedRecord(world: World, runId: string, state: SupportedState) {
+    if (state.kind === 'create_stock') {
+      return ownItem(world, runId, state)
+    }
+    if (state.kind !== 'create_part') {
+      return undefined
+    }
+    const { plan } = world.rounds.find((round) => round.runId === runId)!
+    const effect = plan.effects.find(({ operationKey }) => operationKey === state.operationKey)!
+    return (await newPartRows(world)).find(({ name }) => name === effect.input.name)?.pk
+  }
+
+  /** What to say of an unknown step nothing else settles; a careless operator says it made nothing. */
+  async function answerFor(
+    world: World,
+    { runId, state }: Open,
+    careless: boolean,
+  ): Promise<GivenAnswer | null> {
+    const { check, matchingStock } = state.answerFacts!
+    if (check?.found === 'differs') {
+      return { kind: 'keep_as_found', remotePk: check.remotePk }
+    }
+    if (state.remotePks.length) {
+      return null
+    }
+    const own = careless ? undefined : await landedRecord(world, runId, state)
+    return own
+      ? { kind: 'name_record', remotePk: own }
+      : { kind: 'settle_not_made', shownPks: matchingStock.map(({ pk }) => pk) }
+  }
+
+  /** Answers or recovers one step of any round, old or new. */
+  async function settle(
+    world: World,
+    random: Random,
+    open: Open,
+    { careless = false, settling = false } = {},
+  ) {
+    const { runId, state, action } = open
+    const { operationKey: key, kind } = state
+    const number = world.rounds.findIndex((round) => round.runId === runId) + 1
+    const answer =
+      state.certainty === 'unknown' && state.answerFacts
+        ? await answerFor(world, open, careless)
+        : null
+    world.log.push(
+      `  round ${number} ${kind}: ${answer ? JSON.stringify(answer) : (action ?? '-')}`,
+    )
+    if (answer) {
+      if (answer.kind === 'settle_not_made') {
+        // What the operator was shown and still disowned is theirs to answer for.
+        const shown = await ownItem(world, runId, state)
+        if (shown && answer.shownPks.includes(shown)) {
+          world.excused.add(shown)
+        }
+        world.disownedFiles += kind === 'part_attachment' ? 1 : 0
+      }
+      await answerEffect(world.batch, runId, key, answer).catch((error: Error) =>
+        world.log.push(`    refused: ${error.message}`),
+      )
+      await invariants(world)
+      return
+    }
+    if (!action) {
+      return
+    }
+    const recoveryId = await world.batch.recover(runId, key, action).catch((error: Error) => {
+      world.log.push(`    refused: ${error.message}`)
+      return null
+    })
+    if (recoveryId) {
+      if (number < world.rounds.length) {
+        world.reached.add('old_round_resumed')
+      }
+      await apply(world, random, runId, { recoveryIds: [recoveryId], settling, crashes: false })
+    }
+  }
+
+  const LOST_STOCK = 'drop_response'
+  const RECORD_FAULTS = ['category_create_lost', 'part_drop_response'] as const
+  const FILE_FAULTS = ['attachment_drop_part'] as const
+
+  /** Whose reply a round loses, if any: half of the time a stock create's. */
+  function nextFault(world: World, random: Random) {
+    if (random.chance(0.35)) {
+      return 'none'
+    }
+    const others = world.rename ? RECORD_FAULTS : FILE_FAULTS
+    return random.chance(world.rename ? 0.4 : 0.7) ? LOST_STOCK : random.pick<string>(others)!
+  }
+
+  /** Prepares a lot, doing what each issue asks of the operator. Null when it can't be added now. */
+  async function prepare(world: World, lot: string) {
+    for (let tries = 0; tries < 6; tries += 1) {
+      const reviewed = await world.batch.review([lot])
+      if (reviewed.status !== 200) {
+        world.log.push(`  ${nameOf(world, lot)} not reviewed: ${reviewed.value.code}`)
+        return null
+      }
+      const { status, value } = await again(world, lot)
+      const result = value as ManualPreparationResultDto
+      const issue = status === 200 && result.status === 'blocked' ? result.issues[0]! : null
+      if (status === 200 && result.status === 'prepared') {
+        return result.preparation
+      }
+      const code = issue?.code ?? (value as { code: string }).code
+      world.log.push(`  ${nameOf(world, lot)} blocked: ${code}`)
+      if (!(await fix(world, code))) {
+        return null
+      }
+    }
+    return assert.fail('an issue comes back however often it is fixed')
+  }
+
+  /** Prepares a lot as it was last reviewed, as a second window does. */
+  async function again(world: World, lot: string) {
+    const { id } = world.batch.capture.batch
+    const { value } = await world.batch.fixture.http(`/batches/${id}`)
+    return world.batch.fixture.http(`/batches/${id}/preparations`, {
+      expected_batch_revision: value.revision,
+      selected_lot_ids: [lot],
+    })
+  }
+
+  async function fix(world: World, code: string) {
+    if (code === 'made_change_undone') {
+      world.reached.add(code)
+      await world.confirmChange!()
+      world.confirmations += 1
+      return true
+    }
+    // An earlier round made the draft's record, or was said not to, under its first name.
+    if (world.renamed && (code === 'claim_name_changed' || code === 'prior_record_spec_changed')) {
+      world.reached.add(code)
+      await world.rename!(false)
+      world.renamed = false
+      return true
+    }
+    if (code === 'catalogue_record_exists') {
+      // The answer was wrong: InvenTree has the record, which someone now takes out.
+      const [row] = await rows(
+        world,
+        "SELECT pk::text FROM fake_match_category WHERE name IN ('Memory', 'Memories')",
+      )
+      await world.batch.fake.deleteCatalogue('category', row!.pk!)
+      return true
+    }
+    return false
+  }
+
+  async function idle(world: World, random: Random) {
+    const isLate = world.pending.size > 0 && random.chance(0.4)
+    const event = isLate ? 'land' : random.pick(['change', 'change', 'none'] as const)!
+    world.log.push(`  idle: ${event}`)
+    if (event === 'land') {
+      await land(world)
+    } else if (event === 'change' && world.rename) {
+      await world.rename(!world.renamed)
+      world.renamed = !world.renamed
+    } else if (event === 'change') {
+      await world.undoChange?.()
+    }
+    await invariants(world)
+  }
+
+  /** The lots that no round has, as Review offers them. */
+  async function freeLots(world: World) {
+    const chains = world.rounds.length ? await lotClaims(world) : []
+    const taken = new Set(chains.flatMap(({ live }) => live?.operationKey ?? []))
+    return world.lots.filter((lot) => !taken.has(lot))
+  }
+
+  interface RoundPlan {
+    lot?: string
+    /** Whose reply is lost. */
+    fault?: string
+    /** Whether InvenTree takes the lot's price. */
+    taken?: boolean
+    /** What a second window does with its own preparation of the lot. */
+    rival?: 'none' | 'races' | 'waits'
+  }
+
+  /** A round of a lot in which nothing goes wrong. */
+  const calm = (lot: string): RoundPlan => ({ lot, fault: 'none', taken: true, rival: 'none' })
+
+  /** One round of one lot, with whatever goes wrong in it that the plan leaves open. */
+  async function round(world: World, random: Random, plan: RoundPlan = {}) {
+    const lot = plan.lot ?? random.pick(await freeLots(world))
+    if (!lot) {
+      return
+    }
+    const fault = plan.fault ?? nextFault(world, random)
+    const taken = plan.taken ?? (fault === LOST_STOCK || random.chance(0.3))
+    await world.batch.price(taken ? TAKEN_PRICE : REFUSED_PRICE, lot).catch(() => undefined)
+    const preview = await prepare(world, lot)
+    if (!preview) {
+      return
+    }
+    const others = plan.rival ?? random.pick(['none', 'none', 'races', 'waits', 'waits'] as const)
+    const second = others === 'none' ? null : (await again(world, lot)).value
+    const rival = second?.status === 'prepared' ? (second.preparation as ManualPreviewDto) : null
+    let runId: string | null
+    if (rival && others === 'races') {
+      const runs = await Promise.all([
+        approve(world, preview, 'one'),
+        approve(world, rival, 'other'),
+      ])
+      const approved = runs.filter((id) => id !== null)
+      assert.isAtMost(approved.length, 1, 'one of two preparations is approved')
+      if (approved.length) {
+        world.reached.add('one_of_two')
+      }
+      runId = approved[0] ?? null
+    } else {
+      world.rival = rival ?? world.rival
+      runId = await approve(world, preview, 'operator')
+    }
+    await invariants(world)
+    if (!runId) {
+      return
+    }
+    world.log.push(`  round ${world.rounds.length} of ${nameOf(world, lot)}: ${fault}`)
+    if (world.opening && world.rival) {
+      assert.isNull(await approve(world, world.rival, 'rival'))
+      world.reached.add('rival_refused_while_held')
+    }
+    await world.batch.fake.fault(fault)
+    await apply(world, random, runId, {
+      settling: !world.opening && random.chance(0.4),
+      crashes: !plan.lot,
+    })
+  }
+
+  /** Settles every step of a kind that an answer or a recovery can move, as a careless operator. */
+  async function deny(world: World, random: Random, kind: SupportedState['kind']) {
+    for (let count = 0; count < 5; count += 1) {
+      const open = (await openSteps(world)).find(
+        ({ state }) => state.kind === kind && state.certainty === 'unknown',
+      )
+      if (!open) {
+        return
+      }
+      await settle(world, random, open, { careless: true })
+    }
+    assert.fail(`${kind} is denied`)
+  }
+
+  /** Resumes what a round can still make, which keeps its claims until then. */
+  async function resumeAll(world: World, random: Random) {
+    for (let count = 0; count < 5; count += 1) {
+      const [open] = await openSteps(world)
+      if (!open) {
+        return
+      }
+      await settle(world, random, open)
+    }
+    assert.fail('a round still has steps to resume')
+  }
+
+  /** Has the second window approve what it prepared, and applies it if that is taken. */
+  async function approveRival(world: World, random: Random) {
+    const { rival } = world
+    world.rival = null
+    const runId = await approve(world, rival!, 'rival')
+    await invariants(world)
+    if (runId) {
+      world.reached.add('rival_added')
+      await apply(world, random, runId)
+    }
+  }
+
+  /** How the first seeds start, so that they reach what chance seldom does. */
+  const OPENINGS: Record<number, (world: World, random: Random) => Promise<void>> = {
+    // The item of a create the operator denied lands before the lot's next round.
+    1: async (world, random) => {
+      const plan = { ...calm(world.lots[1]!), fault: LOST_STOCK }
+      await round(world, random, plan)
+      await deny(world, random, 'create_stock')
+      await land(world)
+      await round(world, random, calm(world.lots[1]!))
+      assert.ok(world.reached.has('earlier_stock_found'))
+    },
+    // A category the operator denied gets another name.
+    2: async (world, random) => {
+      await round(world, random, { ...calm(world.lots[0]!), fault: 'category_create_lost' })
+      await deny(world, random, 'create_category')
+      await resumeAll(world, random)
+      await world.rename!(true)
+      world.renamed = true
+      await round(world, random, calm(world.lots[0]!))
+      assert.ok(world.reached.has('claim_name_changed'))
+    },
+    // A second window approves what it prepared before a round that then made nothing.
+    3: async (world, random) => {
+      await round(world, random, calm(world.lots[0]!))
+      await round(world, random, { ...calm(world.lots[1]!), taken: false, rival: 'waits' })
+      await approveRival(world, random)
+      assert.ok(world.reached.has('rival_added'))
+    },
+    // Two windows approve at once, then the category that was made gets another name.
+    4: async (world, random) => {
+      await round(world, random, { ...calm(world.lots[0]!), rival: 'races' })
+      await world.rename!(true)
+      world.renamed = true
+      await round(world, random, calm(world.lots[1]!))
+      assert.ok(world.reached.has('prior_record_spec_changed'))
+    },
+    // A round that changed the Part is refused, its file is denied and its change undone.
+    5: async (world, random) => {
+      const lot = world.lots[0]!
+      await round(world, random, { ...calm(lot), fault: 'attachment_drop_part', taken: false })
+      await deny(world, random, 'part_attachment')
+      await resumeAll(world, random)
+      await world.undoChange!()
+      await round(world, random, calm(lot))
+      assert.ok(world.reached.has('made_change_undone'))
+    },
+  }
+
+  /** The approved round that holds the source and has not started. */
+  async function unstarted(world: World) {
+    const [guard] = await rows(world, 'SELECT active_run::text AS run FROM executor_guard')
+    const run = guard?.run
+    return run && (await snapshot(pool(world), run)).state === 'queued' ? run : null
+  }
+
+  async function step(world: World, random: Random) {
+    const held = await unstarted(world)
+    if (held) {
+      world.log.push('  the holding round is applied')
+      world.reached.add('rival_added')
+      await apply(world, random, held)
+      return
+    }
+    if (world.rival && random.chance(0.35)) {
+      await approveRival(world, random)
+      return
+    }
+    const open = await openSteps(world)
+    if (open.length && random.chance(0.7)) {
+      await settle(world, random, random.pick(open)!, {
+        careless: random.chance(0.5),
+        settling: random.chance(0.4),
+      })
+      return
+    }
+    await round(world, random)
+  }
+
+  /** The last claim of each lot any round took. */
+  async function lotClaims(world: World) {
+    const chains = await claimed(world)
+    return [...chains].filter(([key]) => key.startsWith('lot ')).map(([, chain]) => chain)
+  }
+
+  /** The Parts InvenTree has under the new Parts' names. */
+  function newPartRows(world: World) {
+    return rows(
+      world,
+      "SELECT pk::text, name FROM fake_listed_part WHERE name IN ('NMC27C256', 'TMS2716')",
+    )
+  }
+
+  /** Takes out a new Part that the operator wrongly said wasn't made, which its name now refuses. */
+  async function removeDeniedPart(world: World) {
+    const own = new Set<string>()
+    for (const { runId } of world.rounds) {
+      for (const { remotePks } of await world.batch.states(runId)) {
+        remotePks.forEach((pk) => own.add(pk))
+      }
+    }
+    for (const { pk } of await newPartRows(world)) {
+      if (!own.has(pk!)) {
+        world.log.push(`  the denied Part ${pk} is deleted`)
+        await world.batch.fake.deletePart(pk!)
+      }
+    }
+  }
+
+  /** A lot no round has, unless its last one found an item the operator now leaves it out for. */
+  async function releasedLot(world: World) {
+    const chain = (await lotClaims(world)).find(
+      ({ live, last }) => !live && last.state?.conflict !== 'earlier_stock_found',
+    )
+    return chain?.last.operationKey
+  }
+
+  /** Once events stop, a truthful operator gets each lot that was let go into InvenTree. */
+  async function drain(world: World, random: Random) {
+    world.rival = null
+    for (let count = 0; count < DRAIN_ROUNDS; count += 1) {
+      world.log.push(`drain ${count}`)
+      const held = await unstarted(world)
+      const [open] = await openSteps(world)
+      const lot = await releasedLot(world)
+      if (held) {
+        await apply(world, random, held, { crashes: false })
+      } else if (open) {
+        await settle(world, random, open)
+      } else if (lot) {
+        await removeDeniedPart(world)
+        await round(world, random, calm(lot))
+      } else {
+        break
+      }
+      assert.isBelow(count, DRAIN_ROUNDS - 1, 'a truthful operator finishes')
+    }
+    await invariants(world)
+    for (const { claims, live } of await lotClaims(world)) {
+      if (live && claims.length > 1 && live.outcome === 'made') {
+        world.reached.add('added_after_release')
+      }
+    }
+  }
+
+  async function sequence(seed: number) {
+    const random = generator(seed)
+    // Each seed's databases are dropped with it, not once every seed is done.
+    const finished: (() => unknown)[] = []
+    const t = {
+      onTestFinished: (hook: () => unknown) => finished.push(hook),
+    } as unknown as TestContext
+    const start = await (seed % 2 ? existingParts(t) : newParts(t))
+    const world: World = {
+      ...start,
+      renamed: false,
+      confirmations: 0,
+      rounds: [],
+      items: new Map(),
+      excused: new Set(),
+      pending: new Map(),
+      looked: new Set(),
+      rival: null,
+      disownedFiles: 0,
+      neverMade: new Set(),
+      opening: true,
+      reached: new Set(),
+      log: [],
+    }
+    try {
+      await OPENINGS[seed]?.(world, random)
+      world.opening = false
+      for (let count = 0; count < STEPS; count += 1) {
+        world.log.push(`step ${count}`)
+        await step(world, random)
+        await idle(world, random)
+      }
+      await drain(world, random)
+    } catch (error) {
+      assert.fail(`seed ${seed}:\n${world.log.join('\n')}\n${(error as Error).stack}`)
+    } finally {
+      for (const hook of finished) {
+        await hook()
+      }
+    }
+    if (process.env.RELEASE_SEQUENCE_TRACE) {
+      console.log(`seed ${seed} reached ${[...world.reached].join()}:\n${world.log.join('\n')}`)
+    }
+    return world.reached
+  }
+
+  test(
+    'seeded sequences never give a lot, Part, record or file to two rounds, or make one twice',
+    { timeout: 900000 },
+    async () => {
+      const reached = new Set<string>()
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+        for (const outcome of await sequence(seed)) {
+          reached.add(outcome)
+        }
+      }
+      if (FIRST_SEED === 1 && SEEDS >= DEFAULT_SEEDS) {
+        assert.deepEqual(
+          REACHED.filter((outcome) => reached.has(outcome)),
+          REACHED,
+          'the default seeds reach every outcome',
+        )
+      }
+    },
+  )
+})

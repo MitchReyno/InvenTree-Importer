@@ -8,6 +8,7 @@ import {
   type ClaimChain,
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
+import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
@@ -124,6 +125,16 @@ function plannedValue(key: PlannedKey) {
   return key.kind === 'company' ? { planned: key.number } : {}
 }
 
+/** The sends that made what a plan had for existing Parts. */
+function madeIntents(plan: Claim['plan'], states: readonly SupportedState[]) {
+  const keys = new Set(
+    isEffectsPlan(plan) ? plannedKeys(plan).map(({ operationKey }) => operationKey) : [],
+  )
+  return states.flatMap(({ operationKey, certainty, createIntentId }) =>
+    certainty === 'confirmed' && createIntentId && keys.has(operationKey) ? [createIntentId] : [],
+  )
+}
+
 /** What the rounds of a batch's lots did with each lot, and with what each planned for its Part. */
 export async function batchLotRounds(
   client: PoolClient,
@@ -151,6 +162,11 @@ export async function batchLotRounds(
     claimed.map((lot) => lot.id),
   )
 
+  const sent = await sentTimes(
+    client,
+    claims.flatMap(({ plan, states }) => madeIntents(plan, states)),
+  )
+
   const stepsOf = (lotId: string, chain: ClaimChain) => {
     // Rounds are read oldest first, so the last to plan a field is the one kept.
     const steps = new Map<string, PlannedStep>()
@@ -162,13 +178,15 @@ export async function batchLotRounds(
           continue
         }
         const at = confirmed.get(`${lotId}:${fieldOf(key)}`)
+        // What a round made counts as done until a confirmation given after it (`madeByEarlierRounds`).
+        const since = sent.get(state.createIntentId ?? '') ?? round.approvedAt
         steps.set(fieldOf(key), {
           key,
           round: {
             ...round.ref,
             ...stepFacts(plan, states, state),
             ...plannedValue(key),
-            ...(at && at > round.approvedAt ? { confirmed_since: true as const } : {}),
+            ...(at && at > since ? { confirmed_since: true as const } : {}),
           },
         })
       }

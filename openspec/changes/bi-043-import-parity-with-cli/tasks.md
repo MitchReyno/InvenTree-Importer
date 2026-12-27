@@ -468,21 +468,21 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Risks: a released upload can be sent again to a Part that already has its file, if the operator's answer was wrong. The Part then has the file twice.
   A reader left on the old rows would refuse a released lot, or allow a claimed one. The search for claim readers is recorded in `notes.md`.
 
-- [ ] 15.1 Baseline: run the preparation, approval, identity and Match tests.
+- [x] 15.1 Baseline: run the preparation, approval, identity and Match tests.
 
-- [ ] 15.2 RED: add the preparation, approval and sequence tests above.
+- [x] 15.2 RED: add the preparation, approval and sequence tests above.
 
-- [ ] 15.3 GREEN: the helper, migration 0101 and the reservation check, then every server reader in D12's table.
+- [x] 15.3 GREEN: the helper, migration 0101 and the reservation check, then every server reader in D12's table.
 
-- [ ] 15.4 The guards for "Nothing was made": the kept name, and the look before a new stock create.
+- [x] 15.4 The guards for "Nothing was made": the kept name, and the look before a new stock create.
 
-- [ ] 15.5 What an earlier round of the lot already changed on its existing Part.
+- [x] 15.5 What an earlier round of the lot already changed on its existing Part.
 
-- [ ] 15.6 The suffix of an upload's name.
+- [x] 15.6 The suffix of an upload's name.
 
-- [ ] 15.7 The contract facts, and the page texts that would become untrue.
+- [x] 15.7 The contract facts, and the page texts that would become untrue.
 
-- [ ] 15.8 Search again for claim readers, and update the package docs.
+- [x] 15.8 Search again for claim readers, and update the package docs.
 
 - [ ] 15.9 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

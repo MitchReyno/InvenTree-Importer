@@ -57,14 +57,18 @@ export interface SupportedState {
    * attachment (`/1`–`/5`), Part image or gaps fill (`/3`–`/5`) or stock attachment (`/4`, `/5`)
    * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
    * tags update whose own record it said is deleted. Also an unknown effect the operator answered
-   * for: it made nothing, or its record is kept as it is.
+   * for: it made nothing, or its record is kept as it is. Also stock never sent, because an item may
+   * be the one an earlier run of its lot made.
    */
   conflict: SupportedConflictReason | null
   /** When that conflict was recorded. */
   conflictAt: Date | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
   keyOwner: string | null
-  /** What a refused change to an existing Part found there, read from the conflict's own reply. */
+  /**
+   * What a refused change to an existing Part found there, or the item that may be an earlier run's,
+   * read from the conflict's own reply.
+   */
   existingRecord: ExistingRecord | null
   /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
   attributionUnreadable: boolean

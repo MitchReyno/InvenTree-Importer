@@ -15,7 +15,12 @@ import {
 import { RUN } from '#test/support/fake-executor.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { batchLotRounds, lotRounds, preparedAgain } from './round-outcomes.service.ts'
+import {
+  batchLotRounds,
+  lotRounds,
+  preparedAgain,
+  type LotRounds,
+} from './round-outcomes.service.ts'
 
 useSystemClock()
 
@@ -152,14 +157,17 @@ describe('round-outcomes.service', () => {
       id,
       request_bytes: request,
       request_digest: sha256(request),
-      created_at: APPROVED,
+      created_at: new Date(after.getTime() + 60_000),
       sequence: 0,
     })
     const made = { certainty: 'confirmed', remote_pks: ['5501'] }
     tables.executor_supported_effect!.push({ ...step, ...made, intent_id: id })
     const [round, ...others] = await read()
     assert.isEmpty(others)
-    assert.strictEqual(round!.steps[0]!.round.outcome, 'made')
+    // Confirmed after the approval, but before the send that made it.
+    const [{ round: value }] = round!.steps as [LotRounds['steps'][number]]
+    assert.strictEqual(value.outcome, 'made')
+    assert.notProperty(value, 'confirmed_since')
     assert.deepInclude(round!.claimed_by, { ...one, live: true })
   })
 })
