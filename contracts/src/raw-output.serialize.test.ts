@@ -4,7 +4,7 @@ import {
   storedPrefixEnd,
   storedSuffixStart,
   storedTextBytes,
-} from '@invimport/contracts'
+} from './raw-output.ts'
 
 describe('raw-output-serialize', () => {
   /** A seeded generator, so a failure names the input that caused it. */

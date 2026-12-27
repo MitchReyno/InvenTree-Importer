@@ -64,13 +64,14 @@ const INTAKE_TIERS = { integration: 'pg', functional: 'process', serial: 'serial
 
 // Every Node package names a test's kind in its suffix and places it by its subject. `tierOf`
 // gives the kinds that need more than the local tier; `subjectPlacement` keeps the register of
-// tests under `tests/`.
+// tests under `tests/`, and `kindsUnderTests` names the only kinds allowed there.
 const PACKAGES = [
   {
     name: 'intake-server',
     directory: join(ROOT, 'intake-server'),
     kinds: ['unit', 'policy', 'integration', 'functional', 'serial'],
     tierOf: INTAKE_TIERS,
+    kindsUnderTests: ['functional', 'serial'],
     subjectPlacement,
   },
   {
@@ -512,11 +513,11 @@ function capabilityMap() {
 function isSupportModule(file) {
   const parts = file.split(sep)
   const tests = parts.lastIndexOf('tests')
-  // TODO(#1313): *.test.ts files under tests/support/ are classified as support and skipped by the placement register check.
+  // A test is a test wherever it sits: beside a support module, or in the test kit's source, which
+  // is support for every other package's tests.
   if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
-    return true
+    return !TEST_LIKE.test(file)
   }
-  // The kit's source is support for every other package's tests. A test beside it is a test.
   if (file.startsWith(join(TEST_KIT_DIRECTORY, 'src') + sep)) {
     return !TEST_LIKE.test(file)
   }
@@ -702,6 +703,9 @@ function checkPackage(pkg, capabilitiesOf, report) {
       // Directly in an area: `tests/<area>/<file>`.
       if (segments.length !== 2 || RETIRED_DIRECTORIES.has(segments[0])) {
         report.add('legacy-location', relativeFile)
+      }
+      if (pkg.kindsUnderTests && !pkg.kindsUnderTests.includes(first)) {
+        report.add('belongs-in-src', relativeFile)
       }
     } else if (
       !relativeFile.startsWith('src/') ||
