@@ -1904,7 +1904,17 @@ On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. O
 
 **Impact check.** `recordDeleted` and `parentDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) ask `recordDeleted` already, and the effect rows say `parentDeleted`. `placedStock` was the one that asked neither, and `runs.service.ts` is its only caller.
 
-## Preparing again: task 15
+## Preparing again: tasks 15 and 16
+
+### Approved with changes (2026-12-27)
+
+D12 was approved, with every open question answered as proposed. The changes asked for are in the design:
+
+- **Split.** Task 15 (PR-N) is the server and the page texts that would become untrue. Task 16 (PR-O) is the pages, on facts task 15 adds.
+- **The mark in Ready to add** carries the reason.
+- **Five cases written down:** a partly made round on an existing Part, "Nothing was made" for a company part, a released record someone else makes, a lot released twice, and the item a second look found.
+
+What the code already did for the first case differs from what was expected. A changed value and an added company part that InvenTree still has already plan nothing (`held` in `change-reads.service.ts`). What blocked was a filled parameter (`parameter_fill_no_longer_missing`) and a placed datasheet (`datasheet_present`). And a change someone undid would have been sent again unasked, which `made_change_undone` now stops.
 
 ### Readers of a claim (2026-12-27)
 

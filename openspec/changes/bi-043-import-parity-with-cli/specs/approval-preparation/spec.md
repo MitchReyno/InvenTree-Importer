@@ -269,6 +269,28 @@ A run SHALL claim each lot, Part, draft and upload it was approved for. Once the
 - **WHEN** both are approved
 - **THEN** one is accepted, and the other is refused with `original_contribution_already_approved`.
 
+#### Scenario: Lot refused in two rounds
+
+- **GIVEN** a lot whose stock InvenTree refused in round 1 and again in round 2
+- **WHEN** it is prepared and approved a third time
+- **THEN** round 3 claims it, and what became of it is told as round 2's.
+
+### Requirement: Changes an earlier round already made
+
+A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
+
+#### Scenario: Changes made, stock refused
+
+- **GIVEN** round 1 changed a parameter, filled another and added a supplier part to a lot's Part, and InvenTree refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** the plan holds the stock and none of the three changes.
+
+#### Scenario: Undone in InvenTree
+
+- **GIVEN** the same round, and someone has since put the parameter's old value back
+- **WHEN** the lot is prepared again
+- **THEN** it is blocked with `made_change_undone` naming the round, and confirming the value again clears it.
+
 ### Requirement: A create answered as not made is guarded when sent again
 
 A Part or draft answered as not made SHALL stay claimed while its name, parent or pair differs from what was sent. A lot answered as not made SHALL be looked for again before its new create is sent.
@@ -284,3 +306,9 @@ A Part or draft answered as not made SHALL stay claimed while its name, parent o
 - **GIVEN** a new Part the operator said was never made
 - **WHEN** it is given another name and prepared again
 - **THEN** it is blocked with `claim_name_changed`, and giving it back the name it was sent with clears that.
+
+#### Scenario: Answered twice
+
+- **GIVEN** a lot answered "Nothing was made" in rounds 1 and 2, whose round 1 item InvenTree then stored
+- **WHEN** round 3 comes to its create
+- **THEN** nothing is sent, and the line names the item and round 1.

@@ -416,10 +416,11 @@ Every other sent field must read back as it was sent. `notes.md` lists each writ
 - **Counts:** a refusal no longer counts as unknown, and a round with only refusals reads as stopped, not as needing a check. Its item in the needs-you list says "Some changes weren't made", not that a run needs recovery.
 - **Company parts:** a supplier part never sent says "its manufacturer part was never added", and a manufacturer part blames its manufacturer.
 
-**Delivery.** Two tasks in this change, before task 8:
+**Delivery.** Three tasks in this change, before task 8:
 
 - **Task 14, PR-M:** refusals, answers and pages. Migration 0099 widens the recovery kinds and conflict reasons and adds the named and ruled-out IDs.
-- **Task 15, PR-N:** released claims. Its own migration puts the run in the claims' keys. Until it merges, PR-M's text says the way on is a new lot or draft.
+- **Task 15, PR-N:** released claims on the server (D12). Its own migration puts the run in the claims' keys. Until it merges, PR-M's text says the way on is a new lot or draft.
+- **Task 16, PR-O:** the pages that show them.
 
 **Specs changed.** In `apply-execution`: "Apply effect certainty", "Apply unknown outcomes block further creates", "Apply original-run recovery", "Apply attachment confirmation", "Apply real stock attachments", "Apply truthful run results", "An effect on a deleted record settles", and this change's "Apply catalogue creates". In `changes-commit`: "Added". In `approval-preparation`: "Preparation cumulative contribution history", and this change's "Catalogue records created before the Parts that use them". In `inventory-target-protection`: this change's "Target semantic read allowlist". New requirements stand beside them.
 
@@ -442,11 +443,11 @@ Every other sent field must read back as it was sent. `notes.md` lists each writ
 - "Nothing was made" reads the Part's stock first, for stock only, and the operator can always overrule what it finds.
 - Five minutes after the send is long enough, with the late-landing limit below.
 - Claims are released on the operator's word as well as on a refusal, in task 15 only.
-- Both tasks come before task 8.
+- All of them come before task 8.
 
 ### D12. Preparing again what a settled run never made
 
-**Status.** Proposed 2026-12-27. Task 15 builds it. It replaces D11's first outline of released claims.
+**Status.** Approved with changes 2026-12-27. It replaces D11's first outline of released claims. Task 15 (PR-N) builds the rule, the guards, every server reader and the facts the pages need, and changes only the page texts that would become untrue. Task 16 (PR-O) builds [the pages](#what-the-operator-sees-task-16).
 
 **The rule.** A run claims each lot, new Part, new record and upload it was approved for. The claim is live unless the run has settled **and** its own step was never made. Never made means its certainty is `none` and one of these holds:
 
@@ -474,11 +475,48 @@ A plan from before effects plans (`bench-stock-plan/1`, `bench-media-plan/1`) ke
 
 **What has no claim of its own.** A new Part's parameters and company parts follow the Part: planned again only if the Part was never made. A line's barcode, tags and files follow its stock. A change, fill or image for an existing Part travels with its lot, so it can be sent again only while that lot can be approved. When the lot is already in InvenTree, or the Part was made, the way on is InvenTree.
 
+**A partly made round on an existing Part.** Round 1 changes a value and adds a supplier part, then the stock is refused. The lot is released with its changes made and still confirmed. They count as done: the new plan leaves them out, nothing blocks on them, and they are shown as made in round 1. Done is worked out each time, never stored, from two facts:
+
+- a settled round of this lot has the same change, with the same value or number, as `confirmed`;
+- InvenTree has that value or number now.
+
+| What the earlier round made   | InvenTree has it now                         | InvenTree has none, or its old value again                      | InvenTree has something else                      |
+| ----------------------------- | -------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------- |
+| New value for a parameter     | Done                                         | `made_change_undone`                                            | `existing_value_changed`, as for any other change |
+| Value for an empty parameter  | Done. Today it blocks as "no longer missing" | `made_change_undone`                                            | `parameter_fill_no_longer_missing`, as now        |
+| Manufacturer or supplier part | Done                                         | `made_change_undone`                                            | `company_part_present`, as now                    |
+| Datasheet                     | Done, reused as `prior`. Today it blocks     | The file's read before planning says it is gone                 | Files don't change                                |
+| Part image                    | Done                                         | Set again: the lot still confirms one, and a Part must have one | As now: an image is never replaced                |
+
+`made_change_undone` says which round made it and that InvenTree no longer has it. Someone took it out, so sending it again needs the operator to confirm it again. A confirmation made after that round was approved counts as that. Without the rule, a value put back by hand would match what the operator first confirmed over and be overwritten unasked.
+
 **When "Nothing was made" is wrong.** Refusals and unsent steps are certain, apart from D11's plugin limit. The operator's word isn't: the record may be there, or land later. Each kind has its own guard, which counts every earlier round that got that answer, not only the last one:
 
 - **New Part and new record.** InvenTree refuses a second one with the same name, under the same parent for a location or category, or with the same pair for a category link. A new round sending the same one can't double it. It could if the name had changed. The claim therefore stays live while the name, parent or pair differs from what was sent (`claim_name_changed`), and the page says to put it back or draft a new one. Other values can change.
 - **Stock.** InvenTree accepts a second identical item. The answer already looks through the Part's stock. The new round runs the same look just before its create, with what the earlier round sent and the IDs the operator ruled out then. A match stops the line unsent as `earlier_stock_found`, naming the item. If it is this lot's, the way on is to leave the lot out. If it isn't, it is to add the lot as a new one. A failed look also sends nothing, and the step can be resumed.
+- **Manufacturer or supplier part for an existing Part.** It has no claim. InvenTree refuses the same number twice for one Part and company (`company/models.py:513`, `:639`). A different number isn't refused, so two reads guard it: preparation reads what the Part has from that company, and the executor reads it again just before it sends. Either finds the earlier one and stops, with `company_part_present` or `manufacturer_part_present`/`supplier_part_present`, naming its number. One case is left, as for stock: a request InvenTree has held since the earlier round could land between that last read and the new create. The Part then has both numbers. Both show on the Part, and no stock is doubled.
 - **Upload.** A second copy of the same file can result, as D11 accepted. It is stored under a name with a suffix, which the comparison then allows (below).
+
+**A released record someone else makes in InvenTree** before the new round is met by the check for its kind. Nothing is made twice:
+
+| Released                               | Met by                                                                                                     | What the operator is told                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Category, template, link, manufacturer | Preparation's search for a clashing record (`catalogue_record_exists`)                                     | InvenTree already has this record, by name. Use it instead                         |
+| Part, with a number Match searches for | Match's search, run again by preparation (`match_part_not_covered`)                                        | The Part it found, and to decide again in the Match step                           |
+| Part, with only the same name          | InvenTree refuses the create, and the claim is released again                                              | Added: InvenTree refused its name. Choose the Part, or rename this one             |
+| Location                               | The same: nothing looks for a location before the send                                                     | Added: InvenTree refused its name. Choose the location                             |
+| Supplier                               | The same, tracked in [#1378](https://github.com/MitchReyno/InvenTree-Importer/issues/1378) (Pre-existing)  | Added: InvenTree refused its name. Choose the company                              |
+| Stock                                  | Nothing after a refusal: another item is not this lot's. After "Nothing was made", the second look (above) | The item found, by ID. With a batch code, Match also asks about it before planning |
+
+**A lot released twice.** Each round's claim names the one before it, so the chain is R1, R2, R3 and only its last claim can be live. The state shown is the last round's, by its number: "Not added in round 2". The look before round 3's create uses every round of the lot answered "Nothing was made", each with what it sent, when, and the IDs ruled out then. A kept name must match what every such round sent. An item it finds is named with the round whose create it may be from. The look can stop round 3 on an item that stopped round 2: it is still there.
+
+**After `earlier_stock_found`.** The line sent nothing, so its claim is released and the lot can be left out or prepared again. The found item stays unattributed, because the operator hasn't said whose it is. Nothing keeps it from being shown for another lot whose create was lost, and nothing needs to:
+
+- it is shown there only if it equals what that lot sent, field for field, so the two lots are for the same stock;
+- once an answer gives it to a lot, no other lot can take it;
+- it isn't hidden, since it can be the other lot's. Hiding it would let "Nothing was made" pass while it is there, and the stock would be added twice.
+
+What is left is an operator who leaves one lot out because of the item, then gives the same item to another. InvenTree is then one item short. The answer names the item's ID, quantity and place, and no write follows from it.
 
 A lot released on the operator's word can't be split or merged, since its new lots would lose the link to what was sent. It can be edited, moved to another Part, excluded or prepared again.
 
@@ -509,24 +547,27 @@ Today the unique keys stop a second claim even if the code is wrong. Putting onl
 
 **Cases that must stay safe**
 
-| Case                                                 | What happens                                                                                                                                                                                       |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Two preparations hold the same released lot          | The first approved claims it. The second is refused with `original_contribution_already_approved` when approved.                                                                                   |
-| A preparation from before the settle                 | It couldn't be approved: preparation blocks while the claim is live.                                                                                                                               |
-| A record used as `prior` is found deleted later      | Approval works the plan out again and refuses it as stale, as now.                                                                                                                                 |
-| A second round while the first is being recovered    | Refused: the first holds the source. The first can't be recovered while the second runs, for the same reason.                                                                                      |
-| "Check again" on the old round afterwards            | Only for a record it made, whose claim is still its own. A step never made is offered nothing, and `recover` refuses it.                                                                           |
-| Resuming the old round afterwards                    | Only steps that can still be sent, and those kept their claims, so no later round has them.                                                                                                        |
-| An existing-Part change resumed after a later one    | It reads the value again and stops, as D5 says.                                                                                                                                                    |
-| A made Part's refused parameter, corrected in Review | Later lots of that Part are blocked with `prior_part_spec_changed`, as now. The message names the Part, and says to put the value back and add it in InvenTree, or to choose the Part for the lot. |
-| The barcode of the lot                               | The same in every round. The scan before the create stops the line if any item has it.                                                                                                             |
+| Case                                                 | What happens                                                                                                                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two preparations hold the same released lot          | The first approved claims it. The second is refused with `original_contribution_already_approved` when approved.                                                                                              |
+| A preparation from before the settle                 | It couldn't be approved: preparation blocks while the claim is live.                                                                                                                                          |
+| A record used as `prior` is found deleted later      | Approval works the plan out again and refuses it as stale, as now.                                                                                                                                            |
+| A second round while the first is being recovered    | Refused: the first holds the source. The first can't be recovered while the second runs, for the same reason.                                                                                                 |
+| "Check again" on the old round afterwards            | Only for a record it made, whose claim is still its own. A step never made is offered nothing, and `recover` refuses it.                                                                                      |
+| Resuming the old round afterwards                    | Only steps that can still be sent, and those kept their claims, so no later round has them.                                                                                                                   |
+| An existing-Part change resumed after a later one    | It reads the value again and stops, as D5 says.                                                                                                                                                               |
+| A made Part's refused parameter, corrected in Review | Later lots of that Part are blocked with `prior_part_spec_changed`, as now. The message names the Part, and says to put the value back and add it in InvenTree, or to choose the Part for the lot.            |
+| Both prepared before the first round was approved    | Approval works the plan out again from what is claimed and made now, so the second is refused as stale once anything was made. If nothing was, it is the same plan, and the guards above run when it is sent. |
+| The barcode of the lot                               | The same in every round. The scan before the create stops the line if any item has it.                                                                                                                        |
 
-**What the operator sees, in order.** Every page takes it from the claim, so they can't differ:
+#### What the operator sees (task 16)
+
+Every page takes it from the claim, so they can't differ. In order:
 
 1. **Added.** The refused row gives the reason, then "Correct it in Review, then prepare again." with the link to where the value is set. A value for a Part that was made, or whose lot is in InvenTree, keeps "in InvenTree instead". After a new round it says "Prepared again in round 3.", with a link, and gives no other way on.
 2. **Records.** What a round did with a change, fill or added part is a new fact in its contract, with whether the lot can still be approved. The table below gives the pill.
 3. **Lot page.** A live claim reads "Round 2 added this lot to InvenTree as stock item #60.", or that round 2 can still add it, or that its result isn't known, each with a link to the round. A released one reads "Round 2 didn't add this lot. Correct it if you need to, then prepare it again."
-4. **Ready to add.** The lot is listed again, marked "Not added in round 2". It isn't blocked: the fix may have been made in InvenTree, such as a currency it now offers.
+4. **Ready to add.** The lot is listed again, marked "Not added in round 2" with the reason, such as "InvenTree refused its currency" or "You said nothing was made". Preparing it unchanged is then an informed choice. It isn't blocked: the fix may have been made in InvenTree, such as a currency it now offers.
 5. **Match,** when the first round made the Part, finds it by its number and asks. "Add stock" to it is the answer, as for any later lot of that Part.
 6. **Approve.** The new round makes what was never made, once. The first round's page is otherwise unchanged.
 
@@ -538,17 +579,28 @@ Today the unique keys stop a second claim even if the code is wrong. Putting onl
 | Refused, or not made, and the lot is in InvenTree | Warning: "Not changed in round 2"        | "InvenTree refused 5X, and this lot is already added. Change it on the Part in InvenTree." |
 | Not sent yet, the lot is in InvenTree             | Warning: "Can't be sent from this lot"   | "Round 2 already added this lot. Change it on the Part in InvenTree."                      |
 | InvenTree has it, or has something else           | As now                                   | As now                                                                                     |
+| Made by a round of this lot, and InvenTree has it | Green: "Changed in round 2"              | None                                                                                       |
+| Made by a round of this lot, and no longer there  | Warning: "Undone in InvenTree"           | "Round 2 set 5%, and InvenTree no longer has it. Confirm it again, or clear it."           |
 | None of these                                     | Green: "Confirmed"                       | As now                                                                                     |
 
 A value confirmed after the refusal differs from the refused one, so it reads "Confirmed" again. Nothing can be confirmed on a lot that is already claimed.
 
+**The facts the pages need,** all added by task 15:
+
+- on each lot of the operator review: the last round that claimed it, by number and run, whether that claim is live, what became of the line, the reason, and its item;
+- on each result of a round: whether it can be prepared again, or was, and in which round;
+- on each fill, change and added part in Records: what the last round to plan it did, by number and run, with the reason, and whether the lot can still be approved.
+
+#### Other parts
+
 **An upload sent again.** InvenTree's storage gives a taken file name an underscore and seven letters or digits before the extension. `attachmentDifferences` takes the app's own name with or without that. The name holds the upload's own key, so no other file fits.
 
-**Sequence test.** One seed drives two lots of one new Part, a third lot, a template draft and an upload through preparing, approving, refusing, losing a reply, landing late, each answer, resuming, checking again, editing a value or a name, and a second approval on its own connection at any point of a settle. After every step:
+**Sequence test.** One seed drives two lots of one new Part, a third lot, a template draft and an upload through preparing, approving, refusing, losing a reply, landing late, each answer, resuming, checking again, editing a value or a name, undoing in InvenTree what a round changed, and a second approval on its own connection at any point of a settle. After every step:
 
 - each key has at most one live claim, and a released one never becomes live;
 - the fake holds at most one record for each lot, Part, draft and upload. Two are allowed only for a second copy of a file after a wrong answer;
-- what was made stays claimed, and the source is held exactly while something is unknown or a dispatch is active.
+- what was made stays claimed, and the source is held exactly while something is unknown or a dispatch is active;
+- a change an earlier round of the lot made is sent again only after a later confirmation.
 
 **Rejected.**
 
