@@ -2267,3 +2267,84 @@ On `91f8793ba`, over the whole change since `48a23de73`.
 **Filed, all Low.** `Pre-existing`: a repeat refused for access says nothing was saved ([#1457](https://github.com/MitchReyno/InvenTree-Importer/issues/1457)), and a stock item's photo or tags row doesn't say when the item's Part was deleted ([#1458](https://github.com/MitchReyno/InvenTree-Importer/issues/1458)). `Introduced`: a datasheet's row doesn't say when its manufacturer was deleted ([#1459](https://github.com/MitchReyno/InvenTree-Importer/issues/1459)). Each has its `TODO` in the code.
 
 **Impact check.** `publicSourceAddress` has one caller, `pinSource`. IPv4 addresses are judged as before.
+
+## PR-G: provenance and the import archive, design (2026-12-27)
+
+Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten and wait for approval. The archive waits for the maintainer.
+
+### What the old D7 and D8 got wrong
+
+| They said                                             | Now                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Each file is an effect of the plan                    | `snapshot` makes a run `recovery_required` for any unknown effect, so a lost JSON upload would hold the source, the lot and every later round. It would also be the only effect whose loss has a harmless second try                                                  |
+| The bytes are made again on recovery and compared     | A later answer or a new app version changes them. The run would then hold a file it could never send                                                                                                                                                                  |
+| The file is sent once its record is confirmed         | The record's other steps come later, so the file couldn't say what became of them                                                                                                                                                                                     |
+| The basis holds each value "with its sources"         | Sources are stored only for agent values the approval accepted. For a value the operator confirmed, `originsFor` compares values, which shows agreement and not origin                                                                                                |
+| Named `provenance-<batch>-<kind>-<pk>-<digest8>.json` | InvenTree's file field sets no length (`common/models.py`), so Django's 100 characters apply to the whole path. With eight characters of the batch ID, this name's path is 95 for a manufacturer part with a seven-digit ID, and 103 with the suffix for a taken name |
+| The archive holds the approval bytes                  | An archive made at preparation comes before its approval                                                                                                                                                                                                              |
+| The archive is planned "on the batch's supplier"      | A selection can have several, and several approvals would each add one                                                                                                                                                                                                |
+
+### Sources
+
+- **The CLI:** `provenance.py` (`compile_records`, `import_header`), `inventree/ledger.py`, `inventree/archive.py`, `inventree/stockimport.py` and `execution/stock_finalization.py`, all in `backend/src/invimport`.
+  - One file for each record the run created or changed, compiled after the last write, named from its bytes. Earlier files stay. A failed one is reported and fails nothing.
+  - The archive goes on every purchase order used, and on the supplier only for lines with no order. It zips the whole import folder and checks no size.
+- **InvenTree 1.5.0** (upstream source, read only):
+  - attachments on companies (`company/models.py:79`), manufacturer parts (`:490`), supplier parts (`:605`), Parts (`part/models.py:468`) and stock items (`stock/models.py:427`). No such class was found on locations, categories or templates;
+  - the name's characters and folder (`common/models.py:1920`), the 250-character comment (`:2150`), and a second save with no transaction (`:2005-2047`), so a 400 can follow a kept file;
+  - the size limit, 10 MB unless set (`common/validators.py:81-95`);
+  - the list's filters by model and ID, and its order by `upload_date` (`common/api.py:754-761`, and `AttachmentList`). The date has no time, so files of one day have no order among themselves;
+  - `change` on the target's model (`common/serializers.py:849`). `part` covers both company parts and `purchase_order` covers companies (`users/ruleset.py`), and `WRITE_ROLES` already asks for both.
+- **Not found:** Django's own rule for a name that is too long isn't in those folders; it is from Django's documentation of `max_length` and its storage class, and task 7 checks it against the local server's recordings or task 8's qualification. No real CLI import folder is in the checkout, so no archive of one was measured.
+
+### Measured
+
+Throwaway scripts, outside the repository.
+
+**Plan.** Ten lots through `buildRealServerPlan` on `/5`: each a new Part with a manufacturer, a supplier, two stock photos and a datasheet cut from a book, so four datasheet files. A 20-lot batch is two such plans. Limits: 300 effects and 262,144 bytes.
+
+| Ten lots                              | Effects | Bytes   | Effects, a file each | Bytes, a file each |
+| ------------------------------------- | ------- | ------- | -------------------- | ------------------ |
+| Nine parameters, 200-character notes  | 160     | 172,349 | 190                  | 185,772            |
+| Fifteen parameters                    | 220     | 209,069 | 250                  | 222,492            |
+| Nine parameters, 8192-character notes | 160     | 252,269 | 190                  | 265,692 (over)     |
+
+"A file each" is the old design: 40 more steps, of which the stock items' ten wouldn't count as catalogue effects. Task 10's costliest case has 230 effects without datasheets. With them it is 270, and 310 with a file for each Part, both company parts and each new manufacturer, which is over.
+
+**Files.** 40 for these ten lots, and at most 60, with a new manufacturer and supplier for every lot.
+
+| Document                                        | Bytes     |
+| ----------------------------------------------- | --------- |
+| Stock item, 8 values                            | 5,783     |
+| Part, 12 values with 3 sources each             | 11,281    |
+| Part, 24 values with 8 sources each             | 64,837    |
+| 64 values, 8 sources each, 2,000-character URLs | 1,013,997 |
+
+The last can't be reached in practice, so a file is capped at 256 KiB by leaving sources out and saying so.
+
+**Archive.** The local development store holds 13 JPEG files (median 4.0 MiB, largest 4.4) and 17 PNG files (mean 9.6 MiB, largest 27.4, 8 over 10 MiB). Only sizes and types were read. Zipping 64 random files of 4 MiB, already in memory, took 0.35 s and 257 MiB more memory.
+
+### Open questions
+
+1. **The archive:** leave it to BI-005 (recommended), or build task 17? For the maintainer.
+2. **Which records:** all five kinds, as the CLI (recommended), or only Parts, stock items and companies, at half the files? For the maintainer.
+3. **What a confirmed value came from** isn't stored. Is "the operator gave it, and these proposals agree" enough for now? Recommended, with the rest as its own change.
+4. **#1353** gets likelier, since a crash while files are sent is a wider window. Fix it in PR-G, or leave it? Recommended: fix it there if it stays small.
+5. **Every health check reads every witness.** 40 more a round makes that slower. No issue was found for it by searching "witness". Should one be filed?
+
+### Impact check and adversarial pass on the design
+
+Readers of `snapshot` and `supportedStates` were listed by search in `intake-server/src`, tests left out. None would read the files' journal. The two that must are the witness lookups in `stock-journal.repository.ts`.
+
+| Tried                                                              | Result                                                                                                                                                 |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A round's file witnesses, then a new round                         | Without the two readers, every later write stops with `restore_history_missing`. Now in D7 and tested first (7.5)                                      |
+| A stock item made days after the Part's file                       | A first draft gave the Part, both company parts and the company a second file each. Only a record's own steps do now, as in the CLI                    |
+| A file refused with a 403 for all 40 records                       | The first stops the rest until asked                                                                                                                   |
+| The record deleted between the last step and its file              | InvenTree would keep the file for a record that isn't there, so the record is read first                                                               |
+| A round cancelled after its writes                                 | No file is sent until the operator asks                                                                                                                |
+| A second round for a lot task 15 released                          | Its stock item gets its own file. The Part the first round made isn't written to, so it gets none                                                      |
+| "Apply attachment confirmation", which never sends an upload again | It contradicted **Try again**. The new requirement says it doesn't apply to these files                                                                |
+| A plan before `/5`                                                 | It has no `recordFiles`, so nothing is written, shown or offered                                                                                       |
+| A new agent proposal between preparing and approving               | A first draft worked the basis out again at approval, so a proposal that merely agreed made the preparation stale. Approval now checks the stored one  |
+| An approval while files are being sent                             | Allowed. The settle is committed before the source is released. D11 and D12 said an active dispatch holds the source, and D7 now says which dispatches |

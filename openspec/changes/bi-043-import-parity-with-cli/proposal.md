@@ -96,8 +96,8 @@ In scope, each value confirmed by the operator in Review before it is planned:
   - attach "Datasheet" to new Parts and to the ManufacturerPart; existing Parts keep BI-022's gaps fill, whose file may now be an extract;
   - cut a confirmed page range with the full document attached beside it ("Datasheet (full document)");
   - an operator action that fetches a Research datasheet URL as a retained PDF, under the research fetch policy.
-- **Provenance:** one JSON attachment per created or changed Part, ManufacturerPart, SupplierPart, stock item and company. It names the batch, the approval, each value written, its sources and the operator's edits.
-- **The import archive:** a deterministic zip of the batch's retained evidence, attached to the batch's supplier company when it has one.
+- **Provenance:** one JSON attachment per created or changed Part, ManufacturerPart, SupplierPart, stock item and company, written once the round has settled. It names the batch, the approval, each value written and who gave it, the sources known for it, and what wasn't written. It never holds up a round (design D7).
+- **The import archive, if the maintainer wants it here:** a deterministic zip of the batch's evidence, attached to the lots' suppliers. Design D8 recommends leaving it to BI-005.
 - **Plan version:** `bench-effects-plan/5` under `owned-fake-effects/5` and `inventree-effects/2`. Designation grants it to a new target. A target already designated on `/4` is not moved: as BI-042's D8 decides, its intake database is wiped and it is designated again, with no cutover.
 
 Non-goals:
@@ -157,16 +157,16 @@ None.
   - catalogue creation order;
   - existing-Part changes;
   - datasheet placement;
-  - provenance and archive scope.
+  - the provenance basis, and the archive's list of files.
 - `apply-execution`:
   - stock tags after create;
-  - generated provenance and archive attachments;
+  - provenance files, and the archive, beside the run;
   - catalogue creates;
   - expected-value parameter changes.
 - `capture-media`: datasheet page extracts and fetched datasheet copies.
 - `inventory-target-protection`:
   - capability gating for the new kinds;
-  - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on manufacturer parts, supplier parts and companies).
+  - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on Parts, stock items, manufacturer parts, supplier parts and companies).
 
 ## Impact and dependencies
 
@@ -198,6 +198,6 @@ None.
 ## Open decisions and assumptions
 
 - **IPN (deferred limit).** The app sets an IPN only when the operator gives one. Automatic numbering needs per-category prefixes, which live in the CLI's `categories.yaml`. A follow-up item should decide whether those prefixes become InvenTree data or an app setting. Recorded in the design's risks and the plan PR body.
-- **Archive size (assumption).** An archive larger than the server's upload limit (10 MiB on InvenTree 1.5.0, recorded by BI-042 task 1) is not attached, and Changes lists it. Splitting archives is deferred.
+- **Archive size (assumption).** An archive larger than the server's upload limit (10 MiB on InvenTree 1.5.0, recorded by BI-042 task 1) leaves out its largest photos, and Changes lists them (design D8). Three typical photos exceed it. Splitting archives is not planned.
 - **Notes (assumption).** Written only on the stock items the plan creates, as the CLI does. The app never adds notes to existing records.
 - **Condition mapping (assumption).** Follows the CLI: `ok` → 10, `unopened` and `attention` → 50, `damaged` → 55, `quarantined` → 75. Examine's free-text condition is only proposed; the operator chooses one of the five.
