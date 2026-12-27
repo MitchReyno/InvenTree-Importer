@@ -1,4 +1,4 @@
-/** The InvenTree releases a capability may write to: one series, from its oldest tested patch. */
+/** The InvenTree releases a capability may write to: one series, from one patch on. */
 interface SupportedInventree {
   /** API versions alone don't tell releases apart: 570 covers every 1.7 patch so far. */
   apiVersion: number
@@ -6,7 +6,7 @@ interface SupportedInventree {
   minPatch: number
 }
 
-/** The capabilities that write to a designated server. Each was tested against its oldest patch. */
+/** The capabilities that write to a designated server, from the oldest patch recorded for each. */
 const SUPPORTED: Readonly<Record<string, SupportedInventree>> = {
   'inventree-effects/1': { apiVersion: 530, series: '1.5', minPatch: 0 },
   'inventree-effects/2': { apiVersion: 570, series: '1.7', minPatch: 8 },
@@ -44,6 +44,6 @@ export function supportedInventreeText(capability: string) {
   if (!supported) {
     return null
   }
-  const { series, minPatch } = supported
-  return `InvenTree ${series}.${minPatch} or later in ${series}`
+  const { apiVersion, series, minPatch } = supported
+  return `InvenTree ${series}.${minPatch} or later in ${series} (API ${apiVersion})`
 }

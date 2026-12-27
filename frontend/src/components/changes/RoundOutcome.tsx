@@ -128,7 +128,7 @@ const WAITING: Record<WaitReason, (waiting: Waiting) => string> = {
   server_version_unsupported: ({ starts, writesTo, capability }) => {
     const destination = approvalDestination(writesTo)
     const supported = supportedInventreeText(capability ?? '')
-    return `${destination} runs a version Bench Intake can’t write to, so nothing is sent. ${supported ? `This ${starts} needs ${supported}. ` : ''}The runner keeps checking and starts the ${starts} once the version is supported.`
+    return `${destination} runs a version this ${starts} can’t be sent to, so nothing is sent. ${supported ? `It needs ${supported}. ` : ''}The runner keeps checking and starts the ${starts} once ${destination} runs a supported version.`
   },
   server_version_unreadable: ({ starts, writesTo }) => {
     const destination = approvalDestination(writesTo)
@@ -144,10 +144,15 @@ const WAITING: Record<WaitReason, (waiting: Waiting) => string> = {
   },
 }
 
-/** The check a wait is on, for the round's status line and the strip. */
-export function waitingFor(reason: WaitReason) {
-  return reason.startsWith('server_version') ? 'server version check' : 'writer check'
+const CHECKS: Record<WaitReason, string> = {
+  server_version_unsupported: 'server version check',
+  server_version_unreadable: 'server version check',
+  writer_identity_changed: 'writer check',
+  writer_identity_unreadable: 'writer check',
 }
+
+/** The check a wait is on, for the round's status line and the strip. */
+export const waitingFor = (reason: WaitReason) => CHECKS[reason]
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',

@@ -272,7 +272,7 @@ test.each([
   ['writer_identity_unreadable', /couldn’t confirm with .*Bench.* whose token it holds/],
   [
     'server_version_unsupported',
-    /Bench.* runs a version .* can’t write to, so nothing is sent\. This round needs InvenTree 1\.7\.8 or later in 1\.7\./,
+    /Bench.* runs a version this round can’t be sent to.* It needs InvenTree 1\.7\.8 or later in 1\.7 \(API 570\)\./,
   ],
   ['server_version_unreadable', /couldn’t confirm which version .*Bench.* runs/],
 ] as const)('a round held by %s says why', (reason, words) => {

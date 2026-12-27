@@ -80,7 +80,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED with a runner test that upgrades the server between two dispatches and expects no request but the checks; it fails today because the run is applied.
 
-- Verification: intake unit tests, the runner's integration tests, the `apply-run` and `target-protection` flow tests, and frontend component tests.
+- Verification: intake unit tests, the runner's integration and functional tests, the designation functional test, and frontend component tests.
 
 - Risks and decisions: none beyond WM-1.
 

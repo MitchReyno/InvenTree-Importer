@@ -34,11 +34,11 @@ describe('inventree-versions', () => {
   test('the supported versions read as one phrase', () => {
     assert.strictEqual(
       supportedInventreeText('inventree-effects/1'),
-      'InvenTree 1.5.0 or later in 1.5',
+      'InvenTree 1.5.0 or later in 1.5 (API 530)',
     )
     assert.strictEqual(
       supportedInventreeText('inventree-effects/2'),
-      'InvenTree 1.7.8 or later in 1.7',
+      'InvenTree 1.7.8 or later in 1.7 (API 570)',
     )
   })
 })

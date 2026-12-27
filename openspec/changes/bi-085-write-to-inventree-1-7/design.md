@@ -133,10 +133,10 @@ Its CHECK allows only lower-case letters and underscores, which both new reasons
 
 Core flows touched:
 
-- `apply-run`: gains the version check and the note effect. Its functional test is extended.
+- `apply-run`: gains the version check and the note effect. The check is covered from waiting to applied once by `runner.service.functional.test.ts`, since the flow's own fixture has no designated server. Task 3 extends the flow test for the note.
 - `apply-cancel-recover`: a lost note takes the operator's answer. Its flow test is extended.
 - `approval-prepare`: gains the template issue. Its flow test covers the blocked path.
-- `target-protection`: gains the version rule. Its flow test is extended.
+- `target-protection`: gains the version rule. `designation.functional.test.ts` covers it against an upgraded server.
 - `access-sign-in`: unchanged in code, and proven on 1.7.x by the sign-in check.
 
 ## Migration, rollout and recovery

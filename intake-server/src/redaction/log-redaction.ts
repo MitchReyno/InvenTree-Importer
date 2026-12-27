@@ -21,6 +21,7 @@ export const CONTEXT_TOKEN_MIN_CHARS = 16
 const SELF_IDENTIFYING: ReadonlyArray<{ pattern: RegExp; kind: string }> = [
   { pattern: /(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{10,}/g, kind: 'api key' },
   { pattern: /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}/g, kind: 'api key' },
+  // TODO(#1481): neither pattern matches after a percent escape such as `%20`.
   // InvenTree's API tokens: `inv-`, the key, then its date; since 1.7 `inv-2-`, an identifier, a
   // dot, the secret and its date.
   { pattern: /(?<![A-Za-z0-9_-])inv-[A-Za-z0-9]{8,}-\d{8}/g, kind: 'inventory token' },
