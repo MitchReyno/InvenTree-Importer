@@ -753,6 +753,8 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 8** (`b97ca16f8`, round 7's reviewer again, for the small difference). No runtime fault and the merge is sound. Three blocking findings, all text: the round 7 entry was in PR-B's list, the comment on `effectiveJobStates` claimed states for a batch that has none, and the PR text misdescribed the reviewers and which commit some tests ran on. All fixed, in a commit that changes only that comment and these notes.
 
+- **Before round 9.** Merged `main` for #1468. It merged without conflicts but would not have compiled: its new `startup-timeouts` test used `lotSession`, which this change had replaced throughout that file. The test now uses `leadSession`, as its siblings do. Searched the rest of what #1468 adds for names and versions this change removed: none.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

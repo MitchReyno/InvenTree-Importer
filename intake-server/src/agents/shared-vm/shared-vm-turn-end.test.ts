@@ -7,14 +7,16 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
 import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
@@ -103,6 +105,8 @@ describe('shared-vm-turn-end', () => {
     error: unknown
     worker: Record<string, unknown>
     final: Record<string, unknown>
+    /** What a later probe's answer adds to the outcome, when a field of `final` isn't kept. */
+    recovered?: Record<string, unknown>
   }[] = [
     {
       name: 'an unavailable resume',
@@ -185,6 +189,7 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_invented_code'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_invented_code' },
       final: { failure: 'agent_turn_failed', cause: 'agent_invented_code' },
+      recovered: {},
     },
     {
       name: 'an untyped error',
@@ -213,6 +218,8 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_tool_refused', { refusedTool }),
       worker: { outcome: 'agent_tool_refused', refused_tool: refusedTool },
       final: { failure: 'agent_tool_refused', refused_tool: refusedTool },
+      // This fixture's guest serves Claude, whose refusals name no Codex tool.
+      recovered: {},
     },
     {
       name: 'a policy refusal',
@@ -699,10 +706,11 @@ describe('shared-vm-turn-end', () => {
       answer: { terminalOutcome: 'done' },
     })
     for (const sent of SENT) {
-      const outcome = (sent.final.failure as string | undefined) ?? 'done'
+      const { failure, done: _done, ...sentDetail } = sent.final
+      const fields = sent.recovered ?? sentDetail
       assert.deepEqual(
         await guestEnds(t, root, sent.error),
-        { final: sent.final, answer: { terminalOutcome: outcome } },
+        { final: sent.final, answer: { terminalOutcome: failure ?? 'done', ...fields } },
         sent.name,
       )
     }
@@ -768,9 +776,9 @@ describe('shared-vm-turn-end', () => {
 
   test("the coordinator's reading of each probe answer", async (t) => {
     const fixture = await bridgeFixture(t)
-    // The first six are produced by the guest's probe (guest-turn.ts, probeAnswer of the journal's
-    // outcome), and so is `worker_removed`, for a run removed with no terminal journal; the rest are
-    // injected: a newer guest's detail, an unknown outcome and an empty answer.
+    // The first seven are produced by the guest's probe (guest-turn.ts, probeAnswer), and so is
+    // `worker_removed`, for a run removed with no terminal journal; an unknown outcome and an empty
+    // answer are injected.
     const cases: [Record<string, unknown>, Record<string, unknown>][] = [
       [{ terminalOutcome: 'done' }, { settled: 'done' }],
       [
@@ -793,14 +801,18 @@ describe('shared-vm-turn-end', () => {
         { terminalOutcome: 'agent_policy_refused' },
         { type: 'NativeSessionError', code: 'agent_policy_refused' },
       ],
-      // Today's answer carries only the outcome; other fields are ignored.
       [
         {
           terminalOutcome: 'agent_turn_failed',
           provider_error: listed,
           cause: 'agent_memory_exhausted',
         },
-        { type: 'NativeSessionError', code: 'agent_turn_failed' },
+        {
+          type: 'NativeSessionError',
+          code: 'agent_turn_failed',
+          provider_error: listed,
+          cause: 'agent_memory_exhausted',
+        },
       ],
       [
         { terminalOutcome: 'worker_removed' },
@@ -821,9 +833,10 @@ describe('shared-vm-turn-end', () => {
     }
   })
 
-  test('a resent command gets the journaled outcome alone, without running again', async (t) => {
+  test('a resent command gets the recorded end, without running again', async (t) => {
     const root = await guestRoot(t)
     const command = guestCommand()
+    const entry = join(root, 'sessions', command.lineage, `${command.attemptId}-${command.turn}`)
     let runs = 0
     const serve = async () => {
       const turn = await pairedGuestSocket(t, root)
@@ -831,7 +844,7 @@ describe('shared-vm-turn-end', () => {
         ...guestOptions(root),
         runNative: async () => {
           runs += 1
-          // Injected: both fields, so a replay that leaks either is caught.
+          // Injected: both fields, so a replay that loses either is caught.
           throw nse('agent_turn_failed', {
             providerError: listed,
             cause: nse('agent_memory_exhausted'),
@@ -841,18 +854,26 @@ describe('shared-vm-turn-end', () => {
       assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
       turn.coordinator.send(command)
       const final = await turn.coordinator.frame()
+      // Read at once: the containers can be removed as soon as the report arrives.
+      assert.match(readFileSync(entry + '.detail', 'utf8'), /agent_memory_exhausted.*\n$/)
       assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
       await serving
       return final
     }
 
-    assert.deepEqual(await serve(), {
+    const first = await serve()
+    assert.deepEqual(first, {
       failure: 'agent_turn_failed',
       provider_error: listed,
       cause: 'agent_memory_exhausted',
     })
-    assert.deepEqual(await serve(), { failure: 'agent_turn_failed' })
+    assert.deepEqual(await serve(), first)
     assert.strictEqual(runs, 1)
+    // An older guest compares the whole entry with these two lines.
+    assert.strictEqual(
+      await readFile(entry, 'utf8'),
+      commandDigest(command) + '\nagent_turn_failed\n',
+    )
   })
 
   test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {
@@ -962,15 +983,15 @@ describe('shared-vm-turn-end', () => {
       )
     }
 
-    // Injected: a newer guest's probe detail, dropped until the probe accepts it.
+    // Injected: a newer guest's cause.
     assert.deepEqual(
       await dropEvents(fixture.log, () =>
         coordinatorReadsProbe(fixture, {
           terminalOutcome: 'agent_turn_failed',
-          cause: 'agent_memory_exhausted',
+          cause: 'agent_invented_code',
         }),
       ),
-      [dropped('probe', 'cause', 'not_accepted')],
+      [dropped('probe', 'cause', 'unregistered')],
     )
     // Produced: the guest's probe answer (guest-turn.ts, probeAnswer).
     assert.deepEqual(

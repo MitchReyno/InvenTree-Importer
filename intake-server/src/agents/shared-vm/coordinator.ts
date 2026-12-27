@@ -946,7 +946,8 @@ export async function startSessionBridge(
               cause: stoppedTurnInterruption(error),
             })
           }
-          const end = answer && readProbeAnswer(answer, reportDrop)
+          const end =
+            answer && readProbeAnswer(answer, context.manifest.agent?.provider, reportDrop)
           if (end) {
             logSettledInterruption(context.identity.attemptId, error)
           }

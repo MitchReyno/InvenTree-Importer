@@ -240,7 +240,11 @@ describe('shared-vm-turn-end-codec', () => {
       assert.deepEqual(workerFrame(end), worker, name)
       assert.deepEqual(finalFrame(end), final, name)
     }
-    assert.deepEqual(probeAnswer('agent_turn_failed'), { terminalOutcome: 'agent_turn_failed' })
+    for (const [name, end, , final] of cases) {
+      const { failure, done: _done, ...fields } = final as Record<string, unknown>
+      const answer = { terminalOutcome: failure ?? 'done', ...fields }
+      assert.deepEqual(probeAnswer(end), answer, name)
+    }
   })
 
   type Reader = (
@@ -527,10 +531,11 @@ describe('shared-vm-turn-end-codec', () => {
       const drops: FieldDrop[] = []
       const probed = readProbeAnswer(
         { terminalOutcome: 'agent_tool_refused', refused_tool: refusedTool },
+        'codex',
         (drop) => drops.push(drop),
       )
-      assert.deepEqual(probed, { outcome: 'agent_tool_refused' })
-      assert.deepEqual(drops, [{ hop: 'probe', field: 'refused_tool', reason: 'not_accepted' }])
+      assert.deepEqual(probed, { outcome: 'agent_tool_refused', refusedTool })
+      assert.deepEqual(drops, [])
     })
   })
 
@@ -551,14 +556,17 @@ describe('shared-vm-turn-end-codec', () => {
     // injected: `done` as a failure
     assert.strictEqual(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
     // produced: the removal receipt (guest-turn.ts:151); an empty answer is injected
-    assert.strictEqual(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
-    assert.strictEqual(readProbeAnswer({}, report), undefined)
+    assert.strictEqual(
+      readProbeAnswer({ terminalOutcome: 'worker_removed' }, 'claude', report),
+      undefined,
+    )
+    assert.strictEqual(readProbeAnswer({}, 'claude', report), undefined)
     assert.deepEqual(drops, [])
   })
 
-  // produced: the guest's probe answer (guest-turn.ts); the answer with detail is injected, a newer
-  // guest's.
-  test('a probe answer carries the outcome alone', () => {
+  // produced: the guest's probe answer (guest-turn.ts), with and without a detail record; detail on
+  // an outcome that sends none is injected.
+  test('a probe answer keeps what the final frame would', () => {
     for (const outcome of [
       'done',
       'resume_unavailable',
@@ -569,19 +577,24 @@ describe('shared-vm-turn-end-codec', () => {
     ] as const) {
       const drops: FieldDrop[] = []
       assert.deepEqual(
-        readProbeAnswer({ terminalOutcome: outcome }, (drop) => drops.push(drop)),
+        readProbeAnswer({ terminalOutcome: outcome }, 'claude', (drop) => drops.push(drop)),
         { outcome },
       )
       assert.deepEqual(drops, [])
     }
     const drops: FieldDrop[] = []
-    assert.deepEqual(
-      readProbeAnswer(
-        { terminalOutcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
-        (drop) => drops.push(drop),
-      ),
-      { outcome: 'agent_turn_failed' },
-    )
+    const detail = { provider_error: listed, cause: 'agent_timeout' }
+
+    const read = (terminalOutcome: string) =>
+      readProbeAnswer({ terminalOutcome, ...detail }, 'claude', (drop) => drops.push(drop))
+
+    assert.deepEqual(read('agent_turn_failed'), {
+      outcome: 'agent_turn_failed',
+      providerError: listed,
+      cause: 'agent_timeout',
+    })
+    assert.deepEqual(drops, [])
+    assert.deepEqual(read('resume_unavailable'), { outcome: 'resume_unavailable' })
     assert.deepEqual(drops, [
       { hop: 'probe', field: 'provider_error', reason: 'not_accepted' },
       { hop: 'probe', field: 'cause', reason: 'not_accepted' },

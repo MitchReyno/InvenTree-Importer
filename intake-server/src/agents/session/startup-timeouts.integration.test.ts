@@ -14,6 +14,7 @@ import {
 } from '#/agents/session/session-runner.service.ts'
 import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { readProbeAnswer, turnEndError } from '#/agents/shared-vm/turns/turn-end.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -115,6 +116,22 @@ describe('startup-timeouts', () => {
     assert.strictEqual(failure.code, 'agent_admission_timeout')
     assert.strictEqual(failure.category, 'timeout')
     assert.match(failure.summary, /didn't start in time/)
+    assert.strictEqual(await heldSlots(fixture, attempt), 0)
+  })
+
+  test('an admission timeout recovered from the journal goes back to the queue too', async (t) => {
+    const fixture = await processingFixture()
+    testCleanup(t).after(() => fixture.dispose())
+    const capture = await fixture.seedCapture()
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
+    // The probe answer of a guest that recorded the cause beside its outcome (probeAnswer).
+    const answer = { terminalOutcome: 'agent_turn_failed', cause: 'agent_admission_timeout' }
+    const settled = await runWith(fixture, attempt, async (_turn, context) => {
+      await context.recordChild!({ kind: 'vm', command: '{}' })
+      throw turnEndError(readProbeAnswer(answer, 'claude', () => assert.fail('dropped'))!)
+    })
+    assert.strictEqual(settled, 'queued')
+    assert.deepEqual(await failures(fixture, attempt), [])
     assert.strictEqual(await heldSlots(fixture, attempt), 0)
   })
 
