@@ -720,6 +720,7 @@ function datasheetNamer(
   }
 }
 
+// TODO(#1492): Lots counts such a lot as ready, so the operator first hears of it here.
 function datasheetFileRequired(lotId: string, found: FoundDatasheet) {
   return issue(
     'datasheet_file_required',

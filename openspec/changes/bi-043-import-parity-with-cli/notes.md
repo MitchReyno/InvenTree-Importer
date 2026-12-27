@@ -2535,3 +2535,16 @@ The coordinator filmed `9f5ff1c41` on the real app and listed nine problems. All
 **Stock photos** in Added also gain their file's name, since the batch's files are read there anyway.
 
 **Guards proved by removing each.** A cut going by its file, the "too long" words and the tile's, the source's page number in the helper, the card and the picker, "Fetched from", `readOn`, the advice shown before a fetch, the order, pages in the server's names, By type's record, the title's file and the record in Added, the box's filter, and Added reading the batch's files and passing them on. Each failed a test. The last two failed none at first, so the workflow test gained a case.
+
+**Coordinator's pass before round 4**, on `e643aee70` merged with `main` after #1453 moved the tests:
+
+| Tried                                                          | Result                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A refused cut hidden by an older one, if the list has no order | The server lists cuts by the time they were asked for, so a later one is newer        |
+| Two files deleted together, one the lead's and one not         | The notice names only the lead's. A relied-on file is in its manifest, so it is named |
+| A long file name in a row's label or change                    | Clipped where the label and the change are added                                      |
+| Page lookups on a plan with no cut pages                       | No read is made                                                                       |
+| Added, with the batch's files read there                       | Read once and not polled. Approve still doesn't read them                             |
+| Tests this branch added in the old folder                      | None after the merge: only shared helpers remain under `tests/`                       |
+
+**Left, Pre-existing:** #1492. A lot counts as ready though preparing it stops on its datasheet. `main` does this too, and counting it needs new reads for each lot and a new decision in the contract.
