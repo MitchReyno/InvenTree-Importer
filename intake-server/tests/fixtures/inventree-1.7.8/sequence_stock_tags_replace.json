@@ -1,0 +1,228 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_stock_tags_replace",
+  "steps": [
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "NOS"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "bi085-recording-Mixed"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "bi085-recording-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/20/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 20,
+          "tags": [
+            "bi085-recording-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/21/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "BI085-RECORDING-MIXED"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 21,
+          "tags": [
+            "bi085-recording-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/21/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 21,
+          "tags": [
+            "bi085-recording-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/21/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": []
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 21,
+          "tags": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/21/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 21,
+          "tags": []
+        }
+      }
+    }
+  ]
+}

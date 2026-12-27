@@ -1,0 +1,63 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_parameter_update",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/1/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 1,
+          "template": 2,
+          "model_type": "part.part",
+          "model_id": 1,
+          "data": "4700",
+          "data_numeric": 4700.0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/parameter/1/",
+        "token": "writer",
+        "body": {
+          "data": "1000"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 1,
+          "template": 2,
+          "model_type": "part.part",
+          "model_id": 1,
+          "data": "1000",
+          "data_numeric": 1000.0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/1/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 1,
+          "template": 2,
+          "model_type": "part.part",
+          "model_id": 1,
+          "data": "1000",
+          "data_numeric": 1000.0
+        }
+      }
+    }
+  ]
+}

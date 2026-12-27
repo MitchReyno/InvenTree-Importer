@@ -441,6 +441,12 @@
     "why": "every case reads the recorded 1.5.0 fixtures through support/inventree-recordings.ts and asserts their provenance, leak freedom and recorded replies; no src module is used"
   },
   {
+    "file": "tests/inventory/inventree-1.7.8-recordings.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/inventree-1.7.8",
+    "why": "every case reads the recorded 1.7.8 fixtures through support/inventree-recordings.ts and asserts their provenance, leak freedom and recorded replies; no src module is used"
+  },
+  {
     "file": "tests/media/batch-settings-journey.functional.test.ts",
     "reason": "cross-area",
     "areas": ["capture", "media", "review"],

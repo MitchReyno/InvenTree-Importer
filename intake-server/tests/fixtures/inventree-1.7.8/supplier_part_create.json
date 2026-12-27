@@ -1,0 +1,112 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "supplier_part_create",
+  "request": {
+    "method": "POST",
+    "path": "/api/company/part/",
+    "token": "writer",
+    "body": {
+      "part": "1",
+      "supplier": "1",
+      "SKU": "bi085-recording-SKU-1",
+      "manufacturer_part": "1"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "available": 0.0,
+      "availability_updated": null,
+      "description": null,
+      "in_stock": null,
+      "on_order": 0.0,
+      "link": null,
+      "active": true,
+      "primary": true,
+      "manufacturer_detail": {
+        "pk": 5,
+        "active": true,
+        "name": "bi085-recording-maker",
+        "description": "",
+        "image": null,
+        "thumbnail": "/static/img/blank_image.thumbnail.png",
+        "currency": "USD",
+        "tax_id": ""
+      },
+      "manufacturer_part": 1,
+      "manufacturer_part_detail": {
+        "pk": 1,
+        "part": 1,
+        "manufacturer": 5,
+        "manufacturer_detail": {
+          "pk": 5,
+          "active": true,
+          "name": "bi085-recording-maker",
+          "description": "",
+          "image": null,
+          "thumbnail": "/static/img/blank_image.thumbnail.png",
+          "currency": "USD",
+          "tax_id": ""
+        },
+        "description": null,
+        "MPN": "bi085-recording-MPN-1",
+        "link": null,
+        "barcode_hash": ""
+      },
+      "MPN": "bi085-recording-MPN-1",
+      "note": null,
+      "pk": 1,
+      "barcode_hash": "",
+      "packaging": null,
+      "pack_quantity": "1",
+      "pack_quantity_native": 1.0,
+      "part": 1,
+      "pretty_name": "bi085-rec-1 | Example Supply | bi085-recording-SKU-1 | bi085-recording-maker | bi085-recording-MPN-1",
+      "SKU": "bi085-recording-SKU-1",
+      "supplier": 1,
+      "supplier_detail": {
+        "pk": 1,
+        "active": true,
+        "name": "Example Supply",
+        "description": "Seeded, parts supplier",
+        "image": null,
+        "thumbnail": "/static/img/blank_image.thumbnail.png",
+        "currency": "USD",
+        "tax_id": ""
+      },
+      "updated": "2026-12-27 04:51",
+      "part_detail": {
+        "pk": 1,
+        "IPN": "bi085-rec-1",
+        "barcode_hash": "",
+        "category_default_location": null,
+        "default_location": null,
+        "default_expiry": 0,
+        "name": "bi085-recording-part",
+        "revision": "",
+        "full_name": "bi085-rec-1 | bi085-recording-part",
+        "description": "Recorded",
+        "image": null,
+        "thumbnail": "/static/img/blank_image.thumbnail.png",
+        "active": true,
+        "locked": false,
+        "assembly": false,
+        "component": true,
+        "minimum_stock": "0.000000",
+        "is_template": false,
+        "purchaseable": true,
+        "salable": false,
+        "testable": false,
+        "trackable": false,
+        "virtual": false,
+        "consumable": false,
+        "units": "",
+        "pricing_min": null,
+        "pricing_max": null
+      },
+      "tags": [],
+      "price_breaks": [],
+      "parameters": []
+    }
+  }
+}

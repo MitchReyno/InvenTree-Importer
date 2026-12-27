@@ -1,0 +1,34 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "supplier_create_with_image",
+  "request": {
+    "method": "POST",
+    "path": "/api/company/",
+    "token": "writer",
+    "body": "<multipart: name=bi085-recording-supplier-image, is_supplier=true, is_manufacturer=false, image=logo.png>"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 4,
+      "name": "bi085-recording-supplier-image",
+      "description": "",
+      "website": "",
+      "phone": "",
+      "email": "",
+      "currency": "USD",
+      "contact": "",
+      "link": "",
+      "image": "/media/company_images/company_None_img.png",
+      "active": true,
+      "is_customer": false,
+      "is_manufacturer": false,
+      "is_supplier": true,
+      "is_internal": false,
+      "primary_address": null,
+      "tax_id": "",
+      "parameters": [],
+      "tags": []
+    }
+  }
+}

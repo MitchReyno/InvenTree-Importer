@@ -1,0 +1,85 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Requests marked media_proxy went through a Caddy proxy with tooling/inventree-dev/proxy/Caddyfile, and those marked server straight to gunicorn. Headers are trimmed. The PATCH reply is trimmed.",
+  "name": "sequence_part_image_proxy_download",
+  "steps": [
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/part/1/",
+        "token": "writer",
+        "through": "server",
+        "body": "<multipart: image=bi085-recording-image-2.png>"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 1,
+          "image": "/media/part_images/bi085-recording-image-2.png",
+          "thumbnail": "/media/part_images/bi085-recording-image-2.thumbnail.png"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "2549",
+          "server": "gunicorn"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/part_images/bi085-recording-image-2.png",
+        "token": "writer",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4c0IEK2IYWhIALU1uAchG/vwAAAAASUVORK5CYII=",
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "74",
+          "server": "Caddy"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/part_images/bi085-recording-image-2.png",
+        "token": "reader",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4c0IEK2IYWhIALU1uAchG/vwAAAAASUVORK5CYII=",
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "74",
+          "server": "Caddy"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/part_images/bi085-recording-image-2.png",
+        "token": "none",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 401,
+        "body": null,
+        "bytes_base64": "VW5hdXRob3JpemVk",
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment",
+          "content-length": "12",
+          "server": "gunicorn"
+        }
+      }
+    }
+  ]
+}

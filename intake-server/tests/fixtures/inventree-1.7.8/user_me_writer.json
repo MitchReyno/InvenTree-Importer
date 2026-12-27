@@ -1,0 +1,51 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "user_me_writer",
+  "request": {
+    "method": "GET",
+    "path": "/api/user/me/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "pk": 3,
+      "username": "intake-writer",
+      "first_name": "",
+      "last_name": "",
+      "email": "intake-writer@localhost",
+      "groups": [
+        {
+          "pk": 2,
+          "name": "intake-writers"
+        }
+      ],
+      "is_staff": false,
+      "is_superuser": false,
+      "is_active": true,
+      "profile": {
+        "language": null,
+        "theme": null,
+        "widgets": null,
+        "displayname": null,
+        "position": null,
+        "status": null,
+        "location": null,
+        "active": true,
+        "contact": null,
+        "type": "internal",
+        "organisation": null,
+        "primary_group": null
+      },
+      "tips": [
+        {
+          "pk": 1,
+          "tip_id": "org.inventree.i.tip.ftug",
+          "shown": false,
+          "finished": false,
+          "updated": "2026-12-27 04:51"
+        }
+      ]
+    }
+  }
+}

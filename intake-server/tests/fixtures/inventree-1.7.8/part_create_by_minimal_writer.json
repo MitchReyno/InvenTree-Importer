@@ -1,0 +1,100 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole. Minimal is a non-staff writer with view, add and change on parts, categories, stock items, stock locations and purchase orders, and no other role.",
+  "name": "part_create_by_minimal_writer",
+  "request": {
+    "method": "POST",
+    "path": "/api/part/?tags=true",
+    "token": "minimal",
+    "body": {
+      "name": "bi085-recording-part-minimal",
+      "category": "1",
+      "component": true,
+      "copy_category_parameters": false,
+      "tags": [
+        "NOS"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "active": true,
+      "assembly": false,
+      "barcode_hash": "",
+      "category": 1,
+      "category_detail": {
+        "pk": 1,
+        "name": "bi085-recording",
+        "description": "",
+        "default_location": null,
+        "default_keywords": null,
+        "level": 0,
+        "parent": null,
+        "part_count": null,
+        "subcategories": null,
+        "pathstring": "bi085-recording",
+        "starred": false,
+        "structural": false,
+        "icon": "",
+        "parent_default_location": null
+      },
+      "category_path": [
+        {
+          "pk": 1,
+          "name": "bi085-recording"
+        }
+      ],
+      "category_name": "bi085-recording",
+      "component": true,
+      "creation_date": "2026-12-27",
+      "creation_user": 4,
+      "default_expiry": 0,
+      "default_location": null,
+      "default_location_detail": null,
+      "description": "",
+      "full_name": "bi085-recording-part-minimal",
+      "image": null,
+      "IPN": "",
+      "is_template": false,
+      "keywords": null,
+      "link": null,
+      "locked": false,
+      "minimum_stock": 0.0,
+      "maximum_stock": 0.0,
+      "name": "bi085-recording-part-minimal",
+      "parameters": [],
+      "pk": 2,
+      "purchaseable": true,
+      "revision": "",
+      "revision_of": null,
+      "revision_count": null,
+      "salable": false,
+      "starred": false,
+      "thumbnail": "/static/img/blank_image.thumbnail.png",
+      "testable": false,
+      "trackable": false,
+      "units": "",
+      "variant_of": null,
+      "virtual": false,
+      "consumable": false,
+      "responsible": null,
+      "allocated_to_build_orders": null,
+      "allocated_to_sales_orders": null,
+      "building": null,
+      "scheduled_to_build": null,
+      "category_default_location": null,
+      "in_stock": null,
+      "ordering": null,
+      "required_for_build_orders": null,
+      "required_for_sales_orders": null,
+      "stock_item_count": null,
+      "total_in_stock": null,
+      "external_stock": null,
+      "unallocated_stock": null,
+      "variant_stock": null,
+      "tags": [
+        "NOS"
+      ]
+    }
+  }
+}

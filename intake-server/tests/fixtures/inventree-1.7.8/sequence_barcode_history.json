@@ -1,0 +1,71 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Read the BARCODE_STORE_RESULTS setting; read scan history; scan a key that matches nothing; read scan history again. The setting reply is trimmed. Admin is a staff superuser.",
+  "name": "sequence_barcode_history",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/BARCODE_STORE_RESULTS/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "BARCODE_STORE_RESULTS",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/barcode/history/?limit=1",
+        "token": "admin"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "next": null,
+          "previous": null,
+          "results": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:bi085-recording:history"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "plugin": "None",
+          "barcode_data": "bi1:bi085-recording:history",
+          "barcode_hash": "a2b96ec1a4f1518c60a567ca182d1f09",
+          "error": "No match found for barcode data"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/barcode/history/?limit=1",
+        "token": "admin"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "next": null,
+          "previous": null,
+          "results": []
+        }
+      }
+    }
+  ]
+}
