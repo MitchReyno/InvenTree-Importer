@@ -128,7 +128,7 @@ Ready to add SHALL say in one line how many records can get a provenance file, a
 
 - **GIVEN** a preparation of ten lots with new Parts
 - **WHEN** Ready to add renders
-- **THEN** one line says it also attaches provenance files, no lot's steps list one, and opening it says that photos and lot notes aren't in them.
+- **THEN** one line says it also attaches provenance files, no lot's steps list one, and opening it says that the photos aren't in them, and that notes and markings are only where a value or a name repeats them.
 
 ### Requirement: Preparing again what a round never made
 

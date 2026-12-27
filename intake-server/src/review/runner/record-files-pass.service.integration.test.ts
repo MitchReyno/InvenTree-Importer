@@ -1,13 +1,23 @@
+import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, onTestFinished, test } from 'vitest'
+import { transaction } from '#/db/database.ts'
+import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
+import { manualRunSnapshot } from '#/review/runs.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import {
   readRun,
   requestCancel,
   startedDispatch,
+  writer,
   type Fixture,
 } from '#test/support/manual-dispatch.ts'
-import { appliedRound, applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
+import {
+  appliedRound,
+  applyDispatched,
+  pressFiles,
+  sendFiles,
+} from '#test/support/record-files-pass.ts'
 
 useSystemClock()
 
@@ -20,18 +30,6 @@ describe('record-files-pass.service', () => {
 
   const read = async (fixture: Fixture, runId: string) =>
     (await readRun(fixture, runId)).record_files!
-
-  /** One of the round's two commands for its files, as its button sends it. */
-  async function press(
-    fixture: Fixture,
-    runId: string,
-    action: 'attach' | 'stop',
-    revision?: string,
-  ) {
-    return fixture.http(`/runs/${runId}/${action}-record-files`, {
-      expected_run_revision: revision ?? (await readRun(fixture, runId)).revision,
-    })
-  }
 
   /** The provenance files InvenTree was sent, by name. */
   async function uploads(fixture: Fixture) {
@@ -66,17 +64,17 @@ describe('record-files-pass.service', () => {
     assert.strictEqual(state, 'settled_complete')
     assert.deepInclude(record_files, { ended: 'failed', attached: 0, can_attach: true })
 
-    assert.strictEqual((await press(fixture, runId, 'attach', '1')).status, 412)
+    assert.strictEqual((await pressFiles(fixture, runId, 'attach', '1')).status, 412)
     const [first, second] = await Promise.all([
-      press(fixture, runId, 'attach', revision),
-      press(fixture, runId, 'attach', revision),
+      pressFiles(fixture, runId, 'attach', revision),
+      pressFiles(fixture, runId, 'attach', revision),
     ])
     assert.deepEqual([first.status, second.status], [200, 200])
     await fixture.fake.fault('')
     await sendFiles(fixture)
 
     assert.deepInclude(await read(fixture, runId), { ended: 'done', attached: 1 })
-    assert.strictEqual((await press(fixture, runId, 'attach')).status, 409)
+    assert.strictEqual((await pressFiles(fixture, runId, 'attach')).status, 409)
     const { rows } = await fixture.db.pool.query(
       'SELECT end_code FROM executor_record_file_request WHERE run_id=$1 ORDER BY sequence',
       [runId],
@@ -119,7 +117,7 @@ describe('record-files-pass.service', () => {
     const checkpoint = async () => {
       if (!pressed) {
         pressed = true
-        assert.strictEqual((await press(fixture, runId, 'stop')).status, 200)
+        assert.strictEqual((await pressFiles(fixture, runId, 'stop')).status, 200)
         assert.strictEqual((await read(fixture, runId)).state, 'stopping')
         // The runner looks twice a second, so it has seen the stop before the next file.
         await new Promise((resolve) => setTimeout(resolve, 700))
@@ -132,12 +130,12 @@ describe('record-files-pass.service', () => {
     assert.isBelow(stopped.attached, 2)
     assert.isFalse(await sendFiles(fixture), 'a stop holds until the operator asks')
 
-    await press(fixture, runId, 'attach')
-    await press(fixture, runId, 'stop')
+    await pressFiles(fixture, runId, 'attach')
+    await pressFiles(fixture, runId, 'stop')
     await sendFiles(fixture)
     assert.strictEqual((await read(fixture, runId)).ended, 'stopped')
 
-    await press(fixture, runId, 'attach')
+    await pressFiles(fixture, runId, 'attach')
     await sendFiles(fixture)
     assert.deepInclude(await read(fixture, runId), { ended: 'done', attached: 2 })
   })
@@ -184,12 +182,46 @@ describe('record-files-pass.service', () => {
     await sendFiles(fixture, { profile: { effectsCapability: 'owned-fake-effects/4' } })
     assert.deepInclude(await read(fixture, runId), { ended: 'unavailable', attached: 0 })
 
-    await press(fixture, runId, 'attach')
+    await pressFiles(fixture, runId, 'attach')
     const moved = { ...fixture.runnerConfig.profile, targetId: runId }
     assert.isFalse(
       await sendFiles(fixture, { config: { ...fixture.runnerConfig, profile: moved } }),
     )
     assert.strictEqual(await uploads(fixture), sent)
     assert.strictEqual((await readRun(fixture, runId)).state, 'settled_complete')
+  })
+
+  test('a request left by a deployment the app no longer uses promises nothing', async () => {
+    const fixture = await fifth()
+    const { runId } = await appliedRound(fixture)
+    await sendFiles(fixture, { checkWriter: writer('writer_identity_unreadable') }).catch(
+      () => undefined,
+    )
+    assert.deepInclude(await read(fixture, runId), {
+      state: 'queued',
+      waiting_on: 'writer_identity_unreadable',
+    })
+    const pool = fixture.db.pool
+    const config = { ...fixture.config, deploymentId: randomUUID() }
+    const elsewhere = () => transaction(pool, (client) => manualRunSnapshot(client, config, runId))
+
+    const { record_files: files, revision } = await elsewhere()
+
+    assert.deepInclude(files, {
+      state: 'ended',
+      ended: 'unavailable',
+      can_attach: false,
+      can_stop: false,
+    })
+    assert.notProperty(files, 'waiting_on')
+    const command = { runId, key: randomUUID(), input: { expected_run_revision: revision } }
+    await stopRecordFiles(pool, config, command)
+    await expect(attachRecordFiles(pool, config, command)).rejects.toMatchObject({
+      code: 'record_files_not_offered',
+    })
+    assert.strictEqual((await elsewhere()).revision, revision, 'neither command changed it')
+    // The deployment that left it still can send them.
+    await sendFiles(fixture)
+    assert.deepInclude(await read(fixture, runId), { ended: 'done', attached: 1 })
   })
 })

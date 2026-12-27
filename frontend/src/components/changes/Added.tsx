@@ -26,10 +26,11 @@ import type {
   ManualWorkspaceDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
-import type { RunRecoverySelection } from '#/manual/types'
+import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
-import { activeRun, uncertain, roundSummary, RoundOutcome, waitingFor } from './RoundOutcome'
+import { waitingFor } from '#/changes/runner-waits'
+import { activeRun, uncertain, roundSummary, RoundOutcome } from './RoundOutcome'
 import type { ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
@@ -39,11 +40,7 @@ interface Props {
   media?: MediaSnapshotDto
   focusedRunId?: string
   busy: boolean
-  command: (
-    run: ManualRunDto,
-    action: 'start' | 'cancel' | 'recover',
-    selection?: RunRecoverySelection,
-  ) => void
+  command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
   /** The InvenTree web address from the connection status, for links to added records. */
   targetUrl: string | null
   /** Where approvals write; undefined until the connection read has said. */

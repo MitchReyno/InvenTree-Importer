@@ -626,9 +626,9 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: a complete round must still read as complete when a file isn't attached.
 
-- [ ] 17.1 RED: component tests for a preparation with and without files; a round with all, some and none attached; each reason; files being sent; a run cancelled first; plans before `/5`; and that the strip, the round's state and "needs you" don't change.
+- [x] 17.1 RED: component tests for a preparation with and without files; a round with all, some and none attached; each reason; files being sent; a run cancelled first; plans before `/5`; and that the strip, the round's state and "needs you" don't change.
 
-- [ ] 17.2 GREEN: implement both lines and the action.
+- [x] 17.2 GREEN: implement both lines and the action.
 
 - [ ] 17.3 Update the frontend guides, and record a demo for the PR.
 
