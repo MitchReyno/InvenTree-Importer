@@ -163,7 +163,7 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - Scope and approach: `agents/child/child-lifecycle.ts` (the `inputRefused` event applied by whichever notification of an `'awaitExit'` write comes first, before its promise settles, with the companion a no-op once `input` is refused; the default path unchanged, the callback rejecting only the `send()`; the `input.refused` state, its deadline and wait effect), `send()`'s option, and the Claude adapter's delivery in `session/session-adapters.ts`: a refused write returns not delivered, records the refusal and stops the loop; a failed poll still fails the delivery. Opening and admission writes, and every other call site, keep `'fail'`.
 
-- BI-032's precedence PR merged first (`bi-032-name-agent-failure-causes` PR-B, [#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512)), so the adapter no longer keeps a `deliveryFailure` flag or `memoryKillOr`. Its delivery failures go through `deliveryFailureHandler` into the turn's `TurnEnding`, and `turnError` (`session/turn/turn-error.ts`) maps them after teardown. That record already has the `refusedWrite` fact this change needs, and `turnError`'s row 4 already maps an expired wait, so neither changes. This PR stops handing a refused write to `deliveryFailureHandler`; a failed poll still goes there, before and after a success. It also does that change's task 3.5 (the four refused-write cases, and the switched output-after-refusal and deployed stop-wins assertions), as its [design](../bi-032-name-agent-failure-causes/design.md#one-function-decides-a-session-turns-error) describes.
+- BI-032's precedence PR merged first (`bi-032-name-agent-failure-causes` PR-B, [#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512)), so the adapter no longer keeps a `deliveryFailure` flag or `memoryKillOr`. Its delivery failures go through `deliveryFailureHandler` into the turn's `TurnEnding`, and `turnError` (`session/turn/turn-error.ts`) maps them after teardown. That record already has the `refusedWrite` fact this change needs, and `turnError`'s row 4 already maps an expired wait, so neither changes. This PR stops handing a refused write to `deliveryFailureHandler`; a failed poll still goes there, before and after a success. It also does that change's task 3.5 (the four refused-write cases, and the switched output-after-refusal and deployed stop-wins assertions), as its [design](../../bi-032-name-agent-failure-causes/design.md#one-function-decides-a-session-turns-error) describes.
 
 - Prerequisites: task 4.
 
@@ -191,7 +191,7 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - [x] 5.4 Update the memory-exhaustion rules in `intake-server/src/agents/diagnostics.md` and the turn-error rules in `intake-server/src/agents/session/README.md`; run the markdown check.
 
-- [ ] 5.5 Run every check in the verification list and put the results on the PR.
+- [x] 5.5 Run every check in the verification list and put the results on the PR.
 
 ## 6. Characterize every settlement path
 
@@ -288,7 +288,7 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 ## 9. The claim and the worker's configuration
 
-- PR delivery: PR-G. Mitch approved it on 2026-12-23. It comes from the cancelled [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/).
+- PR delivery: PR-G. Mitch approved it on 2026-12-23. It comes from the cancelled [`bi-080-split-session-turn-and-worker-start`](../../bi-080-split-session-turn-and-worker-start/).
 
 - Outcome:
   - `agents/session/turn/turn-claim.service.ts` holds the claim transaction and the bounded slot wait from `runSessionTurn`.
@@ -319,7 +319,7 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 - [x] 9.2 Derive and record the moved bodies' dependencies; move the shared helpers, then the claim and wait, then the configuration block, with their tests.
 
-- [ ] 9.3 Run every check in PR-G's gate and put the results on the PR.
+- [x] 9.3 Run every check in PR-G's gate and put the results on the PR.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -331,18 +331,18 @@ For each PR, before publication: update `notes.md` with departures and surprises
 
 - [x] PR-C reviewed independently at its exact head, Linux runs attached, CI green, merged. Merged in [#385](https://github.com/MitchReyno/InvenTree-Importer/pull/385) (`aeda3e6c`) after four review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-c-post-merge-review).
 
-- [x] PR-D reviewed independently at its exact head, Linux runs attached, CI green, merged. Merged in [#1396](https://github.com/MitchReyno/InvenTree-Importer/pull/1396) (`f7e548d4`) after two review rounds with nothing blocking. The guest-side turn of task 5.5 has not run.
+- [x] PR-D reviewed independently at its exact head, Linux runs attached, CI green, merged. Merged in [#1396](https://github.com/MitchReyno/InvenTree-Importer/pull/1396) (`f7e548d4`) after two review rounds with nothing blocking. Its guest-side turn ran later, on 2026-12-27 (see [notes](notes.md#pr-d-guest-side-turn)).
 
 - [x] PR-E reviewed independently at its exact head, PG and process results attached, CI green, merged. Merged in [#1398](https://github.com/MitchReyno/InvenTree-Importer/pull/1398) (`aedb7f3d`) after one review round with nothing blocking.
 
 - [x] PR-F reviewed independently at its exact head, smoke runs attached, CI green, merged. Merged in [#381](https://github.com/MitchReyno/InvenTree-Importer/pull/381) (`87ba2111`) after three review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-f-post-merge-review).
 
-- [ ] PR-G reviewed independently at its exact head, CI green, merged.
+- [x] PR-G reviewed independently at its exact head, CI green, merged. Merged in [#1410](https://github.com/MitchReyno/InvenTree-Importer/pull/1410) (`6b7b57e7`) after one review round with nothing blocking.
 
 Two steps after the seven PRs, owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all seven merges are evidenced (each PR's merge commit recorded here): set BI-031's status in `.openspec.yaml` to Done, and check that #1179 is closed and #1192 describes only what is left.
+- [x] Status closeout, a docs-only change raised once all seven merges are evidenced (each PR's merge commit recorded here): set BI-031's status in `.openspec.yaml` to Done, and check that #1179 is closed and #1192 describes only what is left.
 
-- [ ] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and repair active links to the archive.
+- [x] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
