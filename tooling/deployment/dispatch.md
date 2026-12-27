@@ -155,8 +155,8 @@ Omit both subscription flags on each key relay. Never substitute a subscription 
 
 A relay can carry simultaneous turns up to its configured limit. Each running tool worker has a 640 MiB memory ceiling and its paired supervisor has a 256 MiB ceiling.
 When the kernel kills a Claude CLI for memory, an upgraded guest and coordinator record the failed turn with memory exhaustion (`agent_memory_exhausted`) as its cause, not the provider.
-That needs a readable cgroup v2 `memory.events` in the worker whose `oom_kill` count rose, and the guest's final report reaching the coordinator.
-Otherwise the turn is recorded as a process failure, or, by an older coordinator or after journal recovery, as a generic failed turn.
+That needs a readable cgroup v2 `memory.events` in the worker whose `oom_kill` count rose, and either the guest's final report reaching the coordinator or the detail record beside the turn's journal.
+Otherwise the turn is recorded as a process failure, or, by an older coordinator or after journal recovery without that record, as a generic failed turn.
 The provider tunnel has a 64 MiB ceiling. The coordinator runs no more turns than the VM holds at those ceilings; see [sizing the agent VM](README.md#sizing-the-agent-vm).
 
 Agents use their native shell, file and image tools and provider web search; Claude sessions also have `WebFetch`. `curl` and `WebFetch` reach the web through the turn's egress proxy (`HTTPS_PROXY`).
