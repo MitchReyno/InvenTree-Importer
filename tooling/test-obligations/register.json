@@ -589,7 +589,7 @@
       "process": false,
       "server": [
         "intake-server/src/capture/evidence-observations.integration.test.ts",
-        "intake-server/src/processing/stage-outputs-stale-edits.integration.test.ts"
+        "intake-server/src/processing/currentness.service.stale-edits.integration.test.ts"
       ],
       "ui": []
     },

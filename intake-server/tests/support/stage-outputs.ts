@@ -1,4 +1,4 @@
-// Shared setup for the stage-outputs-*.test.ts files: a Processing batch on PostgreSQL, its stage
+// Shared setup for the suites that publish stage outputs: a Processing batch on PostgreSQL, its stage
 // jobs, and reads of their inputs, outputs and revisions.
 import assert from 'node:assert/strict'
 import {

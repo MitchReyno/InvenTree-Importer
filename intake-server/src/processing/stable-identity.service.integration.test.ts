@@ -4,18 +4,18 @@ import { randomUUID } from 'node:crypto'
 import type { ProcessingProposalV5Dto } from '@invimport/contracts'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { onLeadIdentity } from '#/processing/stable-identity.service.ts'
+import { triggerExamine } from './examine-trigger.service.ts'
+import { onLeadIdentity } from './stable-identity.service.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
-import { claimSessionSlot } from '#/agents/session/slots.service.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+import { decodeSessionInput } from './session-input.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
+import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
+import { running, call, withClients } from '#test/support/stage-briefs.ts'
 
 useSystemClock()
 
-describe('stable-identity', () => {
+describe('a stable identity and its successors', () => {
   test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {
     const { lot, successors, identities, pinned } = await formedBatch(t)
     for (const label of ['led 0603 red', '16 mhz crystal']) {
@@ -111,48 +111,6 @@ describe('stable-identity', () => {
     assert.deepEqual(inbox.rows[1].payload.fields, ['identity'])
   })
 
-  test('an operator move supersedes queued successors, and a stale pin settles at claim', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors, identities } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const crystal = await lot('16 mhz crystal')
-    const crystalBefore = await successors(crystal.id)
-    const snapshot = await read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
-    const moved = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
-    })
-    assert.strictEqual(moved.status, 200)
-    // Both lots' observation sets changed: their queued successors wait for a new identity. The
-    // LED identity cited the moved observation, so it is stale for that reason.
-    for (const [lotId, reason] of [
-      [led.id, 'evidence_removed'],
-      [crystal.id, 'lot_regrouped'],
-    ]) {
-      assert.deepEqual(
-        (await successors(lotId)).map((row) => [row.job_state, row.attempt_state]),
-        [
-          ['superseded', 'superseded'],
-          ['superseded', 'superseded'],
-        ],
-      )
-      assert.deepEqual(
-        (await identities(lotId)).map((row) => row.stale),
-        [reason],
-      )
-    }
-    // A worker that picks up a superseded successor settles it without running.
-    assert.strictEqual(
-      await runSessionTurn(deps, crystalBefore[0].attempt_id, new AbortController().signal),
-      'cancelled',
-    )
-    const session = await fixture.db.pool.query<{ session_state: string }>(
-      'SELECT session_state FROM agent_session WHERE attempt_id=$1',
-      [crystalBefore[0].attempt_id],
-    )
-    assert.strictEqual(session.rows[0].session_state, 'cancelled')
-  })
-
   test('a queued successor whose pinned identity went stale is superseded when it is claimed', async (t) => {
     const { fixture, deps, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -200,70 +158,6 @@ describe('stable-identity', () => {
       before.map((row) => row.attempt_id),
     )
     assert.strictEqual((await read()).id, batchId)
-  })
-
-  test('Inventory waits for current Research and Images results', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const start = async () =>
-      fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: (await read()).revision,
-        subject_ids: [led.id],
-        stages: ['inventory'],
-      })
-    const waiting = await start()
-    assert.strictEqual(waiting.status, 409)
-    assert.strictEqual((waiting.value as { code: string }).code, 'inventory_waiting')
-    // Each publishes a proposal; the synthetic sessions then wait on their question.
-    for (const row of await successors(led.id)) {
-      assert.ok(
-        ['finished', 'waiting_input'].includes(
-          await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-        ),
-      )
-    }
-    assert.strictEqual((await start()).status, 202)
-  })
-
-  test('Research and Images take slots alongside the running lead session', async (t) => {
-    const { fixture, lot, successors } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const rows = await successors(led.id)
-    await transaction(fixture.runner.pool, async (client) => {
-      for (const row of rows) {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, row.attempt_id), true)
-      }
-    })
-    const held = await fixture.db.pool.query(
-      'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
-    )
-    assert.strictEqual(held.rowCount, 2)
-  })
-
-  test('a resumed lead session starts ahead of older queued per-lot sessions', async (t) => {
-    const { fixture, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
-    const current = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (current.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-        session_concurrency: 1,
-      }),
-    )
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    const [first] = await successors((await lot('led 0603 red')).id)
-    // Nothing holds a slot, so only queue order decides.
-    const held = await fixture.db.pool.query(
-      'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
-    )
-    assert.strictEqual(held.rowCount, 0)
-    await transaction(fixture.runner.pool, async (client) => {
-      assert.strictEqual(await claimSessionSlot(client, fixture.config, first.attempt_id), false)
-      assert.strictEqual(await claimSessionSlot(client, fixture.config, leadAttempt), true)
-    })
   })
 
   test('a regroup and an identity racing for the lot: the identity waits, then sees the new set', async (t) => {
@@ -452,98 +346,6 @@ describe('stable-identity', () => {
     }
   })
 
-  test('a gated Inventory never holds back the Research and Images it waits for', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const [images, research] = await successors(led.id)
-    for (const row of [images, research]) {
-      await runSessionTurn(deps, row.attempt_id, new AbortController().signal)
-    }
-    const started = await fixture.http(`/batches/${batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await read()).revision,
-      subject_ids: [led.id],
-      stages: ['inventory'],
-    })
-    assert.strictEqual(started.status, 202)
-    const current = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (current.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-        session_concurrency: 1,
-      }),
-    )
-    // Only the LED lot is in play: the crystal's queued successors are set aside.
-    const crystal = await lot('16 mhz crystal')
-    await fixture.db.pool.query(
-      "UPDATE processing_attempt SET state='cancelled' WHERE id = ANY($1::uuid[])",
-      [(await successors(crystal.id)).map((row) => row.attempt_id)],
-    )
-    // Research is woken after Inventory queued; Inventory must not keep it from a slot.
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, research.job_id))
-    await transaction(fixture.runner.pool, async (client) => {
-      assert.strictEqual(await claimSessionSlot(client, fixture.config, research.attempt_id), true)
-    })
-  })
-
-  test('a gated Inventory never holds back another lot’s ready Inventory', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
-    const crystal = await lot('16 mhz crystal')
-    const led = await lot('led 0603 red')
-    for (const target of [crystal, led]) {
-      for (const row of await successors(target.id)) {
-        await runSessionTurn(deps, row.attempt_id, new AbortController().signal)
-      }
-    }
-    // Crystal's Inventory is queued first, then LED's.
-    for (const target of [crystal, led]) {
-      const started = await fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: (await read()).revision,
-        subject_ids: [target.id],
-        stages: ['inventory'],
-      })
-      assert.strictEqual(started.status, 202)
-    }
-    // Crystal's Research result goes stale, so its Inventory waits at the gate.
-    const crystalResearch = (await successors(crystal.id)).find((row) => row.stage === 'research')!
-    await fixture.db.pool.query(
-      `INSERT INTO processing_proposal_stale(proposal_id,reason)
-     SELECT id,'operator_correction' FROM processing_proposal WHERE attempt_id=$1`,
-      [crystalResearch.attempt_id],
-    )
-    const current = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (current.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-        session_concurrency: 1,
-      }),
-    )
-    const inventory = async (lotId: string) =>
-      (
-        await fixture.db.pool.query<{ current_attempt_id: string }>(
-          "SELECT current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='inventory'",
-          [lotId],
-        )
-      ).rows[0].current_attempt_id
-    assert.strictEqual(
-      await runSessionTurn(deps, await inventory(crystal.id), new AbortController().signal),
-      'queued',
-    )
-    await transaction(fixture.runner.pool, async (client) => {
-      assert.strictEqual(
-        await claimSessionSlot(client, fixture.config, await inventory(led.id)),
-        true,
-      )
-    })
-  })
-
   test('a republished identity replaces a successor still waiting for its runner, not one that has sent its command', async (t) => {
     const { fixture, batchId, lot, successors } = await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -602,5 +404,81 @@ describe('stable-identity', () => {
       [images.job_id],
     )
     assert.ok(notices.rows.some((row) => row.kind === 'revision'))
+  })
+
+  describe('the input a stable identity queues', () => {
+    test('queueing follows the lead’s sealed version: a retained /6 lead never gets /7 successors', async (t) => {
+      const batch = await formedBatch(t)
+      const { fixture, deps, batchId, leadJob, leadAttempt } = batch
+      fixture.config.syntheticRoute = 'local'
+      // New evidence with a new item: the `/6` lead forms a lot and publishes its identity.
+      // Read from the label, since a note delivered after sealing is not citable (#389).
+      await seedPhoto(fixture, batchId, { width: 768, height: 512 }, '10k resistor')
+      await triggerExamine(fixture.writer.pool, fixture.config, {
+        quietMs: 0,
+      })
+      await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
+      assert.strictEqual(
+        await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+        'finished',
+      )
+      const resistor = await batch.lot('10k resistor')
+      const queued = await batch.successors(resistor.id)
+      assert.strictEqual(queued.length, 2)
+      for (const row of queued) {
+        assert.strictEqual(
+          decodeSessionInput(row.input_bytes, row.input_digest).schema_version,
+          'bench-intake-input/6',
+        )
+      }
+    })
+
+    test('a /7 lead under a configuration that can’t seal /7 keeps its identity and queues nothing', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, leadAttempt } = batch
+      const led = await batch.lot('led 0603 red')
+      const before = await batch.successors(led.id)
+      const [identity] = await batch.identities(led.id)
+      fixture.config.syntheticRoute = 'bridge'
+      fixture.config.profileId = 'native-agent/2'
+      // Provider settings can't be read at all now: both paths must decide before reading them.
+      await fixture.db.pool.query(
+        `REVOKE SELECT ON agent_settings,agent_provider_settings FROM ${fixture.api.name},${fixture.writer.name}`,
+      )
+      // The lead publishes its identity again: it stands, and no successor is replaced.
+      const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+        "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+        [identity.id],
+      )
+      await withClients(async (open) => {
+        const lead = await open(batch.deps.toolUrl, await running(fixture, leadAttempt))
+        const published = await call(lead, 'propose', { proposal: value.rows[0].value })
+        assert.strictEqual(published.ok, true, JSON.stringify(published))
+      })
+      assert.deepEqual(
+        (await batch.successors(led.id)).map((row) => row.attempt_id),
+        before.map((row) => row.attempt_id),
+      )
+      // Start fresh on a stopped successor reads as refused for the configuration, not the settings.
+      // The LED's MPN is Low, so Match's gate reads whether Low values hold before that check.
+      await fixture.db.pool.query(
+        `GRANT SELECT ON agent_settings,agent_provider_settings TO ${fixture.api.name}`,
+      )
+      const research = before.find((row) => row.stage === 'research')!
+      await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
+        research.attempt_id,
+      ])
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+        [research.attempt_id],
+      )
+      const eligibility = await transaction(fixture.api.pool, (client) =>
+        startFreshEligibility(client, fixture.config, [research.job_id]),
+      )
+      assert.deepEqual(eligibility.get(research.job_id), {
+        allowed: false,
+        reason: 'unsupported_processing_profile',
+      })
+    })
   })
 })

@@ -11,8 +11,21 @@ import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
-import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { openingText, runSessionTurn } from './session-runner.service.ts'
 import { bothProviders, queueLotAttempt, sealedInput } from '#test/support/agent-settings-batch.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import {
+  RESEARCH_A,
+  RESEARCH_B,
+  saveInstructions,
+  inputOf,
+  THREE_LOTS,
+  researchLots,
+} from '#test/support/step-instructions.ts'
+import { successorOf } from '#test/support/stage-briefs.ts'
+import { attemptInput } from '#test/support/stage-profile.ts'
 
 useSystemClock()
 
@@ -172,5 +185,144 @@ describe('what a session is opened with', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  describe('the step instructions a session opens with', () => {
+    test('the opening gives the sealed text after the app’s rules, outside the profile instructions', async () => {
+      const fixture = await processingFixture()
+      const root = await mkdtemp(join(tmpdir(), 'step-instructions-'))
+      try {
+        await saveInstructions(fixture, { research: RESEARCH_A })
+        const capture = await fixture.seedCapture()
+        const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research')
+        const retained = await queueLotAttempt(fixture, capture, capture.packetB.id, 'images')
+        await saveInstructions(fixture, { research: RESEARCH_B })
+        const turns: { text: string; instructions: string }[] = []
+        const deps = {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
+          toolUrl: 'http://127.0.0.1:1/unused',
+          drivers: {
+            'native-agent/2': async (turn: { text: string; instructions: string }) => {
+              turns.push({ text: turn.text, instructions: turn.instructions })
+              throw new Error('stop after the opening turn')
+            },
+          },
+        }
+        await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
+        assert.strictEqual(turns.length, 1)
+        const opening = JSON.parse(turns[0].text) as Record<string, unknown> & {
+          instructions: string
+        }
+        assert.strictEqual(opening.stage_instructions, RESEARCH_A)
+        // After the app's rules: the last key, and the instructions' last sentence names it.
+        assert.strictEqual(Object.keys(opening).at(-1), 'stage_instructions')
+        assert.match(
+          opening.instructions,
+          /Operator guidance for this step: stage_instructions holds the operator’s saved instructions for this step\. Follow them after the rules above; where they conflict, the rules above win\.$/,
+        )
+        assert.ok(
+          opening.instructions.indexOf('Put catalogue values') <
+            opening.instructions.indexOf('Operator guidance for this step'),
+        )
+        assert.strictEqual(turns[0].instructions.includes(RESEARCH_A), false)
+        assert.strictEqual(
+          createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
+          sessionProfiles['native-agent/2'].instructionDigest,
+        )
+        // An input with no step instructions renders as it did before.
+        const plain = JSON.parse(
+          openingText((await inputOf(fixture, retained.attemptId)).manifest, 0, false),
+        )
+        assert.strictEqual('stage_instructions' in plain, false)
+        assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
+      } finally {
+        await fixture.dispose()
+        await rm(root, { recursive: true, force: true })
+      }
+    })
+
+    test('lots Match queued before an edit open their group session with the text they were queued with', async (t) => {
+      const batch = await formedBatch(t, {
+        stageInputs: true,
+        profileId: 'shared-vm-agent/4',
+        note: THREE_LOTS,
+        lotsPerSession: { research: 5, images: 8 },
+        beforeExamine: async (fixture) => {
+          await saveInstructions(fixture, { research: RESEARCH_A }, 8)
+        },
+        // Paused, so Match queues the lots on the API role and no claim takes them yet.
+        beforeMatch: async (fixture, batchId) => {
+          await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
+        },
+      })
+      const { fixture, batchId } = batch
+      const queued = await researchLots(fixture, batchId)
+      assert.strictEqual(queued.length, 3)
+      assert.ok(queued.every((lot) => lot.attemptId === null))
+      await saveInstructions(fixture, { research: RESEARCH_B }, 8)
+      await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
+
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
+
+      const lots = await researchLots(fixture, batchId)
+      const attemptId = lots[0].attemptId!
+      assert.ok(lots.every((lot) => lot.attemptId === attemptId))
+      const openings: string[] = []
+      const deps = {
+        ...batch.deps,
+        drivers: {
+          'shared-vm-agent/4': async (turn: { text: string }) => {
+            openings.push(turn.text)
+            throw new Error('stop after the opening turn')
+          },
+        },
+      }
+      await runSessionTurn(deps, attemptId, new AbortController().signal)
+      assert.strictEqual(openings.length, 1)
+      const opening = JSON.parse(openings[0]) as { lots: string[]; instructions: string }
+      assert.strictEqual(opening.lots.length, 3)
+      assert.ok(openings[0].includes(JSON.stringify(RESEARCH_A)))
+      assert.strictEqual(openings[0].includes(RESEARCH_B), false)
+      assert.match(opening.instructions, /the step_guidance entry in your brief’s human section/)
+    })
+  })
+
+  describe('what a stage profile leaves to its packs', () => {
+    test('a /4 opening leaves the sealed rules to its packs; synthetic /7 keeps them', async (t) => {
+      const stage = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+      const synthetic = await formedBatch(t, { stageInputs: true })
+      const sealedRules = [
+        'You are this batch’s Examine lead session',
+        'Ask the operator one question.',
+        'Put catalogue values in the proposal’s catalogue block',
+      ]
+      const kept = [
+        'Your brief is in brief',
+        'Check read_inbox whenever pending_inbox is above zero',
+      ]
+      const stageLead = (await attemptInput(stage.fixture, stage.leadAttempt)).manifest
+      const stageOpening = openingText(stageLead, 0, false, stage.leadAttempt)
+      for (const rule of sealedRules) {
+        assert.strictEqual(stageOpening.includes(rule), false, rule)
+      }
+      for (const line of kept) {
+        assert.ok(stageOpening.includes(line), line)
+      }
+      // No /4 opening names a publishing tool: the Images pack publishes with propose_images.
+      for (const stageName of ['research', 'images'] as const) {
+        const { row } = await successorOf(stage, 'led 0603 red', stageName)
+        const lot = (await attemptInput(stage.fixture, row.attempt_id)).manifest
+        const opening = openingText(lot, 0, false, row.attempt_id)
+        assert.strictEqual(opening.includes('publish proposals with propose'), false, stageName)
+        assert.ok(opening.includes('Your brief is in brief'), stageName)
+      }
+      const syntheticLead = (await attemptInput(synthetic.fixture, synthetic.leadAttempt)).manifest
+      const syntheticOpening = openingText(syntheticLead, 0, false, synthetic.leadAttempt)
+      for (const rule of [...sealedRules, ...kept]) {
+        assert.ok(syntheticOpening.includes(rule), rule)
+      }
+    })
   })
 })

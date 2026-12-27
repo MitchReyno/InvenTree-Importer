@@ -1078,7 +1078,7 @@ Each copy runs one probe. No new event class was found.
 
 ## 2026-12-24T07:40:02+11:00 — BI-077 retired the synthetic VM route
 
-- [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) synced its specs first. Synthetic sessions run only on the host, so the scenario "No relay for a route without tools or a subscription" in this change's `processing-agent-sessions` delta contradicts the main spec's "Synthetic sessions run only on the host". Drop it before this delta syncs. The overlap check can't catch this, because the two are different requirements.
+- [`bi-077-move-agent-profiles-to-stage-inputs`](../2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) synced its specs first. Synthetic sessions run only on the host, so the scenario "No relay for a route without tools or a subscription" in this change's `processing-agent-sessions` delta contradicts the main spec's "Synthetic sessions run only on the host". Drop it before this delta syncs. The overlap check can't catch this, because the two are different requirements.
 
 ## 2026-12-24T07:52+11:00 — An interrupted VM turn keeps its cause ([#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), [#442](https://github.com/MitchReyno/InvenTree-Importer/issues/442), [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#424](https://github.com/MitchReyno/InvenTree-Importer/issues/424), [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554))
 
@@ -1204,3 +1204,18 @@ Each copy runs one probe. No new event class was found.
 - **Order.** The count is read under the settlement's session lock and written in the same transaction. A settlement the fence refuses changes nothing before it is replayed. A stale settlement returns before the count.
 - **A cancel or a replacement during the third crash** still settles `cancelled`, since `setSessionState` puts it before the state asked for.
 - **A withdrawn wake** clears the startup timeouts at the claim but not this count: no turn ran, so nothing shows the crash is over.
+
+## 2026-12-27T19:44+11:00 — Closeout and final open items
+
+- **Delivered:** the five planned PRs, #1467 for #527, and the fixes for #490, #1131 and the interrupted-turn causes. #1180 and #527 are closed.
+- **Sync order:** BI-032 synced before BI-034, which hasn't started. BI-034's version of "A turn without a free VM connection goes back to the queue" now builds on this change's text. The other active changes that touch the two capabilities add or change different requirements.
+- **Dropped before the sync:** the scenario "No relay for a route without tools or a subscription", since BI-077 retired the synthetic VM route.
+
+**Known issues still open, all pre-existing:**
+
+- \#420: a Codex turn loses its completed output when its CLI refuses a message.
+- \#422: a journal outcome line whose `fsync` failed can still be read as complete.
+- \#423: `agent_request_refused` reads as a provider failure for local Codex requests.
+- \#531: recovering a cause over a real guest's dropped connection is untested.
+- \#1466: a session whose turn brings down its worker is resumed without a limit.
+- \#1491: a web process that exits at startup fails a functional test without saying why.

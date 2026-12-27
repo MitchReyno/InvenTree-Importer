@@ -506,12 +506,6 @@ A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free 
 - **WHEN** a Claude tool turn's wait ends
 - **THEN** the session fails with `agent_vm_unavailable`, and its summary and recovery name the agent VM connection rather than the session configuration
 
-#### Scenario: No relay for a route without tools or a subscription
-
-- **GIVEN** no relay connected for a synthetic session's route
-- **WHEN** its turn's wait ends
-- **THEN** the session fails with `agent_vm_unavailable` and its guidance, not as an unclassified failure
-
 #### Scenario: The connection closes before the command is sent
 
 - **GIVEN** a turn that has claimed a guest connection and recorded its command

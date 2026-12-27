@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -115,10 +116,12 @@ function commandMessage(error: unknown) {
       run_writes_unavailable:
         'This server isn’t set up to start or recover runs while you sign in with InvenTree. It needs a deployment ID.',
     }
-    return (
-      messages[error.code] ??
-      'The command was not accepted. Inspect current review or original-run results.'
-    )
+    if (messages[error.code]) {
+      return messages[error.code]
+    }
+    if (classifyFailure(error).kind !== 'uncertain') {
+      return 'The command was not accepted. Inspect current review or original-run results.'
+    }
   }
   return 'The command outcome is not confirmed. Refresh retained results before deciding what to do next.'
 }
@@ -337,7 +340,17 @@ export function ManualWorkspace({
     if (!processingFresh.commandsReadyNow()) {
       throw new Error('processing_fresh_read_required')
     }
-    await processing!.answer(batch.id, questionId, input, key)
+    try {
+      await processing!.answer(batch.id, questionId, input, key)
+    } catch (failure) {
+      if (confirmedAnswerRefusal(failure)?.kind === 'stale') {
+        // The form says why from this read.
+        void queryClient.invalidateQueries({
+          queryKey: serverQueryKey(scope, 'processing', batch.id),
+        })
+      }
+      throw failure
+    }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batch.id) }),
       queryClient.invalidateQueries({

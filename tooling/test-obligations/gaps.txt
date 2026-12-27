@@ -42,7 +42,6 @@ intake-server/src/agents/credentials/credential-status.service.ts integration-te
 intake-server/src/agents/failures/failures.repository.ts integration-test
 intake-server/src/agents/failures/failures.service.ts integration-test
 intake-server/src/agents/instructions.repository.ts integration-test
-intake-server/src/agents/instructions.service.ts integration-test
 intake-server/src/agents/locks.repository.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts integration-test
 intake-server/src/agents/model-catalog/vm-catalog.repository.ts integration-test

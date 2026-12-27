@@ -240,7 +240,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 
 - [x] 8.2 GREEN: migration `0101`, `crashedTurnsAfter` and the limit in settlement.
 
-- [ ] 8.3 Reviewed, CI green and merged; #527 closed and draft #822 closed as replaced.
+- [x] 8.3 Reviewed, CI green and merged as `a0ebc7a5` ([#1467](https://github.com/MitchReyno/InvenTree-Importer/pull/1467)); #527 closed and draft #822 closed as replaced.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -249,12 +249,12 @@ For each PR, before publication: update `notes.md` with departures and surprises
 - [x] PR-A reviewed independently at its exact head, PG results attached, CI green, merged. Merged as `b9bf8ea8` ([#487](https://github.com/MitchReyno/InvenTree-Importer/pull/487)); the round-3 fixes and the merge of `main` were reviewed after the merge (see notes.md, PR-A post-merge review).
 - [x] PR-B reviewed independently at its exact head, smoke output attached, CI green, merged. Merged as `46f0afa9` ([#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512)); the round-3 fixes were reviewed after the merge (see notes.md, PR-B post-merge review).
 - [x] PR-C reviewed independently at its exact head, smoke output attached, CI green, merged. Merged as `fc48c0fa` ([#529](https://github.com/MitchReyno/InvenTree-Importer/pull/529)); the round-3 fixes and both merges of `main` were reviewed after the merge (see notes.md, PR-C post-merge review).
-- [ ] PR-D reviewed independently at its exact head, PG, process and smoke results attached, CI green, merged.
+- [x] PR-D reviewed independently, PG, process and smoke results attached, CI green, merged. Merged as `e5a0279c` ([#1468](https://github.com/MitchReyno/InvenTree-Importer/pull/1468)), replacing the draft in #576; the round-1 fixes, one test and docs, were not reviewed again.
 - [x] PR-E reviewed independently at its exact head, CI green, merged. Merged as `0417e2dd` ([#486](https://github.com/MitchReyno/InvenTree-Importer/pull/486)); the round-3 fixes were reviewed after the merge (see notes.md, PR-E post-merge review).
 
 Two steps after the five PRs, owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set BI-032's status in `.openspec.yaml` to Done, and check that #1180 is closed.
-- [ ] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change bi-032-name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first, and dropping the scenario "No relay for a route without tools or a subscription", since a synthetic session has no VM route (see notes.md, BI-077); then repair active links to the archive.
+- [x] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set BI-032's status in `.openspec.yaml` to Done, and check that #1180 is closed.
+- [x] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change bi-032-name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first, and dropping the scenario "No relay for a route without tools or a subscription", since a synthetic session has no VM route (see notes.md, BI-077); then repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
