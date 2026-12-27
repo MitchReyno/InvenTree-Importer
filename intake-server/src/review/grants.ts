@@ -94,7 +94,7 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
       {
         ...files,
         privileges: ['UPDATE'],
-        columns: ['dispatch_sequence', 'state', 'end_code', 'ended_at'],
+        columns: ['dispatch_sequence', 'state', 'end_code', 'ended_at', 'wait_code'],
       },
     )
   }

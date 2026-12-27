@@ -7,6 +7,7 @@ import {
   moveRequest,
   selectLatestRequests,
   setOpenRequestStop,
+  setQueuedWait,
 } from './record-file-requests.repository.ts'
 
 export type RecordFileRequest = Awaited<ReturnType<typeof selectLatestRequests>>[number]
@@ -47,6 +48,20 @@ export async function continueFiles(
   actorId: string,
 ): Promise<void> {
   await setOpenRequestStop(client, runId, false, actorId)
+}
+
+/** Records why a queued request can't be sent for now; false when that was known already. */
+export async function noteWait(
+  client: PoolClient,
+  runId: string,
+  waitCode: string,
+): Promise<boolean> {
+  const request = await latestRequest(client, runId)
+  if (request?.state !== 'queued' || request.waitCode === waitCode) {
+    return false
+  }
+  await setQueuedWait(client, request.id, waitCode)
+  return true
 }
 
 export async function takeUpRequest(client: PoolClient, id: string, dispatchSequence: bigint) {

@@ -18,10 +18,13 @@ CREATE TABLE executor_record_file_request (
   state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','sending','ended')),
   end_code text CHECK(end_code IN ('done','failed','stopped','cancelled','not_settled','unavailable','interrupted')),
   stop_requested boolean NOT NULL DEFAULT false,
+  -- Why the runner can't send a queued one for now, as a queued dispatch's safe_code.
+  wait_code text CHECK(wait_code ~ '^[a-z_]{1,64}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
   ended_at timestamptz,
   CHECK((state='ended')=(end_code IS NOT NULL)),
   CHECK((state='ended')=(ended_at IS NOT NULL)),
+  CHECK(wait_code IS NULL OR state='queued'),
   UNIQUE(id,run_id)
 );
 CREATE UNIQUE INDEX executor_record_file_request_open ON executor_record_file_request(run_id) WHERE state<>'ended';
@@ -93,8 +96,8 @@ CREATE FUNCTION record_file_request_identity() RETURNS trigger LANGUAGE plpgsql 
 BEGIN
   -- An operator who takes back a stop has asked for the files, so the request becomes theirs.
   IF TG_OP='DELETE' OR OLD.state='ended' OR (OLD.actor_id IS NOT NULL AND NEW.actor_id IS NULL) OR
-    (to_jsonb(NEW)-ARRAY['actor_id','dispatch_sequence','state','end_code','stop_requested','ended_at']) IS DISTINCT FROM
-    (to_jsonb(OLD)-ARRAY['actor_id','dispatch_sequence','state','end_code','stop_requested','ended_at']) THEN
+    (to_jsonb(NEW)-ARRAY['actor_id','dispatch_sequence','state','end_code','stop_requested','wait_code','ended_at']) IS DISTINCT FROM
+    (to_jsonb(OLD)-ARRAY['actor_id','dispatch_sequence','state','end_code','stop_requested','wait_code','ended_at']) THEN
     RAISE EXCEPTION 'immutable_record_file_request' USING ERRCODE='23000';
   END IF;
   RETURN NEW;

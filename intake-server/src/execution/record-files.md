@@ -26,7 +26,8 @@ The runner's loop sends them (`review/runner/record-files-pass.service.ts`), in 
 - **A waiting dispatch comes first.** The child is told to stop, finishes the request that is out and exits, and the request goes back to `queued`.
 - **Stop, or cancelling the run,** ends the request. Stopped files wait for **Try again**, or for a step of the round to be resumed. A cancelled round's wait for **Try again** alone.
 - **Try again before a stopped request has ended** takes the stop back and makes the request the operator's. The runner ends its own request for a cancelled round, so without an actor it would end this one too.
-- **A server or database that can't be reached** changes nothing. The runner checks its writer before it takes a request up, and tries again after two seconds, doubling to a minute.
+- **The runner makes a dispatch's writer check first** (`requireDesignatedWriter`): the server runs a supported version, and the token is still the designated writer's. While it doesn't pass, nothing is sent and the request stays `queued` with the reason in `wait_code`, which the run returns as `record_files.waiting_on`. The runner tries again after two seconds, doubling to a minute.
+- **A lost database** changes nothing, and is tried again in the same way. It can't be recorded there.
 - **A runner that died** leaves its request `sending`. The next pass ends it as `interrupted`.
 - **Each change to a request moves the run's revision.** An answer or Resume opened just as the runner takes up or ends one can be refused with 412, and works when pressed again on the page as it is then.
 

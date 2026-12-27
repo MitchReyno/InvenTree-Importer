@@ -2815,3 +2815,24 @@ The datasheets head with main was merged, then main's squash of the datasheets P
 - **Read level 14** is this change's. Prepare again takes 13 and merges first, so 13 reads as 12 here.
 - **Main's new step values need no giver:** every step it sends is still in the table, which its test compares.
 - **The migration stays 0102.** No test of this change has a name main moved, apart from the fifth fake's, which Git followed.
+
+**The server's version is checked before files too.** Main put that check in `requireDesignatedWriter`, which the files' pass already called, so an unsupported server got no files after the merge alone. What was missing was the reason: the run said `queued` and nothing else, for as long as the server stayed unsupported. The request now keeps the reason (`wait_code`), and the run returns it as `record_files.waiting_on`. No page shows files yet; task 17 shows the reason in a waiting round's words.
+
+This replaces the first review's answer to G3 in one respect: a failed writer check now records its reason, so the run's revision moves once for each reason. It still doesn't move at each look.
+
+| Searched                                          | Matches                                                                            | Applies                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `requireDesignatedWriter`                         | The dispatch attempt and its test entry (`executeManualDispatch`), the files' pass | All make the check, and a test sends the pass through the real function                            |
+| `isWriterWait`, `WriterWait`                      | `dispatch-wait.ts`, `run-state.ts`, `runner.service.ts`                            | One list of reasons, now also used by the files' pass and read                                     |
+| `moveRequest`, `endRequest`, `setOpenRequestStop` | `record-file-requests.service.ts`                                                  | The first two clear the reason. A stop leaves it, and the read then says `stopping` with no reason |
+
+| Tried                                                                          | Result                                                                                                  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| **Stop**, a cancellation or the round's next dispatch during the failing check | The round is decided again under its lock before the reason is recorded, so it ends, or records nothing |
+| The reason changes from one check to another                                   | The new one replaces it, and the revision moves once more                                               |
+| The database lost during the check                                             | Nothing is recorded                                                                                     |
+| The API's role writes a reason                                                 | Refused by its grants                                                                                   |
+| The reason isn't written                                                       | The sequence test fails                                                                                 |
+| **Stop** while the runner waits to look again                                  | The run says `stopping` for up to a minute. Accepted, and in D7                                         |
+
+**Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 moves the `/5` fake to 1.7, and this change's task 8 proves `/5` there. Two things to check for files: 1.7 answers a list the writer may not view with an empty one, which would read as "not attached" and send the file again, and the note effect BI-085 adds needs its record and giver, which the types require.

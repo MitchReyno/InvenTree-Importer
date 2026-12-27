@@ -18,7 +18,9 @@ useSystemClock()
  */
 describe('record-files-pass-sequence', () => {
   const EVENTS = ['cancel', 'stop', 'try_again', 'try_again', 'resume', 'take_turn'] as const
-  const FAULTS = ['writer_unreadable', 'refused', 'refused', 'child_lost', null] as const
+  const WAITS = ['writer_identity_unreadable', 'server_version_unsupported'] as const
+  const FAULTS = [...WAITS, 'refused', 'refused', 'refused', 'child_lost', null] as const
+  type Wait = (typeof WAITS)[number]
   type Gap = 'between' | 'writer check' | 'start' | 'child ended'
   type Event = (typeof EVENTS)[number]
   /** Orders that chance seldom reaches, one of which starts each seed; the rest is by chance. */
@@ -52,6 +54,7 @@ describe('record-files-pass-sequence', () => {
     'failed',
     'interrupted',
     'put back',
+    'said why it waits',
     'stopped',
     'writer waited for',
   ]
@@ -153,13 +156,14 @@ describe('record-files-pass-sequence', () => {
     round.faults.instead = ([method]) =>
       fault === 'refused' && method === 'sendRecordFile' ? { status: 400, body: {} } : undefined
     world.turn = new AbortController()
+    const wait = WAITS.find((reason) => reason === fault)
 
     const changes: Partial<RecordFilesPass> = {
       checkWriter: async () => {
         await perhaps(world, random, 'writer check')
-        if (fault === 'writer_unreadable') {
+        if (wait) {
           world.reached.add('writer waited for')
-          throw new Error('writer_identity_unreadable')
+          throw new Error(wait)
         }
       },
       start: async (input) => {
@@ -176,13 +180,25 @@ describe('record-files-pass-sequence', () => {
       },
     }
     const due = await sendNextRecordFiles({ ...round.pass, ...changes }, world.turn.signal).catch(
-      (error: Error) => {
-        assert.strictEqual(error.message, 'writer_identity_unreadable')
+      async (error: Error) => {
+        assert.strictEqual(error.message, wait)
+        await checkWait(world, wait!)
         return true
       },
     )
     checkEnds(world)
     return due
+  }
+
+  /** Files still queued after a failed writer check say which check, whatever landed during it. */
+  async function checkWait(world: World, wait: Wait) {
+    const { record_files: files } = await snapshot(world)
+    if (files!.state === 'queued') {
+      assert.strictEqual(files!.waiting_on, wait)
+      world.reached.add('said why it waits')
+    } else {
+      assert.notProperty(files, 'waiting_on')
+    }
   }
 
   /** A request ends as stopped or cancelled only when that was the operator's last word. */
@@ -194,6 +210,7 @@ describe('record-files-pass-sequence', () => {
       'a pass leaves nothing sending',
     )
     const ended = requests.filter((row) => row.state === 'ended')
+    assert.isTrue(ended.every((row) => row.wait_code === null))
     for (const { end_code: end } of ended.slice(world.checked)) {
       world.log.push(`  ended ${String(end)}`)
       world.reached.add(String(end))

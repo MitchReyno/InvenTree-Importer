@@ -11,6 +11,7 @@ import { roundFiles } from '#/execution/record-files/due-files.service.ts'
 import {
   endRequest,
   latestRequest,
+  noteWait,
   putBackRequest,
   requestFiles,
   takeUpRequest,
@@ -27,7 +28,7 @@ import {
   type RecordFileRound,
 } from '#/review/record-file-rounds.repository.ts'
 import { clock, sleep } from '#/time/clock.ts'
-import { retryDelayMs, waitReason } from './dispatch-wait.ts'
+import { isWriterWait, retryDelayMs, waitReason } from './dispatch-wait.ts'
 import type { RunnerLifecycle } from './runner-lifecycle.ts'
 import type { ManualRunnerConfig } from './runner.service.ts'
 import type { WriterTurns } from './writer-turns.ts'
@@ -102,8 +103,8 @@ interface TakenRound {
  * Takes up the next round whose files are due and sends them, or ends its request when there is
  * nothing to send. It runs outside any dispatch, so nothing waits for it: a queued dispatch, the
  * operator's stop and the runner's own each end the child after the request it has out. Returns
- * whether a round was due. Rejects when the writer or the database can't be read for now, with the
- * round's request as it was.
+ * whether a round was due. Rejects when the writer check can't pass or the database can't be read
+ * for now, with the round's request still queued and, for the writer, saying why.
  */
 export async function sendNextRecordFiles(
   pass: RecordFilesPass,
@@ -122,7 +123,12 @@ export async function sendNextRecordFiles(
   if (!(await endOr(pool, config, runId, async () => true))) {
     return true
   }
-  const accepted = await writerAccepted(pass, runId)
+  const accepted = await writerAccepted(pass, runId).catch(async (error: Error) => {
+    if (isWriterWait(error.message)) {
+      await recordWait(pass, runId, error.message)
+    }
+    throw error
+  })
   const taken = await endOr(pool, config, runId, async (client, round) => {
     if (accepted) {
       return takeUp(client, round)
@@ -135,6 +141,16 @@ export async function sendNextRecordFiles(
     await finishRound(pool, taken, end)
   }
   return true
+}
+
+/** Tells the round's readers why its files can't be sent for now, once for each reason. */
+function recordWait({ pool, config }: RecordFilesPass, runId: string, reason: string) {
+  return endOr(pool, config, runId, async (client, round) => {
+    await openRequest(client, round)
+    if (await noteWait(client, runId, reason)) {
+      await publishManualRun(client, runId)
+    }
+  })
 }
 
 /** Whether this runner may write; rejects when that can't be told for now. */

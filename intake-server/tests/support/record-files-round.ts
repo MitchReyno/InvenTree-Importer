@@ -53,7 +53,12 @@ function nextRound(tables: Tables, [deployment, target, context, wanted]: readon
 export async function recordFilesRound({
   instead,
   dispatch = { state: 'finished' },
-}: { instead?: Instead; dispatch?: Parameters<typeof dispatchRow>[0] } = {}) {
+  routes = [],
+}: {
+  instead?: Instead
+  dispatch?: Parameters<typeof dispatchRow>[0]
+  routes?: NonNullable<Parameters<typeof fakeManualRun>[0]>['routes']
+} = {}) {
   // As `fakeManualRun` retains it: the batch has no photos, and its source's key is its ID.
   const files = await recordFilesRun({ makes: 'stock', photographed: false }, instead, (plan) => ({
     sourceId: plan.originalSourceKey,
@@ -77,6 +82,7 @@ export async function recordFilesRound({
     },
     keys: { manual_preparation_record_basis: ['preparation_id'] },
     routes: [
+      ...routes!,
       {
         match: 'JOIN manual_preparation_record_basis b',
         reply: (values) => nextRound(run.tables, values),

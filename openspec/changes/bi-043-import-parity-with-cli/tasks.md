@@ -517,7 +517,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Outcome: after a `/5` round settles, each record it wrote to gets a JSON file saying what was written, who gave each value and what wasn't written. A file that fails holds nothing up and can be tried again.
 
 - Scope and approach (D7):
-  - **Contracts:** the plan's `recordFiles` section, the preview's count by kind, `ManualRun.record_files`, the attach command and the next read level.
+  - **Contracts:** the plan's `recordFiles` section, the preview's count by kind, `ManualRun.record_files` with why queued files wait, the attach command and the next read level.
   - **Basis:** `review/record-basis.ts` builds it from the material, the accepted outputs' sources and the current proposals. Preparation stores it. Approval checks its digest and that its files are still there.
   - **Plan:** `/5` only. `recordFileTargets(plan)` derives which step belongs to which record. No effect is added.
   - **Renderer:** `execution/record-files/document.ts`, a pure function of the basis and the outcomes, with a list of allowed fields.
@@ -563,7 +563,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Outcome: Ready to add says the files will be attached and what they hold. Added says how many were, why any wasn't, and tries them again.
 
-- Scope and approach: one line and one disclosure in each place, from PR-G's counts (D7 "Pages"). No row in the tree or among a lot's steps, and no change to the strip.
+- Scope and approach: one line and one disclosure in each place, from PR-G's counts (D7 "Pages"). Files that wait for the runner's check say why, in a waiting round's words. No row in the tree or among a lot's steps, and no change to the strip.
 
 - Prerequisites: task 7.
 

@@ -42,6 +42,7 @@ describe('grants', () => {
       'UPDATE executor_record_file_request(state)',
       'UPDATE executor_record_file_request(end_code)',
       'UPDATE executor_record_file_request(ended_at)',
+      'UPDATE executor_record_file_request(wait_code)',
     ])
   })
 

@@ -138,6 +138,17 @@ const recordFileModel = Type.Union([
   Type.Literal('stockitem'),
   Type.Literal('company'),
 ])
+/** Which of the runner's checks on InvenTree and its writer doesn't pass for now. */
+const writerWait = Type.Union(
+  (
+    [
+      'server_version_unsupported',
+      'server_version_unreadable',
+      'writer_identity_changed',
+      'writer_identity_unreadable',
+    ] as const
+  ).map((value) => Type.Literal(value)),
+)
 /** A round's provenance files: one for each record it wrote to, apart from its effects. */
 const recordFiles = object({
   /**
@@ -166,6 +177,8 @@ const recordFiles = object({
     ),
     Type.Null(),
   ]),
+  /** Why `queued` files aren't being sent, while the runner's check doesn't pass. */
+  waiting_on: Type.Optional(writerWait),
   total: Type.Integer({ minimum: 0 }),
   attached: Type.Integer({ minimum: 0 }),
   unattached: Type.Array(
@@ -311,18 +324,7 @@ export const ManualRun = object({
     ),
   ),
   /** Why a queued dispatch has not started yet, while the runner refuses to start it. */
-  dispatch_waiting: Type.Optional(
-    Type.Union(
-      (
-        [
-          'server_version_unsupported',
-          'server_version_unreadable',
-          'writer_identity_changed',
-          'writer_identity_unreadable',
-        ] as const
-      ).map((value) => Type.Literal(value)),
-    ),
-  ),
+  dispatch_waiting: Type.Optional(writerWait),
   attachments: Type.Optional(
     Type.Array(
       object({

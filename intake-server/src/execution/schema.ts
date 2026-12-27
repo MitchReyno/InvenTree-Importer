@@ -213,6 +213,7 @@ export const recordFileRequests = pgTable('executor_record_file_request', {
   state: text().$type<'queued' | 'sending' | 'ended'>().notNull().default('queued'),
   endCode: text('end_code').$type<RecordFileEnd>(),
   stopRequested: boolean('stop_requested').notNull().default(false),
+  waitCode: text('wait_code'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
 })

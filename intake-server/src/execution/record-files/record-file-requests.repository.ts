@@ -14,6 +14,7 @@ export function selectLatestRequests(client: Pool | PoolClient, runIds: string[]
         state: recordFileRequests.state,
         endCode: recordFileRequests.endCode,
         stopRequested: recordFileRequests.stopRequested,
+        waitCode: recordFileRequests.waitCode,
       })
       .from(recordFileRequests)
       .where(inArray(recordFileRequests.runId, runIds))
@@ -44,6 +45,16 @@ export function setOpenRequestStop(
   )
 }
 
+/** Says why the runner can't send a queued request for now; it is forgotten once that changes. */
+export function setQueuedWait(client: PoolClient, id: string, waitCode: string | null) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .update(recordFileRequests)
+      .set({ waitCode })
+      .where(and(eq(recordFileRequests.id, id), eq(recordFileRequests.state, 'queued'))),
+  )
+}
+
 /** Moves an open request from one state to the other, as of one of the round's dispatches. */
 export function moveRequest(
   client: PoolClient,
@@ -54,7 +65,7 @@ export function moveRequest(
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(recordFileRequests)
-      .set(to)
+      .set({ ...to, waitCode: null })
       .where(and(eq(recordFileRequests.id, id), eq(recordFileRequests.state, from))),
   )
 }
@@ -67,7 +78,7 @@ export function endOpenRequest(
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(recordFileRequests)
-      .set({ ...ended, endedAt: sql`now()` })
+      .set({ ...ended, waitCode: null, endedAt: sql`now()` })
       .where(and(eq(recordFileRequests.id, id), ne(recordFileRequests.state, 'ended'))),
   )
 }

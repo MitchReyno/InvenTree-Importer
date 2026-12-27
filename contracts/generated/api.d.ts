@@ -10346,6 +10346,7 @@ export interface components {
             record_files?: {
                 state: "waiting" | "queued" | "sending" | "stopping" | "ended";
                 ended: ("done" | "failed" | "stopped" | "cancelled" | "not_settled" | "unavailable" | "interrupted") | null;
+                waiting_on?: "server_version_unsupported" | "server_version_unreadable" | "writer_identity_changed" | "writer_identity_unreadable";
                 total: number;
                 attached: number;
                 unattached: {

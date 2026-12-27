@@ -11,6 +11,7 @@ import {
   moveRequest,
   selectLatestRequests,
   setOpenRequestStop,
+  setQueuedWait,
 } from './record-file-requests.repository.ts'
 
 useSystemClock()
@@ -35,9 +36,13 @@ describe('record-file-requests.repository', () => {
       ),
     ).rejects.toThrow()
 
+    await by(runner, (client) => setQueuedWait(client, first, 'server_version_unsupported'))
+    assert.deepInclude(await latest(), { waitCode: 'server_version_unsupported' })
+    await expect(by(api, (client) => setQueuedWait(client, first, null))).rejects.toThrow()
     await by(runner, (client) =>
       moveRequest(client, first, 'queued', { state: 'sending', dispatchSequence: 4n }),
     )
+    assert.isNull((await latest()).waitCode)
     assert.deepInclude(await latest(), { id: first, state: 'sending', dispatchSequence: 4n })
     await expect(by(runner, (client) => setOpenRequestStop(client, runId, true))).rejects.toThrow()
     await expect(

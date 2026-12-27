@@ -483,6 +483,12 @@ A provenance file SHALL be confirmed only by its downloaded bytes. A failed or u
 - **WHEN** the operator tries again
 - **THEN** nothing is sent, and no round's state changes.
 
+#### Scenario: Server upgraded past the supported version
+
+- **GIVEN** a settled round with files to send, and InvenTree upgraded to a version its capability doesn't support
+- **WHEN** the runner comes to the files
+- **THEN** nothing is sent, the files stay queued and the run says the version is why, and they are sent once the server runs a supported version.
+
 #### Scenario: Refused files hold nothing up
 
 - **GIVEN** a round whose every provenance upload InvenTree answered with a 403

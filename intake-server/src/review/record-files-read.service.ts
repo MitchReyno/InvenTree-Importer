@@ -5,6 +5,7 @@ import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { roundFiles } from '#/execution/record-files/due-files.service.ts'
 import { latestRequest } from '#/execution/record-files/record-file-requests.service.ts'
 import type { ManualConfig } from './authority.service.ts'
+import { isWriterWait } from './runner/dispatch-wait.ts'
 
 type RecordFilesDto = NonNullable<ManualRunDto['record_files']>
 
@@ -60,9 +61,11 @@ export async function recordFilesRead(
   }
 
   const { state, ended } = ends()
+  const wait = open && state === 'queued' ? request.waitCode : null
   return {
     state,
     ended,
+    ...(isWriterWait(wait) ? { waiting_on: wait } : {}),
     total: files.length,
     attached: files.length - unattached.length,
     unattached,
