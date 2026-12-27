@@ -188,6 +188,7 @@ function allowedFor(allow, file) {
  * only because the whole run is. It cannot tell a slow runner from a change that slows most files:
  * only a gate's ceiling, or a gate that does not scale, catches that.
  */
+// TODO(#689): a change that slows most files, or adds many quick intake files, moves the factor.
 function runSpeedFactors(files, runSpeed = {}, reference = {}, { fastest = 1 } = {}) {
   const medians = runSpeed.referenceMedianSeconds ?? {}
   const minimumFileSeconds = runSpeed.minimumFileSeconds ?? 0
