@@ -4148,6 +4148,16 @@ On `55d3883dc`: two Important, five Minor and four small findings. All Introduce
 
 - 9: a proxy that can't start is still an error, after its `docker start` line was printed.
 
+### What `/5` turns on, in a browser (2026-12-28)
+
+At `55d3883dc`, with `pnpm dev` itself on the mock, a new state folder and nothing set up by hand. Setup alone gave `/5`. Two rounds and a new location were approved, and each was added with its provenance files: a new Part in a new category with every stock detail, then changes to that same Part. The mock answered no request of the app with 501. The scripted agents propose no manufacturer, template or Part image, so those were sent through the app's own API and then chosen in its pickers.
+
+**Fixed here.** A new Part's page said "Changing an existing InvenTree Part is not supported yet", which `/5` makes untrue, and sent the operator to Capture for its image. The guide's sentence on Part 29 had gone in the first review's fixes.
+
+**Filed, all Pre-existing.** #1527 (Medium), #1528 (Low), #1529 (Medium), #1530 (Low), #1531 (Medium) and #1532 (Low). Small texts went to #1484, and three 500s from a full database pool to #1522. #1431, #1432, #1492 and #1507 were seen again.
+
+**By design.** Drafts of a manufacturer or template start from an agent's proposal (D4), so a person can't begin one from nothing.
+
 ### Merge of the local InvenTree on 1.7
 
 BI-085's branch was merged at `0f127f34c`, then at its head `d02da84b8`. The only conflict was the guide's paragraph on old mock namespaces, which keeps this change's plan 5 and BI-085's warning about the reset. Main and the provenance files' pages came in at `cd197f7e4`, with a conflict in these notes only.
