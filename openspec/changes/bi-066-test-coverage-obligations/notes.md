@@ -599,12 +599,12 @@ None yet.
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
 
-- Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which fails nothing until task 6.
+- Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which has failed on a violation since task 6.3.
 
-- Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
+- `add-test-coverage` task 4 merged in #1035, so task 9 is delivered here and does not move to BI-067.
 
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 
-- [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.
+- [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured by default.
 
 - No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.
