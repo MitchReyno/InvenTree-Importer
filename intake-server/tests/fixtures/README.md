@@ -136,9 +136,9 @@ After the attempts it clears faults, lands every lost link and applies offered r
 
 ## Recorded InvenTree 1.7.8
 
-`inventree-1.7.8/` holds every request recorded from 1.5.0, sent again in the same way, and the requests 1.7 adds. No fake answers from it yet. `tests/inventory/inventree-1.7.8-recordings.test.ts` pins what the app has to follow.
+`inventree-1.7.8/` holds every request recorded from 1.5.0, sent again, and the requests 1.7 adds. Template creates, attachment deletes and the scan history are now sent by a superuser, and stock details no longer include `notes`. No fake answers from it yet. `tests/inventory/inventree-1.7.8-recordings.test.ts` pins what the app has to follow.
 
-- `minimal` is a non-staff writer with only the roles designation asks for. Record a new write with it, so a missing permission shows.
+- `minimal` is a non-staff writer with the roles designation asks for, plus add and change on part categories, and nothing else. Record a new write with it, so any other missing permission shows.
 - `docs/InvenTree API.yaml` is 1.7.8's schema. The 1.5.0 tests read the statuses its schema declared from `inventree-1.5.0-statuses.json`.
 
 ## Browser fixtures

@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The rates were loaded with POST /api/currency/refresh/ first; before that, the reply lists none. The reply is whole.",
   "name": "currency_exchange",
   "request": {
     "method": "GET",
@@ -10,8 +10,17 @@
     "status": 200,
     "body": {
       "base_currency": "USD",
-      "exchange_rates": {},
-      "updated": null
+      "exchange_rates": {
+        "AUD": 1.5345,
+        "CAD": 1.4364,
+        "CNY": 6.6791,
+        "EUR": 0.93502,
+        "GBP": 0.78278,
+        "JPY": 161.95,
+        "NZD": 1.8565,
+        "USD": 1.0
+      },
+      "updated": "2026-12-27T05:08:59.601101Z"
     }
   }
 }

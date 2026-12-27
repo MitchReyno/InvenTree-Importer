@@ -3,7 +3,7 @@
   "name": "template_search_other_case",
   "request": {
     "method": "GET",
-    "path": "/api/parameter/template/?search=bi085-recording-RESISTANCE&ordering=name&limit=100&offset=0",
+    "path": "/api/parameter/template/?search=bi085-recording-RESISTANCE&limit=100&offset=0",
     "token": "writer"
   },
   "response": {

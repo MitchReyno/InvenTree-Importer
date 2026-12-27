@@ -20,21 +20,23 @@ Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Tasks 2 to 5 remain.
 
 ## What differs from 1.5.0
 
-Every other recorded request got the same status and the same fields. IDs and dates aside, values matched too. The API root and the user read also gained fields the app doesn't read.
+Every other recorded request got the same status and the same fields. IDs and dates aside, values matched too. The API root and the user read also gained fields the app doesn't read. Currencies are the same eight, once the server has loaded its rates.
 
-| Request                                                  | 1.5.0                                | 1.7.8                 |
-| -------------------------------------------------------- | ------------------------------------ | --------------------- |
-| Parameter template by a non-staff                        | 201                                  | 403                   |
-| Stock quantity in a `PATCH`                              | 200                                  | 400                   |
-| `notes` in a stock create                                | Stored                               | Ignored, with a 201   |
-| `/api/note/`                                             | 404                                  | Create, read and list |
-| Stock, Part and company records                          | `notes`; stock also `tracking_items` | Neither field         |
-| Company records                                          | -                                    | `is_internal`         |
-| Part prices without the pricing role                     | Shown                                | Left out              |
-| Roles                                                    | -                                    | `pricing`             |
-| Parameters and attachments of a type the user can't view | Listed                               | Left out, with a 200  |
-| A request outside a sign-in token's scopes               | Answered                             | 403                   |
-| A deactivated user's roles                               | 500                                  | 200, all null         |
+| Request                                                  | 1.5.0                                         | 1.7.8                                                                    |
+| -------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
+| Parameter template by a non-staff                        | 201                                           | 403                                                                      |
+| Stock quantity in a `PATCH`                              | 200                                           | 400                                                                      |
+| `notes` in a stock create                                | Stored                                        | Ignored, with a 201                                                      |
+| `/api/note/`                                             | 404                                           | Create, read and list                                                    |
+| Stock, Part and company records                          | `notes`; stock also `tracking_items`          | Neither field                                                            |
+| Company records                                          | -                                             | `is_internal`                                                            |
+| Part prices without the pricing role                     | Shown                                         | Left out                                                                 |
+| Roles                                                    | -                                             | `pricing`                                                                |
+| The role read's `permissions` for the writer             | `stockitemtracking`; add and change on prices | No `stockitemtracking`; only view on prices; add and change on `bomitem` |
+| An attachment's `thumbnail`                              | `/media/thumb_<name>`                         | Beside the file                                                          |
+| Parameters and attachments of a type the user can't view | Listed                                        | Left out, with a 200                                                     |
+| A request outside a sign-in token's scopes               | Answered                                      | 403                                                                      |
+| A deactivated user's roles                               | 500                                           | 200, all null                                                            |
 
 Every filter the app sends works on 1.7.8 as on 1.5.0. A filter InvenTree doesn't know is still ignored.
 
@@ -59,7 +61,7 @@ Each kind was refused on a running server, with a checksum of every table and of
 
 What InvenTree changes in a value is also unchanged for every kind BI-043 lists. A note is the one addition.
 
-A tag over 100 characters gets a 500 on both versions, after the item itself is saved. The app allows at most 100.
+A tag over 100 characters gets a 500 on both versions. A stock tags update has saved the item by then; a Part create is undone. The app allows at most 100.
 
 ## Open items
 
@@ -70,3 +72,7 @@ A tag over 100 characters gets a 500 on both versions, after the item itself is 
 **Before round 1 (PR-A).** Readers of `inventree-recordings.ts`, found by searching for its name: the 1.5.0 fakes, which `pnpm dev`'s mock also runs on, their suites, and twelve unit tests under `src/`. All use the unqualified exports, which still mean 1.5.0. Readers of `docs/InvenTree API.yaml`, by searching for its name: the backend's test stub (its suite passes on the new routes), the CI path rule, the notices and comments in the 1.5.0 fakes, which now name 1.5.0's schema.
 
 Adversarial pass: sent 300 random texts through the V4 encoding, and separately carriage returns, control characters, direction marks, entities and the longest allowed notes. Only `expression(`, carriage returns, no-break spaces and NUL changed or were refused. Signed in as a deactivated superuser, who also holds no role. Upgraded a server under load.
+
+**Round 1 (PR-A, `d9808cf93`, Opus).** One blocking finding. The currency list was recorded empty, because the new server hadn't loaded its rates, and these notes said nothing else differed. Recorded again and pinned. Smaller findings, all fixed: InvenTree's `expression(` pattern also matches three letters outside ASCII, the design didn't say which upgrade was recorded, the guide described `minimal` and the resent requests loosely, and the "same outcome" test didn't compare the requests.
+
+Impact of the fixes: only fixtures, their test and prose changed. No other test reads the 1.7.8 currency recording. The comparison with 1.5.0 now covers methods, paths and query names for every shared recording.

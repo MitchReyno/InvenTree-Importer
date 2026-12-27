@@ -9,8 +9,7 @@ import {
 } from '#test/support/inventree-recordings.ts'
 
 describe('inventree-1.7.8-recordings', () => {
-  // Every request recorded from 1.5.0 is recorded again from 1.7.8, with the same steps in the same
-  // order, beside what 1.7.8 adds. Each difference the app has to follow is pinned below, so a
+  // Every request recorded from 1.5.0 is recorded again from 1.7.8, beside what 1.7.8 adds. Each difference the app has to follow is pinned below, so a
   // re-recording that changes one fails.
 
   const { cases, sequences, caseNamed, sequenceNamed } = recordingsOf('1.7.8')
@@ -61,9 +60,16 @@ describe('inventree-1.7.8-recordings', () => {
   })
 
   test('every request recorded from 1.5.0 is recorded here with the same outcome', () => {
-    const outcome = (steps: readonly RecordedStep[]) => steps.map((step) => step.response.status)
-    for (const { name, response } of earlier.cases) {
-      assert.strictEqual(caseNamed(name).response.status, response.status, name)
+    // File names and record IDs differ between the servers, and so do the values searched for.
+    const shape = ({ request, response }: RecordedStep) => {
+      const url = new URL(request.path, 'http://inventree.test')
+      const path = schemaPath(url.pathname).replace(/^\/media\/.*/, '/media/')
+      const query = [...url.searchParams.keys()].sort()
+      return { method: request.method, path, query, status: response.status }
+    }
+    const outcome = (steps: readonly RecordedStep[]) => steps.map(shape)
+    for (const entry of earlier.cases) {
+      assert.deepEqual(shape(caseNamed(entry.name)), shape(entry), entry.name)
     }
     for (const { name, steps } of earlier.sequences) {
       assert.deepEqual(outcome(sequenceNamed(name).steps), outcome(steps), name)
@@ -171,6 +177,13 @@ describe('inventree-1.7.8-recordings', () => {
       '<p>a</p>',
       ['Null characters are not allowed.'],
     ])
+  })
+
+  test('the server offers the same currencies once its rates are loaded', () => {
+    const offered = (reply: RecordedStep) =>
+      Object.keys(objectBody(reply).exchange_rates as object).sort()
+    const currencies = offered(caseNamed('currency_exchange'))
+    assert.deepEqual(currencies, offered(earlier.caseNamed('currency_exchange')))
   })
 
   test('only a staff user may create a parameter template', () => {
