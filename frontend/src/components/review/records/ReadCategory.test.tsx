@@ -1,21 +1,25 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { CaptureObservationDto } from '@invimport/contracts'
 import type { CaptureObserve } from '#/capture/types'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { deferred } from '#/test/deferred'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import { render } from '#/test/render'
 import { ReadCategory } from './ReadCategory'
 
 const category = identityBatch().observations.find((item) => item.id === IDENTITY_IDS.category)!
 
-function show(answer: CaptureObservationDto | null, disabled = false) {
+function show(
+  answer: CaptureObservationDto | null | Promise<CaptureObservationDto | null>,
+  { disabled = false, held = [] as CaptureObservationDto[] } = {},
+) {
   const observe = vi.fn<CaptureObserve>(async () => answer)
   render(
     <BatchCommandsProvider value={batchCommands({ observe })}>
-      <ReadCategory disabled={disabled} />
+      <ReadCategory held={held} disabled={disabled} />
     </BatchCommandsProvider>,
   )
   return {
@@ -43,6 +47,33 @@ describe('ReadCategory', () => {
     expect(await screen.findByText(/could not be read/)).toBeVisible()
     expect(id).toHaveValue('82')
     expect(button).toBeEnabled()
+
+    // What it said was about the last ID.
+    await user.type(id, '3')
+    expect(screen.queryByText(/could not be read/)).toBeNull()
+  })
+
+  it('reads once however often it is pressed, and keeps the focus', async () => {
+    const user = userEvent.setup()
+    const answer = deferred<CaptureObservationDto>()
+    const { observe, id, button } = show(answer.promise)
+    await user.type(id, '81')
+    await user.click(button)
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    await user.click(button)
+    expect(observe).toHaveBeenCalledOnce()
+    expect(button).toHaveFocus()
+    await act(async () => answer.resolve(category))
+    expect(screen.getByText(/Read “LEDs”/)).toBeVisible()
+  })
+
+  it('does not read a category the picker already lists', async () => {
+    const user = userEvent.setup()
+    const { observe, id, button } = show(category, { held: [category] })
+    await user.type(id, '81')
+    await user.click(button)
+    expect(screen.getByText('“LEDs” is already listed under Category.')).toBeVisible()
+    expect(observe).not.toHaveBeenCalled()
   })
 
   it('takes only a whole positive ID', async () => {
@@ -57,7 +88,7 @@ describe('ReadCategory', () => {
   })
 
   it('is off while the answer is', () => {
-    const { id, button } = show(category, true)
+    const { id, button } = show(category, { disabled: true })
     expect(id).toBeDisabled()
     expect(button).toBeDisabled()
   })
