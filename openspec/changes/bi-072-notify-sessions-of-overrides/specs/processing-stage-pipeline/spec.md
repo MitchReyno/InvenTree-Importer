@@ -84,6 +84,12 @@ When a lot's quantity, packaging, date code or condition changes, every current 
 - **WHEN** the operator marks two of its observations as the same item
 - **THEN** the operator's quantity follows to 9, the lead gets an `override` (10, 9), and the Research output goes stale with one `value` notice, in that write
 
+#### Scenario: The output also cites the marked observation
+
+- **GIVEN** the same lot, and a Research output naming the quantity that also relies on one of the two observations
+- **WHEN** the operator marks them as the same item
+- **THEN** its session still gets one `value` notice naming 9, and had the operator's quantity not followed the count, the output would be stale for the observation, with no `value` notice
+
 ### Requirement: A corrected count reaches the facts, not the identity
 
 A count or same-item correction to one of a lot's observations SHALL leave the lot's identity and Research's amendments to it current. It SHALL make every other `/7` output resting on the observation stale, one whose match note gave a search key included. It SHALL be told to the lead, and to the lot's Research and Images sessions only where it made their work stale.

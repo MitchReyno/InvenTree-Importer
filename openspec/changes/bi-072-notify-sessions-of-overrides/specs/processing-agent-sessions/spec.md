@@ -260,6 +260,18 @@ A `/7` Research brief SHALL give, for each of its lots, the quantity, packaging,
 - **WHEN** the operator sets lot A's packaging to a sealed reel, and the session reads lot A's current view
 - **THEN** the current view gives "reel, sealed" from the operator with a new reference, and the sealed brief still gives "cut tape" from Examine
 
+#### Scenario: A quantity left "Not selected"
+
+- **GIVEN** a lot the operator added by hand, its quantity "Not selected", and Examine's facts giving 4 for it or saying it could not tell
+- **WHEN** Research's session is claimed and reads the lot
+- **THEN** the entry gives Examine's answer as blank, which the app doesn't use, with its reference
+
+#### Scenario: The evidence behind the values is removed
+
+- **GIVEN** Examine's facts citing lot A's observation set, which held an observation on photo P
+- **WHEN** the operator removes P
+- **THEN** the brief gives none of the values, facts and identity read from that set until Examine publishes them again
+
 ## MODIFIED Requirements
 
 ### Requirement: Resume idle sessions for pending input

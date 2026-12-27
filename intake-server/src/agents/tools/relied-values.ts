@@ -1,6 +1,10 @@
 import type { RetainedSessionProposalDto, ValidationIssue } from '@invimport/contracts'
 import { ToolRefusal } from './refusal.ts'
 
+/** What a Research session does whose brief gives no values, as when their evidence was removed. */
+export const WITHOUT_VALUES =
+  'If your brief has no values entry, leave the value out, and quantity out of relies_on.fields.'
+
 /** A correctable refusal at one place in the proposal, by the rule it breaks. */
 function refusalAt(message: string, issue: ValidationIssue) {
   return new ToolRefusal('validation_failed', `${message} ${issue.reason}`, [issue])
@@ -29,8 +33,7 @@ export function valueRelianceRefusal(proposal: RetainedSessionProposalDto): Tool
       {
         path,
         rule: 'value_reliance_required',
-        reason:
-          'Name each of quantity, packaging, date_code and condition it used in relies_on.values, with its ref from your brief’s values entry, or remove quantity from relies_on.fields.',
+        reason: `Name each of quantity, packaging, date_code and condition it used in relies_on.values, with its ref from your brief’s values entry, or remove quantity from relies_on.fields. ${WITHOUT_VALUES}`,
       },
     )
   }

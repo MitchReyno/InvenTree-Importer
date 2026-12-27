@@ -33,6 +33,7 @@ interface Photo {
   observation: string
 }
 
+/** The output read off a photo. */
 const factsOf = ({ version }: Photo) => version.replace(/^./, '6')
 const seen = ({ evidence, version }: Photo) => ({
   kind: 'media_version',
@@ -42,9 +43,9 @@ const seen = ({ evidence, version }: Photo) => ({
 })
 
 /** Which entries reach a session once photo 1 was removed, or while nothing was. */
-async function delivered(entries: BriefEntryDto[], removed = true) {
+async function delivered(entries: BriefEntryDto[], removed = true, onSets: string[] = []) {
   const { pool, queries } = fakePool([
-    // `selectProposalsWithStale`: the facts records read off each photo
+    // `selectProposalsWithStale`: the outputs read off each photo
     {
       match: 'p.value_bytes,p.value_digest',
       reply: ([ids]) =>
@@ -60,6 +61,8 @@ async function delivered(entries: BriefEntryDto[], removed = true) {
       match: 'from "media_evidence_removal"',
       reply: () => (removed ? [[GONE.evidence, true, '2', '2026-01-02 00:00:00+00']] : []),
     },
+    // `selectProposalsOnSetsHolding`: those resting on the removed observation through a set
+    { match: "source->>'kind'='observation_set'", reply: () => onSets.map((id) => ({ id })) },
     // `selectNoteIds`
     { match: 'from "media_evidence_note"', reply: () => [[GONE.note]] },
     // `selectObservationsOnRemovedMedia` and `selectBatchRemovedVersions`
@@ -146,7 +149,7 @@ const identity = (photo: Photo): BriefEntryDto => {
   }
   return {
     kind: 'identity',
-    proposal_id: testId('6', 1),
+    proposal_id: factsOf(photo),
     stale: false,
     proposal: identityProposal({
       schema_version: 'examine-identity/2',
@@ -265,5 +268,10 @@ describe('brief-removal.service', () => {
     const { kept } = await delivered([agent(GONE), agent(KEPT), operator])
 
     assert.deepEqual(kept, [agent(KEPT), operator])
+
+    // Neither names it: their lot's observations held it.
+    const resting = [agent(KEPT), identity(KEPT), operator]
+    const { kept: left } = await delivered(resting, true, [factsOf(KEPT)])
+    assert.deepEqual(left, [operator])
   })
 })

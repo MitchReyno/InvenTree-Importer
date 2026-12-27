@@ -339,6 +339,81 @@ describe('a recount', () => {
   })
 })
 
+describe('a same-item mark, for an output that cites the observation', () => {
+  /** The recounted lot, its operator's count, and an output resting on its first observation too. */
+  async function citing(t: TestContext, count: string) {
+    const { batch, first, mark, ...lot } = await recounted(t)
+    await lot.set(count)
+    const publish = async (named: boolean, cited: object[]) => {
+      const { research } = lot
+      const output = research.output(
+        named ? [research.relied('quantity', count)] : undefined,
+        named ? ['identity', 'quantity'] : ['identity'],
+      )
+      const { relies_on: base } = output
+      const relies_on = { ...base, sources: [...base.sources, ...cited] }
+      const published = await research.propose({ ...output, relies_on })
+      assert.isTrue(published.ok, JSON.stringify(published))
+      return String(published.id)
+    }
+    const { revision } = (
+      await snapshotOf(batch.fixture, batch.batchId)
+    ).evidence_observations!.find((item) => item.id === first)!
+    const seen = { kind: 'evidence_observation', evidence_observation_id: first, revision }
+    return { batch, publish, seen, mark: () => mark(first), ...lot }
+  }
+
+  test('tells it the quantity that followed the count', async (t) => {
+    const { publish, seen, mark, items, stale } = await citing(t, '10')
+    const both = await publish(true, [seen])
+    const observed = await publish(false, [seen])
+    const before = (await items()).length
+
+    await mark()
+
+    assert.strictEqual(await stale(both), 'operator_correction')
+    assert.strictEqual(await stale(observed), 'operator_correction')
+    const told = (await items()).slice(before)
+    assert.deepEqual(told.map(toldNow), [['quantity: 5']])
+    assert.deepEqual(told[0].stale, [both])
+  })
+
+  test('tells it too when it cites it only through another output', async (t) => {
+    const { publish, seen, mark, items, stale } = await citing(t, '10')
+    const observed = await publish(false, [seen])
+    const built = await publish(true, [{ kind: 'proposal', proposal_id: observed }])
+    const before = (await items()).length
+
+    await mark()
+
+    assert.strictEqual(await stale(built), 'operator_correction')
+    assert.deepEqual((await items()).slice(before).map(toldNow), [['quantity: 5']])
+  })
+
+  test('stales it by the observation when the operator’s quantity is their own', async (t) => {
+    const { batch, research, publish, seen, mark, items, stale } = await citing(t, '12')
+    const both = await publish(true, [seen])
+    const counted = await publish(true, [])
+    const before = (await items()).length
+
+    await mark()
+
+    assert.strictEqual(await stale(both), 'operator_correction')
+    assert.isNull(await stale(counted))
+    assert.lengthOf(await items(), before)
+    const told = (await revisions(batch.fixture, research.jobId)).at(-1)
+    assert.includeDeepMembers(told!.changes!, [
+      {
+        kind: 'proposal',
+        proposal_id: both,
+        proposal_kind: 'research/1',
+        state: 'stale',
+        reason: 'operator_correction',
+      },
+    ])
+  })
+})
+
 describe('the backstops', () => {
   test('preparation stales an output whose value changed with nobody told', async (t) => {
     const { batch, lotId, using, items, stale } = await relying(t)

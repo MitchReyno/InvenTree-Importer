@@ -30,7 +30,10 @@ describe('relied-values.service', () => {
 
     await expect(
       requireCurrentValues(client, capture, output({ values: [quantity('480')] })),
-    ).rejects.toMatchObject({ code: 'stale', message: expect.stringContaining('quantity changed') })
+    ).rejects.toMatchObject({
+      code: 'stale',
+      message: expect.stringMatching(/quantity changed.*no values entry, leave the value out/),
+    })
     await requireCurrentValues(client, capture, output({ values: [quantity('10')] }))
   })
 

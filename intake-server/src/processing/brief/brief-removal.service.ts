@@ -2,7 +2,10 @@ import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { BriefEntryDto } from '@invimport/contracts'
 import { removedEvidenceAndNotes } from '#/media/removal/removal.service.ts'
-import { selectObservationsOnRemovedMedia } from '#/processing/inputs.repository.ts'
+import {
+  selectObservationsOnRemovedMedia,
+  selectProposalsOnSetsHolding,
+} from '#/processing/inputs.repository.ts'
 import { unseal } from '#/processing/model.ts'
 import { selectProposalsWithStale } from '#/processing/proposals.repository.ts'
 
@@ -57,25 +60,37 @@ function withoutRemovedLinks(
   }
 }
 
-/** The agent's outputs a `values` entry's values are from. */
-const valueSources = (entry: BriefEntryDto) =>
-  entry.kind === 'values'
+/** The agents' outputs an entry gives: the one it holds, or those a lot's values are from. */
+function outputsOf(entry: BriefEntryDto): string[] {
+  if (entry.kind === 'identity' || entry.kind === 'facts') {
+    return [entry.proposal_id]
+  }
+  return entry.kind === 'values'
     ? entry.values.flatMap(({ from }) => (from?.kind === 'agent' ? [from.proposal_id] : []))
     : []
+}
 
-/** Of the outputs the entries' values are from, those citing or relying on removed evidence. */
-async function sourcesOnRemoved(
+/**
+ * Of the outputs the entries give, those citing or relying on removed evidence, by name or through
+ * a lot's set of observations.
+ */
+async function outputsOnRemoved(
   client: PoolClient,
   entries: readonly BriefEntryDto[],
   removed: Removed,
 ): Promise<ReadonlySet<string>> {
-  const ids = [...new Set(entries.flatMap(valueSources))]
-  const rows = ids.length ? (await selectProposalsWithStale(client, ids)).rows : []
-  return new Set(
-    rows
+  const ids = [...new Set(entries.flatMap(outputsOf))]
+  if (!ids.length) {
+    return new Set()
+  }
+  const outputs = await selectProposalsWithStale(client, ids)
+  const holding = await selectProposalsOnSetsHolding(client, ids, [...removed.observations])
+  return new Set([
+    ...outputs.rows
       .filter((row) => namesRemoved(unseal(row.value_bytes, row.value_digest), removed))
       .map((row) => row.id),
-  )
+    ...holding.rows.map((row) => row.id),
+  ])
 }
 
 /** The entry as it may still be delivered, or null when it is about removed evidence. */
@@ -104,8 +119,9 @@ function deliverable(
       return removed.observations.has(entry.observation_id) ? null : entry
     case 'identity':
     case 'facts':
-      // A pinned proposal citing or relying on removed evidence is withheld whole.
-      return namesRemoved(entry.proposal, removed) ? null : entry
+    case 'values':
+      // An output resting on removed evidence is withheld whole, and so are the values from it.
+      return outputsOf(entry).some((id) => onRemoved.has(id)) ? null : entry
     case 'lot':
       return {
         ...entry,
@@ -128,9 +144,6 @@ function deliverable(
     case 'vocabulary':
     case 'match':
       return entry
-    case 'values':
-      // Withheld whole with the facts record its values were read from.
-      return valueSources(entry).some((id) => onRemoved.has(id)) ? null : entry
   }
 }
 
@@ -149,7 +162,7 @@ export async function withoutRemovedMedia(
   if (!removed) {
     return [...entries]
   }
-  const onRemoved = await sourcesOnRemoved(client, entries, removed)
+  const onRemoved = await outputsOnRemoved(client, entries, removed)
   return entries.flatMap((entry) => {
     const kept = deliverable(entry, removed, onRemoved)
     // Whatever still names removed evidence after that isn't delivered at all.

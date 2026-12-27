@@ -2624,6 +2624,19 @@
       "reason": "Reads each scoped proposal with each proposal it rests on that fails: stale, citing a replaced note, or keeping lots, observations or observation sets that no longer match Capture."
     },
     {
+      "file": "src/processing/inputs.repository.ts",
+      "fingerprint": "e30a520197de61af",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot_evidence_observation": "capture",
+        "processing_identity_basis": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Finds the stale outputs resting on a removed observation through a set of observations, as the lot has it now or an identity kept it, so a brief withholds them in one read of the same snapshot."
+    },
+    {
       "file": "src/processing/jobs/jobs.repository.ts",
       "fingerprint": "8b3641c8d36f5c89",
       "count": 1,

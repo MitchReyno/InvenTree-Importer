@@ -34,7 +34,8 @@ function giver({ from }: LotValue) {
 /**
  * The lot's four facts in force, each with its reference and how Review uses it now. A value stays
  * in force while its record awaits a recount or a corrected reading, though Review uses none of
- * that record: it is given as blank.
+ * that record: it is given as blank. So is Examine's value where the operator has kept it out of the
+ * lot without giving another: a quantity “Not selected”, or a detail merged lots disagree on.
  */
 export async function briefValues(
   client: PoolClient,
@@ -64,7 +65,7 @@ export async function briefValues(
   return entry as unknown as BriefValuesEntry
 }
 
-/** How Review uses each of the lot's facts, from the facts record it reads, if any. */
+/** How Review uses Examine's value for each of the lot's facts, from the record it reads, if any. */
 async function fieldUses(
   client: PoolClient,
   binding: CaptureBinding,
@@ -78,6 +79,9 @@ async function fieldUses(
   const settings = await readAgentSettings(client, binding)
   const input = { capture, processing: withLatestFacts({ jobs: [] }, facts) }
   return new Map(
-    lotOutcomes(input, lotId, settings).map(({ field, outcome }) => [field.key, outcome.used]),
+    lotOutcomes(input, lotId, settings).map(({ field, outcome }) => [
+      field.key,
+      outcome.from === 'operator' ? 'blank' : outcome.used,
+    ]),
   )
 }

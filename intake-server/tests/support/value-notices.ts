@@ -41,8 +41,13 @@ export async function toldValues(batch: Held, lineageId: string) {
   )
 }
 
-/** The lead publishes the LED lot's facts, each value High and read off its reel. */
-export async function publishFacts(batch: Batch, led: Led, values: Record<string, unknown>) {
+/** The lead publishes a lot's facts, each value High and read off its reel, and `more` as given. */
+export async function publishFacts(
+  batch: Batch,
+  led: Led,
+  values: Record<string, unknown>,
+  more: object = {},
+) {
   const from = (value: unknown) => ({ value, confidence: 'high', sources: [led.reading] })
   const { quantity, ...stock } = values
   const lead = await running(batch.fixture, batch.leadAttempt)
@@ -60,6 +65,7 @@ export async function publishFacts(batch: Batch, led: Led, values: Record<string
           ? {}
           : { quantity: { ...from(quantity), basis: 'Printed on the reel.' } }),
         ...Object.fromEntries(Object.entries(stock).map(([field, value]) => [field, from(value)])),
+        ...more,
       },
     }),
   )

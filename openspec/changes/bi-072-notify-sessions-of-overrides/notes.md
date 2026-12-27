@@ -1295,7 +1295,7 @@ A sealed Research brief written before this change has no `values` entry, and it
 - **Who works out a reference** (`grep -rn "valueInForce(\|valueRef(\|lotValues(\|valuesInForce(\|latestFacts("`, tests excluded): `lotValues` is the only caller of `valueInForce` and `valueRef`. It is reached from the brief (`brief-values.service.ts`), the publish check (`relied-values.service.ts`) and the reliance half (`value-reliance.service.ts`), which preparation also runs. The override half reads the same `latestFacts`.
 - **Who marks outputs stale by field** (`grep -rn "fieldsSuperseded("`): a Review edit (`tellChangedLots`), a lot or record edit (`applyEdit`) and a number answer now pass the changed field. The same-item branch is a new call (`quantityFollowedCount`). Unchanged, as each is about identity or can't name a value: the Part choice, the lead's relink and an answer in words.
 - **Who runs the rule** (`grep -rn "valueNotices("`): all ten callers of PR-D get the reliance half. Those that know who changed the value pass it: the operator's commands and answers, and `publish` for an `examine-facts/1`.
-- **Order.** The first call of a write stales by value before the coarse stale rows are written, so an output that names the changed value and another reason to be stale gets one stale row, by value. The coarse path then finds it stale already. The same-item branch runs inside the edit, before that call, so it leaves an output that names the quantity to it.
+- **Order.** The first call of a write stales by value before the coarse stale rows are written, so an output with both a changed value and another reason to be stale gets one stale row, by value, and the coarse path then finds it stale already. A same-item mark broke this until review round 1: it staled by observation inside the edit, before the call.
 - **State.** No new stored field but `relies_on.values`, which is immutable. The stale row is what stops a second notice.
 - **Lots that share a Part, merged lots and several makers:** the four values are per lot and never read from the Part. An override's identity fields have no references.
 - **Older browser builds** read neither `relies_on.values` nor the `values` brief entry (read level 16, as `main` has taken 15).
@@ -1315,6 +1315,47 @@ Two things changed.
 - **The provisional check** missed an output that named the quantity only in `values`. A case failed first.
 
 Also traced, and sound: every caller that passes `changed` runs `valueNotices` later in the same transaction; a retired lot passes none; a quantity cleared by the operator falls back to the lead's and moves the reference only if they differ; an output citing one field under two references is refused, since one of them must be old; a replaced attempt's outputs are told on their job's lineage, once; the publish check runs under the capture lock every change of a value takes.
+
+### Review round 1 (PR-E)
+
+Two Opus 5.6 subagents on `4c33acdfa`. Both reproduced the two blocking findings, and each case failed first here.
+
+1. **A same-item mark, for an output that also cites the observation** (blocking). The mark staled the output by its observation before the operator's quantity followed the count, so its session never heard the new quantity. The mark's notices, and the coarse quantity's, now wait (`tellLater`) until the edit's first `valueNotices` call. This was chosen over leaving such outputs out of `selectProposalsOnObservations`: an output that names the quantity and cites another output that saw the observation would still have been staled by the cascade. An output whose quantity didn't move still goes stale by its observation.
+2. **`used` read the operator's setting where the value was Examine's** (blocking). With a quantity "Not selected", or a stock detail merged lots disagree on, `briefValues` gave Examine's value as accepted. When Examine hadn't determined it, the schema refused the brief, so the lot was never claimed. It is now blank. A lot added by hand with nothing chosen inherits the unset default, and was already blank.
+3. **Evidence reached only through an observation set** still gave the values, facts and identity read from it. One helper now covers all three (`selectProposalsOnSetsHolding`). It reads the cited lot's observations as they are now, and for an identity those it kept. See the limit below.
+4. **No `values` entry.** Both refusals that point at it, and the pack, now say what to do without one. 0107 was edited in place and the digests moved.
+5. **The sequence test:**
+   - Research's outputs sometimes cite the lot's first observation, and an opening script reaches finding 1. With the old order the test fails ("stale and untold").
+   - An output that nothing touched must stay current. With `fieldsSuperseded`'s `changed` skip removed, it fails ("stale for nothing").
+   - "Nothing else is told" covers every session of the batch, except the items the test sends itself.
+   - Each value in force, each told `to` and each brief value is compared with `ValueRecord`, which knows only what was sent and published.
+
+**Writes that move a value, searched for finding 1.** Every caller that writes a stale row was listed with `grep -rnE "(fieldsSuperseded|observationCorrected|observationRemoved|lotRegroupedNotices|evidenceRemoved|cascadeAll|supersede|settleOutcomeStages|insert[A-Za-z]*Stale)\("` in `intake-server/src`:
+
+| Where                                                                          | Moves a value in the same transaction?                                                                           | Before the first call? |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `sameItemChanged`, `quantityFollowedCount`                                     | Yes, the operator's quantity                                                                                     | Was; now after         |
+| `retainCorrection` (an observation edited, or a suggestion accepted)           | No. The operator's quantity follows only a same-item mark                                                        | Yes, harmless          |
+| `bumpObservationSet` (a move by the operator, or a lead session's regroup)     | No for a live lot. A split or merge retires its lots, and an output about a retired lot is told nothing by value | Yes, harmless          |
+| `partRelinked` (the lead links another Part)                                   | No                                                                                                               | Yes, harmless          |
+| `tellPartChoice`, `tellChangedLots`, `applyEdit`'s own `fieldsSuperseded`      | Yes                                                                                                              | No                     |
+| `answerSessionQuestion`'s two `fieldsSuperseded`                               | Yes                                                                                                              | No                     |
+| `settleOutcomeStages` (answers and settling)                                   | No                                                                                                               | No                     |
+| `evidenceRemoved` (the media edit)                                             | No. Values stand on the last facts record, stale or not                                                          | No call in this write  |
+| `stable-identity.service.ts` (an identity or facts published, pins that broke) | A facts record can, but it stales only earlier facts, which no output may cite. An identity moves none           | Yes, harmless          |
+| `lotRegrouped` (`regroup.service.ts`)                                          | No. It is reached from `bumpObservationSet`                                                                      | Yes, harmless          |
+| `addSupersededStale` (an amendment `identity-work.service.ts` can't merge)     | No. It stales the amendment itself                                                                               | Yes, harmless          |
+
+**Impact check of the fixes.**
+
+- **Readers.** `applyObservationEdit` and `applyLockedCaptureEdit` each have one caller. `lockCaptureForEdit` has two in the server: `applyEdit`, which sends the later notices, and the answer route, whose edits are quantities and notes and leave none. `publish` refuses an edit that still has some, so a new caller can't lose them. `withoutRemovedMedia` has three (a brief read, the session history and the opening), and all get the wider withholding. `used` is read by the pack and by `BriefValues.tsx`, which words blank as "not used".
+- **Siblings.** A same-item mark on a retired lot passes no changed value, as `tellChangedLots` does, since `valueNotices` skips retired lots.
+- **Order.** The lead's `override` for the followed quantity now comes before its notice of the mark.
+- **State.** Nothing new is stored. The later notices live for one transaction.
+
+**Coordinator's pass on these fixes.** The first version of finding 3's query asked only whether the lot holds an observation on removed evidence. A lot keeps such an observation, so an identity and facts published again after the removal were withheld too, and Research could never be given them. It now asks this only of stale outputs, since a removal makes everything resting on it stale. The case that republishes failed first. Facts published after a removal and then made stale, as by a recount, are withheld until the lead publishes again.
+
+**Limit, filed as [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525).** A facts record doesn't keep which observations its set held. If an observation leaves the lot, its photo is then removed and the lead hasn't published the facts again, the values read from it are still delivered unless the record names it. Closing this needs the set's members kept with the facts, as `processing_identity_basis` keeps an identity's.
 
 ## Open items
 
@@ -1345,3 +1386,5 @@ Also traced, and sound: every caller that passes `changed` runs `valueNotices` l
 - **Overlap to settle at archive:** `bi-048-match-with-examine` also modifies "Stage tool sets". Whichever syncs second starts from the other's text and keeps `flag`.
 
 - **Limit, from merging `main` into PR-D:** the operator can now confirm a manufacturer part to add to a lot's existing Part (`confirm_company_part`, BI-043). The field model doesn't count it as the lot's MPN or manufacturer, so an agent that gave another isn't told. If BI-043 or a later change makes it the lot's value, `operatorIdentityOf` must read it.
+
+- Known issue from PR-E: a lot's value read from a deleted photo still reaches Research when its observation had already left the lot ([#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525), Low).

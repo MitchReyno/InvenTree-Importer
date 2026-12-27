@@ -1,5 +1,5 @@
 /** A batch of two agent lots, and the row its database gives for the first one's latest facts. */
-import type { ExamineFactsV1Dto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, ExamineFactsV1Dto } from '@invimport/contracts'
 import {
   captureLot,
   captureNote,
@@ -16,9 +16,13 @@ export const SIBLING = testId('a', 111)
 export const FACTS = testId('b', 1)
 
 /** The batch, its first lot with this quantity of its own and the other with seven. */
-export const lotCapture = (quantity: { mode: 'inherit' } | { mode: 'set'; value: string }) =>
+export const lotCapture = (
+  quantity: { mode: 'inherit' | 'unset' } | { mode: 'set'; value: string },
+  stock?: CaptureSnapshotDto['stock'],
+) =>
   nextCapture(captureSnapshot(), { events: 2, batch: 2 }, (read) => ({
     ...read,
+    ...(stock ? { stock } : {}),
     lots: [
       captureLot({ id: LOT, origin: 'agent', quantity }),
       captureLot({ id: SIBLING, origin: 'agent', quantity: { mode: 'set', value: '7' } }),

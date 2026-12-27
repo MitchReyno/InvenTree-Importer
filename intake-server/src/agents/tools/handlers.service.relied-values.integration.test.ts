@@ -49,7 +49,7 @@ describe('the values a Research output relies on', () => {
     assert.strictEqual(refused.error, 'stale')
     assert.strictEqual(
       refused.message,
-      "The lot's quantity changed since you read it; read the lot again and cite its current reference.",
+      "The lot's quantity changed since you read it; read the lot again and cite its current reference. If your brief has no values entry, leave the value out, and quantity out of relies_on.fields.",
     )
     assert.strictEqual(await proposals(setup), before)
     await research.publish([research.relied('quantity', '480')])

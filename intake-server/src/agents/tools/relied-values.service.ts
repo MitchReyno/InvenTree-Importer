@@ -7,7 +7,7 @@ import {
 import { valuesInForce } from '#/processing/lot-values.service.ts'
 import { proposalKinds } from '#/processing/stable-identity.service.ts'
 import { refuse } from './refusal.ts'
-import { factsCitedRefusal, valueRelianceRefusal } from './relied-values.ts'
+import { factsCitedRefusal, valueRelianceRefusal, WITHOUT_VALUES } from './relied-values.ts'
 
 /** Refuses an output that names its lot's values where it may not, or cites them another way. */
 export async function refuseMisplacedValues(
@@ -51,7 +51,7 @@ export async function requireCurrentValues(
   if (changed) {
     refuse(
       'stale',
-      `The lot's ${VALUE_FIELD_WORDS[changed.field]} changed since you read it; read the lot again and cite its current reference.`,
+      `The lot's ${VALUE_FIELD_WORDS[changed.field]} changed since you read it; read the lot again and cite its current reference. ${WITHOUT_VALUES}`,
     )
   }
 }
