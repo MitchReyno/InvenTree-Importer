@@ -701,7 +701,10 @@ export async function isolatedDatabase(
 
 export async function seedAuthority(
   pool: Pool,
-  options: { profile?: 'protected-read-only' | 'owned-disposable'; contextHash?: Buffer } = {},
+  options: {
+    profile?: 'protected-read-only' | 'owned-disposable' | 'designated-inventree'
+    contextHash?: Buffer
+  } = {},
 ) {
   const actor = randomUUID(),
     target = randomUUID(),

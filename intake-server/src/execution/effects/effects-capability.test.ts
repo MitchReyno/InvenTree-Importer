@@ -118,7 +118,10 @@ describe('effects-capability', () => {
     const added = {
       version: 'bench-effects-capability/5',
       build: 'bench-effects/5',
-      stockDetails: 'batch_packaging_status_notes_price_on_create',
+      sourceVersion: 'InvenTree/1.7.8',
+      replyDecoding: 'inventree_1_7_8',
+      stockDetails: 'batch_packaging_status_price_on_create',
+      stockNotes: 'html_note_after_link',
       stockTags: 'read_set_after_link_read_back',
       catalogueEffectsPerPlan: '300',
       categoryTemplateCompanyCreation: true as const,

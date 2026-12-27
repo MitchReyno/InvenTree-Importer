@@ -68,10 +68,11 @@ import {
   stockTags,
   storeStockDetails,
 } from './inventree-1.5.0-stock-details.ts'
+import { createNote, noteDetail } from './inventree-1.7.8-notes.ts'
 import { FIFTH_ATTACHMENT_FILE, FIFTH_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
 import { matchList } from './inventory-match-lists.ts'
 
-// The `/5` behaviour: every request it answers, one at a time.
+// The `/5` behaviour, which answers as InvenTree 1.7.8: every request it takes, one at a time.
 
 /**
  * A Match list, over the seeds and the run's own records. A row whose Part isn't held gets 501,
@@ -290,6 +291,9 @@ export const FRONT_DOOR: FrontDoorRow[] = [
     patchStock,
     { query: TAGS },
   ),
+  reads('note', `note_read.json, ${TRANSPORT}`, noteDetail),
+  creates('note', `note_create*.json, ${EFFECTS}`, createNote),
+
   creates('barcode(?:/link|/unlink)?', 'barcode_*.json'),
 
   lists(
@@ -320,6 +324,7 @@ export const LOST_REPLIES: Record<string, string[]> = {
   parameter_update_lost: ['parameter_update'],
   stock_tags_lost: ['stock_tags'],
   stock_tags_deferred: ['stock_tags'],
+  stock_note_lost: ['stock_note'],
   // The effects fake's own.
   part_drop_response: ['part_create'],
   part_image_drop: ['part_image'],
@@ -340,6 +345,7 @@ const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => u
   template_malformed: { stored: 'template_create', reply: pkAlone },
   category_link_malformed: { stored: 'category_link', reply: pkAlone },
   maker_malformed: { stored: 'manufacturer_create', reply: pkAlone },
+  stock_note_malformed: { stored: 'stock_note', reply: pkAlone },
   parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
   manufacturer_malformed: { stored: 'manufacturer_part_create', reply: pkAlone },
   supplier_malformed: { stored: 'supplier_part_create', reply: pkAlone },

@@ -7,6 +7,7 @@ import type {
   RecordOriginDto,
 } from '@invimport/contracts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { noteEffectKey } from '#/execution/effects/stock-steps.ts'
 import {
   decodeRecordBasis,
   MAX_RECORD_BASIS_BYTES,
@@ -208,9 +209,13 @@ describe('record-basis', () => {
     }
     assert.propertyVal(valueOf(basis, line!.operationKey, 'quantity'), 'estimate', true)
     assert.notProperty(valueOf(basis, line!.operationKey, 'batch'), 'estimate')
-    for (const field of ['notes', 'purchase_price', 'purchase_price_currency']) {
+    for (const field of ['purchase_price', 'purchase_price_currency']) {
       assert.strictEqual(valueOf(basis, line!.operationKey, field)?.given_by, 'operator', field)
     }
+    assert.isUndefined(valueOf(basis, line!.operationKey, 'notes'))
+    const note = noteEffectKey(line!.operationKey)
+    assert.strictEqual(valueOf(basis, note, 'text')?.given_by, 'operator')
+    assert.strictEqual(valueOf(basis, note, 'title')?.given_by, 'app')
     assert.strictEqual(valueOf(basis, tags.operationKey, 'tags')?.given_by, 'operator')
   })
 
@@ -226,7 +231,7 @@ describe('record-basis', () => {
     }
     const [line] = stock.operations
     assert.strictEqual(
-      valueOf(basisOf(stock, records), line!.operationKey, 'notes')?.given_by,
+      valueOf(basisOf(stock, records), noteEffectKey(line!.operationKey), 'text')?.given_by,
       'operator',
     )
   })

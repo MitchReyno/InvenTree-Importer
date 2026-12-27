@@ -132,7 +132,7 @@ describe('document', () => {
     })
   })
 
-  test('stock says its details, tags and place, and the location made for it', () => {
+  test('stock says its details, tags, notes and place, and the location made for it', () => {
     const planned = newRecordsPlan({
       version: 5,
       details: { batch: '9402', notes: 'Bent lead' },
@@ -148,9 +148,12 @@ describe('document', () => {
     assert.deepInclude(values, {
       quantity: '2.5',
       batch: '9402',
-      notes: 'Bent lead',
+      title: 'Import notes',
+      text: 'Bent lead',
       tags: ['NOS'],
     })
+    const created = doc.changes.find(({ kind }) => kind === 'create_stock')!
+    assert.notInclude(JSON.stringify(created), 'Bent lead')
     assert.property(values, 'location')
     assert.deepInclude(doc.created_with[0], { kind: 'create_location', name: 'Shelf C' })
   })
@@ -256,10 +259,10 @@ describe('document', () => {
   test('long text is cut and named, and no file passes the size limit', () => {
     const notes = 'n'.repeat(5000)
     const planned = newRecordsPlan({ version: 5, makes: 'stock', details: { notes } })
-    const [line] = planned.plan.operations
-    const { doc } = fileOf(documentInput(planned.plan), line!.operationKey)
-    const made = doc.changes.find((change) => change.step === line!.operationKey)!
-    assert.deepEqual(made.cut, ['notes'])
+    const { newNote, newStock } = planned.keys
+    const { doc } = fileOf(documentInput(planned.plan), newStock)
+    const noted = doc.changes.find((change) => change.step === newNote)!
+    assert.deepEqual(noted.cut, ['text'])
 
     const many = Array.from({ length: 200 }, (_, index): BasisValue => ({
       field: `field-${index}`,

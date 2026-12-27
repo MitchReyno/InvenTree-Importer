@@ -62,6 +62,24 @@ describe('sent-values', () => {
     assert.deepEqual(sent('create_part', tagged).tags, ['Passive'])
   })
 
+  test('a stock item’s notes are told by the step that sends them, as they were written', () => {
+    const notes = 'Leads < 5 mm\n\nBent & dull'
+    const noted = newRecordsPlan({
+      version: 5,
+      makes: 'stock',
+      details: { batch: '9402', notes },
+    }).plan
+
+    assert.deepEqual(sent('stock_note', noted), { title: 'Import notes', text: notes })
+    assert.strictEqual(sent('create_stock', noted).batch, '9402')
+    assert.notProperty(sent('create_stock', noted), 'notes')
+    const damaged = {
+      ...noted,
+      operations: noted.operations.map((line) => ({ ...line, details: {} })),
+    }
+    expect(() => sent('stock_note', damaged)).toThrow('record_file_note_missing')
+  })
+
   test('stock in no location says none, and the plan’s own bookkeeping is never told', () => {
     const unplaced = newRecordsPlan({ version: 5, unplaced: true }).plan
     const line = unplaced.operations.find(({ locationOperationKey }) => !locationOperationKey)!

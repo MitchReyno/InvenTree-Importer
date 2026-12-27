@@ -2,7 +2,8 @@ import { assert, chai, describe, test } from 'vitest'
 import { lotStockSelections } from '@invimport/contracts'
 import { sha256 } from '#/digest.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import { linkEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts'
+import { linkEffectKey, noteEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts'
+import { noteHtml } from '#/inventory/note-html.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { generator } from '#test/support/continuation.ts'
@@ -56,6 +57,8 @@ describe('record-files-sequence', () => {
     'stick',
   ] as const
   type Focus = (typeof FOCUSES)[number]
+  /** What goes wrong with the first line's note as it is sent; each seed takes the next. */
+  const NOTE_FAULTS = ['stock_note_lost', 'reject_stock_note', ''] as const
   const EFFECT_FAULTS = [
     'drop_response',
     'stock_tags_lost',
@@ -75,6 +78,10 @@ describe('record-files-sequence', () => {
     'got past a record that always fails',
     'not settled',
     'refused',
+    'said a note was not made',
+    'said a note was not sent',
+    'said a note was refused',
+    'said a note was written',
     'said a step was not sent',
     'sent again',
     'told of a later step',
@@ -102,6 +109,7 @@ describe('record-files-sequence', () => {
     sending: Round | null
     /** How the first upload goes wrong; each seed takes the next. */
     focus: Focus | null
+    noteFault: (typeof NOTE_FAULTS)[number]
     /** The effects' journal when the sending began, or since the last event that changes it. */
     journal: string
     /** Each kept file's bytes as first read. */
@@ -117,7 +125,13 @@ describe('record-files-sequence', () => {
     record: { pk: string }
     import: { run_id: string }
     follows_sha256?: string
-    changes: { step: string; outcome: string; pk?: string; may_have_been_sent?: true }[]
+    changes: {
+      step: string
+      outcome: string
+      pk?: string
+      may_have_been_sent?: true
+      values: { text?: string }
+    }[]
   }
 
   const EFFECT_TABLES = [
@@ -257,7 +271,9 @@ describe('record-files-sequence', () => {
     const [item] = (await fake.items()).filter(
       ({ pk }) => latest.recordModel === 'stockitem' && pk === said.record.pk,
     )
-    const [tags, link] = [tagsEffectKey, linkEffectKey].map((key) => key(f.capture[round.lot].id))
+    const [tags, link, note] = [tagsEffectKey, linkEffectKey, noteEffectKey].map((key) =>
+      key(f.capture[round.lot].id),
+    )
     for (const change of said.changes) {
       const state = states.find(({ operationKey }) => operationKey === change.step)!
       assert.notStrictEqual(state.certainty, 'unknown', 'no file tells of an unknown step')
@@ -268,6 +284,18 @@ describe('record-files-sequence', () => {
       if (item && change.step === tags && !change.may_have_been_sent) {
         const held = await fake.itemTags(item.pk)
         assert.sameMembers(held, change.outcome === 'written' ? TAGS : [])
+      }
+      if (change.step === note) {
+        world.reached.add(`said a note was ${change.outcome.replace('_', ' ')}`)
+        assert.strictEqual(change.values.text, STOCK_DETAILS.notes)
+        // The operator may say a note InvenTree has was not made.
+        if (item && change.outcome !== 'not_made') {
+          const written = { pk: Number(change.pk), content: noteHtml(STOCK_DETAILS.notes!) }
+          assert.deepEqual(
+            (await fake.notes()).map(({ pk, content }) => ({ pk, content })),
+            change.outcome === 'written' ? [written] : [],
+          )
+        }
       }
       if (item && change.step === link && change.outcome === 'written') {
         assert.strictEqual(item.barcode_hash, keyHash(f.stock(round.lot).barcode))
@@ -368,10 +396,22 @@ describe('record-files-sequence', () => {
     return true
   }
 
+  /** Whether an intent is the first round's note. */
+  async function sendsNote(f: FourthEffects, { rounds: [first] }: World, intentId?: string) {
+    const note = noteEffectKey(f.capture.a.id)
+    return (await f.states(first!.runId)).some(
+      (state) => state.operationKey === note && state.createIntentId === intentId,
+    )
+  }
+
   /** The checkpoint of one attempt, where events land by chance. */
   function events(f: FourthEffects, world: World, random: Random | null, log: string[]) {
-    return async (phase: string, request: string) => {
+    return async (phase: string, request: string, intentId?: string) => {
       const { sending } = world
+      if (!sending && phase === 'intent_committed' && (await sendsNote(f, world, intentId))) {
+        log.push(`  note: ${world.noteFault}`)
+        return f.fixture.fake.fault(world.noteFault)
+      }
       if (sending && phase === 'intent_committed' && request === 'upload') {
         const files = await sending.files()
         const file = lastTried(files)
@@ -571,6 +611,7 @@ describe('record-files-sequence', () => {
         rounds: [{ ...first, lot: 'a', applied: false, tried: false }],
         sending: null,
         focus: FOCUSES[(seed - 1) % FOCUSES.length]!,
+        noteFault: NOTE_FAULTS[(seed - 1) % NOTE_FAULTS.length]!,
         journal: '',
         kept: new Map(),
         edits: 0,

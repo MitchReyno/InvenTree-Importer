@@ -99,7 +99,7 @@ test('notes render as the CLI does: this stock as bullets, then markings verbati
       stock: ['Two tubes', 'From the 1988 lot'],
       markings: [['MC68000P8', '8231']],
     }),
-    '### This stock\n\n- Two tubes\n- From the 1988 lot\n\n### Markings\n\n    MC68000P8\n    8231',
+    'This stock\n\nTwo tubes\nFrom the 1988 lot\n\nMarkings\n\nMC68000P8\n8231',
   )
   assert.strictEqual(renderStockNotes({ stock: [], markings: [] }), null)
 })

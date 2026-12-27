@@ -46,14 +46,21 @@ describe('targets', () => {
     ])
   })
 
-  test('a line’s tags are told with its stock item', () => {
-    const { plan } = newRecordsPlan({ version: 5, makes: 'stock', stockTags: ['NOS'] })
-    const tags = stepOf(plan, 'stock_tags')
-
-    assert.deepEqual(recordTarget(plan, tags), {
-      model: 'stockitem',
-      record: { operationKey: tags.partSubjectId },
+  test('a line’s tags and notes are told with its stock item', () => {
+    const { plan } = newRecordsPlan({
+      version: 5,
+      makes: 'stock',
+      stockTags: ['NOS'],
+      details: { notes: 'Bent' },
     })
+    for (const kind of ['stock_tags', 'stock_note']) {
+      const step = stepOf(plan, kind)
+      assert.deepEqual(recordTarget(plan, step), {
+        model: 'stockitem',
+        record: { operationKey: step.partSubjectId },
+      })
+      assert.deepEqual(lotsOfStep(plan, step), [step.partSubjectId])
+    }
   })
 
   test('a change to an existing Part, and what is added beside it, have their own records', () => {

@@ -3111,7 +3111,7 @@ This replaces the first review's answer to G3 in one respect: a failed writer ch
 | The reason isn't written                                                       | The sequence test fails                                                                                 |
 | **Stop** while the runner waits to look again                                  | The run says `stopping` for up to a minute. Accepted, and in D7                                         |
 
-**Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 moves the `/5` fake to 1.7, and this change's task 8 proves `/5` there. The second review's section below settles the two questions this left: lists the writer may not view, and BI-085's note step.
+**Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 has since moved the `/5` fake to 1.7.8. "Merge of stock notes and InvenTree 1.7.8" below says what its recordings confirm, and this change's task 8 proves `/5` there. The second review's section below settles the two questions this left: lists the writer may not view, and BI-085's note step.
 
 ### Coordinator's pass before the second review of provenance files (2026-12-27)
 
@@ -3280,3 +3280,68 @@ Read on `28382ea88`: each resolved conflict against both parents, the `created_w
 **Reviewer's look at the merge**, on `167c3ce19`: nothing blocking. One nitpick, Introduced and fixed: D7 said `created_with` comes from the journal only, though an earlier round's record comes from the plan. It read each way two rounds can share a lot, a Part or a draft and found no untrue file, no second file for the same facts and no round held up by another's files.
 
 **CI on `167c3ce19`:** every required job passes, functional tests included. Test speed names one file, `record-basis.test.ts`, at 3.01 s against 2.78 s. Its own work takes about 0.3 s. The rest is building the contract check its fixtures use, once for the file, so it stays as it is.
+
+### Merge of stock notes and InvenTree 1.7.8 (2026-12-27)
+
+BI-085's #1495 at `b9478198b`, which saves a lot's notes by a `stock_note` step of its own and moves `/5` to InvenTree 1.7.8.
+
+| Conflict                                              | Resolved                                                                                                                                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Migration number                                      | This change’s file is `0106_record_files.sql`, after the numbers #1469 and the notes take. It shares no table or constraint with the notes’ one, which lists the kinds of step |
+| `src/execution/ARCHITECTURE.md`, fixtures `README.md` | Both. A taken file name keeps this change's text, since the fake now answers it, and a note InvenTree would change joins the refused ones                                      |
+| `tasks.md`                                            | This change's prerequisites, without the Markdown that notes no longer hold                                                                                                    |
+| `contracts/generated/openapi.json`                    | Merged without a conflict, but not as the generator writes it. Generated again                                                                                                 |
+
+**`stock_note` in the files.** Three tables typed by kind of step didn't compile until it had a place.
+
+| Asked                  | Answer                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Which file tells of it | The stock item's, as for tags and photos                                                                                                                                                                                 |
+| What it sent           | `title`, and `text` as the lot had it, from the line's `details.notes`. The step holds only the HTML's digest                                                                                                            |
+| Who gave the text      | The operator. Records always says so (`push('notes', …, OPERATOR)`), also when the operator confirmed notes an agent proposed, so no `agrees_with` is listed. A note that only marks the count approximate is theirs too |
+| Who gave the title     | The app                                                                                                                                                                                                                  |
+| What the create says   | No notes. `STOCK_DETAIL_FIELDS`, which the file's values are read from, lost `notes` in #1495, so the merge alone made this true. A test now holds it                                                                    |
+
+**What the files rely on in InvenTree 1.7.8.** The recordings are #1495's. No server was started for this.
+
+| Relied on                                                     | On 1.7.8                                                                                                                                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The five models' names                                        | Recorded: an upload to each answers 201 with the same `model_type`                                                                                                          |
+| A list filtered by model and ID                               | Recorded for a Part, a manufacturer part and a stock item. For a company, only a count, and for a supplier part, nothing                                                    |
+| The list ordered by `-upload_date`                            | **Not recorded.** The API schema offers it                                                                                                                                  |
+| Finding a file by name                                        | Nothing asks InvenTree to search. The app compares the end of each listed `attachment` path, which every recorded row has                                                   |
+| An empty list where the writer may not view the record        | Recorded for a Part's list. The record's own 403 is recorded for a stock item. **Not recorded** for the other models. An empty list is only read after the record's own 200 |
+| `_` and seven characters on a taken name                      | Recorded for a stock item, which had only been read in 1.5.0's source. `file-wire.test.ts` now uses the recorded name                                                       |
+| A path of at most 100 characters, and how a longer one is cut | **Not confirmed.** Read in Django 5.2.16, which 1.5.0 pins. This change's names fit without being cut                                                                       |
+| `Attachment.comment` of 250 characters                        | The API schema says 250. The refusal of a longer one is **not recorded**                                                                                                    |
+| A comment that reads as HTML is refused                       | **Not confirmed** on 1.7.8. The app leaves the characters out, so it sends none                                                                                             |
+| A download gives back the bytes sent                          | Recorded through the media proxy for a PNG. **Not recorded** for a JSON file                                                                                                |
+| A stored file that is gone answers 404                        | Recorded                                                                                                                                                                    |
+| A 400 can follow a kept file                                  | Read in 1.7.8's source by BI-085                                                                                                                                            |
+| A deleted record's 404 names its model                        | Recorded for a Part, a stock item and an attachment, and for a company that never was. **Not recorded** for a manufacturer part or a supplier part                          |
+
+Task 8 checks the ones a wrong answer would matter for. A wrong one can leave a file as not known or send it twice. It can't change a round.
+
+What was tried on PostgreSQL, unless it says it was read:
+
+| Tried                                                            | Result                                                                                                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| A note refused                                                   | The item's file says `refused` with the field, beside the create as `written`. The lot can't be prepared again, so no other round tells of it |
+| A note whose reply was lost                                      | No file for the round until the operator answers                                                                                              |
+| That note found, kept after someone rewrote it, or said not made | `written` with `named_by: operator`, `kept_as_found` with the note's ID, or `not_made` as the operator said                                   |
+| Stock refused, so its note goes in the next round                | Round 1 has only its Part's file, and round 2's stock file has the note                                                                       |
+| A run that died before its note, resumed later                   | The first file says `not_sent`. A second follows it and says `written`                                                                        |
+| The item deleted just before its note                            | No file, since the item is gone                                                                                                               |
+| A lost or refused note among the seeded events of two rounds     | Each file agrees with the notes InvenTree holds. The generator gives each seed its own note fault                                             |
+| A note over 2,000 characters                                     | Cut in the file, which says so under `cut`                                                                                                    |
+| A note deleted before it was checked, while its item stays       | `stopped` as `own_record_missing`, which may have been sent. The item still gets its file                                                     |
+
+No fault that only the two together have was found. One new case failed on its first run, since it expected the note's text before its title. The file lists values in the order they are sent.
+
+| Searched                                             | Matches                                                                                         | Applies                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `stock_tags` outside `execution/effects`             | Targets, sent values, givers, the preview, the preparation tree, transport and Capture's fields | The first three. #1495 did the rest        |
+| `notes` in `record-files` and `review/record-basis*` | The givers, their tests, the document's test and its fixed first note                           | Each but the fixed note, which still holds |
+| `1.5.0` and source lines cited in the same files     | The comment's length, the suffix, the list's order                                              | Each now names what 1.7.8 says             |
+
+**Impact check.** The new entries are read by `recordFileTargets`, `lotsOfStep`, `sentValues` and `recordBasis`. The first decides which steps are in the outcomes digest, so a note settled later makes its item due another file. No stored state, order or table changes here. Plans `/1` to `/4` hold no note.

@@ -61,6 +61,7 @@ const RECORDS: Readonly<
   create_stock: { model: 'stockitem', owner: 'itself' },
   link_stock_barcode: { model: 'stockitem', owner: 'its_stock_item' },
   stock_tags: { model: 'stockitem', owner: 'its_stock_item' },
+  stock_note: { model: 'stockitem', owner: 'its_stock_item' },
   stock_attachment: { model: 'stockitem', owner: 'its_stock_item' },
   create_company: { model: 'company', owner: 'itself' },
   create_manufacturer: { model: 'company', owner: 'itself' },

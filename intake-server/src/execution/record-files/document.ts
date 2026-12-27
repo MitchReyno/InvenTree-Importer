@@ -14,7 +14,7 @@ import { sentValues, type NamedRecord, type SentValue } from './sent-values.ts'
 import { createdEarlierFor, createdFor, lotsOfStep, type PlanStep } from './targets.ts'
 import { boundedName, boundedText, TEXT_LIMITS } from './text.ts'
 
-/** InvenTree 1.5.0's `Attachment.comment` length (`common/models.py:2150`). */
+/** The length InvenTree 1.7.8's API schema gives `Attachment.comment`. */
 const MAX_COMMENT = 250
 
 const NOTE =

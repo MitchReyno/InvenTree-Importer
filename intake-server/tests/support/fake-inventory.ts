@@ -9,7 +9,7 @@ import {
 import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
-import { caseNamed } from './inventree-recordings.ts'
+import { caseNamed, recordingsOf } from './inventree-recordings.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 export type Fields = Record<string, unknown>
@@ -35,6 +35,7 @@ export const FIRST = {
   create_category_link: 14201,
   create_manufacturer: 14301,
   attachment: 13001,
+  stock_note: 13501,
   other: 9101,
 } as const
 
@@ -50,6 +51,9 @@ const price = ({ purchase_price: amount }: Fields) =>
 export function deletedReply(kind: string): Reply {
   if (kind === 'create_part' || kind === 'create_stock') {
     return gone(kind === 'create_part' ? 'part' : 'stock')
+  }
+  if (kind === 'stock_note') {
+    return recordingsOf('1.7.8').caseNamed('note_read_without_view_role').response
   }
   const model = {
     create_location: 'StockLocation',
@@ -140,7 +144,7 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     const upload = parseAttachmentMultipart(body, contentType, uploads)
     const { modelType, modelId, comment, bytes } = upload
     const taken = files.has(`/media/attachments/${modelType}/${modelId}/${upload.filename}`)
-    // A name that is taken gets `_` and seven characters (Django 5.2.16, core/files/storage/base.py:67-115).
+    // A name that is taken gets `_` and seven characters (`stock_attachment_upload_same_name.json`).
     const filename = taken ? upload.filename.replace(/\.(\w+)$/, '_aB3dE5g.$1') : upload.filename
     const attachment = `/media/attachments/${modelType}/${modelId}/${filename}`
     files.set(attachment, bytes)
@@ -222,7 +226,11 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
           ],
         }
       }
-      const model = kind === 'parameter' ? { model_type: 'part.part' } : {}
+      const labels: Record<string, string> = {
+        parameter: 'part.part',
+        stock_note: 'stock.stockitem',
+      }
+      const model = kind in labels ? { model_type: labels[kind] } : {}
       return {
         status: 201,
         body: store(family(kind), { ...CREATED_FIELDS[kind], ...body, ...model }),

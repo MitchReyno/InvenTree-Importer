@@ -31,11 +31,12 @@ const STOCK_VALUES = {
   batch: records('batch'),
   packaging: records('packaging'),
   status: records('condition'),
-  // A lot marked approximate and nothing else gets a note that says so.
-  notes: records('notes', 'approximate'),
   purchase_price: records('unit_price'),
   purchase_price_currency: records('unit_price'),
-} as const satisfies Record<keyof StockLineDetails | 'part' | 'location' | 'quantity', Giver>
+} as const satisfies Record<
+  Exclude<keyof StockLineDetails, 'notes'> | 'part' | 'location' | 'quantity',
+  Giver
+>
 
 /**
  * Who gives each value of each kind of step, or null for a kind no file tells of. Its test sends
@@ -72,6 +73,11 @@ export const GIVERS: Readonly<Record<PlanStep['kind'], StepGivers | null>> = {
   manufacturer_datasheet: { values: { file: 'operator', comment: 'app' } },
   create_stock: { shownAs: 'stock_item', values: STOCK_VALUES },
   stock_tags: { shownAs: 'stock_item', values: { tags: records('tags') } },
+  stock_note: {
+    shownAs: 'stock_item',
+    // A lot marked approximate and nothing else gets a note that says so.
+    values: { title: 'app', text: records('notes', 'approximate') },
+  },
   stock_attachment: { values: { photo: 'operator' } },
   link_stock_barcode: { values: { barcode: 'app' } },
   // A company is made from a draft, whose every version keeps who saved it.

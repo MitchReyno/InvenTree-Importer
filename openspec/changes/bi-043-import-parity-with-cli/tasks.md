@@ -647,7 +647,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
-- Prerequisites: tasks 6, 7, 13, 14, 15 and 17; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
+- Prerequisites: tasks 6, 7, 13, 14, 15 and 17; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
 
 - Acceptance: listed in the task map.
 
@@ -663,6 +663,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
   - On InvenTree 1.7, as a writer that may not view one record type: its attachment list must answer empty with a 200 while the record's own read is a 403. Check it for a Part, a manufacturer part, a stock item and a company, since `send` relies on the record's read to trust an empty list (D7).
+  - On InvenTree 1.7, what provenance files rely on and nobody recorded there: a file on each of the five models found again in its list ordered by `-upload_date`, a JSON file downloaded with the bytes that were sent, a second file under a taken name on a manufacturer part with a long ID, and the 404 of a deleted manufacturer part and supplier part.
 
 - [ ] 8.4 Update the documents listed above, keeping qualified and unqualified behaviour distinct.
 

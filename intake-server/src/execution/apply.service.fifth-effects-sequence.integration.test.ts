@@ -4,19 +4,20 @@ import { lotStockSelections } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import { linkEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts'
+import { linkEffectKey, noteEffectKey, tagsEffectKey } from '#/execution/effects/stock-steps.ts'
+import { noteHtml } from '#/inventory/note-html.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { STOCK_DETAILS } from '#test/support/created-part.ts'
 import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
 import { assertModelled, assertRefusalsSettled } from '#test/support/part-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
-import { answerUnknowns } from '#test/support/create-answers.ts'
+import { answerEffect, answerUnknowns, lastAnswer } from '#test/support/create-answers.ts'
 
 useSystemClock()
 
 /**
- * Seeded `/5` runs of one stock line: its create with details, link, tags and photo. Events land
+ * Seeded `/5` runs of one stock line: its create with details, link, tags, note and photo. Events land
  * before the run, between attempts, and between any two calls an attempt makes.
  */
 describe('fifth-effects-sequence', () => {
@@ -29,6 +30,7 @@ describe('fifth-effects-sequence', () => {
   const DRAIN_ROUNDS = 14
 
   const TAGS = ['NOS', 'shelf 3']
+  const { notes: NOTES, ...DETAILS } = STOCK_DETAILS
   const FAULTS = [
     '',
     'stock_tags_lost',
@@ -48,6 +50,8 @@ describe('fifth-effects-sequence', () => {
   ] as const
   /** The fake's 501 for a photo whose item went after its last read: nobody recorded it. */
   const UNRECORDED = ['attachment_item_missing']
+  /** What the operator can answer for a create, which leaves the line's later steps unsent. */
+  const ANSWERED_CREATE = ['create_not_made', 'record_kept_as_found']
   /** What a deleted item leaves the run with (`assertDeletion`). */
   const DELETED_OUTCOMES = ['confirmed', 'create settled', 'own_record_missing', 'ruled out']
   /**
@@ -64,6 +68,24 @@ describe('fifth-effects-sequence', () => {
     'random',
     'unread create',
   ] as const
+  /** What goes wrong with the note's create, by seed. */
+  const NOTE_FAULTS = [
+    'stock_note_lost',
+    'reject_stock_note',
+    'stock_note_malformed',
+    'stock_note_lost',
+    '',
+  ] as const
+  /** What the operator says of an unknown note, by seed: `rewrite` finds it changed by someone. */
+  const NOTE_ANSWERS = ['find', 'rewrite', 'deny'] as const
+  /** How the operator, or the run alone, ended a note over the fixed seeds. */
+  const NOTE_OUTCOMES = [
+    'note confirmed',
+    'note found',
+    'note create_not_made',
+    'note record_kept_as_found',
+    'refused stock_note',
+  ]
   /** Every other seed loses each tags update until a late one lands, so seeds reach a resend. */
   const restingFault = (seed: number) => (seed % 2 ? 'stock_tags_deferred' : '')
   /**
@@ -84,6 +106,7 @@ describe('fifth-effects-sequence', () => {
           | 'take_stock'
           | 'delete_stock'
           | 'review_edit'
+          | 'edit_note'
           | 'cancel'
           | 'stop'
           | 'crash'
@@ -97,11 +120,17 @@ describe('fifth-effects-sequence', () => {
     taggedAt: number | null
     partialReads: boolean
     deleted: boolean
+    /** How many requests the fake had answered when the item was deleted. */
+    deletedAt: number | null
     /** Someone changed the item's quantity, so a check of its create can never match again. */
     taken: boolean
     edits: number
     /** How the tags step ended, which no later step may change. */
     ended: string | null
+    /** How the note ended, the same way. */
+    noteEnded: string | null
+    noteFault: (typeof NOTE_FAULTS)[number]
+    noteAnswer: (typeof NOTE_ANSWERS)[number]
     reached: Set<string>
     stopping: boolean
     /** The fault left in place between attempts. */
@@ -134,6 +163,11 @@ describe('fifth-effects-sequence', () => {
       return null
     }
     const states = await f.states(runId)
+    const sending = states.find((state) => state.createIntentId === intentId)
+    if (sending?.kind === 'stock_note') {
+      const faulted = at === 'before' && world.noteFault
+      return faulted ? { kind: 'fault', value: faulted } : null
+    }
     if (world.deletion === 'refused update') {
       // Unknown once an update's intent commits, so this refuses resends too.
       const updating = states.some(
@@ -142,7 +176,6 @@ describe('fifth-effects-sequence', () => {
       const refused = updating && at === 'before' && next() < 0.7
       return refused ? { kind: 'fault', value: 'reject_stock_tags' } : null
     }
-    const sending = states.find((state) => state.createIntentId === intentId)
     if (world.deletion === 'unread create') {
       const creating = sending?.kind === 'create_stock' && at === 'before'
       return creating ? { kind: 'fault', value: 'malformed' } : null
@@ -165,6 +198,7 @@ describe('fifth-effects-sequence', () => {
       'take_stock',
       'review_edit',
       'review_edit',
+      'edit_note',
     ] as const
     if (roll < 0.82) {
       return { kind: pick(next, kinds) }
@@ -205,6 +239,10 @@ describe('fifth-effects-sequence', () => {
       case 'review_edit':
         world.edits += 1
         return reviewEdit(f.capture, world.edits)
+      case 'edit_note': {
+        const [note] = await fake.notes()
+        return note && fake.editNote(String(note.pk), '<p>theirs</p>')
+      }
       case 'tag_item':
         if (item && (await fake.tagItem(item.pk, step.tags))) {
           world.taggedAt = (await fake.records()).length
@@ -214,8 +252,12 @@ describe('fifth-effects-sequence', () => {
         world.taken ||= Boolean(item)
         return item && fake.takeFromItem(item.pk)
       case 'delete_stock':
-        world.deleted ||= Boolean(item)
-        return item && fake.deleteItem(item.pk)
+        if (item) {
+          world.deleted = true
+          world.deletedAt = (await fake.records()).length
+          await fake.deleteItem(item.pk)
+        }
+        return
       case 'cancel':
         return void (await transaction(f.fixture.db.pool, (client) =>
           cancelRun(client, runId, f.fixture.identity.actor),
@@ -244,6 +286,8 @@ describe('fifth-effects-sequence', () => {
    * - a deleted item has one outcome, whichever read finds it: an update that may have been sent
    *   settles as `own_record_missing`, one never sent is ruled out with no conflict and no offer, and
    *   confirmed tags stay confirmed and say their item went. None of these changes later;
+   * - the note is sent at most once, with exactly the approved text, to the confirmed item and only
+   *   once its link is proven and a read just before found it, and nothing changes how it ended;
    * - a write InvenTree refused is over (`assertRefusalsSettled`);
    * - a run holds at most one unknown effect, which leaves it requiring recovery.
    */
@@ -256,7 +300,7 @@ describe('fifth-effects-sequence', () => {
         part: '144',
         location: '43',
         quantity: '17',
-        ...STOCK_DETAILS,
+        ...DETAILS,
         status: 50,
       })
     }
@@ -307,6 +351,7 @@ describe('fifth-effects-sequence', () => {
       assert.ok(world.taggedAt !== null || world.partialReads, 'other tags were read')
     }
     assertDeletion(states, stock, tags, world)
+    await assertNote(f, records, [stock, link, state(noteEffectKey(f.capture.a.id))], world)
     const unknowns = states.filter((item) => item.certainty === 'unknown')
     assert.ok(unknowns.length <= 1, 'a run holds at most one unknown effect')
     if (unknowns.length) {
@@ -316,6 +361,66 @@ describe('fifth-effects-sequence', () => {
       (row) => row.barcode_hash === keyHash(f.stock('a').barcode),
     )
     assert.ok(keyed.length <= 1, 'one key names at most one item')
+  }
+
+  async function assertNote(
+    f: FourthEffects,
+    records: Awaited<ReturnType<FourthEffects['fixture']['fake']['records']>>,
+    [stock, link, note]: SupportedState[],
+    world: World,
+  ) {
+    const sent = records.filter(({ method, path }) => method === 'POST' && path === '/api/note/')
+    assert.ok(sent.length <= 1, 'the note is sent at most once')
+    for (const create of sent) {
+      assert.deepEqual(bodyOf(create), {
+        model_type: 'stockitem',
+        model_id: Number(stock!.remotePks[0]),
+        title: 'Import notes',
+        content: noteHtml(NOTES!),
+      })
+      assert.deepEqual([stock!.certainty, link!.certainty], ['confirmed', 'confirmed'])
+      const at = records.indexOf(create)
+      const before = records[at - 1]!
+      const path = `/api/stock/${stock!.remotePks[0]}/`
+      assert.deepEqual([before.method, before.path], ['GET', path], 'a read precedes the note')
+      // One deleted between that read and the note is #1339.
+      assert.ok(world.deletedAt === null || world.deletedAt >= at, 'no note for a deleted item')
+    }
+    const stored = await f.fixture.fake.notes()
+    const over = note!.rejected || note!.conflict !== null || note!.certainty === 'confirmed'
+    assert.ok(!stored.length || over || note!.certainty === 'unknown', 'a stored note is claimed')
+    const now = note!.rejected ? 'refused' : (note!.conflict ?? note!.certainty)
+    assert.ok(world.noteEnded === null || world.noteEnded === now, `the note stays ${now}`)
+    world.noteEnded = over ? now : null
+    if (over && !note!.rejected) {
+      world.reached.add(`note ${now}`)
+    }
+  }
+
+  /** The operator answers for an unknown note, truly or not. Whether there was one to answer. */
+  async function answerNote(f: FourthEffects, runId: string, world: World) {
+    const note = (await f.states(runId)).find((state) => state.kind === 'stock_note')!
+    if (note.certainty !== 'unknown') {
+      return false
+    }
+    const [made] = await f.fixture.fake.notes()
+    if (made && world.noteAnswer === 'rewrite') {
+      await land(f, runId, { kind: 'edit_note' }, world)
+    }
+    const lost = note.remotePks.length === 0 && note.answerFacts?.check?.found !== 'differs'
+    const named = lost && made && world.noteAnswer !== 'deny'
+    const answer = named
+      ? ({ kind: 'name_record', remotePk: String(made.pk) } as const)
+      : lastAnswer(note)
+    if (!answer) {
+      return false
+    }
+    await answerEffect(f, runId, note.operationKey, answer)
+    const after = (await f.states(runId)).find((state) => state.kind === 'stock_note')!
+    if (named && after.certainty === 'confirmed') {
+      world.reached.add('note found')
+    }
+    return true
   }
 
   /** What the run says of the tags step once InvenTree has said its item is deleted. */
@@ -341,7 +446,9 @@ describe('fifth-effects-sequence', () => {
       assert.ok(tags.conflict || tags.certainty !== 'none', 'an unsent step is ruled out')
       assert.strictEqual(tags.parentDeleted, tags.certainty === 'confirmed')
     }
-    if (stock.conflict) {
+    if (stock.conflict && ANSWERED_CREATE.includes(stock.conflict)) {
+      assert.ok(tags.ruledOutBy, 'the operator’s answer for the create rules its tags out')
+    } else if (stock.conflict) {
       assert.strictEqual(stock.conflict, 'own_record_missing')
       assert.ok(tags.targetDeleted, 'the line’s tags are ruled out with it')
       world.reached.add('create settled')
@@ -407,6 +514,11 @@ describe('fifth-effects-sequence', () => {
     log: string[],
   ) {
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
+      if (await answerNote(f, runId, world)) {
+        await invariants(f, runId, world)
+        log.push(`drain ${round}: answered the note`)
+        continue
+      }
       const states = await f.states(runId)
       if ((await f.snapshot(runId)).state !== 'recovery_required') {
         return
@@ -516,6 +628,25 @@ describe('fifth-effects-sequence', () => {
     log.push(`  -> ${(await f.snapshot(runId)).state} ${describeStates(await f.states(runId))}`)
   }
 
+  /** Resumes a note nothing has sent yet, since most seeds spend their attempts on the tags. */
+  async function resumeNote(
+    f: FourthEffects,
+    runId: string,
+    world: World,
+    next: () => number,
+    log: string[],
+  ) {
+    const key = noteEffectKey(f.capture.a.id)
+    const choice = offered(await f.states(runId), false).find((each) => each.key === key)
+    if (choice?.action !== 'resume_effect') {
+      return
+    }
+    log.push('resume the note')
+    await attempt(f, runId, [await f.recover(runId, key, choice.action)], world, next, log)
+    await f.fixture.fake.fault('')
+    await drain(f, runId, world, next, log)
+  }
+
   async function sequence(seed: number) {
     const next = seededRandom(seed)
     const log: string[] = []
@@ -531,9 +662,13 @@ describe('fifth-effects-sequence', () => {
         taggedAt: null,
         partialReads: false,
         deleted: false,
+        deletedAt: null,
         taken: false,
         edits: 0,
         ended: null,
+        noteEnded: null,
+        noteFault: NOTE_FAULTS[seed % NOTE_FAULTS.length]!,
+        noteAnswer: NOTE_ANSWERS[seed % NOTE_ANSWERS.length]!,
         reached: new Set(),
         stopping: false,
         resting: restingFault(seed),
@@ -554,6 +689,7 @@ describe('fifth-effects-sequence', () => {
       await land(f, runId, { kind: next() < 0.5 ? 'commit_late_link' : 'drop_late_link' }, world)
       await invariants(f, runId, world)
       await drain(f, runId, world, next, log)
+      await resumeNote(f, runId, world, next, log)
       await assertModelled(f, runId, UNRECORDED)
       const tags = (await f.states(runId)).find((item) => item.kind === 'stock_tags')!
       const updates = (await f.requests('PATCH')).length
@@ -590,6 +726,11 @@ describe('fifth-effects-sequence', () => {
           outcomes.some((outcome) => outcome.updates === 0 && outcome.conflict === 'tags_conflict'),
         )
         assert.ok(outcomes.some(({ reached }) => reached.includes('refused stock_tags')))
+        assert.deepEqual(
+          NOTE_OUTCOMES.filter((each) => outcomes.some(({ reached }) => reached.includes(each))),
+          NOTE_OUTCOMES,
+          'the default seeds reach every outcome of a note',
+        )
         assert.deepEqual(
           DELETED_OUTCOMES.filter((each) => outcomes.some(({ reached }) => reached.includes(each))),
           DELETED_OUTCOMES,

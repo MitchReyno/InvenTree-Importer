@@ -57,7 +57,7 @@ export function attachmentOn(
 
 /**
  * The listed attachments that may be this file: those with its name, or with the `_` and seven
- * characters Django adds to a name that is taken (`core/files/storage/base.py:67-73`).
+ * characters Django adds to a name that is taken (`stock_attachment_upload_same_name.json`).
  */
 export function listedAs(bytes: Buffer, file: RecordFileUpload): FoundAttachment[] {
   const { results } = responseObject(bytes)

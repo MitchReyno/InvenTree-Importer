@@ -48,7 +48,6 @@ const DETAILS = {
   batch: '9402',
   packaging: 'Tube, sealed',
   status: '50',
-  notes: 'Bent lead',
   purchase_price: '0.35',
   purchase_price_currency: 'AUD',
 }
@@ -117,6 +116,45 @@ describe('transport-fifth', () => {
     assert.deepEqual(calls, [])
   })
 
+  const NOTE = {
+    model_type: 'stockitem',
+    model_id: 812,
+    title: 'Import notes',
+    content: '<p>Bent lead</p>',
+  }
+
+  test('a note goes on one stock item, and is read by its own ID', async () => {
+    const { calls, transport } = recording('inventree-effects/2')
+    await transport.sendSupported(binding, 'stock_note', JSON.stringify(NOTE))
+    await transport.readSupported(binding, 'stock_note', '9')
+    assert.deepEqual(calls, [`POST /api/note/ ${JSON.stringify(NOTE)}`, 'GET /api/note/9/'])
+  })
+
+  test('a note on another model, with another title or field, or before the fifth version is refused unsent', async () => {
+    const { calls, transport } = recording('inventree-effects/2')
+    for (const change of [
+      { model_type: 'part' },
+      { model_id: '812' },
+      { model_id: 0 },
+      { title: 'Other' },
+      { content: '' },
+      { primary: true },
+    ]) {
+      const body = JSON.stringify({ ...NOTE, ...change })
+      await expect(transport.sendSupported(binding, 'stock_note', body), body).rejects.toThrow(
+        'stock_note_refused',
+      )
+    }
+    const fourth = recording('inventree-effects/1')
+    await expect(
+      fourth.transport.sendSupported(binding, 'stock_note', JSON.stringify(NOTE)),
+    ).rejects.toThrow('effects_capability_refused')
+    await expect(fourth.transport.readSupported(binding, 'stock_note', '9')).rejects.toThrow(
+      'effects_read_refused',
+    )
+    assert.deepEqual([...calls, ...fourth.calls], [])
+  })
+
   test('a stock create carries its details, its status as a number', async () => {
     const { calls, transport } = recording('owned-fake-effects/5')
     await transport.sendSupported(
@@ -138,7 +176,13 @@ describe('transport-fifth', () => {
       ).rejects.toThrow(/stock_create_fields_refused/)
     }
     const fifth = recording('owned-fake-effects/5')
-    for (const field of ['tags', 'serial_numbers', 'status_custom_key', 'delete_on_deplete']) {
+    for (const field of [
+      'notes',
+      'tags',
+      'serial_numbers',
+      'status_custom_key',
+      'delete_on_deplete',
+    ]) {
       const body = canonical({ ...PLAIN, [field]: 'x' })
       await expect(
         fifth.transport.sendSupported(binding, 'create_stock', body),

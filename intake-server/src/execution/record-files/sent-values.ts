@@ -96,6 +96,14 @@ export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
       return { sent: sentStock(plan, step) }
     case 'stock_tags':
       return { sent: { tags: stockLine(plan, partSubjectId).tags ?? [] } }
+    case 'stock_note': {
+      const text = stockLine(plan, partSubjectId).details?.notes
+      if (!text) {
+        throw new Error('record_file_note_missing')
+      }
+      // The step sends this as HTML, of which it holds only the digest.
+      return { sent: { title: input.title, text } }
+    }
     case 'stock_attachment': {
       const attached = plan.attachments.find(
         (item) => stockAttachmentKey(item.artifactKey) === operationKey,

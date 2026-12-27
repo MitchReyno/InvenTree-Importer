@@ -163,7 +163,7 @@ Migration `0097` admits the four catalogue creates, and the identities that carr
 Migration `0098` admits the three changes to an existing Part and their conflicts.
 The `record_files` migration adds the tables that keep a round's provenance files, their requests and what the preparation knew.
 Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
-Execution effects describes what the version adds: [stock details and tags](effects.md#effects-plan-5-stock-details-and-tags) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
+Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 
 ## Qualification on a real server
 

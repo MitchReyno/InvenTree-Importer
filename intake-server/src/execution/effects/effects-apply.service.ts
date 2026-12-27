@@ -50,7 +50,10 @@ const OWN_STEPS = {
   stock_tags: applyStockTags,
   stock_attachment: applyStockAttachmentEffect,
   manufacturer_datasheet: applyManufacturerDatasheet,
-} satisfies Record<StockStepKind | 'manufacturer_datasheet', typeof applyStockLink>
+} satisfies Record<
+  Exclude<StockStepKind, 'stock_note'> | 'manufacturer_datasheet',
+  typeof applyStockLink
+>
 
 function hasOwnStep(kind: string): kind is keyof typeof OWN_STEPS {
   return Object.hasOwn(OWN_STEPS, kind)
@@ -106,6 +109,7 @@ export async function applySupportedEffects(
       }
       continue
     }
+    // A note has no step of its own: it is one plain create, so it takes the path below.
     if ('kind' in step && hasOwnStep(step.kind)) {
       const next = await OWN_STEPS[step.kind](
         deps,
@@ -264,12 +268,15 @@ export async function applySupportedEffects(
 }
 
 function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreateBody) {
+  if (kind === 'stock_note') {
+    return JSON.stringify({ ...body, model_id: Number(body.model_id) })
+  }
   return kind === 'create_stock' ? stockCreateWire(body) : canonical(body)
 }
 
 /**
  * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
- * stock line followed by its own link, tags and attachments, so a line is attributed before the next starts.
+ * stock line followed by its own link, tags, note and attachments, so a line is attributed before the next starts.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
   if (!isRealServerVersion(plan.version)) {

@@ -7,7 +7,7 @@ import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { searchWords } from '#test/fixtures/inventree-1.5.0-search.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
-import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { caseNamed, recordingsOf } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
 
@@ -34,6 +34,8 @@ const NOT_FOUND = {
 describe('inventree-1.5.0-pickers', () => {
   describe.each(['inventree-1.5.0', 'inventree-1.5.0-fifth'] as const)('on %s', (behaviour) => {
     const fifth = behaviour === 'inventree-1.5.0-fifth'
+    /** A company as `/5`'s server answers it; 1.7.8 changed its fields, and no location's. */
+    const companyCase = fifth ? recordingsOf('1.7.8').caseNamed : caseNamed
     let db: Awaited<ReturnType<typeof isolatedDatabase>>
     let fake: Awaited<ReturnType<typeof inventoryFake>>
     /** The fake's PK for each recorded one. */
@@ -93,7 +95,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     /** Replays a recorded list, whose links name the fake's own origin. */
     async function replay(name: string, pks: Map<number, number>) {
-      const { request, response } = caseNamed(name)
+      const { request, response } = (pks === companies ? companyCase : caseNamed)(name)
       const recorded = response.body as Json & { results: Json[] }
       const link = (value: unknown) =>
         typeof value === 'string' ? value.replace('http://inventree.test', fake.origin) : value
@@ -191,7 +193,7 @@ describe('inventree-1.5.0-pickers', () => {
       })
       assert.deepEqual(await send('GET', '/api/stock/location/12999/'), NOT_FOUND.location)
       assert.deepEqual(await send('GET', '/api/company/12999/'), NOT_FOUND.supplier)
-      const company = caseNamed('company_read').response.body as Json
+      const company = companyCase('company_read').response.body as Json
       assert.deepEqual(await send('GET', `/api/company/${companies.get(3)}/`), {
         status: 200,
         body: row(company, companies),

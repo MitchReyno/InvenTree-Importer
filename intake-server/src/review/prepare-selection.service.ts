@@ -16,6 +16,7 @@ import {
   datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
+  templateCreationAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
@@ -54,6 +55,7 @@ import {
   priorDraftIssues,
   partCategoryPk,
   repeatedDraftIssues,
+  staffTemplateIssues,
 } from './catalogue-bindings.service.ts'
 import {
   catalogueDetailReads,
@@ -635,6 +637,9 @@ export async function prepareSelection(
     retained.catalogue,
     deadline,
   )
+  if (!templateCreationAdmitted(retained.binding.capability)) {
+    readIssues.push(...staffTemplateIssues(retained.material, retained.catalogue, readIssues))
+  }
   readIssues.push(...(await observePreparation(pool, read, retained, deadline)))
   readIssues.push(
     ...(await observePartTransfers(

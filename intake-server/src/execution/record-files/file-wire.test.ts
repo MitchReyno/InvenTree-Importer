@@ -1,6 +1,7 @@
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { formParts } from '#test/fixtures/part-attachment-fake.ts'
+import { objectBody, recordingsOf } from '#test/support/inventree-recordings.ts'
 import { attachmentOn, listedAs, recordFileMultipart, type RecordFileUpload } from './file-wire.ts'
 
 const BYTES = Buffer.from('{"format":"bench-provenance/1"}')
@@ -56,7 +57,11 @@ describe('file-wire', () => {
   test('a listed file is ours by its name, or the name Django gives one that is taken', () => {
     const named = (name: string) =>
       row({ attachment: `/media/attachments/supplierpart/9101/${name}` })
-    const suffixed = named(NAME.replace('.json', '_aB3dE5g.json'))
+    const { filename } = objectBody(
+      recordingsOf('1.7.8').caseNamed('stock_attachment_upload_same_name'),
+    )
+    const suffix = /^evidence(.+)\.png$/.exec(filename as string)![1]
+    const suffixed = named(NAME.replace('.json', `${suffix}.json`))
     const others = [
       named(NAME.replace('.json', '_aB3dE5.json')),
       named(NAME.replace('.json', 'x_aB3dE5g.json')),

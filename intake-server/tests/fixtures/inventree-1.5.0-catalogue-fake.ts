@@ -14,6 +14,7 @@ import {
   plainName,
   plainText,
   recorded,
+  recordedIn178,
   relatedPk,
   textLength,
   unmodelledAnswer,
@@ -47,7 +48,7 @@ const TEMPLATE_UNITS_INVALID = recorded('template_create_units_invalid')
 const TEMPLATE_CHECKBOX_UNITS = recorded('template_create_checkbox_with_units')
 const LINK_CREATED = recorded('category_parameter_create')
 const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
-const COMPANY_CREATED = recorded('manufacturer_create')
+const COMPANY_CREATED = recordedIn178('manufacturer_create')
 const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
 /** A read's reply: `company_list_by_name.json`'s row, without the counts of its parts. */
 export const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
@@ -94,7 +95,7 @@ export interface CompanyRow {
 }
 
 function firstListed(name: string): Json {
-  return (recorded(name).results as Json[])[0]!
+  return (recordedIn178(name).results as Json[])[0]!
 }
 
 /**

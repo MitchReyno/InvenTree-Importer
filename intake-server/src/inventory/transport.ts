@@ -16,6 +16,7 @@ import {
   type RecordFileModel,
 } from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
+import { STOCK_NOTE_TITLE } from './note-html.ts'
 import { approvedTagNamesValid } from './tags.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { timeoutSignal } from '#/time/clock.ts'
@@ -165,9 +166,9 @@ interface NewestStockRead {
 }
 
 /**
- * A record's attachments, newest first. InvenTree 1.5.0 filters by model and orders by the day of
- * upload (common/api.py:754-807), so a file sent today is among the first unless a hundred others
- * were too.
+ * A record's attachments, newest first. InvenTree filters by model and orders by the day of upload
+ * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
+ * unless a hundred others were too.
  */
 function newestAttachmentsPath(model: RecordFileModel, pk: string) {
   if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
@@ -1136,6 +1137,9 @@ export function inventoryTransport(
       if (kind === 'create_stock') {
         requireAdmittedStock(retainedRequestBytes)
       }
+      if (kind === 'stock_note') {
+        requireStockNote(retainedRequestBytes)
+      }
       return request(
         inventoryPath(
           SUPPORTED_PATHS[kind as keyof typeof SUPPORTED_PATHS],
@@ -1285,6 +1289,7 @@ export type SupportedMutationKind =
   | 'parameter_fill'
   | 'link_stock_barcode'
   | 'stock_tags'
+  | 'stock_note'
   | 'stock_attachment'
   | 'manufacturer_datasheet'
 /** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
@@ -1313,6 +1318,23 @@ function gateOf(kind: SupportedMutationKind): CapabilityKind {
   return EXISTING_PART_KINDS.includes(kind)
     ? 'existing_part_change'
     : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind | ExistingPartMutationKind>)
+}
+
+/** A note goes on one stock item, with the one title, and names nothing else. */
+function requireStockNote(bytes: string) {
+  const note = JSON.parse(bytes) as Record<string, unknown>
+  const { model_type: model, model_id: item, title, content } = note
+  if (
+    Object.keys(note).length !== 4 ||
+    model !== 'stockitem' ||
+    !Number.isSafeInteger(item) ||
+    !isPk(String(item)) ||
+    title !== STOCK_NOTE_TITLE ||
+    typeof content !== 'string' ||
+    !content
+  ) {
+    throw new Error('stock_note_refused')
+  }
 }
 
 const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
@@ -1351,6 +1373,7 @@ const SUPPORTED_PATHS = {
   supplier: 'company/part',
   part_attachment: 'attachment',
   create_stock: 'stock',
+  stock_note: 'note',
 } as const satisfies Partial<Record<SupportedMutationKind, string>>
 
 /** Only metadata-bound same-origin local media is supported; signed/custom storage URLs fail closed. */

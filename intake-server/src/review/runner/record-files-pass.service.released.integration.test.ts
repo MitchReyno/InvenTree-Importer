@@ -13,7 +13,8 @@ useSystemClock()
 interface Document {
   record: { model: string }
   import: { run_id: string }
-  changes: { kind: string; outcome: string }[]
+  changes: { step: string; kind: string; outcome: string; values: Record<string, unknown> }[]
+  values: { step: string; field: string; given_by: string }[]
   created_with: { kind: string }[]
 }
 
@@ -95,6 +96,62 @@ describe('the files of rounds that prepare a lot again', () => {
       assert.isTrue(stock!.rejected)
     })
   }
+
+  test('a refused lot’s notes are told by the round that adds them, and by no other', async (t) => {
+    const { batch, round, sendAll, documents } = await changedPart(t)
+    const { accepted, a } = batch
+    const notes = { mode: 'set', value: 'Bent lead' }
+    await accepted({ kind: 'lot', id: a, stock: { notes, base: { notes: { mode: 'inherit' } } } })
+    await batch.price(REFUSED_PRICE)
+    const first = await round()
+    await sendAll()
+    await batch.price(TAKEN_PRICE)
+    const second = await round()
+    await sendAll()
+
+    const files = await documents()
+    assert.sameDeepMembers(told(files), [
+      [first, 'part', 'parameter_change written'],
+      [
+        second,
+        'stockitem',
+        'link_stock_barcode written',
+        'stock_note written',
+        'stock_attachment written',
+        'create_stock written',
+      ],
+    ])
+    const { changes, values } = files.find(({ record }) => record.model === 'stockitem')!
+    const note = changes.find(({ kind }) => kind === 'stock_note')!
+    assert.deepEqual(note.values, { title: 'Import notes', text: 'Bent lead' })
+    assert.deepEqual(
+      values.filter(({ step }) => step === note.step),
+      [
+        { step: note.step, field: 'title', given_by: 'app' },
+        { step: note.step, field: 'text', given_by: 'operator' },
+      ],
+    )
+    const [stock] = (await batch.states(first)).filter(({ kind }) => kind === 'create_stock')
+    assert.isTrue(stock!.rejected)
+  })
+
+  test('a refused note is told by its round, whose lot no later round prepares', async (t) => {
+    const batch = await releasedBatch(t)
+    const { round, sendAll, documents } = filesOf(batch)
+    const { accepted, a, fixture } = batch
+    const notes = { mode: 'set', value: 'Bent lead' }
+    await accepted({ kind: 'lot', id: a, stock: { notes, base: { notes: { mode: 'inherit' } } } })
+    await fixture.fake.fault('reject_stock_note')
+    const only = await round()
+    await fixture.fake.fault('')
+    await sendAll()
+
+    assert.strictEqual((await batch.review()).status, 409)
+    const [[run, model, ...steps], ...others] = told(await documents())
+    assert.deepEqual([run, model, others], [only, 'stockitem', []])
+    assert.include(steps, 'stock_note refused')
+    assert.include(steps, 'stock_attachment written')
+  })
 
   test('a round that made nothing ends with no files', async (t) => {
     const batch = await releasedBatch(t)

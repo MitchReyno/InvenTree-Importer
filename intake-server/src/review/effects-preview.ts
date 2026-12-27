@@ -42,6 +42,7 @@ const labels: Record<EffectKind, string> = {
   manufacturer_datasheet: 'Attach the datasheet to the manufacturer part',
   link_stock_barcode: 'Link the stock item to its intake barcode',
   stock_tags: 'Set the stock item’s tags',
+  stock_note: 'Add the stock item’s notes',
   stock_attachment: 'Attach selected photo to the stock item',
 }
 
