@@ -18,7 +18,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Task | Type               | Outcome                                                                          | Prerequisites                                     |
 | ---- | ------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------- |
 | 1    | Behaviour          | A separate database server for live data, which development commands can't reach | EW-1 to EW-4 decided                              |
-| 2    | Behaviour          | Live data can be copied, restored and unblocked without risking a second send    | 1                                                 |
+| 2    | Behaviour          | Live data can be copied, read back and unblocked without risking a second send   | 1                                                 |
 | 3    | Behaviour          | `pnpm dev` designates and writes to an external server, with every safeguard on  | 1 and 2; BI-085 delivered; BI-043's task 8 merged |
 | 4    | Rehearsal and docs | Recovery is rehearsed, the guide is complete, and the data rule is changed       | 3                                                 |
 | 5    | Operation          | The first real write, checked by Mitch                                           | 4; Mitch's go-ahead at each step                  |
@@ -29,7 +29,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Bundle | Outcome and included work                                          | Task/checklist coverage | Why this boundary is sensible                             | Prerequisites and merge order                  | Base, branch and subject                                                                                                                                                             | Verification and merge gates                                                                                    |
 | ------ | ------------------------------------------------------------------ | ----------------------- | --------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | PR-A   | The live database server and the wipe refusal                      | Task 1                  | Protects the data before any can exist                    | None                                           | Base `main`; branch `feat/bi-086-write-to-external-inventree-from-dev-database`; subject `feat(bi-086-write-to-external-inventree-from-dev): give live data its own database server` | Unit and functional tests, review, CI green                                                                     |
-| PR-B   | Copy, restore and release commands                                 | Task 2                  | Recovery exists before any data does                      | PR-A                                           | Base `main`; branch `feat/bi-086-write-to-external-inventree-from-dev-recovery`; subject `feat(bi-086-write-to-external-inventree-from-dev): copy and restore live data`             | Unit, functional and sequence tests at deep profile, review, CI green                                           |
+| PR-B   | Copying, opening and release                                       | Task 2                  | Recovery exists before any data does                      | PR-A                                           | Base `main`; branch `feat/bi-086-write-to-external-inventree-from-dev-recovery`; subject `feat(bi-086-write-to-external-inventree-from-dev): copy live data and read it back`        | Unit, functional and sequence tests at deep profile, review, CI green                                           |
 | PR-C   | Settings, code check, designation command and the runner           | Task 3                  | Turns writes on, so every safeguard is in the same review | PR-A, PR-B, BI-085 and BI-043's PR-H           | Base `main`; branch `feat/bi-086-write-to-external-inventree-from-dev-live-app`; subject `feat(bi-086-write-to-external-inventree-from-dev): write to a designated external server`  | Unit, launcher and functional tests, security review, review, CI green                                          |
 | PR-D   | Rehearsed recovery, the guide, and the rule that live data is kept | Task 4                  | The rule must hold before real data exists                | PR-C                                           | Base `main`; branch `docs/bi-086-write-to-external-inventree-from-dev-guide`; subject `docs(bi-086-write-to-external-inventree-from-dev): add the live app guide`                    | Rehearsal evidence, review, CI green                                                                            |
 | PR-E   | The record of the first write                                      | Task 5                  | Closes the operation with what was found                  | PR-D and the first real write                  | Base `main`; branch `docs/bi-086-write-to-external-inventree-from-dev-first-write`; subject `docs(bi-086-write-to-external-inventree-from-dev): record the first real write`         | Evidence without server details, review, CI green                                                               |
@@ -61,33 +61,33 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.4 Update the development guide.
 
-## 2. Copy, restore and unblock live data
+## 2. Copy, open and unblock live data
 
 - PR delivery: PR-B.
 
-- Outcome: a stopped live app can be copied, restored as usable or frozen, and freed from a writer claim that a crash left.
+- Outcome: a stopped live app can be copied, a copy can be opened for reading, and a writer claim that a crash left can be released.
 
-- Scope and approach: design L5 and L6. New modules under `intake-server/src/dev/`, using the live container's own PostgreSQL tools. The archive tool isn't changed. Task 3 adds the package commands and calls these at start and stop.
+- Scope and approach: design L5 and L6. New modules under `intake-server/src/dev/`, using the live container's own PostgreSQL tools, and `publishExclusive` in `intake-server/src/execution/ownership.service.ts`. The archive tool isn't changed. Task 3 adds the package commands, the calls at start and stop, and `--start-again`.
 
 - Prerequisites: task 1.
 
-- Acceptance: "Live data is copied while the app is stopped" apart from its calls at start and stop, "Restored live data can't send twice", and "Interrupted writer is cleared only when it can't send".
+- Acceptance: "Live data is copied while the app is stopped" apart from its calls at start and stop, "Copies are only for reading", and "Interrupted writer is cleared only when it can't send".
 
-- TDD approach: RED with a restore of a copy that is older than the gate's witnesses, expecting a frozen app.
+- TDD approach: RED with a copy that holds a queued run, opened beside an owned fake that must receive nothing.
 
 - Verification: unit tests, functional tests on a throwaway server with the owned fake, and the seeded sequence test (at `TEST_PROFILE=deep` before the PR is ready).
 
-- Risks and decisions: a restore that is usable when it shouldn't be could add stock twice. The witness comparison is the only thing that allows one, so it has one implementation and its own tests.
+- Risks and decisions: a history app that could write might add stock twice. It is refused in three places: no deployment, no runner configuration and no gate.
 
-- [ ] 2.1 RED: add the copy, stop-after-each-step, restore, frozen, release and sequence tests.
+- [ ] 2.1 RED: add the copy, stop-after-each-step, open, release and sequence tests.
 
 - [ ] 2.2 GREEN: implement the copy, with its private files, digests and shared photos.
 
-- [ ] 2.3 GREEN: implement the restore and the frozen state, and refuse a deployment and a runner for it.
+- [ ] 2.3 GREEN: implement opening a copy as a history app.
 
 - [ ] 2.4 GREEN: implement the release of a writer claim. Take the wait from the transport's own deadlines.
 
-- [ ] 2.5 Publish witnesses and claims whole, which fixes #607, with a RED test that stops between the write and the rename.
+- [ ] 2.5 Publish witnesses and claims whole, with temporary files outside both directories. This fixes #607. The RED test stops between the write and the rename, then starts another run.
 
 - [ ] 2.6 Search each copy for tokens, sign-in secrets and sessions in a test, using known values.
 
@@ -99,11 +99,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: with complete settings and a designation, `pnpm dev` runs the live app. Without them it refuses, untouched.
 
-- Scope and approach: design L1, L2 and L4. `tooling/dev.cjs`, `tooling/dev/{settings,environment,stack,watch}.cjs`, `intake-server/src/dev/{setup,state,target,local-writer}.ts`, and the commands `dev:designate`, `dev:backup`, `dev:restore` and `dev:release-writer`. Also `tooling/codex-login.cjs` and `agents:reap`, which use the same state.
+- Scope and approach: design L1, L2 and L4. `tooling/dev.cjs`, `tooling/dev/{settings,environment,stack,watch}.cjs`, `intake-server/src/dev/{setup,state,target,local-writer}.ts`, and the commands `dev:designate`, `dev:backup`, `dev:open-copy` and `dev:release-writer`. Also `tooling/codex-login.cjs` and `agents:reap`, which use the same state.
 
 - Prerequisites: tasks 1 and 2, BI-085 delivered, and BI-043's task 8 merged.
 
-- Acceptance: "Live app settings are named and complete", "Live app runs only code on main", "Live app history isn't replaced by accident", "Live data is copied while the app is stopped" and "Launcher writes to an external server only as a live app".
+- Acceptance: "Live app settings are named and complete", "Live app runs only code on main", "At most one live app", "Live data is copied while the app is stopped" and "Launcher writes to an external server only as a live app".
 
 - TDD approach: RED with complete settings and a designated fake HTTPS server; the launcher refuses today.
 
@@ -111,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: EW-1. Nothing here may be pointed at a real server.
 
-- [ ] 3.1 RED: add the settings table, code check, change during startup, designation, second designation, missing gate, start, source change and stop tests.
+- [ ] 3.1 RED: add the settings table, code check, change during startup, designation, second designation, starting again, missing gate, older gate, start, source change and stop tests.
 
 - [ ] 3.2 GREEN: resolve the settings, add the code check and the state version, and make the local writer code general.
 
@@ -139,7 +139,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: EW-2. A rehearsal that fails is fixed in the code before task 5 starts.
 
-- [ ] 4.1 Rehearse each row of the recovery table in L6.
+- [ ] 4.1 Rehearse each row of the recovery table in L6, including starting again.
 
 - [ ] 4.2 Write the guide: InvenTree users and sign-in, settings, designation, first start, upgrades of each side, backups, recovery and stopping.
 

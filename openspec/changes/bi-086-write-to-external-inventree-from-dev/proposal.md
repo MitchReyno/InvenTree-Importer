@@ -50,7 +50,7 @@ In scope:
 - A one-time command that designates it.
 - A separate database server for this data, out of reach of the development reset and wipe commands.
 - Running only code that is on `main`, with no live reload.
-- A copy of the live data at every start and stop, commands to restore it and to clear an interrupted writer, and a rehearsal of both.
+- A copy of the live data at every start and stop, commands to open a copy for reading and to clear an interrupted writer, and a rehearsal of recovery.
 - A first small run on the real server, with Mitch.
 
 Not in scope:
@@ -61,6 +61,7 @@ Not in scope:
 - Writing as the signed-in user, which is BI-084.
 - Plain HTTP servers. Designation already requires HTTPS.
 - Undoing records in InvenTree.
+- Putting a copy back into use for writing. A copy can only be read (design L6).
 
 ## Reuse and dependency assessment
 

@@ -44,9 +44,9 @@ The live app and every command that uses its data SHALL refuse unless the source
 - **WHEN** a source file changes before the runner starts
 - **THEN** the runner doesn't start and the app stops.
 
-### Requirement: Live app history isn't replaced by accident
+### Requirement: At most one live app
 
-The designation command SHALL refuse when a live app already exists, naming it, unless the operator asks to start again. A designated live app whose gate is missing or incomplete MUST refuse to start, and MUST NOT be designated again by a start.
+The designation command SHALL refuse when a live app or a copy of one already exists, saying what it found, unless the operator asks to start again. Starting again SHALL set the earlier live app aside whole, and MUST NOT delete it or let it write again. A designated live app MUST refuse to start, and MUST NOT be designated again by a start, when its gate is missing or incomplete or when the newest copy came from another live app or holds a witness that the gate lacks. Starting again SHALL refuse while the earlier app holds a writer claim.
 
 #### Scenario: Server address changed
 
@@ -59,6 +59,24 @@ The designation command SHALL refuse when a live app already exists, naming it, 
 - **GIVEN** a designated live app whose gate directory was deleted
 - **WHEN** it starts
 - **THEN** it refuses and points to recovery, and no new gate exists.
+
+#### Scenario: Old disk backup put back
+
+- **GIVEN** a state directory restored from before the newest copy, which holds later witnesses
+- **WHEN** the live app starts
+- **THEN** it refuses and says that records may have been added since.
+
+#### Scenario: Start again stopped part-way
+
+- **GIVEN** a start again that was killed after setting the earlier app aside
+- **WHEN** the operator runs it again
+- **THEN** one new live app exists and starts, and the earlier one is still whole.
+
+#### Scenario: Start again during an interrupted run
+
+- **GIVEN** a live app whose writer claim was left by a crash
+- **WHEN** the operator asks to start again
+- **THEN** it refuses, names the command that releases the writer, and changes nothing.
 
 ### Requirement: Live data is out of reach of development commands
 
@@ -78,7 +96,7 @@ The live app's database SHALL be on its own database server, with its own volume
 
 ### Requirement: Live data is copied while the app is stopped
 
-The launcher SHALL copy the live app's database, state, gate and photos to `INTAKE_BACKUP_DIR` at every live start, before anything is migrated, and after every clean stop. A start SHALL stop, with nothing changed, when its copy fails. A copy SHALL be visible under its final name only when it is complete and its digests were checked. It MUST NOT hold an InvenTree token, a sign-in secret or a session. No copy SHALL be deleted automatically.
+The launcher SHALL copy the live app's database, state, gate and photos to `INTAKE_BACKUP_DIR` at every live start, before anything is migrated, and after every clean stop that a source change didn't cause. A start SHALL stop, with nothing changed, when its copy fails. A copy SHALL be visible under its final name only when it is complete and its digests were checked. It MUST NOT hold an InvenTree token, a sign-in secret or a session. No copy SHALL be deleted automatically.
 
 #### Scenario: Upgrade
 
@@ -96,33 +114,39 @@ The launcher SHALL copy the live app's database, state, gate and photos to `INTA
 
 - **GIVEN** a start that was killed while copying
 - **WHEN** the live app starts again
-- **THEN** it makes a new complete copy, and the partial one can't be restored.
+- **THEN** it makes a new complete copy, and the partial one can't be opened.
 
-### Requirement: Restored live data can't send twice
+### Requirement: Copies are only for reading
 
-The restore command SHALL make a copy usable for writing only when the surviving gate holds exactly the witnesses that the copy's gate holds. Otherwise it SHALL restore it as frozen: its history can be read, nothing can be approved, no apply runner starts, and no command makes it writable again. It MUST keep the data it replaces.
+A command SHALL open a copy as a history app with its own database and state directory, after checking its digests and that its migrations are the first part of the checkout's list. A history app SHALL show its batches and what was added. It MUST NOT approve or deliver a run, start an apply runner or agents, or change the live app's data. No command SHALL make a copy or a history app writable.
 
-#### Scenario: Bad upgrade, nothing sent since
+#### Scenario: Read what was added after a lost disk
 
-- **GIVEN** an upgraded live app that has sent nothing since its start, and the copy taken at that start
-- **WHEN** the operator returns to the earlier commit and restores the copy
-- **THEN** the app starts with its earlier history and can write.
+- **GIVEN** a copy, and no surviving live app
+- **WHEN** the operator opens it
+- **THEN** its Changes show what was added up to the copy, and nothing can be approved.
 
-#### Scenario: Records sent after the copy
+#### Scenario: Copy with a queued run
 
-- **GIVEN** a live app that created stock after its last copy
-- **WHEN** that copy is restored
-- **THEN** the app is frozen, says that records may have been added since, and starts no runner.
+- **GIVEN** a copy made while an approved run was waiting for InvenTree
+- **WHEN** it is opened
+- **THEN** the run isn't delivered, and InvenTree receives no change.
 
-#### Scenario: Lost disk
+#### Scenario: Beside a live app
 
-- **GIVEN** a copy, and no surviving gate
-- **WHEN** it is restored
-- **THEN** the app is frozen and its history can be read.
+- **GIVEN** a stopped live app and one of its copies
+- **WHEN** the copy is opened and closed, and the live app is started
+- **THEN** the live app's history and gate are as they were.
+
+#### Scenario: Changed file
+
+- **GIVEN** a copy in which one file was altered
+- **WHEN** it is opened
+- **THEN** the command refuses and creates nothing.
 
 ### Requirement: Interrupted writer is cleared only when it can't send
 
-A command SHALL clear a writer claim left by a crash only while the app is stopped, no database connection of a runner or apply role exists, and longer than one request can last has passed since that was checked. Otherwise it SHALL refuse and change nothing.
+A command SHALL clear a writer claim left by a crash only while the app is stopped, no database connection of a runner, apply or scheduler role exists, and that is still so after longer than one request can last. Otherwise it SHALL refuse and change nothing.
 
 #### Scenario: Power lost during a run
 

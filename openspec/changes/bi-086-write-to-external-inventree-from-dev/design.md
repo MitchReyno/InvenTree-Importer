@@ -42,7 +42,7 @@ The operator keeps these in their own file and starts with `INTAKE_ENV_FILE=.env
 After that, each start refreshes the runner's roles, grants and private configuration with the code in `local-writer.ts`, made general. The launcher removes that configuration when the app stops. A read-only start can't, because it uses another database and state directory (L3).
 
 - **No designating at startup.** `ensureLocalWriter` designates again when `activation.json` is missing, which makes a new gate with no witnesses. The live app doesn't. A designated database whose gate is missing or incomplete refuses to start, and points to recovery (L6).
-- **One history for each server.** The state directory depends on the address and the credential reference, so changing either would look like a new, undesignated server. `dev:designate` therefore refuses when the live database server already holds a live app, and names it. `--start-again` overrides that, and says that the old history won't be used.
+- **One live app.** The state directory depends on the address and the credential reference, so changing either would look like a new, undesignated server. `dev:designate` therefore refuses when the live database server holds any app, or `INTAKE_BACKUP_DIR` holds any copy, and says what it found. `--start-again` overrides that (L6).
 
 **Rejected.** *Designate at startup, as for the local InvenTree.* Giving write authority over a real server should be a deliberate act, with the address retyped.
 
@@ -58,13 +58,13 @@ After that, each start refreshes the runner's roles, grants and private configur
 
 ### L4. Only code on `main`, and no reload
 
-**Decision.** One list of source paths serves both the check at the start and the watcher: `frontend/`, `contracts/`, `intake-server/`, `media-decoder/`, `tooling/`, and the root manifests and lockfile, without dependencies, build output or tests.
+**Decision.** One list of source paths serves both the check at the start and the watcher: `frontend/`, `contracts/`, `intake-server/`, `media-decoder/`, `tooling/`, and the root manifests and lockfile, without dependencies, build output or `*.test.*` and `*.spec.*` files. Test support files stay in the list, because setup loads some of them.
 
 - **At the start.** Every live command refuses unless those paths have no uncommitted or untracked files and the commit is on `origin/main`, as last fetched. It doesn't fetch. The startup output names the commit.
-- **While running.** A change to any of those paths stops the app as Ctrl-C does. It never restarts on the new code.
+- **While running.** A change to any of those paths stops the app as Ctrl-C does. It never restarts on the new code, and makes no copy (L5), because the copy would run the changed code.
 - **In between.** The launcher takes the watcher's first snapshot before the Git check, and compares it again just before the runner starts. Setup and the VM can take minutes.
 
-Every live command means `pnpm dev`, `dev:designate`, `dev:backup`, `dev:restore`, `dev:release-writer`, `agents:reap` and `codex:login`. The last two use the app's state too, so with live settings they resolve the live server and follow the same check.
+Every live command means `pnpm dev`, `dev:designate`, `dev:backup`, `dev:open-copy`, `dev:release-writer`, `agents:reap` and `codex:login`. The last two use the app's state too, so with live settings they resolve the live server and follow the same check.
 
 **Why.** Today's watcher covers only the server's packages, but Vite serves `frontend/` straight from disk, and the runner starts a child for each run that reads source from disk. A child or page can still load in the moment before the watcher notices. That is accepted, and the guide recommends a separate checkout.
 
@@ -91,34 +91,45 @@ A copy holds passwords for the loopback database, so its directory is private. I
 - *The existing archive tool.* It needs the activation disabled, refuses a database older than the code, and restores only into a quarantined database that the app can't open. Changing all three would weaken rules that a permanent installation needs. This change leaves it alone.
 - *Copy only before an upgrade.* DBOS changes its own tables too, and a disk failure would lose every write since the last upgrade.
 
-### L6. Recovery
+### L6. Recovery never writes again
 
-`pnpm dev:restore --from=<copy>` runs while the app is stopped. It checks every digest first, and that the checkout is the copy's commit or a later one. It keeps the current database under another name and doesn't delete it. Then it does one of two things:
+**Decision.** A copy can only be read. No command puts one back in place of the live app, or lets one write.
 
-- **Usable.** The surviving gate holds exactly the witnesses that the copy's gate does, with the same content. The app writes one there before every change it sends, edits included, so nothing was sent after the copy. The restored app can write again.
-- **Frozen.** The gate is lost, or it shows sends that the copy doesn't have. The app opens so that the history can be read, but it has no deployment and starts no runner. Nothing can turn that back on. The operator checks InvenTree for anything added after the copy, then starts again with `dev:designate --start-again`, and mustn't approve lots that the frozen history shows as added.
+| State     | What it is                                                           | Entered by                    | Can write |
+| --------- | -------------------------------------------------------------------- | ----------------------------- | --------- |
+| Live      | The one app that `pnpm dev` runs with live settings                  | `dev:designate`               | Yes       |
+| Set aside | An earlier live app, kept whole and never started                    | `dev:designate --start-again` | No        |
+| History   | A copy opened for reading, with its own database and state directory | `dev:open-copy --from=<copy>` | No        |
 
-| What happened                            | What the operator does                                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| A migration failed                       | Nothing to restore: migrations run in one transaction. Go back to the previous commit on `main`.                   |
-| An upgrade finished but was bad          | Go back to the previous commit, then restore the copy taken at that start. It is usable if nothing was sent since. |
-| The disk or state directory was lost     | Restore the latest copy. It is always frozen, because later sends can't be ruled out.                              |
-| Power was lost, or the runner was killed | The runner's writer claim stays behind, and every run refuses to start. Use `dev:release-writer`.                  |
+No state leads back to Live.
 
-`pnpm dev:release-writer` runs while the app is stopped. It refuses while any connection holds the runner's or apply role, waits longer than one request can last, and then moves the claim aside. After that the interrupted run is settled in Changes as usual. A writer that loses its database connection can't start another send, so this is the point at which no send can still happen. A restore refuses until the claim is released.
+- **`dev:open-copy`** checks every digest, and that the copy's migrations are the first part of the checkout's list with matching digests. It loads the copy into a new database and a new state directory marked as history, and starts the app on it. A history app gets no deployment, runner or agents, and its queued runs are never delivered. The copy's gate stays inside the copy. The command never touches the live app's files.
+- **`dev:designate --start-again`** refuses while the live app holds a writer claim. It makes a last copy if that app can still be read, renames the state directory to a dated name, and then designates as if for the first time. The old database stays. If it stops part-way, running it again finishes. It prints that the old records can be read with `dev:open-copy`, and that lots they show as added mustn't be approved again.
+- **An old state directory put back by a disk restore** could look live, with later sends missing. So each live start first looks at the newest copy in `INTAKE_BACKUP_DIR`. It refuses unless that copy came from this deployment and the gate holds every witness that the copy does. `dev:designate` ends by making the first copy, so a new app always has one of its own, and running the command again makes it if that step was missed.
 
-A power loss can also leave a witness or claim file half-written ([#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607)), and one such witness blocks every later run. Task 2 fixes that by publishing both whole.
+| What happened                                      | What the operator does                                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A migration failed                                 | Go back to the previous commit on `main`. Migrations run in one transaction, so nothing changed.  |
+| An upgrade finished but was bad                    | Stop, and wait for a fix on `main`. The copy made at that start can be read meanwhile.            |
+| The data can't be used again, or the disk was lost | Open the latest copy to see what was added. Check InvenTree for anything newer. Then start again. |
+| Power was lost, or the runner was killed           | The runner's writer claim stays behind, and every run refuses to start. Use `dev:release-writer`. |
+
+**`dev:release-writer`** runs while the app is stopped, and holds the app's lock throughout. It checks that no connection holds the runner's, apply or scheduler role, waits longer than one request can last, and checks again. Then it moves the claim aside. The interrupted run is settled in Changes as usual. A writer that lost its database connection or its claim can't start another send.
+
+A power loss can also leave a witness or claim file half-written ([#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607)), and one such witness blocks every later run. Task 2 publishes both whole. The temporary files go outside `witnesses/` and the claim directory, because a leftover file in either is itself refused.
+
+**Rejected.** *Restore a copy over the live app when nothing was sent since.* It would save redoing unfinished batches after a bad upgrade. But it can bring back a run that was cancelled, and a mistake in deciding "nothing was sent" adds stock twice. Fixing forward is safer, and bad upgrades should be rare.
 
 ## State, authority and failure behavior
 
-| Field                              | Meaning                                        | Set by                                             | Cleared by                                | Read by                       | Invariant                                                              |
-| ---------------------------------- | ---------------------------------------------- | -------------------------------------------------- | ----------------------------------------- | ----------------------------- | ---------------------------------------------------------------------- |
-| Live database secrets file         | Which live server exists, and its passwords    | First `dev:designate`; `dev:restore`               | Never by a command                        | Launcher, setup               | Without it, no live app starts                                         |
-| `app.json` with a new live version | This state directory belongs to a live app     | First `dev:designate`; `dev:restore`               | Never                                     | Setup, launcher, wipe command | Its target is external and its database is on the live server          |
-| `writer` in that `app.json`        | The runner's roles, deployment and config path | `dev:designate`, after designation                 | `dev:restore`, when it freezes            | Setup, launcher               | Present only when the deployment and its activation exist              |
-| `retained/runner.json`             | The runner's configuration, with its token     | Each live start                                    | The launcher, when the app stops          | The runner                    | Names the designated server and no other                               |
-| `frozen` in that `app.json`        | This history is for reading only               | `dev:restore`, when later sends can't be ruled out | Never                                     | Setup, launcher, API          | A frozen app has no deployment in its environment and starts no runner |
-| The gate's `writer` claim          | A writer may still be sending                  | The apply child, as today                          | That child's parent; `dev:release-writer` | The apply child               | Moved aside by a command only when no writer connection exists         |
+| Field                              | Meaning                                        | Set by                                         | Cleared by                                   | Read by                       | Invariant                                                      |
+| ---------------------------------- | ---------------------------------------------- | ---------------------------------------------- | -------------------------------------------- | ----------------------------- | -------------------------------------------------------------- |
+| Live database secrets file         | Which live server exists, and its passwords    | First `dev:designate` or `dev:open-copy`       | Never by a command                           | Launcher, setup               | Without it, no live app starts                                 |
+| `app.json` with a new live version | This state directory belongs to a live app     | `dev:designate`                                | Never. `--start-again` renames the directory | Setup, launcher, wipe command | At most one such directory has its original name               |
+| `writer` in that `app.json`        | The runner's roles, deployment and config path | `dev:designate`, after designation             | Never                                        | Setup, launcher               | Present only when the deployment and its activation exist      |
+| `retained/runner.json`             | The runner's configuration, with its token     | Each live start                                | The launcher, when the app stops             | The runner                    | Names the designated server and no other                       |
+| `history` in an `app.json`         | This app is for reading only                   | `dev:open-copy`, when it creates the directory | Never                                        | Setup, launcher, API          | Such an app has no `writer`, deployment, gate or runner        |
+| The gate's `writer` claim          | A writer may still be sending                  | The apply child, as today                      | That child's parent; `dev:release-writer`    | The apply child               | Moved aside by a command only when no writer connection exists |
 
 - **Authority:** approval, the writer check and the version check are unchanged. Settings alone never grant it.
 - **Stopping:** Ctrl-C and a source change let the runner finish or stop the request in hand, as today. A sleeping Mac looks like a lost connection, and the run is settled in Changes.
@@ -126,16 +137,16 @@ A power loss can also leave a witness or claim file half-written ([#607](https:/
 
 ## Verification strategy
 
-| Outcome or risk                                   | Evidence                                                                                                                                                                              |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Each missing or wrong setting refuses, untouched  | Unit table over the settings, checking that no service started                                                                                                                        |
-| Only clean code on `main` runs                    | Unit tests against small temporary Git repositories: clean, changed, untracked, other branch, behind `main`, no `origin/main`; a change made between the check and the runner's start |
-| A source change stops the app                     | Launcher tests with a scripted runner: a server, frontend, tooling and lockfile change each                                                                                           |
-| Resets and wipes can't reach live data            | Tests that list every volume, file and database those commands name; a functional test that wipe refuses an external designation                                                      |
-| Designation and start work for an external server | Functional test through the existing send seam, with the owned fake answering as an HTTPS server                                                                                      |
-| Copies are complete, and never partial            | Functional test that copies, upgrades and restores; a table test that stops after each step of a copy and of a restore, then runs again                                               |
-| A restore can't lead to a second send             | Functional tests of both outcomes, and a seeded sequence test over send, copy, stop, crash, restore, release and start. It checks that no witnessed create is ever sent again         |
-| Real writes                                       | Task 5, with Mitch                                                                                                                                                                    |
+| Outcome or risk                                   | Evidence                                                                                                                                                                                                                                                         |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Each missing or wrong setting refuses, untouched  | Unit table over the settings, checking that no service started                                                                                                                                                                                                   |
+| Only clean code on `main` runs                    | Unit tests against small temporary Git repositories: clean, changed, untracked, other branch, behind `main`, no `origin/main`; a change made between the check and the runner's start                                                                            |
+| A source change stops the app                     | Launcher tests with a scripted runner: a server, frontend, tooling and lockfile change each                                                                                                                                                                      |
+| Resets and wipes can't reach live data            | Tests that list every volume, file and database those commands name; a functional test that wipe refuses an external designation                                                                                                                                 |
+| Designation and start work for an external server | Functional test through the existing send seam, with the owned fake answering as an HTTPS server                                                                                                                                                                 |
+| Copies are complete, and never partial            | Functional test that copies, upgrades and opens a copy; a table test that stops after each step of a copy, an open and a start again, then runs it again                                                                                                         |
+| Recovery can't lead to a second send              | A seeded sequence test over send, cancel, copy, stop, crash, release, open a copy, start again, put an old state directory back, and start. It checks that no witnessed create is sent again, that at most one app can write, and that a history app never sends |
+| Real writes                                       | Task 5, with Mitch                                                                                                                                                                                                                                               |
 
 Core flows touched:
 
