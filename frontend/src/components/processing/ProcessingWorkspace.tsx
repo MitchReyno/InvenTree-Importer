@@ -28,7 +28,7 @@ import {
   type ProcessingSnapshotDto,
   type ProcessingStartDto,
 } from '@invimport/contracts'
-import { confirmedAnswerRefusal } from '#/processing/question-summary'
+import { confirmedAnswerRefusal, type ConfirmedAnswerRefusal } from '#/processing/question-summary'
 import type { ProcessingClient, ProcessingView } from '#/processing/types'
 import {
   AiMark,
@@ -470,13 +470,15 @@ export function ProcessingWorkspace({
     setBusy(true)
     setRefusal(null)
     let commandFailed = false
-    let refusedAnswer: unknown = null
+    let refusedAnswer: ConfirmedAnswerRefusal | null = null
+    let commandFailure: unknown = null
     let refusedFresh: string | undefined
     try {
       await work()
     } catch (failure) {
       commandFailed = true
-      refusedAnswer = answering && confirmedAnswerRefusal(failure) ? failure : null
+      commandFailure = failure
+      refusedAnswer = answering ? confirmedAnswerRefusal(failure) : null
       refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
       if (refusedForAccess(failure)) {
         // A read would wait for access, and nothing changed for one to show.
@@ -497,14 +499,14 @@ export function ProcessingWorkspace({
       } else if (!commandFailed) {
         showSavedUnread()
       } else {
-        refuse(unreadAfterFailureMessage(refusedAnswer !== null, refusedFresh))
+        refuse(unreadAfterFailureMessage(refusedAnswer, refusedFresh))
       }
     } finally {
       setBusy(false)
     }
 
     if (refusedAnswer) {
-      throw refusedAnswer
+      throw commandFailure
     }
     if (commandFailed) {
       throw new Error('processing_command_not_confirmed')
@@ -1684,7 +1686,14 @@ const RECOVERABLE: ReadonlySet<string> = new Set([
 const NO_SESSIONS: SessionListRead = () => Promise.reject(new Error('agent_sessions_unavailable'))
 
 /** A command that wasn't confirmed, or was refused, and whose following read failed too. */
-function unreadAfterFailureMessage(refusedAnswer: boolean, refusedFresh: string | undefined) {
+function unreadAfterFailureMessage(
+  refusedAnswer: ConfirmedAnswerRefusal | null,
+  refusedFresh: string | undefined,
+) {
+  if (refusedAnswer?.kind === 'stale') {
+    // The form holds the send: this answer can't be sent again, even after a refresh.
+    return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
+  }
   if (refusedAnswer) {
     // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'

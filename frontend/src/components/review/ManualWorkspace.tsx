@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -335,7 +336,17 @@ export function ManualWorkspace({
     if (!processingFresh.commandsReadyNow()) {
       throw new Error('processing_fresh_read_required')
     }
-    await processing!.answer(batch.id, questionId, input, key)
+    try {
+      await processing!.answer(batch.id, questionId, input, key)
+    } catch (failure) {
+      if (confirmedAnswerRefusal(failure)?.kind === 'stale') {
+        // The form says why from this read.
+        void queryClient.invalidateQueries({
+          queryKey: serverQueryKey(scope, 'processing', batch.id),
+        })
+      }
+      throw failure
+    }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batch.id) }),
       queryClient.invalidateQueries({

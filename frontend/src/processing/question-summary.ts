@@ -71,14 +71,14 @@ const MOVED_ON: Record<string, number> = {
   question_not_found: 404,
 }
 
+export type ConfirmedAnswerRefusal = { kind: 'invalid'; stepId?: string } | { kind: 'stale' }
+
 /**
  * Why the server refused a session answer, or null when the outcome is unknown and only the exact
  * answer may be sent again. The server gives each of these after looking for an earlier send of
  * the same answer, so nothing was saved.
  */
-export function confirmedAnswerRefusal(
-  failure: unknown,
-): { kind: 'invalid'; stepId?: string } | { kind: 'stale' } | null {
+export function confirmedAnswerRefusal(failure: unknown): ConfirmedAnswerRefusal | null {
   if (!(failure instanceof IntakeRequestError)) {
     return null
   }

@@ -363,10 +363,8 @@ test('a refused stepped answer whose refresh then fails says it wasn’t accepte
   expect(within(form).getByLabelText('Your answer')).toHaveValue('Bent leads')
 })
 
-test('an answer refused because its question moved on keeps the draft and isn’t called unconfirmed', async () => {
-  const user = userEvent.setup()
-  const { client } = mountSessionDrawer(steppedResearchSnapshot())
-  client.answer.mockRejectedValueOnce(new IntakeRequestError(412, 'stale_question'))
+/** Answers both steps of the drawer's question and sends them. */
+async function sendSteppedAnswer(user: ReturnType<typeof userEvent.setup>) {
   const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   const form = await within(drawer).findByRole('form', {
     name: 'Session question: Packet A and stock #1712',
@@ -377,11 +375,54 @@ test('an answer refused because its question moved on keeps the draft and isn’
   await user.click(within(form).getByRole('button', { name: 'Next' }))
   await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
 
-  expect(await within(form).findByText(/This question is superseded/)).toBeVisible()
-  expect(within(form).getByText('Bent leads')).toBeVisible()
-  expect(within(form).queryByRole('button', { name: 'Try again' })).toBeNull()
-  expect(screen.queryByText(/not confirmed/)).toBeNull()
-  expect(client.answer).toHaveBeenCalledOnce()
+  return { drawer, form }
+}
+
+function supersededRead() {
+  const read = steppedResearchSnapshot()
+  read.jobs[0].questions[0].state = 'superseded'
+  return read
+}
+
+function movedRead() {
+  return { ...steppedResearchSnapshot(), capture_revision: '9' }
+}
+
+test.each([
+  ['stale_question', supersededRead, /This question is superseded/],
+  ['revision_conflict', movedRead, /Its saved context changed since you started/],
+])(
+  'an answer refused with %s keeps the draft, says why and isn’t called unconfirmed',
+  async (code, nextRead, reason) => {
+    const user = userEvent.setup()
+    const { client } = mountSessionDrawer(steppedResearchSnapshot())
+    client.answer.mockImplementationOnce(() => {
+      client.read.mockResolvedValue(nextRead())
+      return Promise.reject(new IntakeRequestError(412, code))
+    })
+    const { form } = await sendSteppedAnswer(user)
+
+    expect(await within(form).findByText(reason)).toBeVisible()
+    expect(within(form).getByText('Bent leads')).toBeVisible()
+    expect(within(form).queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText(/not confirmed/)).toBeNull()
+    expect(client.answer).toHaveBeenCalledOnce()
+  },
+)
+
+test('a moved-on refusal whose refresh then fails doesn’t offer to send the answer again', async () => {
+  const user = userEvent.setup()
+  const { client } = mountSessionDrawer(steppedResearchSnapshot())
+  client.answer.mockRejectedValueOnce(new IntakeRequestError(412, 'stale_question'))
+  await screen.findByRole('form', { name: 'Session question: Packet A and stock #1712' })
+  client.read.mockRejectedValue(new Error('read failed'))
+  const { drawer, form } = await sendSteppedAnswer(user)
+
+  expect(
+    await within(drawer).findByText(/current status is unavailable. Your answer is kept/),
+  ).toBeVisible()
+  expect(screen.queryByText(/before sending it again/)).toBeNull()
+  expect(within(form).getByRole('button', { name: 'Send 2 answers' })).toBeDisabled()
 })
 
 test('a stepped answer sent from the drawer leaves Needs you and shows in the history beside an earlier answer', async () => {
