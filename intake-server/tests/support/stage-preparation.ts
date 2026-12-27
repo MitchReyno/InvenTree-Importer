@@ -36,6 +36,16 @@ export function res0144(image: string | null = null): MatchFakeRecords {
   }
 }
 
+/** Another Part under the same MPN and maker, for a lot whose own is deleted. */
+export function besidePart(image: string | null): MatchFakeRecords {
+  return {
+    parts: [{ pk: 145, name: '10k resistor 0603, reel', ipn: 'RES-0145', category: 90, image }],
+    manufacturerParts: [
+      { pk: 502, part: 145, mpn: MPN, manufacturer: 61, manufacturer_name: 'Company 61' },
+    ],
+  }
+}
+
 export function processing(fixture: StageFixture) {
   return fixture.config as unknown as ProcessingConfig
 }
@@ -73,7 +83,7 @@ export async function settle(fixture: StageFixture) {
 }
 
 export async function observe<
-  M extends 'category' | 'company' | 'parameter_template' | 'category_parameter',
+  M extends 'category' | 'company' | 'location' | 'parameter_template' | 'category_parameter',
 >(fixture: StageFixture, batchId: string, model: M, pk: string) {
   const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
   assert.strictEqual(response.status, 201, JSON.stringify(response.value))

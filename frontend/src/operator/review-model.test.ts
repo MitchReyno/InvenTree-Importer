@@ -9,6 +9,7 @@ import type {
 } from '@invimport/contracts'
 import {
   approvedLotIds,
+  lastRounds,
   FILTER_LABELS,
   GROUP_LABELS,
   matchesFilter,
@@ -17,6 +18,7 @@ import {
   settleFromHash,
   settleHash,
   questionedLotIds,
+  releasedLots,
   queueGroup,
   REVIEW_FILTERS,
 } from './review-model'
@@ -39,12 +41,26 @@ describe('approvedLotIds', () => {
     ]).toEqual(['a'])
   })
 
-  it('joins the current review with the accepted one', () => {
-    expect([...approvedLotIds(review([['b', true]]), review([['a', true]]))].sort()).toEqual([
-      'a',
-      'b',
-    ])
+  it('takes a newer review alone, since a round may have released a lot', () => {
+    expect([...approvedLotIds(review([['b', true]]), review([['a', true]]))]).toEqual(['b'])
   })
+})
+
+it('a lot’s last round has it, or never added it and let it go', () => {
+  const round = (live: boolean) => ({ round_number: '2', run_id: null, outcome: 'waiting', live })
+
+  const lots = [
+    { lot_id: 'a', last_round: round(true) },
+    { lot_id: 'b', last_round: round(false) },
+    { lot_id: 'c' },
+  ]
+  const rounds = lastRounds({ lots } as unknown as OperatorReviewDto)
+  expect([...rounds.keys()]).toEqual(['a', 'b'])
+  expect(releasedLots({ lots } as unknown as OperatorReviewDto).size).toBe(0)
+  const never = { ...round(false), outcome: 'not_made' }
+  const review = { lots: [...lots, { lot_id: 'd', last_round: never }] }
+  expect([...releasedLots(review as unknown as OperatorReviewDto).keys()]).toEqual(['d'])
+  expect(lastRounds(undefined).size).toBe(0)
 })
 
 describe('the Needs answer filter', () => {

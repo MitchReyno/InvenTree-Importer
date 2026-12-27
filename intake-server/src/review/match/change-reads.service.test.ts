@@ -107,7 +107,10 @@ describe('change-reads.service', () => {
       [{ parameters: [row] }, 'expected'],
       [{ parameters: [{ ...row, data: '10 kΩ ' }] }, 'changed'],
       [{ parameters: [{ ...row, pk: '56' }] }, 'changed'],
-      [{ parameters: [] }, 'changed'],
+      // Records has nothing to confirm a value over.
+      [{ parameters: [] }, 'gone'],
+      [{ parameters: [{ ...row, data: ' ' }] }, 'gone'],
+      [{ parameters: [{ ...row, data: 'x'.repeat(501) }] }, 'gone'],
       [{ parameters: [{ ...row, data: '4.7 kΩ' }] }, 'held'],
       // A list that isn't whole shows a changed row, but not one gone.
       [{ parameters: [{ ...row, data: '1' }], count: 101 }, 'changed'],
@@ -143,8 +146,6 @@ describe('change-reads.service', () => {
       // Someone made the row again.
       [{ parameters: [{ ...row, pk: '56', data: '1 kΩ' }] }, '1 kΩ'],
       [{ parameters: [{ ...row, pk: '56' }] }, undefined],
-      [{ parameters: [{ ...row, data: ' ' }] }, undefined],
-      [{ parameters: [] }, undefined],
       // Neither of two speaks for the parameter.
       [
         {

@@ -1,6 +1,8 @@
 import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
+  needsSomebody,
+  neverStarted,
   onlyKept,
   questionView,
   recoverable,
@@ -46,7 +48,6 @@ const STEP_LABEL: Record<string, string> = {
 const FAILED_JOB_STATES = new Set(['failed', 'interrupted'])
 
 const FAILED_RUN_STATES = new Set(['recovery_required', 'settled_incomplete'])
-const UNCERTAIN_CERTAINTY = new Set(['unknown', 'mixed'])
 
 /** Open agent questions: those that hold a lot's approval first, then the oldest. */
 function questionItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
@@ -222,6 +223,9 @@ function decisionItems({ batchId, records }: AttentionSources): AttentionItemDto
 }
 
 function runTitle(run: ManualWorkspaceDto['runs'][number]) {
+  if (neverStarted(run)) {
+    return 'A round is approved but not queued'
+  }
   if (!FAILED_RUN_STATES.has(run.state)) {
     return 'Some changes may or may not have been applied'
   }
@@ -232,18 +236,14 @@ function runTitle(run: ManualWorkspaceDto['runs'][number]) {
 }
 
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
-  return manual.runs
-    .filter(
-      (run) => FAILED_RUN_STATES.has(run.state) || UNCERTAIN_CERTAINTY.has(run.effect_certainty),
-    )
-    .map((run) => ({
-      key: `result:${run.run_id}`,
-      group: 'result' as const,
-      tab: 'changes' as const,
-      title: runTitle(run),
-      detail: null,
-      route: `${batchId}/changes/added/${run.run_id}`,
-    }))
+  return manual.runs.filter(needsSomebody).map((run) => ({
+    key: `result:${run.run_id}`,
+    group: 'result' as const,
+    tab: 'changes' as const,
+    title: runTitle(run),
+    detail: null,
+    route: `${batchId}/changes/added/${run.run_id}`,
+  }))
 }
 
 /** Each step's work over the jobs of the batch's lead and active subjects. */
@@ -297,7 +297,9 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const approved = new Set(
     sources.review.lots.filter((lot) => lot.approved).map((lot) => lot.lot_id),
   )
-  const failed = sources.manual.runs.filter((run) => FAILED_RUN_STATES.has(run.state)).length
+  const failed = sources.manual.runs.filter(
+    (run) => needsSomebody(run) && FAILED_RUN_STATES.has(run.state),
+  ).length
 
   return {
     batch_id: sources.batchId,
@@ -333,7 +335,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
         (lot) => lot.reviewed && lot.issues.length === 0 && !approved.has(lot.lot_id),
       ).length,
       failed,
-      uncertain: results.length - failed,
+      uncertain: results.length - failed - sources.manual.runs.filter(neverStarted).length,
       runs: sources.manual.runs.length,
     },
     items,

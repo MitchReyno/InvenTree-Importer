@@ -228,6 +228,13 @@ A run SHALL report its round, state, overall and per-operation certainty, dispat
 - **WHEN** the run is read after restart
 - **THEN** the intent-only operation is unknown and never retried, and the confirmed one reports its original stock PK.
 
+#### Scenario: Write waiting for its answer
+
+- **GIVEN** a run whose dispatch is running, while a write it sent, or is checking, has no known result
+- **WHEN** the run, its batch's attention items or the header is read
+- **THEN** the run is `running`, or `stopping` once a cancellation newer than what the dispatch was asked for is recorded, and nothing says it needs checking or somebody's attention
+- **AND** it is `recovery_required` as soon as the dispatch is over with that result still unknown.
+
 #### Scenario: Refused value
 
 - **GIVEN** a supported effect other than an upload, whose every write got HTTP 400 with a JSON object that names no record
