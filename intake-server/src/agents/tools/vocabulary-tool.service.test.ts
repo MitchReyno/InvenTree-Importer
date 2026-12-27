@@ -161,10 +161,17 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
   })
 
   test('a held category is given at once, its latest read when there are two', async () => {
-    held.observations = [observed(1, '1'), observed(2, '1')]
+    // The later read sorts first by ID and by name.
+    held.observations = [observed(2, '1', { label: 'Zeners' }), observed(1, '1')]
     const { vocabulary } = await read({ category: '1' })
-    assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 2))
+    assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 1))
     assert.deepEqual(held.asked, [])
+
+    const match = { pk: '1', name: 'Memory', path: 'ICs/Memory', structural: false }
+    held.settled = lookup({ matches: [match], total: 1 })
+    const { categories } = await read({ kind: 'category', search: 'memory' })
+    const [found] = (categories as { results: { reference: { observation_id: string } }[] }).results
+    assert.strictEqual(found?.reference.observation_id, testId('d', 1))
   })
 
   test('one read from InvenTree is given with the reference saved for it', async () => {

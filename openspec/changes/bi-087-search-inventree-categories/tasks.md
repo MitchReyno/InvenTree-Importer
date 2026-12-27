@@ -35,7 +35,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the operator finds a category by name, path or ID from any picker, in a new batch too.
 
-- Scope and approach: design D1 to D3. `contracts/src/catalogue.ts` and `capture.ts`; `inventory/transport.ts`; `capture/catalogue.ts`, `read.ts`, `routes.ts`, `observations.repository.ts` and a migration for the path and `structural`; the category list in the InvenTree fakes; a `CategoryPicker` used in the six places design D2 names. Remove `ReadCategory` and the two frontend `TODO(#1407)`.
+- Scope and approach: design D1 to D3. `contracts/src/catalogue.ts` and `capture.ts`; `inventory/transport.ts`; `capture/catalogue.ts`, `read.ts`, `routes.ts`, `observations.repository.ts` and a migration for the path and `structural`; the category list in the InvenTree fakes; a `CategoryPicker` used in the six places design D2 names. Remove `ReadCategory` and the frontend's two TODOs for #1407.
 
 - Prerequisites: this plan merged.
 
@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Research finds and cites existing categories in a new batch, carries on when InvenTree is unreachable, and Review says when a new category wasn't checked.
 
-- Scope and approach: design D4 to D7. `read_vocabulary`'s arguments and result; the lookup's repository, worker side and web loop under `agents/`, with grants and table ownership; the covering rule; the mark on `processing_proposal`, the Processing read, Records' projection and both pages; the pack and guide migration with its digests and the host text parity. Remove the last `TODO(#1407)`.
+- Scope and approach: design D4 to D7. `read_vocabulary`'s arguments and result; the lookup's repository, worker side and web loop under `agents/`, with grants and table ownership; the covering rule; the mark on `processing_proposal`, the Processing read, Records' projection and both pages; the pack and guide migration with its digests and the host text parity. Remove the last TODO for #1407.
 
 - Prerequisites: task 1 merged.
 

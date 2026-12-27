@@ -85,6 +85,16 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Adversarial pass.** The deep run of the sequence test (60 seeds of 30 steps) passes. Its first run filled the test database's disk at seed 54, because every seed kept its database until the test ended, so each seed now drops its own. Eleven mutants of the lookup, the tool, the check and the projection were tried. Two survived, and a test was added for each: a held category that InvenTree has since made parent-only gets no reference, and a later page never searches InvenTree.
 
+**Code review of task 2, round 1**, at `e245a7e56`: nothing blocks. All five smaller findings are fixed:
+
+- Two task lines still held the issue's TODO marker, which fails CI's closing-reference check. They are reworded.
+- Of two reads of one category, Research could be given the older one, because the choice went by name and ID. It now goes by read order. A category renamed after the batch read it stays the operator's to choose again, which the design now says.
+- Two Research sessions can each save the same category. Either can be cited, so the design records it as accepted.
+- Only the code kept a settled lookup as it is. A trigger does now.
+- Review's note could be read as about the category the Part has. It is now part of the sentence that names the proposed one.
+
+**Impact check of those fixes.** The held categories have two readers, the read by ID and a search's references, and both now take the latest. The brief lists every read, so it has no choice to make. Every write to a lookup already asks for a pending row, so the trigger refuses nothing the code does. The other two places that show the note name the category beside it.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.

@@ -269,5 +269,15 @@ describe('a Research session looks categories up in InvenTree through the web pr
     await denied('runner', 'DELETE FROM agent_category_lookup')
     await denied('api', "UPDATE agent_category_lookup SET query='x'")
     await denied('api', 'DELETE FROM agent_category_lookup')
+    // Its own columns too, once the request is settled.
+    for (const role of ['api', 'runner'] as const) {
+      const outcome = await fixture[role].pool
+        .query("UPDATE agent_category_lookup SET state='pending', settled_at=NULL")
+        .then(
+          () => 'allowed',
+          (error: Error) => error.message,
+        )
+      assert.strictEqual(outcome, 'category_lookup_settled', role)
+    }
   })
 })

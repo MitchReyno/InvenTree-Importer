@@ -51,5 +51,9 @@ test.each([
       reportFor={() => () => {}}
     />,
   )
-  expect(screen.getAllByText('InvenTree already has a category with this name.')).toHaveLength(1)
+  expect(screen.getAllByText(/InvenTree already has a category with this name/)).toHaveLength(1)
+  // Beside the Part's own category, the same sentence names the one it is about.
+  expect(screen.queryAllByText(/Proposed Film: .*already has a category/)).toHaveLength(
+    fields.length,
+  )
 })

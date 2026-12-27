@@ -41,15 +41,23 @@ function requireAlone(input: SessionReadVocabularyArgsDto) {
   }
 }
 
+/** The batch's categories Research can cite, oldest read first, so the last of one ID is its latest. */
 async function heldCategories(
   client: PoolClient,
   context: SessionToolContext,
   principal: SessionPrincipal,
 ) {
   const observations = await observationsInTransaction(client, context.config, principal.batchId)
-  return catalogueVocabulary(observations, context.config.targetContextId).filter(
-    ({ reference }) => reference.model === 'category',
+  const entries = new Map(
+    catalogueVocabulary(observations, context.config.targetContextId).map((entry) => [
+      entry.reference.observation_id,
+      entry,
+    ]),
   )
+  return observations.flatMap(({ id, model }) => {
+    const entry = model === 'category' ? entries.get(id) : undefined
+    return entry ? [entry] : []
+  })
 }
 
 const oneEntry = (entry: BriefVocabularyEntryDto) => ({

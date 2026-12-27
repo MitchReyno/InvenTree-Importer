@@ -28,6 +28,15 @@ CREATE TABLE agent_category_lookup (
 );
 CREATE INDEX agent_category_lookup_pending ON agent_category_lookup(created_at) WHERE state='pending';
 CREATE INDEX agent_category_lookup_attempt ON agent_category_lookup(attempt_id);
+CREATE FUNCTION guard_category_lookup() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.state <> 'pending' THEN
+    RAISE EXCEPTION 'category_lookup_settled' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER agent_category_lookup_guard BEFORE UPDATE ON agent_category_lookup
+  FOR EACH ROW EXECUTE FUNCTION guard_category_lookup();
 
 -- What a session's InvenTree searches had established about the name of the new category it
 -- proposed. Null for any other proposal, and for one published before this was recorded.
