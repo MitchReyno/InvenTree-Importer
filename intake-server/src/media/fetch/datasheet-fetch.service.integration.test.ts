@@ -44,7 +44,7 @@ async function media(fixture: StageFixture, batchId: string) {
 /** A batch whose first lot's Research found a datasheet address. */
 async function researched(fixture: StageFixture) {
   const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
-  await researchDatasheet(fixture, batchId, lots[0], { url: URL_, sources: [] })
+  await researchDatasheet(fixture, batchId, lots[0], { url: URL_ })
   return { batchId, lots }
 }
 
@@ -149,7 +149,7 @@ describe('datasheet-fetch.service', () => {
     }
 
     assert.strictEqual(await current(), URL_)
-    await researchDatasheet(fixture, batchId, a, { url: `${URL_}?rev=2`, sources: [] })
+    await researchDatasheet(fixture, batchId, a, { url: `${URL_}?rev=2` })
     assert.strictEqual(await current(), `${URL_}?rev=2`)
     await fixture.db.pool.query(
       'UPDATE processing_match SET outcome_revision=outcome_revision+1 WHERE lot_id=$1',

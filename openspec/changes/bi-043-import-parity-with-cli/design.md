@@ -289,7 +289,7 @@ The extract is retained as a derived version of the original, in the crops' deri
 - three limits end in order, so the reason always reaches the page: the fetch at 30 seconds, its connection at 50 and the browser at 60. The server goes on when the browser has gone, and a repeat of the command answers with the copy it kept;
 - it judges the reply by its bytes, since many sites serve a PDF as another type or none. A web page (`text/html`, `application/xhtml+xml`) is refused by its type, and anything else as soon as its first bytes aren't `%PDF-`. The API never launches decoders, so the copy is then decoded like an upload, and one the decoder can't open can't be selected;
 - the retained media records the URL and fetch time as its source. It isn't linked to the lot, since a new input would run the lot's agents again; Records offers it by its source instead;
-- it doesn't wake Examine's lead either, as it was found for a lot already formed. `isLeadEvidence` and its SQL, `leadEvidenceSql`, leave it out of the lead's manifest, the trigger, Start's wait for a first Examine, and the notices of a removal or restore. Once the operator links or groups it, it counts as an upload does. The Map doesn't count it among the files no lot uses.
+- it doesn't wake Examine's lead either, as it was found for a lot already formed. `isLeadEvidence` and its SQL, `leadEvidenceSql`, leave it out of the lead's manifest, the trigger, Start's wait for a first Examine, and the notices of a removal or restore, unless the lead already knows of it. Once the operator links or groups it, it counts as an upload does. The Map doesn't count it among the files no lot uses.
 
 It never runs without the operator's action, and only from a Research datasheet URL on the record.
 

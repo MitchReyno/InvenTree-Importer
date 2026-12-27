@@ -42,6 +42,8 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
     ended: [] as string[],
     /** What each session was started from, by its job. */
     pinned: {} as Record<string, readonly string[]>,
+    /** The evidence the lead has, or was told was deleted. */
+    known: [] as string[],
     /** The lot each observation is in. */
     lots: {} as Record<string, string>,
     /** The lot's observation-set version. */
@@ -114,6 +116,14 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
       reply: () => [
         { versions: [EVIDENCE.version_id], observations: Object.keys(state.lots), notes: [] },
       ],
+    },
+    // `selectEvidenceLeadKnows`
+    {
+      match: 'SELECT DISTINCT v.evidence_id FROM public.media_version v',
+      reply: ([, , ids]) =>
+        state.known
+          .filter((id) => (ids as unknown[]).includes(id))
+          .map((evidence_id) => ({ evidence_id })),
     },
     // `selectObservationVersion`
     {

@@ -6,6 +6,7 @@ import {
   largeVersionsOf,
   mediaKindsOf,
   projectRecords,
+  validate,
   WITHOUT_DATASHEET,
   type BatchRecordDto,
   type MediaSnapshotDto,
@@ -76,23 +77,37 @@ function everyCase(parts: readonly PartState[]): Case[] {
 }
 
 const urlOf = (lot: number) => `https://maker.example/${lot}.pdf`
-const versionOf = (lot: number, kind: 'file' | 'photo' | 'copy') =>
-  testId('c', lot * 10 + ['file', 'photo', 'copy'].indexOf(kind) + 1)
+/** A file of the lot's in the batch, as a proposal cites it. */
+function fileOf(lot: number, kind: 'file' | 'photo' | 'copy') {
+  const n = lot * 10 + ['file', 'photo', 'copy'].indexOf(kind) + 1
+  return {
+    kind: 'media_version',
+    evidence_id: testId('9', n),
+    version_id: testId('c', n),
+    sha256: 'a'.repeat(64),
+  }
+}
+const PAGE = { kind: 'web_page', url: 'https://maker.example/mcu' }
 
 function datasheetOf(given: Given, lot: number) {
   const url = given === 'address' || given === 'both' ? { url: urlOf(lot) } : {}
   const named = given === 'photo' ? 'photo' : given === 'file' || given === 'both' ? 'file' : null
   return given === 'nothing'
     ? undefined
-    : { ...url, ...(named ? { version: { version_id: versionOf(lot, named) } } : {}), sources: [] }
+    : { ...url, ...(named ? { version: fileOf(lot, named) } : {}), sources: [PAGE] }
 }
 
 function mediaOf({ copies, large }: Case) {
-  const item = (id: string, media_type: string, over: boolean, more: object = {}) => ({
-    id: `e-${id}`,
+  const item = (
+    file: ReturnType<typeof fileOf>,
+    media_type: string,
+    over: boolean,
+    more: object = {},
+  ) => ({
+    id: file.evidence_id,
     versions: [
       {
-        id,
+        id: file.version_id,
         kind: 'original',
         media_type,
         state: 'ready',
@@ -104,11 +119,11 @@ function mediaOf({ copies, large }: Case) {
   const evidence = LOTS.flatMap((_, lot) => {
     const copy = copies[lot]!
     const state = { preparing: 'queued', unusable: 'encrypted' }[copy as string] ?? 'ready'
-    const kept = item(versionOf(lot, 'copy'), 'application/pdf', copy === 'large', { state })
+    const kept = item(fileOf(lot, 'copy'), 'application/pdf', copy === 'large', { state })
     const from = { url: urlOf(lot), fetched_at: '2026-12-01T00:00:00.000Z' }
     return [
-      item(versionOf(lot, 'file'), 'application/pdf', large[lot]!),
-      item(versionOf(lot, 'photo'), 'image/jpeg', false),
+      item(fileOf(lot, 'file'), 'application/pdf', large[lot]!),
+      item(fileOf(lot, 'photo'), 'image/jpeg', false),
       ...(copy === 'none' ? [] : [{ ...kept, fetched_from: from }]),
     ]
   })
@@ -119,9 +134,12 @@ const research = (lot: number, datasheet: object | undefined) => ({
   schema_version: 'research/1',
   subject_id: LOTS[lot],
   summary: 'Research looked for the datasheet.',
-  name: { text: 'MCU', sources: [], source_kind: 'label' },
-  sources: [],
-  relies_on: { fields: ['research'], sources: [] },
+  name: { text: 'MCU', sources: [PAGE], confidence: 'high', source_kind: 'manufacturer_page' },
+  sources: [PAGE],
+  relies_on: {
+    fields: ['identity'],
+    sources: [{ kind: 'observation_set', lot_id: LOTS[lot], version: '1' }],
+  },
   ...(datasheet ? { datasheet } : {}),
 })
 
@@ -276,6 +294,12 @@ function named({ given, large }: Pick<Case, 'given' | 'large'>) {
 }
 
 describe('stage-plan.service on a datasheet Research found', () => {
+  test('each Research the cases give is one the contract takes', () => {
+    for (const given of GIVEN) {
+      validate('ResearchV1', research(1, datasheetOf(given, 1)))
+    }
+  })
+
   test('the block, the fill and the record name the same one, with only what the app offers', async () => {
     const seen = new Set<string>()
     for (const item of everyCase(['fill', 'new'])) {

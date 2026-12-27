@@ -428,10 +428,7 @@ describe('stage-preparation', () => {
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
     const [a] = lots
     await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
-    await researchDatasheet(fixture, batchId, a, {
-      url: 'https://example.com/res.pdf',
-      sources: [],
-    })
+    await researchDatasheet(fixture, batchId, a, { url: 'https://example.com/res.pdf' })
     // The seeded research has no job, so Records shows the fill without its address.
     const datasheetFill = async () => {
       const { value } = await fixture.http(`/batches/${batchId}/records`)
@@ -703,7 +700,7 @@ describe('stage-preparation', () => {
     await settle(stage)
     const [a] = lots
     await confirmImages(stage, batchId, a, null, await crops(stage, batchId, a, 1))
-    await researchDatasheet(stage, batchId, a, { url: 'https://example.com/book.pdf', sources: [] })
+    await researchDatasheet(stage, batchId, a, { url: 'https://example.com/book.pdf' })
     return { stage, batchId, a, b: lots[1] }
   }
 
@@ -818,8 +815,7 @@ describe('stage-preparation', () => {
       await selectDatasheet(stage, batchId, a, 'unset')
       await researchDatasheet(stage, batchId, a, {
         ...(found === 'address' || found === 'both' ? { url } : {}),
-        ...(found !== 'address' && file ? { version: { version_id: file.version } } : {}),
-        sources: [],
+        ...(found !== 'address' && file ? { version: file } : {}),
       })
 
       const [[code, advice] = [], ...others] = await asked()
@@ -842,10 +838,10 @@ describe('stage-preparation', () => {
 
     // A file the Part's other lot found is named before this lot's address, and neither after it.
     await selectDatasheet(stage, batchId, a, 'unset')
-    const inFiles = { version: { version_id: files.small.version }, sources: [] }
+    const inFiles = { version: files.small }
     for (const [other, says] of [
       [inFiles, /in this batch’s files\. Choose it/],
-      [{ sources: [] }, /was fetched, but it is over 10 MiB/],
+      [{}, /was fetched, but it is over 10 MiB/],
     ] as const) {
       await researchDatasheet(stage, batchId, b, other)
       assert.match((await asked())[0]![1], says)

@@ -2430,3 +2430,44 @@ On `9f5ff1c41`. All `Introduced`, all fixed here.
 **Limit.** With media turned off, the texts still name Capture and Fetch PDF, as they did. No attachment can be chosen there at all.
 
 **Guards proved by removing each.** Neither's words, its place after an address, a file before an address, the photo, "any file InvenTree takes", the block's look at all lots, neither's fill state, the end of the offer, the fill's look at all lots, the current attempt in each query, the earlier notice, and the manifest. Each failed a test. The candidate query's own guard failed only the finding's sequence, since a batch usually has another file due.
+
+### Review round 3 of the datasheets PR and its fixes (2026-12-27)
+
+Round 3 read `958a0d5e2` with `main` merged, and found two nitpicks.
+
+| Finding                                                                                                                                                                                                            | Fix                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1. A fetched file the lead had was deleted with its group's other files gone by `ungroup`, restored and linked. The restore was silent, so the lead last heard that the file was deleted. Introduced by this PR | `toldToLead` decides for removals and restores alike: the file is the lead's own, or the lead knows of it. One query asks the second part, with `leadHasVersionSql`                                                  |
+| R3-2. Test Research values had empty source lists, which the contract refuses                                                                                                                                      | `researchDatasheet` builds a whole `research/1` and checks it against the schema. The product test checks each shape it gives. That also found a name without its confidence. No `sources: []` this PR added is left |
+
+**The rule goes one step past what the coordinator asked for.** Asked: its own, or it already has it. A file deleted before the lead was given it, then ungrouped and restored, is neither, so the restore was silent. Linked and then sealed by Start fresh, it isn't told by the next check, while the new session still reads the unread notice that it was deleted. So a notice of its deletion counts as knowing of it. The cost is that the lead can be told a file is back that isn't its own then.
+
+**The lead's notice names only what it is told of.** It listed every file deleted together, so an unlinked fetched file was named too, and would then have counted as known. A lead told only because it relied on a file it no longer has gets its stale proposals and no file names. A lot's sessions still get every name.
+
+**Impact check.** Searched `evidenceRemoved`, `evidenceRestored`, `tellsLead`, `isLeadEvidence`, `leadHasVersionSql` and "to examine" in the server, its docs and the specs.
+
+| Match                                                                                   | Result                                                                                     |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `removal-edit.service.ts`                                                               | The only caller of both. It passes the lead's own files, and the shared rule adds the rest |
+| `selectExamineCandidates`, `selectUncoveredVersions`                                    | Unchanged. A notice of deletion doesn't count as having the file there                     |
+| `inputs.service.ts`, `examine-evidence.service.ts`, `leadEvidenceSql`                   | What is the lead's own is unchanged                                                        |
+| `synthetic-lead-batch.ts`, `synthetic-lead.sequence.test.ts`, `host-releases.sequence…` | Model photos, which are always the lead's own, so what they cite still holds               |
+| `media.md`, `processing/ARCHITECTURE.md`, `design.md`                                   | Said "its to examine". **Corrected**                                                       |
+| Specs                                                                                   | None said when a fetched file's removal is told. **Added** to `processing-stage-pipeline`  |
+
+**Grants.** The query reads `media_version`, `media_command_pin`, `processing_job`, `processing_attempt` and `agent_session_inbox`. `grantMedia(…, 'api')`, which every media edit needs, gives the first two, and `grantProcessing(…, 'api')` the rest. The hooks ask `processingVisible` first, so without Processing the query never runs. The unit test for that now passes real files and still counts one query each.
+
+**Tests.** The sequence generator gains ungrouping the whole group, and now runs a `/7` lead, since only its notices name files. After every event it checks that the lead was told of exactly the deletions it should have been, and that its notices don't last say "deleted" of any present file.
+
+**Adversarial pass.**
+
+| Tried                                                                 | Result                                                                                                                                                     |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deleted before delivery, ungrouped, restored, linked, Start fresh     | Failed under the rule as asked. **Fixed**, and a regression                                                                                                |
+| Several files deleted or restored together, with only some the lead's | Named and told by file. A unit test                                                                                                                        |
+| Removed, restored and removed again                                   | The revision keys each notice, as before                                                                                                                   |
+| A `/6` lead                                                           | Its notice names no file, so only its own and what it has count                                                                                            |
+| The lead's session cancelled between the removal and the restore      | Nobody is told of the restore, so a lead then started fresh can still read that the file was deleted. Same for a photo on `main`, so Pre-existing and left |
+| A check or Start fresh between the rule's read and the notice         | Neither can land: the edit, the check and Start fresh each lock the batch first                                                                            |
+
+**Guards proved by removing each.** The lead's own files, what it has, the notice of deletion, the names, the restore's filter, and telling the lead only when a file qualifies. Each failed a test. Asking the restore only what is the lead's own, as before, failed the regression and seed 3.

@@ -295,7 +295,7 @@ describe('currentness.service', () => {
       batchId: BATCH,
       evidenceIds: [EVIDENCE.evidence_id],
       lotIds: [LOT],
-      tellsLead: true,
+      leadEvidenceIds: [EVIDENCE.evidence_id],
       revision: '4',
     }
 
@@ -312,16 +312,51 @@ describe('currentness.service', () => {
       assert.include(items(RESEARCH).at(-1)!.reason, 'this lot used')
     })
 
-    test('removed tells the lead nothing of a file that wasn’t its, unless it relied on it', async () => {
+    test('removed tells the lead nothing of a file it never knew, unless it relied on it', async () => {
       const relied = await world()
       relied.state.lots = { [PHOTO]: LOT }
-      await evidenceRemoved(relied.client, { ...removed, tellsLead: false })
+      await evidenceRemoved(relied.client, { ...removed, leadEvidenceIds: [] })
       assert.include(relied.items(LEAD)[0]!.reason, 'from this batch')
 
       const { client, state } = await world()
       state.lots = {}
-      const unread = await evidenceRemoved(client, { ...removed, tellsLead: false })
+      const unread = await evidenceRemoved(client, { ...removed, leadEvidenceIds: [] })
       assert.deepEqual(unread.notified, [RESEARCH, IMAGES])
+    })
+
+    test('removed or restored together, the lead is told of its own and those it knows', async () => {
+      const [own, known, other] = [1, 2, 3].map((n) => testId('d', n)) as [string, string, string]
+      const { client, items, state } = await world()
+      state.lots = {}
+      state.known = [known]
+      const together = { batchId: BATCH, leadEvidenceIds: [own] }
+      const named = (lineage: string) =>
+        items(lineage).flatMap(({ changes, evidence_id }) =>
+          changes
+            ? (changes as RevisionChangeDto[]).map((change) =>
+                change.kind === 'evidence' ? change.evidence_id : change.kind,
+              )
+            : [evidence_id],
+        )
+
+      await evidenceRemoved(client, {
+        ...together,
+        evidenceIds: [own, known, other],
+        lotIds: [LOT],
+        revision: '4',
+      })
+      assert.deepEqual(named(LEAD), [own, known])
+      assert.deepEqual(named(RESEARCH), [own, known, other], 'a lot’s sessions hear of them all')
+
+      await evidenceRestored(client, {
+        ...together,
+        versions: [own, known, other].map((evidenceId, n) => ({
+          evidenceId,
+          versionId: testId('c', n + 1),
+        })),
+        revision: '5',
+      })
+      assert.deepEqual(named(LEAD), [own, known, own, known])
     })
 
     test('removed is told to the lot’s sessions alone once the lead has ended', async () => {
@@ -339,6 +374,7 @@ describe('currentness.service', () => {
       const restored = {
         batchId: BATCH,
         versions: [{ evidenceId: EVIDENCE.evidence_id, versionId: EVIDENCE.version_id }],
+        leadEvidenceIds: [EVIDENCE.evidence_id],
         revision: '5',
       }
 
@@ -380,9 +416,10 @@ describe('currentness.service', () => {
     await observationCorrected(client, { batchId: BATCH, observationId: PHOTO, revision: '7' })
     await lotRegroupedNotices(client, [IDENTITY], BY_OPERATOR)
     await fieldsSuperseded(client, ANSWERED)
-    const photo = { batchId: BATCH, revision: '4' }
-    await evidenceRemoved(client, { ...photo, evidenceIds: [], lotIds: [LOT], tellsLead: true })
-    await evidenceRestored(client, { ...photo, versions: [] })
+    const { evidence_id: evidenceId, version_id: versionId } = EVIDENCE
+    const photo = { batchId: BATCH, revision: '4', leadEvidenceIds: [evidenceId] }
+    await evidenceRemoved(client, { ...photo, evidenceIds: [evidenceId], lotIds: [LOT] })
+    await evidenceRestored(client, { ...photo, versions: [{ evidenceId, versionId }] })
 
     assert.lengthOf(queries.slice(asked), 7, 'each asks only whether Processing is there')
   })

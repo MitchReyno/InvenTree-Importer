@@ -1,4 +1,4 @@
-import type { MediaEditDto } from '@invimport/contracts'
+import type { MediaEditDto, RevisionChangeDto } from '@invimport/contracts'
 import { runs } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { acknowledgeSessionInbox } from '#/agents/tools/inbox.service.ts'
@@ -18,8 +18,8 @@ import { replaceSession } from './sessions/session-replacement.service.ts'
 useSystemClock()
 
 const ROUNDS = 5
-/** Each undoes itself when repeated. */
-const CHANGES = ['link', 'link', 'link', 'link', 'group', 'remove'] as const
+/** Each undoes itself when repeated, but for `ungroup`, which empties the group for good. */
+const CHANGES = ['link', 'link', 'link', 'group', 'group', 'remove', 'remove', 'ungroup'] as const
 type Event = (typeof CHANGES)[number] | 'observe' | 'fresh' | 'sweep' | 'read'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -38,13 +38,15 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
     files.push(file)
   }
   let shown = await media.applied({ kind: 'group', label: 'Bench' })
-  const bench = shown.groups[0]!
+  let bench = shown.groups[0]!.id
   const observed = new Set<string>()
   const linked = new Set<string>()
   const grouped = new Set<string>()
   const removed = new Set<string>()
   /** The notices the lead should hold by now, by version, in no order. */
   const expected: string[] = []
+  /** The files a notice should have said were deleted. */
+  const deleted = new Set<string>()
   let replaced = 0
 
   const lead = async () => {
@@ -77,6 +79,30 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
     return rows.map((row) => row.version)
   }
 
+  /** What the lead's notices last said of each file, and every file one said was deleted. */
+  const heard = async (job: string) => {
+    const { rows } = await pool.query<{ kind: string; payload: Record<string, unknown> }>(
+      `SELECT kind, payload FROM agent_session_inbox
+        WHERE session_lineage_id=$1 AND kind IN ('evidence','revision') ORDER BY seq`,
+      [job],
+    )
+    const last = new Map<string, 'present' | 'deleted'>()
+    const gone = new Set<string>()
+    for (const { kind, payload } of rows) {
+      if (kind === 'evidence') {
+        last.set(String(payload.evidence_id), 'present')
+        continue
+      }
+      for (const told of (payload.changes ?? []) as RevisionChangeDto[]) {
+        if (told.kind === 'evidence' && told.removed) {
+          last.set(told.evidence_id, 'deleted')
+          gone.add(told.evidence_id)
+        }
+      }
+    }
+    return { last, gone }
+  }
+
   const change = async (made: MediaEditDto['change']) => {
     const next = await media.edit(made, { revision: shown.revision })
     if ('refused' in next) {
@@ -89,6 +115,33 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
   const leads = () => {
     const ids = new Set(shown.evidence.filter(isLeadEvidence).map((item) => item.id))
     return files.filter((file) => ids.has(file.evidence)).map((file) => file.version)
+  }
+
+  /** Whether the lead is told that a file was deleted or restored: it is its own, or it knows of it. */
+  const isTold = async ({ evidence, version }: (typeof files)[number]) => {
+    const current = await lead()
+    return (
+      current !== undefined &&
+      (leads().includes(version) ||
+        expected.includes(version) ||
+        deleted.has(evidence) ||
+        (await manifest(current.attempt)).includes(version))
+    )
+  }
+
+  /** The lead was told of each deletion it should have been, and of no present file last. */
+  async function checkHeard() {
+    const current = await lead()
+    if (!current) {
+      return
+    }
+    const { last, gone } = await heard(current.job)
+    assert.sameMembers([...gone], [...deleted])
+    assert.sameMembers(await notices(current.job), expected)
+    const wrong = files.filter(
+      ({ evidence }) => !removed.has(evidence) && last.get(evidence) === 'deleted',
+    )
+    assert.deepEqual(wrong, [], 'the lead last heard that a present file was deleted')
   }
 
   /** A sweep tells the lead of exactly the files it has neither in its manifest nor by notice. */
@@ -164,7 +217,13 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
     return set.has(id)
   }
 
-  async function step(event: Event, { evidence: evidence_id, version }: (typeof files)[number]) {
+  async function step(event: Event, file: (typeof files)[number]) {
+    await act(event, file)
+    await checkHeard()
+  }
+
+  async function act(event: Event, file: (typeof files)[number]) {
+    const { evidence: evidence_id, version } = file
     if (event === 'sweep') {
       await sweep()
     } else if (event === 'fresh') {
@@ -178,14 +237,22 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
       }
     } else if (event === 'remove') {
       if (toggle(removed, evidence_id)) {
+        if (await isTold(file)) {
+          deleted.add(evidence_id)
+        }
         await change({ kind: 'remove', evidence_ids: [evidence_id] })
         return
       }
       await change({ kind: 'restore', evidence_ids: [evidence_id] })
-      // A restored file of the lead's is told at once, as its removal was.
-      if ((await lead()) && leads().includes(version)) {
+      if (await isTold(file)) {
         expected.push(version)
       }
+    } else if (event === 'ungroup') {
+      // Deleted members leave with the rest, and the group is retired, so the next is a new one.
+      grouped.clear()
+      await change({ kind: 'ungroup', group_id: bench })
+      await change({ kind: 'group', label: 'Bench' })
+      bench = shown.groups[0]!.id
     } else if (removed.has(evidence_id)) {
       return
     } else if (event === 'observe') {
@@ -195,7 +262,7 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
       const now = toggle(linked, evidence_id)
       await change({ kind: 'link', evidence_id, subject_id, linked: now })
     } else {
-      const group_id = toggle(grouped, evidence_id) ? bench.id : null
+      const group_id = toggle(grouped, evidence_id) ? bench : null
       await change({ kind: 'move', evidence_id, group_id })
     }
   }
@@ -206,6 +273,8 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
 describe('examine-trigger over sequences', () => {
   async function withFixture(run: (fixture: Fixture) => Promise<void>) {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    // Only a `/7` lead's notices name the files that were deleted.
+    fixture.config.syntheticRoute = 'local'
     try {
       await grantMedia(fixture.db.pool, fixture.api.name, 'api')
       await run(fixture)
@@ -231,6 +300,30 @@ describe('examine-trigger over sequences', () => {
       // A notice stays with the job, so a later attempt has it, read or not.
       await through('sweep', 'read', 'link', 'fresh', 'link', 'sweep')
       assert.deepEqual(told, [file.version])
+    })
+  })
+
+  test('a file the lead was told was deleted is told back to it, whoever’s it is when restored', async () => {
+    await withFixture(async (fixture) => {
+      for (const { before, after } of [
+        // The lead has it, in its manifest and then by a notice; the upload opens the second lead.
+        { before: ['group', 'sweep'], after: ['link', 'sweep'] },
+        { before: ['sweep', 'group', 'sweep'], after: ['link', 'sweep'] },
+        // It never reached the lead, and Start fresh seals it before a check would tell of it.
+        { before: ['sweep', 'group'], after: ['link', 'fresh', 'sweep'] },
+      ] as const) {
+        const { files, step, told } = await leadWorld(fixture, ['fetched'])
+        const [file] = files as [(typeof files)[number]]
+        for (const event of [...before, 'remove', 'ungroup', 'remove'] as const) {
+          await step(event, file)
+        }
+        assert.strictEqual(told.at(-1), file.version)
+        const heard = told.length
+        for (const event of after) {
+          await step(event, file)
+        }
+        assert.lengthOf(told, heard, 'and not told again by the check')
+      }
     })
   })
 
