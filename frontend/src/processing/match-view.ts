@@ -288,7 +288,7 @@ export function presentWords(candidate: MatchPartCandidateDto) {
 
 const STOCK_WORDS: Record<Extract<MatchContributionHitDto, { readable: true }>['stock'], string> = {
   created: 'Its stock was created.',
-  not_created: 'Its stock was never created.',
+  not_created: 'Its stock hasn’t been created.',
   uncertain: 'Whether its stock was created is uncertain.',
   deleted: 'Its stock was later deleted.',
   unavailable: 'Its stock couldn’t be read.',

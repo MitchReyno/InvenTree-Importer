@@ -5,6 +5,7 @@ import type {
   BatchRecordDto,
   CaptureSnapshotDto,
   FieldQuestionDto,
+  LotRoundDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
 import type { ExistingValuesState, RecordsClient } from '#/records/useBatchRecords'
@@ -81,6 +82,8 @@ type Props = {
   questions?: readonly FieldQuestionDto[]
   /** The batch no longer has the record, which stays open for its unsaved changes. */
   dropped?: boolean
+  /** The round that has each lot no other may add. */
+  claims?: ReadonlyMap<string, LotRoundDto>
   /** The title, for a page that moves the focus to it. */
   titleRef?: RefObject<HTMLHeadingElement | null>
 }
@@ -203,6 +206,7 @@ export function RecordDetail({
   readPart,
   questions,
   dropped = false,
+  claims,
   titleRef,
 }: Props) {
   const ownTitle = useRef<HTMLHeadingElement>(null)
@@ -311,6 +315,7 @@ export function RecordDetail({
           reportFor={reportFor}
           dropped={dropped}
           recordTitle={title}
+          claims={claims}
         />
       )}
       {stockLot && (

@@ -134,7 +134,7 @@ it('says nothing of approval for a change that isn’t applied here, whatever In
 
 it('says why a confirmed change waits for the deployment', () => {
   const detail = 'Confirmed, but this deployment can’t change an existing Part yet.'
-  const waiting = { state: 'confirmed_unavailable', detail } as const
+  const waiting = { kind: 'parameter', state: 'confirmed_unavailable', detail } as const
   expect(changeStanding(waiting, true, valueNow('5%'))).toMatchObject({
     tone: 'warn',
     pill: 'Confirmed; not applicable here yet',

@@ -1,3 +1,4 @@
+import { cloneElement } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -164,6 +165,41 @@ describe('ExistingPartChanges', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('never says Confirmed before InvenTree is read, nor once a read failed', async () => {
+    const maker = makerPart({
+      state: 'ready',
+      detail: 'One approval adds RC0603 from Yageo to RES-0144.',
+      chosen: { company: YAGEO, number: 'RC0603' },
+    })
+    const first = deferred<ExistingPartHoldingsDto>()
+    const readPart = vi.fn<Read>().mockReturnValueOnce(first.promise)
+    render(section(partRecord([confirmedTolerance(), maker]), readPart))
+    const checking = screen.getAllByText('Confirmed; checking InvenTree')
+    expect(checking).toHaveLength(2)
+    for (const pill of checking) {
+      expect(pill.closest('[data-tone]')).toHaveAttribute('data-tone', 'neutral')
+    }
+    first.resolve(holdings())
+    expect(await screen.findAllByText('Confirmed')).toHaveLength(2)
+
+    // The rows it read before stay in view, and say nothing of what InvenTree has now.
+    readPart.mockRejectedValueOnce(new IntakeRequestError(503, 'target_unavailable'))
+    await userEvent.click(screen.getByRole('button', { name: 'Read InvenTree again' }))
+    expect(await screen.findAllByText('Confirmed; not checked here')).toHaveLength(2)
+    expect(screen.queryByText('Confirmed')).toBeNull()
+  })
+
+  it('takes no new change for a lot a round has, though none of its changes says so', async () => {
+    const claims = new Map([
+      [LOT_1, { round_number: '2', run_id: null, outcome: 'made', live: true } as const],
+    ])
+    const lotOnly = section(partRecord([]), reads())
+    render(cloneElement(lotOnly, { claims }))
+    expect(await screen.findByRole('combobox', { name: 'Change another parameter' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add manufacturer part' })).toBeDisabled()
+    expect(screen.getAllByText('Can’t be sent from this lot')).toHaveLength(2)
+  })
+
   it('holds confirming on what it last read once a later read fails', async () => {
     const readPart = reads()
     render(section(partRecord([tolerance()]), readPart))
@@ -255,7 +291,8 @@ describe('ExistingPartChanges', () => {
 
   it('shows what was confirmed where InvenTree can’t be read, such as a restored page', () => {
     render(section(partRecord([confirmedTolerance()]), undefined))
-    expect(box()).toHaveTextContent('One approval changes Tolerance from 5% to 1%')
+    expect(box()).toHaveTextContent('Confirmed; checking InvenTree')
+    expect(screen.getByLabelText('New value for Tolerance')).toHaveValue('1%')
     expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
   })
 })

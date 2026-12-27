@@ -146,10 +146,11 @@ describe('preparing again what a settled round never made', () => {
     assert.deepEqual(await batch.codes(), ['made_change_undone'])
     assert.include((await batch.issues())[0]!.message, 'check Match again')
 
-    await accepted({ ...fill, value: null, base: '0.1 W' })
-    assert.strictEqual(await batch.refused({ ...fill, base: null }), 'fill_template_not_missing')
+    // The same value again, with nothing cleared, as Records sends it.
+    const again = { ...fill, base: '0.1 W' }
+    assert.strictEqual(await batch.refused(again), 'fill_template_not_missing')
     await match()
-    await accepted({ ...fill, base: null })
+    await accepted(again)
     assert.include(await planned(), 'parameter_fill')
   })
 })

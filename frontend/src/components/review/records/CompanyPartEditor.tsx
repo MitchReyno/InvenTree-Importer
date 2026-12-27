@@ -5,6 +5,7 @@ import {
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
+  type LotRoundDto,
 } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
@@ -24,8 +25,9 @@ import {
   changeStanding,
   companyPartFound,
   MAKER_PART_USED,
-  whereBlocked,
+  whatFound,
   type Blocked,
+  type Unread,
 } from '#/records/change-standing'
 import {
   companyPartText,
@@ -33,6 +35,7 @@ import {
   type HeldCompanyPart,
   type PartRole,
 } from '#/records/part-holdings'
+import { unconfirmedRound } from '#/records/round-standing'
 import { space } from '#/theme/generated/tokens'
 import { ChangeHead } from './ChangeHead'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
@@ -52,6 +55,10 @@ type Props = {
   rows: readonly HeldCompanyPart[] | null
   /** What was read when none can be added, for a reason the section gives; null otherwise. */
   blocked: Blocked<HeldCompanyPart> | null
+  /** Set while InvenTree hasn't been read for it: still being read, or the read failed. */
+  unread: Unread
+  /** The round that has the lot, while no other may add it, so nothing chosen would be sent. */
+  claim: LotRoundDto | undefined
   /** False once Records no longer decides so, when what was chosen isn't added from here. */
   current: boolean
   save: Save
@@ -121,6 +128,8 @@ export function CompanyPartEditor({
   change,
   rows,
   blocked,
+  unread,
+  claim,
   current,
   save,
   disabled,
@@ -141,8 +150,8 @@ export function CompanyPartEditor({
   const known = choices.some((item) => item.value === picked)
   const offered = companyNamed(choices, proposed?.company)
   // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
-  const stuck = dirty && rows === null
-  const locked = disabled || busy || rows === null
+  const stuck = dirty && (rows === null || claim !== undefined)
+  const locked = disabled || busy || rows === null || claim !== undefined
   const target = { kind: 'confirm_company_part', lot_id: lotId, part_pk: partPk, role } as const
 
   const companyName = (company: CompanyReference) =>
@@ -151,13 +160,15 @@ export function CompanyPartEditor({
   const foundIn = (list: typeof rows, { company, number: own }: NonNullable<typeof chosen>) =>
     companyPartFound(companyIdentity(batch, company), own, list, role, partName)
 
-  const standing =
-    chosen &&
-    changeStanding(
-      change,
-      current,
-      blocked ? whereBlocked(foundIn(blocked.rows, chosen), blocked) : foundIn(rows, chosen),
-    )
+  const standing = chosen
+    ? changeStanding(
+        change,
+        current,
+        whatFound((list) => foundIn(list, chosen), { rows, blocked, unread }),
+        claim,
+      )
+    : (current && unconfirmedRound(claim, `${role}_part`)) || undefined
+  const again = standing?.again === true && !dirty
   // The pill and its sentence speak for what is chosen, so this is only for what isn't yet.
   const note = dirty && rows ? heldNote(batch, rows, trimmed(value), role, partName) : null
 
@@ -186,7 +197,7 @@ export function CompanyPartEditor({
 
   return (
     <Editor>
-      <ChangeHead title={`${title} part`} standing={standing}>
+      <ChangeHead batchId={batch.id} title={`${title} part`} standing={standing}>
         {rows && <span>{heldText(rows, noun)}</span>}
       </ChangeHead>
       {proposed && (
@@ -260,12 +271,12 @@ export function CompanyPartEditor({
       )}
       {(rows || chosen || stuck) && (
         <SaveRow
-          label={chosen ? `Save ${noun}` : `Add ${noun}`}
+          label={again ? `Confirm ${noun} again` : chosen ? `Save ${noun}` : `Add ${noun}`}
           disabled={
             disabled ||
             !ready ||
-            !rows ||
-            !dirty ||
+            locked ||
+            !(dirty || again) ||
             changed ||
             !known ||
             !value.number.trim() ||

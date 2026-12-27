@@ -28,6 +28,7 @@ import { PreparationIssues } from './PreparationIssues'
 import { ReviewWorkspace } from './ReviewWorkspace'
 import { ReviewSkeleton } from './ReviewSkeleton'
 import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
+import { releasedLots } from '#/operator/review-model'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
 import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
@@ -475,6 +476,7 @@ export function ManualWorkspace({
         approve={approve}
         readTree={client.tree}
         writesTo={writesTo}
+        released={releasedLots(operatorReview)}
       />
     )
   } else {

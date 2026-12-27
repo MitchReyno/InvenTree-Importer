@@ -9,6 +9,7 @@ import {
   type OperatorLotDto,
   type OperatorReviewDto,
   type FieldQuestionDto,
+  type LotRoundDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
@@ -295,20 +296,35 @@ export function retiredLotIds(
   return new Set([...fromReview, ...fromSnapshot])
 }
 
-/** Lots already added to inventory. Adding is never undone, so an older accepted review still counts. */
+/** Lots a round added or still can, in the newest review: a later one may have released a lot. */
 export function approvedLotIds(
   current: OperatorReviewDto | undefined,
   accepted: OperatorReviewDto | undefined,
 ): ReadonlySet<string> {
-  const ids = new Set<string>()
-  for (const review of [current, accepted]) {
-    for (const lot of review?.lots ?? []) {
-      if (lot.approved) {
-        ids.add(lot.lot_id)
-      }
-    }
-  }
-  return ids
+  const lots = (current ?? accepted)?.lots ?? []
+  return new Set(lots.flatMap((lot) => (lot.approved ? [lot.lot_id] : [])))
+}
+
+/** The round that has each lot no other round may add, as the lot's `last_round` says. */
+export function claimedLots(
+  review: OperatorReviewDto | undefined,
+): ReadonlyMap<string, LotRoundDto> {
+  return new Map(
+    (review?.lots ?? []).flatMap(({ lot_id: lotId, last_round: round }) =>
+      round?.live ? [[lotId, round] as const] : [],
+    ),
+  )
+}
+
+/** The round that had each lot and never added it, so the lot can be prepared again. */
+export function releasedLots(
+  review: OperatorReviewDto | undefined,
+): ReadonlyMap<string, LotRoundDto> {
+  return new Map(
+    (review?.lots ?? []).flatMap(({ lot_id: lotId, last_round: round }) =>
+      round && !round.live && round.outcome === 'not_made' ? [[lotId, round] as const] : [],
+    ),
+  )
 }
 
 /** Each lot's direct predecessors, read from the retired lots' successors so every level is known. */

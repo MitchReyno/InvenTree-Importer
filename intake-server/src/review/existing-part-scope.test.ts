@@ -127,6 +127,9 @@ describe('existing-part-scope', () => {
     ])
     assert.include(first!.message, '“1%”')
     assert.include(first!.message, '1 more')
+    assert.match(first!.message, /Confirm them again in Records, or clear them\.$/)
+    const [fill] = undoneIssue(LOTS[0]!, [{ name: '“1%”', made }], true)
+    assert.match(fill!.message, /or clear it\. If it isn’t offered, check Match again\.$/)
 
     const name = undoneValue('9'.repeat(256), '15', nameOf)
     const longest = { name, made: { ...made, round: '100' } }

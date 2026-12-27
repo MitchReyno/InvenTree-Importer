@@ -15,6 +15,19 @@ const batch = { id: 'b' } as unknown as CaptureSnapshotDto
 const lot = { id: 'l', label: 'Packet A' } as unknown as CaptureSnapshotDto['lots'][number]
 
 describe('recordLinks', () => {
+  it('shows a stock item as existing only once a round added it', () => {
+    const stateOf = (facts: object) =>
+      recordLinks(batch, lot, undefined, facts as never, { value: '', provenance: 'unset' }).find(
+        (link) => link.kind === 'Stock item',
+      )?.state
+
+    const round = { round_number: '2', run_id: null, live: true }
+    expect(stateOf({ approved: true })).toBe('exists')
+    expect(stateOf({ approved: true, last_round: { ...round, outcome: 'made' } })).toBe('exists')
+    expect(stateOf({ approved: true, last_round: { ...round, outcome: 'waiting' } })).toBe('new')
+    expect(stateOf({ approved: false })).toBe('new')
+  })
+
   it('shows a location made at approval as new, not as existing', () => {
     const links = recordLinks(batch, lot, undefined, undefined, {
       value: 'New location Shelf 3 · created only after approval',
@@ -371,6 +384,31 @@ describe('excluding a lot', () => {
     const footer = screen.getByRole('region', { name: 'Lot actions' })
     expect(within(footer).getByRole('button', { name: 'Exclude…' })).toBeDisabled()
     expect(within(footer).getByText('Already added')).toBeVisible()
+  })
+
+  it('says a round has the lot, and adds nothing, while it hasn’t added it', () => {
+    const batch = batchWith()
+    const last_round = { round_number: '2', run_id: null, outcome: 'waiting', live: true }
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), approved: true, last_round } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    expect(screen.getByText('Round 2 has this lot and can still add it.')).toBeVisible()
+    const footer = screen.getByRole('region', { name: 'Lot actions' })
+    expect(within(footer).getByText('Round 2 has this lot')).toBeVisible()
   })
 
   it('says why an excluded lot is out, and includes it again', async () => {

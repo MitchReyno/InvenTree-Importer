@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import styled from 'styled-components'
 import type {
   CaptureSnapshotDto,
+  LotRoundDto,
   ManualPreviewDto,
   ManualWorkspaceDto,
   PreparationNodeDto,
@@ -42,6 +43,7 @@ import {
   Link,
   Panel,
   Paragraph,
+  Pill,
   ReadState,
   Skeleton,
   Small,
@@ -50,6 +52,7 @@ import {
   media,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
+import { notAddedReason } from '#/changes/round-words'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
@@ -70,6 +73,8 @@ interface Props {
   readTree?: (preparationId: string) => Promise<PreparationTreeDto>
   /** Where approvals write; undefined until the connection read has said. */
   writesTo?: ApprovalTarget
+  /** The round that had each lot and never added it. */
+  released?: ReadonlyMap<string, LotRoundDto>
 }
 
 /** Changes › Ready to add: reviewed lots, what will change, and one approval of exactly that. */
@@ -84,6 +89,7 @@ export function ReadyToAdd({
   approve,
   readTree,
   writesTo,
+  released,
 }: Props) {
   const scope = useServerScope()
   const ownedTest = writesTo?.writes === 'owned_test'
@@ -195,11 +201,13 @@ export function ReadyToAdd({
                 const cover = lot ? lotCrops(batch, lot, THUMB)[0] : undefined
                 const effect = preview?.effects.find((value) => value.lot_id === id)
                 const place = effect ? overridingLocation(batch, effect) : null
+                const round = released?.get(id)
                 return (
                   <LotRow key={id}>
                     <input
                       type="checkbox"
                       aria-label={lotLabel(id)}
+                      aria-describedby={round && `not-added-${id}`}
                       checked={ticked.includes(id)}
                       disabled={
                         busy || (!ticked.includes(id) && ticked.length >= MAX_SELECTED_LOTS)
@@ -224,6 +232,12 @@ export function ReadyToAdd({
                         <Small>
                           {effect.quantity} pcs{place && ` · ${place}`}
                         </Small>
+                      )}
+                      {round && (
+                        <NotAdded id={`not-added-${id}`}>
+                          <Pill tone="warn">Not added in round {round.round_number}</Pill>
+                          <Small>{notAddedReason(round)}</Small>
+                        </NotAdded>
                       )}
                     </LotText>
                   </LotRow>
@@ -496,6 +510,12 @@ const LotText = styled.span`
   display: grid;
   min-width: 0;
   overflow-wrap: anywhere;
+`
+const NotAdded = styled.span`
+  display: grid;
+  justify-items: start;
+  gap: ${space[2]};
+  margin-top: ${space[2]};
 `
 const SectionHeading = styled(Heading)`
   margin-top: ${space[6]};

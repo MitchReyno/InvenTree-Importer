@@ -1,4 +1,9 @@
-import type { RoundRefDto, SupportedEffectResultDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  ManualRunDto,
+  RoundRefDto,
+  SupportedEffectResultDto,
+} from '@invimport/contracts'
 import { partNeverMade, ruledOut, stockNeverAdded } from './catalogue-results'
 import { beforeAgain, canGoInByHand, type Advice, type StepKind } from './round-words'
 
@@ -107,6 +112,45 @@ export function wayOn(
         place: 'Review',
       }
     : beforeAgain(effect)
+}
+
+type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
+
+/** The round's lots a step is for: its own, its Part's, or for a shared record any of them. */
+function lotsOf(effect: Effect, { operations }: Pick<ManualRunDto, 'operations'>, batch: Lots) {
+  const inRound = batch.lots.filter((lot) => operations.some((line) => line.lot_id === lot.id))
+  const { part_subject_id: subject } = effect
+  const own = inRound.filter((lot) => lot.id === subject || lot.part_subject_id === subject)
+  return own.length ? own : inRound
+}
+
+/**
+ * `wayOn` for the batch as it is now. The server's fact doesn't count a lot the operator left out,
+ * nor an archived batch, and neither can be prepared.
+ */
+export function wayOnNow(
+  effect: Effect,
+  run: Pick<ManualRunDto, 'operations' | 'supported_effects'>,
+  batch: Lots,
+  roundOver: boolean,
+): WayOn | null {
+  const way = wayOn(effect, run.supported_effects ?? [], roundOver)
+  if (!effect.may_prepare_again || way?.round) {
+    return way
+  }
+  if (batch.archived) {
+    return null
+  }
+  const lots = lotsOf(effect, run, batch)
+  if (!lots.length || lots.some((lot) => !lot.excluded)) {
+    return way
+  }
+  return {
+    text:
+      lots.length === 1
+        ? 'Its lot is excluded, so it isn’t sent unless you include the lot again.'
+        : 'Every lot it was for is excluded, so it isn’t sent unless you include one again.',
+  }
 }
 
 /** The browser's reading of `neverMade` (`intake-server/src/execution/effects/state-rules.ts`). */

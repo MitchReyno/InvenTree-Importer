@@ -1,6 +1,6 @@
 import { useRef, type RefObject } from 'react'
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { BatchRecordDto, CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
 import { Banner, Button, Small } from '#/components/ui'
 import { useReportRefreshing } from '#/context'
 import { useDirtySources } from '#/operator/useDirtySources'
@@ -14,6 +14,7 @@ import {
   type PartLot,
 } from '#/records/part-lots'
 import { useLastShown, type LastShown } from '#/records/useLastShown'
+import type { Unread } from '#/records/change-standing'
 import { useExistingPart, type ExistingPartState } from '#/records/useExistingPart'
 import type { RecordsClient } from '#/records/useBatchRecords'
 import { color, radius, space, type } from '#/theme/generated/tokens'
@@ -34,6 +35,8 @@ type Props = {
   dropped?: boolean
   /** The record's title, which takes the focus when this section goes with it. */
   recordTitle: RefObject<HTMLElement | null>
+  /** The round that has each lot no other may add, for a lot with no change to say so. */
+  claims?: ReadonlyMap<string, LotRoundDto>
 }
 
 const UNKNOWN: HeldRows & BlockedRows = { parameters: null, manufacturer: null, supplier: null }
@@ -45,6 +48,15 @@ const blockedRows = <Row,>(
   held: Held<Row> | undefined,
   list: { rows: readonly Row[] } | null | undefined,
 ) => (held && 'why' in held ? { rows: list?.rows ?? null, rechecked: held.rechecked } : null)
+
+/** `off` is a page that shows what it last read until it can read again. */
+const UNREAD: Record<ExistingPartState, Unread> = {
+  off: 'reading',
+  reading: 'reading',
+  closed: 'failed',
+  failed: 'failed',
+  read: null,
+}
 
 function readProblem(state: ExistingPartState, name: string) {
   if (state === 'failed') {
@@ -69,6 +81,7 @@ export function ExistingPartChanges({
   reportFor,
   dropped = false,
   recordTitle,
+  claims,
 }: Props) {
   const title = useRef<HTMLHeadingElement>(null)
   const { ref } = useFocusOnLeaving(recordTitle)
@@ -184,6 +197,10 @@ export function ExistingPartChanges({
           fills={record.fills ?? []}
           held={current ? held : UNKNOWN}
           blocked={current ? blocked : UNKNOWN}
+          unread={current ? UNREAD[state] : null}
+          claim={
+            row.changes.find((change) => change.claimed_by)?.claimed_by ?? claims?.get(row.lotId)
+          }
           ready={ready}
           save={save}
           disabled={disabled}

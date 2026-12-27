@@ -1,3 +1,4 @@
+import type { LotRoundDto, RoundRefDto } from '@invimport/contracts'
 import type { PillTone } from '#/components/ui'
 import { NOT_APPLIED_HERE, type PartChange } from './part-lots'
 import {
@@ -8,20 +9,23 @@ import {
   type HeldParameter,
   type PartRole,
 } from './part-holdings'
+import { changeRound } from './round-standing'
 
 /**
- * What the Part has now, against what was confirmed for it: as it was then or not read, not to be
- * changed for a reason the section gives, not checked here for one, the same already, or something
- * else, so preparation blocks the lot until the operator looks again.
+ * What the Part has now, against what was confirmed for it: as it was then, still being read, not to
+ * be changed for a reason the section gives, not checked here for one, the same already, or
+ * something else, so preparation blocks the lot until the operator looks again. `has` is the value
+ * it has instead.
  */
 export type Found =
-  | { kind: 'as_confirmed' }
+  | { kind: 'as_confirmed'; has?: string }
+  | { kind: 'reading' }
   | { kind: 'blocked' }
   | { kind: 'unchecked' }
   | { kind: 'held'; text: string }
-  | { kind: 'moved'; pill: string; text: string }
+  | { kind: 'moved'; pill: string; text: string; has?: string; confirmable: boolean }
 
-const AS_CONFIRMED: Found = { kind: 'as_confirmed' }
+const AS_CONFIRMED = { kind: 'as_confirmed' } satisfies Found
 const NOTHING_LEFT = 'Nothing is left to do here.'
 /** What approval still does with a manufacturer part InvenTree has (`manufacturerDatasheetScope`). */
 export const MAKER_PART_USED =
@@ -36,6 +40,24 @@ export function whereBlocked(
   { rechecked }: Pick<Blocked<unknown>, 'rechecked'>,
 ): Found {
   return found.kind === 'held' ? found : { kind: rechecked ? 'unchecked' : 'blocked' }
+}
+
+/** Why InvenTree's rows aren't known at all: being read, or a read that failed or can't be made. */
+export type Unread = 'reading' | 'failed' | null
+
+/** What InvenTree has for a confirmed change, or why the page can't tell. */
+export function whatFound<Row>(
+  look: (rows: readonly Row[] | null) => Found,
+  {
+    rows,
+    blocked,
+    unread,
+  }: { rows: readonly Row[] | null; blocked: Blocked<Row> | null; unread: Unread },
+): Found {
+  if (unread) {
+    return { kind: unread === 'reading' ? 'reading' : 'unchecked' }
+  }
+  return blocked ? whereBlocked(look(blocked.rows), blocked) : look(rows)
 }
 
 /** The server's rules are `heldState` and `parameterFinding`. */
@@ -57,10 +79,11 @@ export function parameterFound(
       kind: 'moved',
       pill: 'Needs clearing',
       text: `The confirmed ${value} can’t be applied. Clear it before approving.`,
+      confirmable: false,
     }
   }
   if (row.row_pk === expected.row_pk && row.data === expected.data) {
-    return AS_CONFIRMED
+    return { ...AS_CONFIRMED, has: row.data }
   }
   const moved =
     row.data === expected.data
@@ -70,6 +93,8 @@ export function parameterFound(
     kind: 'moved',
     pill: 'Needs confirming again',
     text: `${moved} Confirm it again or clear it before approving.`,
+    has: row.data,
+    confirmable: true,
   }
 }
 
@@ -102,8 +127,14 @@ export function companyPartFound(
         kind: 'moved',
         pill: 'Needs choosing again',
         text: `${why} Choose that number or clear this before approving.`,
+        confirmable: false,
       }
-    : { kind: 'moved', pill: 'Needs clearing', text: `${why} Clear this before approving.` }
+    : {
+        kind: 'moved',
+        pill: 'Needs clearing',
+        text: `${why} Clear this before approving.`,
+        confirmable: false,
+      }
 }
 
 /** How a confirmed change stands: its pill and the sentence under it, always from one state. */
@@ -113,15 +144,27 @@ export interface Standing {
   text: string | null
   /** Preparation blocks the lot until the change is confirmed again or cleared. */
   moved: boolean
+  /** A round made it, so the same value can be confirmed again. */
+  again?: true
+  /** The round its sentence names. */
+  round?: RoundRefDto
 }
 
 export function changeStanding(
-  { state, detail }: Pick<PartChange, 'state' | 'detail'>,
+  change: Pick<PartChange, 'kind' | 'state' | 'detail' | 'last_planned' | 'confirmed' | 'chosen'>,
   current: boolean,
   found: Found,
+  /** The round that has the lot, while no other may add it. */
+  claim?: LotRoundDto,
 ): Standing {
   if (!current) {
     return { tone: 'warn', pill: NOT_APPLIED_HERE, text: null, moved: false }
+  }
+  const { state, detail, confirmed, chosen } = change
+  const value = confirmed?.value ?? chosen?.number ?? ''
+  const round = changeRound(change, { claim, value, found })
+  if (round) {
+    return round
   }
   if (state !== 'ready') {
     return {
@@ -132,13 +175,15 @@ export function changeStanding(
     }
   }
   switch (found.kind) {
+    case 'reading':
+      return { tone: 'neutral', pill: 'Confirmed; checking InvenTree', text: null, moved: false }
     case 'blocked':
       return { tone: 'warn', pill: 'Confirmed; can’t be applied now', text: null, moved: false }
     case 'unchecked':
       return {
         tone: 'warn',
         pill: 'Confirmed; not checked here',
-        text: 'Preparing checks InvenTree again.',
+        text: claim ? null : 'Preparing checks InvenTree again.',
         moved: false,
       }
     case 'held':

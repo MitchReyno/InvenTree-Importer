@@ -4,8 +4,10 @@ import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Pill, Small } from '#/components/ui'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { waitsFor } from '#/records/part-lots'
+import { fillRound } from '#/records/round-standing'
 import { useLastShown } from '#/records/useLastShown'
 import { color, radius, space, type } from '#/theme/generated/tokens'
+import { StandingText } from './ChangeHead'
 import { ParameterFillEditor } from './ParameterFillEditor'
 import { focusAfter, useFocusOnLeaving } from './focus-after'
 import type { Save } from './draft'
@@ -113,13 +115,23 @@ export function ExistingPartFills({
           <List>
             {rows.map(({ row: fill, current }) => {
               const waits = current && waitsFor(fill, record.part_changes ?? [])
+              const standing = current ? fillRound(fill) : null
               return (
                 <Item key={fillKey(fill)}>
                   <span>{labelOf(fill, current)}</span>
-                  <Pill tone={current && fill.state === 'ready' ? 'ok' : 'warn'}>
-                    {current ? STATES[fill.state] : 'No longer listed'}
-                  </Pill>
-                  <Small>{detailOf(fill, current, waits)}</Small>
+                  {standing ? (
+                    <>
+                      <Pill tone={standing.tone}>{standing.pill}</Pill>
+                      <StandingText batchId={batch.id} standing={standing} />
+                    </>
+                  ) : (
+                    <>
+                      <Pill tone={current && fill.state === 'ready' ? 'ok' : 'warn'}>
+                        {current ? STATES[fill.state] : 'No longer listed'}
+                      </Pill>
+                      <Small>{detailOf(fill, current, waits)}</Small>
+                    </>
+                  )}
                   {confirmable(fill) && (
                     <ParameterFillEditor
                       batch={batch}
@@ -128,6 +140,7 @@ export function ExistingPartFills({
                       disabled={disabled}
                       gone={!current}
                       waits={waits}
+                      again={standing?.again === true}
                       report={drafts.forSource(fillKey(fill))}
                       onGone={(pressed) => focusAfter(pressed, section.current)}
                     />

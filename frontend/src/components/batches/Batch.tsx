@@ -18,7 +18,12 @@ import { useFreshRead } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
-import { approvedLotIds, predecessorLotIds, retiredLotIds } from '#/operator/review-model'
+import {
+  approvedLotIds,
+  claimedLots,
+  predecessorLotIds,
+  retiredLotIds,
+} from '#/operator/review-model'
 import { unusedEvidenceCount } from '#/operator/review-map'
 import { validate } from '@invimport/contracts'
 import type {
@@ -684,6 +689,7 @@ export function Batch({
   const mediaCurrent = useCachedData<MediaSnapshotDto>(mediaKey)
   const lineageReview = currentOperatorReview ?? acceptedOperatorReview
   const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
+  const claims = useMemo(() => claimedLots(lineageReview), [lineageReview])
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
   const unusedFiles = useMemo(
     () =>
@@ -780,6 +786,7 @@ export function Batch({
         discarded={discarded}
         initialType={batchRoute.recordType}
         initialRecord={batchRoute.recordId}
+        claims={claims}
       />
     )
   } else if (batch && batchRoute?.tab === 'review' && batchRoute.view === 'map') {

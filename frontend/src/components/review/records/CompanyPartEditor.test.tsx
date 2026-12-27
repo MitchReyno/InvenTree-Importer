@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { LotRoundDto } from '@invimport/contracts'
 import { SavingContext } from '#/context'
 import {
   DIGIKEY,
@@ -26,9 +27,10 @@ type View = {
   rows?: readonly HeldCompanyPart[] | null
   save?: Save
   ready?: boolean
+  claim?: LotRoundDto
 }
 
-function editor({ role = 'manufacturer', change, rows = makers, save, ready = true }: View) {
+function editor({ role = 'manufacturer', change, rows = makers, save, ready = true, claim }: View) {
   return (
     <CompanyPartEditor
       batch={partBatch}
@@ -39,6 +41,8 @@ function editor({ role = 'manufacturer', change, rows = makers, save, ready = tr
       change={change}
       rows={rows}
       blocked={null}
+      unread={null}
+      claim={claim}
       save={save ?? vi.fn()}
       disabled={false}
       ready={ready}
@@ -106,6 +110,29 @@ describe('CompanyPartEditor', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Supplier' }))
     expect(await screen.findByRole('option', { name: 'DigiKey' })).toBeVisible()
     expect(screen.queryByRole('option', { name: 'SEEQ (new)' })).toBeNull()
+  })
+
+  it('confirms again, unchanged, a part a round added and someone took out', async () => {
+    const save = vi.fn(async () => true)
+    const round = { round_number: '2', run_id: null, outcome: 'gone', planned: 'RC0603' } as const
+    const change = { ...chosen(YAGEO, 'RC0603'), last_planned: round }
+    const view = render(editor({ change, rows: [], save }))
+    expect(screen.getByText(/^Round 2 added RC0603, and InvenTree no longer has it/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm manufacturer part again' }))
+    const same = { company: YAGEO, number: 'RC0603' }
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      ...picked,
+      role: 'manufacturer',
+      choice: same,
+      base: same,
+    })
+
+    const claim = { round_number: '3', run_id: null, outcome: 'made', live: true } as const
+    view.rerender(editor({ change, rows: [], save, claim }))
+    expect(screen.getByText(/no longer has it\. Change it on the Part in InvenTree/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save manufacturer part' })).toBeDisabled()
+    expect(screen.getByLabelText('MPN')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Clear manufacturer part' })).toBeEnabled()
   })
 
   it('refuses a second number from a company the Part already has one from', async () => {

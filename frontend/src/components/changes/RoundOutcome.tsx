@@ -30,7 +30,7 @@ import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/ex
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { refusedFields } from '#/changes/round-words'
-import { wayOn, type WayOn } from '#/changes/way-on'
+import { wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
@@ -516,11 +516,11 @@ export function RoundOutcome({
   /** The way on for a line whose create made nothing; its step's own row links to the lot. */
   function lineWay(operation: StockLine) {
     const effect = effectOf(run, operation.operation_key)
-    return effect && operation.certainty === 'none' ? wayOn(effect, effects, over) : null
+    return effect && operation.certainty === 'none' ? wayOnNow(effect, run, batch, over) : null
   }
 
   const steps = effects.map((effect) => {
-    const way = wayOn(effect, effects, over)
+    const way = wayOnNow(effect, run, batch, over)
     return { effect, way, fix: fixPlace(batch, effect, way) }
   })
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
 import {
   BARCODE_KEY,
   LOT,
@@ -14,7 +15,7 @@ import {
   refusal,
 } from '#/components/changes/fixtures/catalogue-round'
 import { partRun } from '#/components/changes/fixtures/existing-part-round'
-import { neverSentLead, sentAgain, wayOn } from './way-on'
+import { neverSentLead, sentAgain, wayOn, wayOnNow } from './way-on'
 
 type Results = Parameters<typeof catalogueRun>[0]
 type Later = Pick<SupportedEffectResultDto, 'may_prepare_again' | 'prepared_again'>
@@ -96,6 +97,54 @@ describe('the one way on for a step a round never made', () => {
     expect(wayFor(PART_KEY, madeBefore(LOT))).toBeNull()
     expect(wayFor(PARAMETER_KEY, madeBefore(PARAMETER_KEY))).toBeNull()
     expect(wayFor(PART_KEY, { ...madeBefore(PART_KEY), [PART_KEY]: kept('640') })).toBeNull()
+  })
+})
+
+describe('the way on for the batch as it is now', () => {
+  const PART = testId('b', 9)
+  const [A, B, C] = [1, 2, 3].map((n) => testId('b', n))
+  const effect = {
+    ...catalogueRun({ ...madeBefore(LOT), [LOT]: refusal() }).supported_effects!.find(
+      (item) => item.operation_key === LOT,
+    )!,
+    ...again,
+  }
+  const run = {
+    operations: [A, B].map((lot_id) => ({ lot_id })),
+    supported_effects: [effect],
+  } as unknown as Parameters<typeof wayOnNow>[1]
+
+  const now = (subject: string, out: readonly string[], facts: object = {}, archived = false) =>
+    wayOnNow(
+      { ...effect, part_subject_id: subject, ...facts },
+      run,
+      {
+        archived,
+        lots: [A, B, C].map((id) => ({
+          id,
+          part_subject_id: PART,
+          ...(out.includes(id)
+            ? { excluded: { reason: 'Damaged', at: '2026-12-27T00:00:00Z' } }
+            : {}),
+        })),
+      } as unknown as Parameters<typeof wayOnNow>[2],
+      true,
+    )?.text
+
+  it('is to prepare again only while a lot it is for can be', () => {
+    const open = 'Correct it in Review, then prepare again.'
+    expect(now(A, [B])).toBe(open)
+    expect(now(A, [A])).toMatch(/^Its lot is excluded/)
+    expect(now(PART, [A])).toBe(open)
+    // A lot of the Part that this round never had doesn't count.
+    expect(now(PART, [A, B])).toMatch(/^Every lot it was for is excluded/)
+    // A shared record goes with any lot of the round.
+    expect(now(testId('b', 77), [A])).toBe(open)
+    expect(now(A, [], {}, true)).toBeUndefined()
+  })
+
+  it('still names the later round that took it, whatever became of its lot', () => {
+    expect(now(A, [A], taken, true)).toBe('Prepared again in round 3.')
   })
 })
 

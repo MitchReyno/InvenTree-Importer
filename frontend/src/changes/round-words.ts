@@ -265,8 +265,11 @@ export const canGoInByHand = ({ conflict }: StepReason) => !conflict || REASONS[
 
 const SEE_ROUND = 'That round shows what can settle it.'
 
-/** What a lot's last round did with it, and what can be done now. */
-export function lotRoundText(round: LotRoundDto): string {
+/**
+ * What a lot's last round did with it, and what can be done now. `closed` leaves that out for a lot
+ * that can't be prepared as it is, such as an excluded one.
+ */
+export function lotRoundText(round: LotRoundDto, { closed = false } = {}): string {
   const name = `Round ${round.round_number}`
   const later = `round ${round.round_number}`
   const item = round.stock_item ? `stock item #${round.stock_item}` : 'what InvenTree had'
@@ -282,20 +285,30 @@ export function lotRoundText(round: LotRoundDto): string {
     case 'waiting':
       return `${name} has this lot and can still add it.`
     case 'not_made':
-      return notMadeText(name, round)
+      return notMadeText(name, round, closed)
   }
 }
 
-function notMadeText(name: string, round: LotRoundDto) {
+const stockStep = (round: LotRoundDto) => ({ ...round, kind: 'create_stock' as const })
+
+/** Prepared again it would stop at the same item, so only this reason has a way on of its own. */
+const sameItemAdvice = (round: LotRoundDto) =>
+  round.conflict === 'earlier_stock_found' ? beforeAgain(stockStep(round))?.text : undefined
+
+function notMadeText(name: string, round: LotRoundDto, closed: boolean) {
   if (round.live) {
-    return `${name} didn’t add this lot, but isn’t finished. Once it is, the lot can be prepared again.`
+    const waits = `${name} didn’t add this lot, but isn’t finished.`
+    return closed ? waits : `${waits} Once it is, the lot can be prepared again.`
   }
-  const step = { ...round, kind: 'create_stock' as const }
-  const next =
-    round.conflict === 'earlier_stock_found'
-      ? beforeAgain(step)?.text
-      : 'Correct it if you need to, then prepare it again.'
-  return `${name} didn’t add this lot: ${whyNotMade(step)}. ${next}`
+  const why = `${name} didn’t add this lot: ${whyNotMade(stockStep(round))}.`
+  const next = sameItemAdvice(round) ?? 'Correct it if you need to, then prepare it again.'
+  return closed ? why : `${why} ${next}`
+}
+
+/** Why a round didn't add a lot that is ready to be prepared again. */
+export function notAddedReason(round: LotRoundDto) {
+  const next = sameItemAdvice(round)
+  return `${sentenceCase(whyNotMade(stockStep(round)))}.${next ? ` ${next}` : ''}`
 }
 
 /** Outcomes after which the lot is in InvenTree, or was, so no round adds it again. */

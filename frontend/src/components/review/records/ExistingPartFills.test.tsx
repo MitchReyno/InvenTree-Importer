@@ -129,6 +129,29 @@ test('only a key parameter can be confirmed here, for its own lot', async () => 
   ])
 })
 
+test('a fill a round made can be confirmed again, but not once its lot is added', async () => {
+  const round = { round_number: '2', run_id: id(502), outcome: 'made', planned: 'Carbon' } as const
+  const source = { kind: 'operator' } as const
+  const filled = parameter(101, {
+    state: 'ready',
+    confirmed: { value: 'Carbon', source },
+    last_planned: round,
+  })
+  const claimed = { ...filled, lot_id: id(102), claimed_by: { ...round, live: true } }
+  const { planned: _, ...claim } = claimed.claimed_by
+  const { save } = show([filled, { ...claimed, claimed_by: claim }])
+  const [own, added] = rows()
+  expect(own).toHaveTextContent('Filled in round 2')
+  expect(within(own).getByRole('link', { name: 'Round 2' })).toBeVisible()
+  await userEvent.click(within(own).getByRole('button', { name: 'Confirm Composition again' }))
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ value: 'Carbon', base: 'Carbon', lot_id: id(101) }),
+  )
+  expect(added).toHaveTextContent('change it on the Part there')
+  expect(within(added).getByRole('textbox')).toBeDisabled()
+  expect(within(added).getByRole('button', { name: 'Confirm Composition' })).toBeDisabled()
+})
+
 test('one lot’s parameters aren’t named with it', () => {
   show([parameter(101)])
   expect(within(rows()[0]).getByText('Composition')).toBeVisible()

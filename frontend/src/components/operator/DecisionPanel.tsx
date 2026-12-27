@@ -27,6 +27,7 @@ import type {
 } from '@invimport/contracts'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
+import { alreadyAdded } from '#/changes/round-words'
 import {
   blockingIssues,
   countsEach,
@@ -41,6 +42,7 @@ import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer
 import { CompareMatches } from './CompareMatches'
 import { ProvenanceChip } from './ProvenanceChip'
 import { partFacts, type PartFacts } from '#/operator/part-facts'
+import { LotRoundNote } from './LotRoundNote'
 import { SharedTagsChoice } from './SharedTagsChoice'
 import { IssuePanel } from './IssuePanel'
 import { QuickLotEdit } from './QuickLotEdit'
@@ -110,7 +112,10 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
     return 'Include it again to review it'
   }
   if (lot.approved) {
-    return 'Already added'
+    const round = lot.last_round
+    return round && !alreadyAdded(round)
+      ? `Round ${round.round_number} has this lot`
+      : 'Already added'
   }
   if (lot.review_state === 'reviewed') {
     return 'Already reviewed'
@@ -129,6 +134,10 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   }
   return null
 }
+
+/** A round that has the lot may not have added it yet; without `last_round` it isn't known. */
+const isAdded = (lot: OperatorLotDto | undefined) =>
+  Boolean(lot?.approved && (!lot.last_round || alreadyAdded(lot.last_round)))
 
 /** The InvenTree records this lot becomes, each opening Review › Records. */
 export function recordLinks(
@@ -154,7 +163,7 @@ export function recordLinks(
     {
       kind: 'Stock item',
       label: lot.label,
-      state: operatorLot?.approved ? 'exists' : 'new',
+      state: isAdded(operatorLot) ? 'exists' : 'new',
       href: records,
     },
     {
@@ -303,6 +312,11 @@ export function DecisionPanel({
     <>
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
+      <LotRoundNote
+        batchId={batch.id}
+        round={operatorLot?.last_round}
+        closed={batch.archived || Boolean(lot.excluded)}
+      />
       <AgentLine batchId={batch.id} status={agent} />
       <AgentQuestion
         batchId={batch.id}
