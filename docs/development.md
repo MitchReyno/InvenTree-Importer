@@ -117,7 +117,7 @@ Every profile runs agent sessions and seals `/7` inputs. The app and worker refu
 `INTAKE_VM_AGENT_TOOLS` is refused as unused: remove it from your `.env`.
 
 With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
-A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears the old ones, but **also wipes the local InvenTree and every other intake dev database**.
+A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears the old ones, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
 
@@ -178,7 +178,7 @@ pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state.
 Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused.
 For importer testing, `vars="$(pnpm --silent inventree:dev env)" && eval "$vars"` points `invimport` at the instance with the writer token. If it fails, stop: `invimport` would use the root `.env`'s server.
-That user can't create parameter templates, which need a staff user. For `invimport parameters`, export `INVENTREE_URL`, `INVENTREE_USER=admin`, `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials`, and an empty `INVENTREE_TOKEN=`. If it is only unset, a token in the root `.env` wins.
+That user can't create parameter templates, which need a staff user. For `invimport parameters`, export `INVENTREE_URL`, `INVENTREE_USER=admin`, `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials`, and an empty `INVENTREE_TOKEN=`. If only unset, the root `.env`'s token wins.
 
 ### Signing in with the local development InvenTree
 
