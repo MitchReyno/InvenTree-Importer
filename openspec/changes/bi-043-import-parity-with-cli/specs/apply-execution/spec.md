@@ -8,13 +8,13 @@ The executor SHALL apply only plans whose version, build and capability match a 
 - the owned-fake capability `owned-fake-effects/5`;
 - the designated-server capabilities `inventree-effects/1` and `inventree-effects/2`.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the designated writer's identity read.
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Unsupported plan
 
 - **GIVEN** retained plan bytes with an unknown field, a changed build or an unsupported capability
 - **WHEN** apply starts
-- **THEN** it refuses before any HTTP request except the designated writer's identity read.
+- **THEN** it refuses before any HTTP request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Record drafts without the record-creation capability
 
@@ -74,7 +74,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 - **GIVEN** a new `pnpm dev` mock namespace
 - **WHEN** development setup provisions it
-- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.5.0, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
+- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.7.8, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
 
 #### Scenario: Earlier plan against a designated server
 
@@ -461,7 +461,7 @@ A request MAY be marked resendable only when a late commit of the first send lea
 
 ### Requirement: Apply refused writes
 
-A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and InvenTree 1.5.0 can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
+A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and the InvenTree version the plan is written for can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
 
 #### Scenario: Refused stock currency
 
@@ -569,7 +569,7 @@ Before "nothing was made" settles a stock create, the run SHALL read the Part's 
 
 ### Requirement: Apply values InvenTree rewrites
 
-From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree 1.5.0 makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
+From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
 
 #### Scenario: Part with a default location
 

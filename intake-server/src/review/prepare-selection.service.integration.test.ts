@@ -99,6 +99,11 @@ describe('stock details through review, preparation and apply', () => {
     assert.strictEqual(applied.state, 'settled_complete', JSON.stringify(applied))
     const [stock] = await fixture.fake.items()
     assert.deepEqual(await fixture.fake.itemTags(stock!.pk), ['NOS'])
+    const [note] = await fixture.fake.notes()
+    assert.deepInclude(note, {
+      model_id: Number(stock!.pk),
+      content: `<p>${'😀'.repeat(8192)}</p>`,
+    })
     const [create] = (await fixture.fake.records()).filter(
       (sent) => sent.method === 'POST' && sent.path === '/api/stock/',
     )

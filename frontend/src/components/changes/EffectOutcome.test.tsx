@@ -93,6 +93,25 @@ test('a refused update says what it left as it was, and offers nothing', () => {
   }
 })
 
+test('a refused stock note names its text, and says where to add it instead', () => {
+  const note = {
+    kind: 'stock_note',
+    inputs: { title: 'Import notes' },
+    rejected: true,
+  } as const
+  const after =
+    'so nothing was created. It isn’t sent again. Add it to the stock item in InvenTree instead.'
+  for (const [refused_fields, text] of [
+    [['content'], `InvenTree refused this stock note’s text, ${after}`],
+    [undefined, `InvenTree refused this stock note without naming a field, ${after}`],
+  ] as const) {
+    const effect = fill({ ...note, ...(refused_fields && { refused_fields: [...refused_fields] }) })
+    const { unmount } = render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+    expect(screen.getByText(text)).toBeVisible()
+    unmount()
+  }
+})
+
 test('a photo ruled out by a refused barcode link blames the link, not a missing record', () => {
   const photo = fill({
     kind: 'stock_attachment',
@@ -413,6 +432,7 @@ test('an unsent effect names the record it needed, or both when either could hav
     ['create_location', 'the location it was to go in'],
     ['stock_attachment', 'its stock item'],
     ['stock_tags', 'its stock item'],
+    ['stock_note', 'its stock item'],
     ['manufacturer_datasheet', 'the manufacturer part'],
   ] as const) {
     const view = render(

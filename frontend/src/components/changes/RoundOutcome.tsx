@@ -242,6 +242,7 @@ const SET_IN: Record<
   create_stock: 'lot',
   link_stock_barcode: 'lot',
   stock_tags: 'lot',
+  stock_note: 'lot',
   create_location: 'capture',
   create_company: 'capture',
   part_attachment: null,

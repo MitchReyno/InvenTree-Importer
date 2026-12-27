@@ -25,20 +25,25 @@ type Drafts = ReturnType<typeof drafts>
 type DraftName = keyof Drafts
 
 /** Lots A and B, each a new Part in the new category `Memory`; A's also needs every other draft. */
-export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth' = 'fifth') {
-  const fixture = await manualFixture({ media: true, [version]: true })
+export async function catalogueBatch(
+  t: TestContext,
+  version: 'fourth' | 'fifth' = 'fifth',
+  designated = false,
+) {
+  const fixture = await manualFixture({ media: true, [version]: true, designated })
   testCleanup(t).after(() => fixture.dispose())
   const { fake } = fixture
   await fake.seedMatch({ categories: [{ pk: COMPONENTS, name: 'Components' }] })
   const capture = await fixture.seedCapture()
   const path = `/batches/${capture.batch.id}`
-  /** Reads an existing category into the batch, as choosing one in Review does. */
-  const category = async (pk: string) => {
-    const observed = await fixture.http(`${path}/observations`, { model: 'category', pk })
+  /** Reads an existing record into the batch, as choosing one in Review does. */
+  const existing = async (model: 'category' | 'parameter_template', pk: string) => {
+    const observed = await fixture.http(`${path}/observations`, { model, pk })
     assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
     const { id: observation_id, target_context_id } = observed.value
-    return { observation_id, target_context_id, model: 'category', pk }
+    return { observation_id, target_context_id, model, pk }
   }
+  const category = (pk: string) => existing('category', pk)
   const components = await category(String(COMPONENTS))
   const ids = drafts()
   const reference = (name: DraftName, kind: string) => ({ draft_id: ids[name], kind })
@@ -75,7 +80,7 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
   }
   const create = (id: string, spec: object) =>
     edit({ kind: 'part', id, choice: { mode: 'create', spec: spec as CapturePartSpecDto } })
-  await create(capture.partId, {
+  const graded = {
     ...bare,
     name: 'NMC27C256',
     parameters: [
@@ -86,7 +91,8 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
       },
     ],
     manufacturer: { company: reference('acme', 'manufacturer'), mpn: 'NMC27C256Q' },
-  })
+  }
+  await create(capture.partId, graded)
   await edit({ kind: 'add_part', label: 'Second memory' })
   const second = capture.batch.parts.find((part) => part.id !== capture.partId)!.id
   await create(second, { ...bare, name: 'TMS2716' })
@@ -101,6 +107,24 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
     const { id } = capture.batch.lots.find((lot) => lot.label === 'Packet C')!
     await edit({ kind: 'lot', id, quantity: { mode: 'set', value: '5' } })
     return id
+  }
+
+  /** Gives A's Part a template InvenTree has in place of the drafted one, with the same value. */
+  const useTemplate = async (pk: string) => {
+    const template = await existing('parameter_template', pk)
+    const draft_id = randomUUID()
+    const value = { category: reference('memory', 'category'), template }
+    await edit({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id, kind: 'category_parameter', value }],
+    })
+    const category_mapping = { draft_id, kind: 'category_parameter' }
+    const [parameter] = graded.parameters
+    await create(capture.partId, {
+      ...graded,
+      parameters: [{ ...parameter, template, category_mapping }],
+    })
   }
 
   const scope = (lots: string[]) => ({
@@ -168,6 +192,7 @@ export async function catalogueBatch(t: TestContext, version: 'fourth' | 'fifth'
     ids,
     edit,
     addLotIn,
+    useTemplate,
     review,
     prepare,
     prepared,

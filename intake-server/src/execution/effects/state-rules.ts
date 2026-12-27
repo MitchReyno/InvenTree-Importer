@@ -142,7 +142,7 @@ export function writtenTo(
     const prior = plan.parts.find((item) => item.subjectId === subject)?.prior
     return part(prior?.pk ?? null, logicalEffectKey(subject, 'create_part'))
   }
-  if (state.kind === 'stock_tags') {
+  if (state.kind === 'stock_tags' || state.kind === 'stock_note') {
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
     return madeBy(states, step?.dependencies[0])
   }
@@ -430,8 +430,8 @@ function neededSteps(effect: EffectOperation, states: readonly SupportedState[])
 }
 
 /**
- * A link needs its line's create, tags and stock attachments their line's create and link, and a
- * `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
+ * A link needs its line's create, tags, notes and stock attachments their line's create and link,
+ * and a `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
  * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
  * still offered beside the Part.
@@ -472,7 +472,7 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
 /**
  * Whether a stock step of this kind may be sent on this dependency. Apply's gates, `stepRecovery`
  * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link or
- * tags step reads what its item holds now, so it needs only attributed records; a stock
+ * tags step reads what its item holds now, so it needs only attributed records; a note or stock
  * attachment also needs them still usable (`recordUsable`).
  */
 export function dependencyMet(kind: string, dependency: CreatedRecord | undefined) {

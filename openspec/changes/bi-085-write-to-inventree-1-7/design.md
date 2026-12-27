@@ -56,14 +56,14 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 **Decision.** `/5` drops `notes` from the stock create body and adds a `stock_note` effect after the item is confirmed. It sends one `POST /api/note/` with the item's model type and ID, a fixed title and the approved text as HTML.
 
 - **Title:** `Import notes`. InvenTree requires one of at most 100 characters.
-- **Content:** 1.7 stores a note as HTML, cleans it on save and shows it as HTML. The operator's text is plain, so one pure function encodes it: `&`, `<` and `>` are escaped, a blank line starts a new `<p>` and a single line break becomes `<br>`. The plan holds both the text Review showed and the HTML it sends.
+- **Content:** 1.7 stores a note as HTML, cleans it on save and shows it as HTML. The operator's text is plain, so one pure function encodes it: `&`, `<` and `>` are escaped, a blank line starts a new `<p>` and a single line break becomes `<br>`. The plan holds the text Review showed and the digest of the HTML it sends. Holding both would count long notes twice towards the plan's 256 KiB.
 - **Spaces:** HTML collapses repeated and leading spaces, so the encoding writes them as `&nbsp;`, the spelling InvenTree's cleaning keeps.
 - **Proposed notes:** `renderStockNotes` (`contracts/src/capture-stock.ts`) writes Markdown headings, bullets and indented blocks, which 1.7 would show literally. It changes to plain headings and lines. `contracts/src/records-stock.ts` finds out whether Examine contributed by looking for the `### Markings` heading, so it changes to ask whether any marking has text. A Markdown converter in the write path isn't worth its risk.
 - **What can't be sent:** encoded text that still holds `expression(`, in any case, inside a longer word or with whitespace before the bracket. InvenTree removes it. Its pattern ignores case the way Python does, so in JavaScript it is `/expre[sſ]{2}[iıİ]on[^\S\ufeff]*\(/iu`. Preparation blocks it with the existing `stock_text_unsupported`. Task 1 found no other encoded text that InvenTree changes, apart from the carriage returns, no-break spaces and NULs that `storedText` already removes or replaces. Text BI-043 blocks as HTML no longer has to be blocked in notes, since the encoding escapes it.
 - **Confirming:** the reply must name one note on that item, with the title and HTML that were sent. The encoding is chosen so that cleaning leaves it unchanged, which makes an exact comparison safe.
 - **Size:** no character encodes to more than six, so the longest notes the app allows (`STOCK_ITEM_NOTES_MAX_CHARACTERS`, about 8,220) stay under 49,500. That fits InvenTree's 50,000 characters and the runner's 64 KiB reply limit.
 - **Refused or lost:** BI-043's D11 applies unchanged. A 400 settles the note as refused once its entry in the "what a 400 means" record is proven. A lost reply takes the operator's answer: "I found it", checked by reading that note, or "Nothing was made". No search adopts a note. The row links InvenTree's own list of the item's notes, where the ID can be read, as D11 does for templates.
-- **Item deleted:** it settles as the other effects on a deleted record do. InvenTree saves a note for an item that doesn't exist, as it does an attachment, so a 201 doesn't prove the item is there.
+- **Item deleted:** it settles as the other effects on a deleted record do. InvenTree saves a note for an item that doesn't exist, as it does an attachment, so a 201 doesn't prove the item is there. The item is read just before the note, and its 404 rules the note out.
 - **Database:** the operation kind is limited by a CHECK, so a migration adds `stock_note`, after BI-043's 0099.
 
 InvenTree marks an item's first note as its primary one, so the note shows on the item's Notes tab without the app choosing.
@@ -133,9 +133,9 @@ Its CHECK allows only lower-case letters and underscores, which both new reasons
 
 Core flows touched:
 
-- `apply-run`: gains the version check and the note effect. The check is covered from waiting to applied once by `runner.service.functional.test.ts`, since the flow's own fixture has no designated server. Task 3 extends the flow test for the note.
-- `apply-cancel-recover`: a lost note takes the operator's answer. Its flow test is extended.
-- `approval-prepare`: gains the template issue. Its flow test covers the blocked path.
+- `apply-run`: gains the version check and the note effect. The check is covered from waiting to applied once by `runner.service.functional.test.ts`, since the flow's own fixture has no designated server. For the note, `prepare-selection.service.integration.test.ts` goes from the operator's notes to the stored one, and joins the flow's tests.
+- `apply-cancel-recover`: a lost note takes the operator's answer. `apply.service.stock-notes.integration.test.ts` covers it and joins the flow's tests.
+- `approval-prepare`: gains the template issue. `prepare-selection.service.catalogue.integration.test.ts` covers the blocked path and joins the flow's tests.
 - `target-protection`: gains the version rule. `designation.functional.test.ts` covers it against an upgraded server.
 - `access-sign-in`: unchanged in code, and proven on 1.7.x by the sign-in check.
 
