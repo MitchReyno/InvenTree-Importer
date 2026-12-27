@@ -73,7 +73,7 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
   - `Coverage / Frontend` (about 6 minutes), `Coverage / Intake packages` (about 5 minutes) and `Coverage / Report` all passed. The pull request had produced no checks at first: it conflicted with `main`, and GitHub starts no `pull_request` run for a conflicting branch.
   - Line figures: frontend 90.9% (594 files), contracts 81.4%, test-kit 91.3%, media-decoder 98.3%, intake-server 49.8% (461 files). The intake-server suite failed under coverage, as expected of some runs: the `raw-output` tests that depend on timing. The job stayed green and its summary names the suite.
   - Artifacts `coverage-frontend` (2.9 MB) and `coverage-intake` (0.35 MB) were kept.
-  - Coveralls accepted all five uploads with the workflow's own token and no secret, and the Report job closed build 83697349: 64.2% of lines (80,606 of 136,857) for the branch.
+  - Coveralls accepted all five uploads with the workflow's own token and no secret, and the Report job closed build 83697349: 64.2% for the branch, counting branches as well as lines (80,606 of 136,857 lines, 58.9%).
   - Surprise: every upload answered "No Coveralls user is connected to this repo, so Coveralls is not sending commit statuses." Until an admin signs in to Coveralls with GitHub and claims the repository, there is no status and no comment on the pull request.
   - Surprise: Coveralls counts 136,857 relevant lines, and the five reports sum to 143,373. Task 4.1 finds which lines it leaves out.
   - Surprise: the closing call answered `"jobs":0` although the build holds the uploads. Task 4.1 checks whether the flags are listed and carried forward.
@@ -96,7 +96,9 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
   - Surprise: a build whose base has no build reports its whole percentage as the change. Build 83968966 says +92.5. Such bases are common, because a later push cancels an earlier run on `main`.
   - The closing call's `"jobs"`, a surprise in the first run, usually counts the flags carried forward, not the uploads: 0 when all 11 flags were uploaded, 9 for #1441 and 2 for the #1394 run above. Run 51612869060 does not fit: nine uploads, and it answered 11.
 
-- **2026-12-27, impact check before the archive:** only plan files change. Searched the repository for `add-test-coverage`: the active readers are BI-066's `.openspec.yaml` and `proposal.md`, both updated, and plain mentions that need no path. `docs/test-runners.md` already states the claim and base-build conditions, so it is unchanged.
+- **2026-12-27, impact check before the archive:** only plan files change. Searched the repository for `add-test-coverage`: the active readers are BI-066 and BI-067. Their links, and the statements that waited for task 4 to merge, are updated, and plain mentions that need no path. `docs/test-runners.md` already states the claim and base-build conditions, so it is unchanged.
+
+- **2026-12-27, archive review round 1 (GPT-6.2 Sol, `6cf1c5c86`):** three blocking and one Low, all pre-existing statements that this archive made final. Fixed: BI-066 and BI-067 still waited for task 4 to merge; the design said Node packages leave out unloaded files and that the owner had enabled Coveralls; the first run's 64.2% was called a line figure. The fixes change plan text only.
 
 ## Open items
 

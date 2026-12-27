@@ -601,7 +601,7 @@ None yet.
 
 - Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which fails nothing until task 6.
 
-- Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
+- `add-test-coverage` task 4 merged in #1035, so task 9 is delivered here and does not move to BI-067.
 
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 

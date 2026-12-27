@@ -148,4 +148,4 @@ None. The change declares `skip_specs: true`: it adds test tooling, guides and p
 - Assumption: a file that runs SQL, is a route module or defines workflow steps is left out of the written-lines rule, because the integration level is not measured yet. It is held by its test files, and task 9 reports its figures.
 - Assumption: the check reports first. The static job becomes required after the active sessions are told. The `Coverage` job becomes required after it is qualified on at least 20 runs from at least five pull requests.
 - Assumption: the drafted flow list in the design stands until the owner edits it. Task 5 builds the register from whatever the list then says.
-- Open: whether the integration tier is measured while this change is active. If `add-test-coverage` task 4 has not merged when every other bundle has, task 9 moves to BI-067 before the archive.
+- Settled, 2026-12-18: the integration tier is measured. `add-test-coverage` task 4 merged in #1035, so task 9 is delivered here.
