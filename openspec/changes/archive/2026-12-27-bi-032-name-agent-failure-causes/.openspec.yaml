@@ -5,11 +5,8 @@ x-planning:
   type: Maintenance
   priority: High
   size: M
-  decision: Planned
-  conditions: "None. Either order with BI-029 (`capture-agent-raw-output`, plan
-    merged in #329), whose task 4 already supports the codec landing before or
-    after its PR-C (codec first preferred), and with BI-031
-    (`explicit-agent-turn-state`, plan merged in #337) PR-D."
+  decision: Done
+  conditions: None.
   prerequisites: []
   intent: "Agent failures are often reported under the wrong reason or none: a VM
     turn that crashed reads as a provider connection problem, a turn recovered
@@ -19,5 +16,10 @@ x-planning:
     journals them beside the outcome, one function decides a session turn's
     error, failures take the category and guidance of where they came from, and
     the development decoder's summary names the error that stopped it."
+  delivery:
+    mergedImplementation: "#1467"
+    acceptance: The last PR; the earlier ones are named in tasks.md. Each was
+      reviewed and passed the full tiers in CI. Recovering a cause after a real
+      guest's connection drops is tested in two halves, not over a VM (#531).
   id: BI-032
   previousName: name-agent-failure-causes
