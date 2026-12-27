@@ -178,6 +178,25 @@ describe('ownership.service', () => {
     }
   })
 
+  test('a witness whose intent is missing is refused though another intent is kept twice', async () => {
+    const other = testId('a', 3)
+    for (const intent of [INTENT, other]) {
+      await gate.witness(intent, PLAN, REQUEST, DEPLOYMENT)
+    }
+    const row = {
+      id: INTENT,
+      deployment_id: DEPLOYMENT,
+      request_digest: REQUEST,
+      plan_digest: PLAN,
+    }
+    const { pool } = fakePool([
+      { match: 'to_regclass', reply: () => [{ media: 'x', supported: 'x' }] },
+      { match: 'FROM executor_intent', reply: () => [row, row] },
+    ])
+
+    await expect(reconcileWitnesses(pool, root)).rejects.toThrow('restore_history_missing')
+  })
+
   test('one claim holds the gate until its own owner releases it', async () => {
     const claim = await gate.claim()
     await gate.requireClaim(claim.token)
