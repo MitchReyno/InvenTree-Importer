@@ -98,3 +98,14 @@ Readers: search `4.9` and `9.2` in `frontend/TESTING.md`, `TESTING.md` and `tool
 A Cursor subagent reviewed `a0bb25e20aa5e11c10760df8d018e5ebfebce3ef` read-only and returned `BLOCKING: 0 | NON-BLOCKING: 0`. It reported three out-of-scope items: root `TESTING.md` still names `Test / Frontend` for coverage measurement (Low; budget restore), `frontend/ARCHITECTURE.md` still names only `OperatorReview.test.tsx` (Low; that file still exists), and per-job speed-factor calibration (Low; related to [#689](https://github.com/MitchReyno/InvenTree-Importer/issues/689)).
 
 Codex `gpt-6.2-sol` reviewed `3edf3e7454d18d1578b81623a86e0e91dc4a502f` read-only. Try 1 read 9 execs and 65794 tokens and returned `BLOCKING: 0 | NON-BLOCKING: 0`. It confirmed the original cases, Leave/Return remounts, the eight Batch mounts, the Frontend rollup, and the 9.2 s figure. The speed-factor finding remains out of scope under #689. No tests were run. The new CI jobs still have not run on this draft.
+
+## 2026-12-27 — Archive
+
+PR-A merged as #1094 (`2fd813cd8`). `Frontend component`, `Frontend other` and the `Frontend` rollup all passed on its merged head, which is the CI run the review rounds had not seen. The overlap check found no conflict, and there are no delta specs.
+
+The archive shares a pull request with `share-media-test-world` and `bi-080-split-session-turn-and-worker-start`, not the PR-Z branch the delivery map names.
+
+## Open items
+
+- Speed-factor calibration for each job stays out of scope under [#689](https://github.com/MitchReyno/InvenTree-Importer/issues/689), pre-existing.
+- Round 4's two wording points no longer apply: root `TESTING.md` and `frontend/ARCHITECTURE.md` no longer name `Test / Frontend` or `OperatorReview.test.tsx`.

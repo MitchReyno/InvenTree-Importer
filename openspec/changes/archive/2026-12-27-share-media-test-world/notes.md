@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A adds `mediaWorld` and moves seven media test files onto it. Archive is still open.
+PR-A adds `mediaWorld` and moves seven media test files onto it. It merged as #906, and the change was archived on 2026-12-27.
 
 ## Changes to the plan
 
@@ -30,6 +30,10 @@ None.
 - **2026-12-15T16:52+11:00, round 1, Cursor Grok 4.7, head `44adba7a1`:** No blocking finding. Checked `mediaWorld` against the bar in the pull request: grant order and connection limits match `main`, the GC pool is still `max: 1`, each `finally` ends role pools before `close()`, and a grant failure after `CREATE ROLE` drops that role. Assertions in the cases that ran were unchanged.
 - Left outside the bar, not fixed: `mediaWorld` opens the database before its `try`. If `mkdtemp` throws, that database is not disposed. The seven callers pass a single temp-dir prefix, so this is a disk or prefix failure, not a role leak on the path those tests run.
 
+## Archive
+
+- **2026-12-27, task 2:** PR-A merged as #906 (`31e3aab5a`), with the integration and functional tiers green. The overlap check found no conflict, and there are no delta specs. The archive shares a pull request with `speed-up-page-component-tests` and `bi-080-split-session-turn-and-worker-start`, not the PR-Z branch the delivery map names.
+
 ## Open items
 
-None.
+- Introduced by #906: [#1460](https://github.com/MitchReyno/InvenTree-Importer/issues/1460), the database left behind when making the temporary directory fails (review round 1).

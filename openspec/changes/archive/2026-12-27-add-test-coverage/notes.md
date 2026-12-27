@@ -6,7 +6,7 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 - **2026-12-15T14:07+11:00, task 6 (PR-A2):** added task 6 and PR-A2 ahead of the tier work. After PR-A merged, `main` had no build at Coveralls: the CI run for the merge commit was cancelled by the next push to `main`, and that push's own changed paths selected no coverage job. Without a build on `main`, task 4.1 cannot read a comparison with the base. `coverage-main.yml` now measures every suite on every push to `main`, uncancelled, and `ci.yml` measures pull requests only. PR-A2 also fixes review round 4's four Low findings instead of leaving them for PR-B, since it changes the same files.
 
-- **2026-12-17T19:30+11:00:** the owner asked that coverage be collected in the standard test jobs, with no job running the tests a second time and one coverage job gathering the results. [bi-066-test-coverage-obligations](../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 delivers that. It replaces this change's `COVERAGE_DIR` clause, `coverage.yml`'s two measuring jobs and `coverage-main.yml` (tasks 1, 2 and 6). Task 4 here is reworded to match: no coverage shards, only the variable set in the existing shards and their levels added to the table of runs.
+- **2026-12-17T19:30+11:00:** the owner asked that coverage be collected in the standard test jobs, with no job running the tests a second time and one coverage job gathering the results. [bi-066-test-coverage-obligations](../../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 delivers that. It replaces this change's `COVERAGE_DIR` clause, `coverage.yml`'s two measuring jobs and `coverage-main.yml` (tasks 1, 2 and 6). Task 4 here is reworded to match: no coverage shards, only the variable set in the existing shards and their levels added to the table of runs.
 
 - **2026-12-18T14:26+11:00, task 4 (PR-B):** the owner asked that measurement be switchable for each kind of test without a pull request, through a GitHub Actions variable, with the unit tests as one of the kinds, on for integration and off for functional. Task 4 now delivers the tiers behind that switch (`TEST_COVERAGE_KINDS`, read by `tooling/test-coverage/kinds.cjs`). The session that planned `bi-066-test-coverage-obligations` took the task over. Three departures:
   - The Coveralls prerequisite is dropped. The tiers' figures are on the `Coverage` job's summary whatever Coveralls does, and the old 4.1, reading a Coveralls build, is now 6.5.
@@ -73,7 +73,7 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
   - `Coverage / Frontend` (about 6 minutes), `Coverage / Intake packages` (about 5 minutes) and `Coverage / Report` all passed. The pull request had produced no checks at first: it conflicted with `main`, and GitHub starts no `pull_request` run for a conflicting branch.
   - Line figures: frontend 90.9% (594 files), contracts 81.4%, test-kit 91.3%, media-decoder 98.3%, intake-server 49.8% (461 files). The intake-server suite failed under coverage, as expected of some runs: the `raw-output` tests that depend on timing. The job stayed green and its summary names the suite.
   - Artifacts `coverage-frontend` (2.9 MB) and `coverage-intake` (0.35 MB) were kept.
-  - Coveralls accepted all five uploads with the workflow's own token and no secret, and the Report job closed build 83697349: 64.2% of lines (80,606 of 136,857) for the branch.
+  - Coveralls accepted all five uploads with the workflow's own token and no secret, and the Report job closed build 83697349: 64.2% for the branch, counting branches as well as lines (80,606 of 136,857 lines, 58.9%).
   - Surprise: every upload answered "No Coveralls user is connected to this repo, so Coveralls is not sending commit statuses." Until an admin signs in to Coveralls with GitHub and claims the repository, there is no status and no comment on the pull request.
   - Surprise: Coveralls counts 136,857 relevant lines, and the five reports sum to 143,373. Task 4.1 finds which lines it leaves out.
   - Surprise: the closing call answered `"jobs":0` although the build holds the uploads. Task 4.1 checks whether the flags are listed and carried forward.
@@ -83,10 +83,28 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 - **2026-12-15T14:20+11:00, PR-A2 round 2 (GPT-6.2 Sol, `acb789ea3`):** one blocking finding and one Low, both wording. `TESTING.md` implied that a green coverage run leaves a Coveralls build, but every Coveralls step tolerates failure: the guide now says to check Coveralls for the base commit's build. Task 4.1 still pointed at PR-A's runs, which had no base build: it now reads a pull request whose base task 6.4 confirmed. No code changed, so there is no reader to check beyond the two documents.
 
+## Coveralls readings
+
+- **2026-12-27, task 6.4:** the first push to `main` after PR-A2 was its own merge, `b8a6df938` (#896). In CI run 49458546450 `Coverage / Frontend`, `Coverage / Intake packages` and `Coverage / Report` passed. Coveralls build 83698637 is finished for that commit, at 64.2%.
+
+- **2026-12-27, task 6.5:** read from #1441, a ready pull request at `684f80c3c` on base `a3371ae2f`, CI run 51683606233.
+  - **Project coverage:** build 83936418 shows 92.47%, over 60,610 of 64,924 lines. Coveralls' percentage counts branches too, so it differs from the `Coverage` job's line figure.
+  - **Comparison:** the base has build 83936311, at 92.47%, and Coveralls reports a change of +0.003.
+  - **Carried forward:** the run uploaded only `frontend-unit` and `frontend-other` (21,199 of 21,838 lines). The build still holds every suite's lines, so the other suites came from the base.
+  - A second case agrees. Run 51674020453 (#1394) uploaded nothing for the frontend because its tests failed. Its build 83935783 has 60,077 of 64,420 lines: the run's own four other suites (39,398 of 43,102) plus the frontend in the base's run (20,679 of 21,318).
+  - **Comment and status:** none, on #1441 or #1394. The newest run read, 52047876995 (#1434, 2026-12-27), still answers "No Coveralls user is connected to this repo". The repository has to be claimed in its Coveralls settings.
+  - Surprise: a build whose base has no build reports its whole percentage as the change. Build 83968966 says +92.5. Such bases are common, because a later push cancels an earlier run on `main`.
+  - The closing call's `"jobs"`, a surprise in the first run, usually counts the flags carried forward, not the uploads: 0 when all 11 flags were uploaded, 9 for #1441 and 2 for the #1394 run above. Run 51612869060 does not fit: nine uploads, and it answered 11.
+
+- **2026-12-27, impact check before the archive:** only plan files change. Searched the repository for `add-test-coverage`: the active readers are BI-066 and BI-067. Their links, and the statements that waited for task 4 to merge, are updated, and plain mentions that need no path. `docs/test-runners.md` already states the claim and base-build conditions, so it is unchanged.
+
+- **2026-12-27, archive review round 1 (GPT-6.2 Sol, `6cf1c5c86`):** three blocking and one Low, all pre-existing statements that this archive made final. Fixed: BI-066 and BI-067 still waited for task 4 to merge; the design said Node packages leave out unloaded files and that the owner had enabled Coveralls; the first run's 64.2% was called a line figure. The fixes change plan text only.
+
+- **2026-12-27, archive review round 2 (GPT-6.2 Sol, `037a9f1eb`):** five more pre-existing statements that no longer match the code, none introduced here. All fixed: this design's withdrawal and failure sections, and BI-066's coverage table, two open items and recommendation. Wording only, so there is no third round.
+
 ## Open items
 
-- Coveralls sends nothing to a pull request until the repository is claimed there (see the first coverage run). Its comment, its base comparison and carried-forward flags are still unread; task 6.5 reads them.
-- Whether Coveralls now reports on pull requests, after the owner signed in, is unread until the next coverage run on a ready pull request. Task 6.5 reads it.
+- **For the repository owner:** claim the repository in its Coveralls settings. Until then no pull request gets a status or comment from Coveralls. The figures are on the `Coverage` job's summary and on coveralls.io either way, and [the runner guide](../../../../docs/test-runners.md#coverage) states the condition.
 - A damaged report left by a switched-off level is not caught as a stray report (`collect.cjs`, `readPart`). Review round 1, Low; no run can leave one today.
 - The functional tier has never run with measurement on in CI. It is off by default; switching `TEST_COVERAGE_KINDS` to include `functional` is the test, and can be undone the same way.
-- The design's limits (Node packages count only loaded files; no HTML report for Node packages) stand and are stated in `TESTING.md`.
+- The design's limits that still stand are in `docs/test-runners.md`.
