@@ -15,7 +15,7 @@ import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeli
 
 useSystemClock()
 
-describe('fill-confirmations', () => {
+describe('confirming fills', () => {
   /** A reel whose note names its MPN and maker, so Match searches it with a strong key. */
   const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
 

@@ -3,11 +3,18 @@ import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { processingFixture } from '#test/support/processing.ts'
 import { lockCaptureForEdit, captureService } from '#/capture/capture.service.ts'
+import { verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
+import { canonical } from '@invimport/contracts/json'
+import { manualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 describe('capture edit publication', () => {
+  const EXACT_REVISION = '9007199254740993'
+  const NEXT_REVISION = '9007199254740994'
+  const REOPENED_REVISION = '9007199254740995'
+
   test('capture lock/apply/publish enforces one edit and one final event, with rollback on missing publication', async () => {
     const fixture = await processingFixture()
     try {
@@ -88,6 +95,54 @@ describe('capture edit publication', () => {
           .count,
         '0',
       )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('an omitted title and an explicit false keep exact capture history and JSON selections', async () => {
+    const fixture = await manualFixture()
+    try {
+      const capture = await fixture.seedCapture()
+      await fixture.db.pool.query('UPDATE capture_batch SET revision=$2 WHERE id=$1', [
+        capture.batch.id,
+        EXACT_REVISION,
+      ])
+      const archive = {
+        expected_revision: EXACT_REVISION,
+        change: { kind: 'batch', archived: true },
+      }
+      const archived = await fixture.http(`/batches/${capture.batch.id}/edits`, archive)
+      assert.strictEqual(archived.status, 200)
+      assert.strictEqual(archived.value.revision, NEXT_REVISION)
+      assert.strictEqual(archived.value.archived, true)
+      assert.strictEqual(archived.value.title, capture.batch.title)
+      const reopen = {
+        expected_revision: NEXT_REVISION,
+        change: { kind: 'batch', archived: false },
+      }
+      const reopened = await fixture.http(`/batches/${capture.batch.id}/edits`, reopen)
+      assert.strictEqual(reopened.status, 200)
+      assert.strictEqual(reopened.value.revision, REOPENED_REVISION)
+      assert.strictEqual(reopened.value.archived, false)
+      assert.strictEqual(reopened.value.title, capture.batch.title)
+      assert.deepEqual(reopened.value.lots, capture.batch.lots)
+      assert.deepEqual(reopened.value.parts, capture.batch.parts)
+      const history = await fixture.db.pool.query(
+        'SELECT revision,command_bytes,command_digest FROM capture_revision WHERE batch_id=$1 AND revision>=$2 ORDER BY revision',
+        [capture.batch.id, NEXT_REVISION],
+      )
+      assert.deepEqual(
+        history.rows.map((row) => row.revision),
+        [NEXT_REVISION, REOPENED_REVISION],
+      )
+      for (const [index, row] of history.rows.entries()) {
+        verifyBytes(row.command_bytes, row.command_digest)
+        assert.strictEqual(
+          row.command_bytes.toString('utf8'),
+          canonical(index === 0 ? archive : reopen),
+        )
+      }
     } finally {
       await fixture.dispose()
     }

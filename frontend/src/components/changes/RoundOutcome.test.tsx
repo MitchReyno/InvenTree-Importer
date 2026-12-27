@@ -282,10 +282,21 @@ const writer: ApprovalTarget = {
 test.each([
   ['writer_identity_changed', /didn’t identify as importer, so nothing is sent\. The round starts/],
   ['writer_identity_unreadable', /couldn’t confirm with .*Bench.* whose token it holds/],
+  [
+    'server_version_unsupported',
+    /Bench.* runs a version this round can’t be sent to.* It needs InvenTree 1\.7\.8 or later in 1\.7 \(API 570\)\./,
+  ],
+  ['server_version_unreadable', /couldn’t confirm which version .*Bench.* runs/],
 ] as const)('a round held by %s says why', (reason, words) => {
-  show(round({ ...queued, dispatch_state: 'queued', dispatch_waiting: reason }), {
-    writesTo: writer,
-  })
+  show(
+    round({
+      ...queued,
+      capability: 'inventree-effects/2',
+      dispatch_state: 'queued',
+      dispatch_waiting: reason,
+    }),
+    { writesTo: writer },
+  )
   expect(screen.getByText(words)).toBeVisible()
 })
 

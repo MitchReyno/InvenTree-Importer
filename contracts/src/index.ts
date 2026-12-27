@@ -108,6 +108,7 @@ export type { ChangeConfirmation, CompanyPartConfirmation } from './records-part
 export * from './field-basis.ts'
 export * from './value-in-force.ts'
 export * from './identifiers.ts'
+export * from './inventree-versions.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
 

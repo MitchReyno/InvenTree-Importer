@@ -22,7 +22,7 @@ import { captureLogs, type CapturedLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
-describe('log contract through the web API', () => {
+describe('the server’s log contract', () => {
   const ROUTE = '/api/v1/test/contract'
 
   /** The web API as the web process builds it, with one extra route that runs `handler`. */
@@ -256,6 +256,7 @@ describe('log contract through the web API', () => {
     assert.strictEqual(everything.includes('hidden-query'), false)
     assert.strictEqual(everything.includes('hidden-header'), false)
   })
+
   test('a request\u2019s headers logged as a field never carry the command token', async (t) => {
     const captured = captureLogs(t)
     const { app } = server(t, () => undefined)

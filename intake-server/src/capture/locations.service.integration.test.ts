@@ -14,7 +14,7 @@ import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
 
 useSystemClock()
 
-describe('capture-locations', () => {
+describe('capture locations', () => {
   type Fixture = Awaited<ReturnType<typeof mediaScopeFixture>>
 
   async function setup() {

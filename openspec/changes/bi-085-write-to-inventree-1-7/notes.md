@@ -1,13 +1,20 @@
 # Implementation notes
 
-Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Tasks 2 to 5 remain.
+Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Task 2 checks the server's version before every dispatch. Tasks 3 to 5 remain.
 
 ## Changes to the plan
 
 - **2026-12-27T16:05+11:00, task 1 (PR-A):** The oldest supported patch is 1.7.8, the one recorded. Design V1.
+
 - **2026-12-27T16:05+11:00, task 1 (PR-A):** An upgrade doesn't always stop the old server first, so design V2 now covers one that keeps running on an upgraded database.
+
 - **2026-12-27T16:05+11:00, task 1 (PR-A):** `expression(` is the only encoded note text InvenTree changes. Design V4 now gives the exact rule, and notes no longer need BI-043's block on text that reads as HTML.
+
 - **2026-12-27T16:05+11:00, task 1 (PR-A):** InvenTree 1.7.8 answers a deactivated user's role read with no roles, where 1.5.0 fails with a 500. The app denies access either way. Task 4 changes the sign-in check and the spec scenario that expect the 500.
+
+- **2026-12-27T16:35+11:00, task 2 (PR-B):** The supported versions live in the contracts package, not in `CAPABILITY_GATES`, because the page names them too. Design V1.
+
+- **2026-12-27T16:35+11:00, task 2 (PR-B):** A refused token answers the version read with a 401 first. That stays a writer problem, as "Writer identity unconfirmed" requires, and isn't called an unreadable version. Design V2.
 
 ## Unexpected challenges
 
@@ -80,3 +87,11 @@ Impact of the fixes: only fixtures, their test and prose changed. No other test 
 Left: BI-043's proposal still calls `docs/InvenTree API.yaml` version 530, which was true when it was written, and one fake identity server cites shapes the current schema still has.
 
 **Round 2 (PR-A, `135d93a85`, Opus).** Nothing blocking. Three wording points fixed after it, in prose and one comment. V4's pattern now leaves out U+FEFF, which JavaScript counts as whitespace and InvenTree doesn't.
+
+**Before round 1 (PR-B).** Readers searched for by name: `WriterWait`, `writer_identity_`, `dispatch_waiting`, `readApiVersion`, `apiVersions` and `inv-`. Every reader of a wait goes through `isWriterWait`, the contract's union or the page's `WAITING` table, which must name each reason. Recovery and checks use the same dispatch, so they wait too, as design V2 accepts. A cancelled dispatch is settled before the wait is recorded. The token patterns in the local setup still expect the old form and move in task 4.
+
+Adversarial pass: a server upgraded between two attempts, a version with no text, a 502, an echoed token and a 401 at the root; versions with a suffix, a longer series, a missing or extra patch part and padding. An upgrade between the version read and the claim isn't caught, which design V2 accepts.
+
+**Round 1 (PR-B, `c5940af75`).** Nothing blocking. Fixed: the runner's wait-then-apply test and its seeded sequence now include the version reasons; the page's text speaks of the round rather than of Bench Intake, and names the API version; each reason names its check in an exhaustive table; the redaction test plants the 1.7 form. The plan now names the tests that cover the check, since the core flows' own fixtures have no designated server. Filed as Low, both pre-existing: #1480 (a wait logs no cause) and #1481 (a token after a percent escape).
+
+**Before the merge (PR-B).** The fixes change wording, comments and tests only. The page's text is read by its own tests and by the demo, which was recorded again. The runner's sequence passed at the `ci` count. At the deep count it can't finish within its own time limit, which was so before (#1489).
