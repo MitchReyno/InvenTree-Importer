@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { RevisionChangeDto } from '@invimport/contracts'
 import { notifyRevision } from './currentness.service.ts'
 import {
-  selectLotGroup,
+  selectLotGroups,
   selectLineageGroupAttempt,
   selectHoldingGroupAttempt,
   selectLineageBatchRevision,
@@ -33,17 +33,23 @@ export interface LotGroup {
 
 /** The group an attempt runs, or undefined for every other attempt. */
 export async function lotGroupOf(client: Pool | PoolClient, attemptId: string) {
-  const rows = await selectLotGroup(client, attemptId)
-  const row = rows.rows[0]
-  if (!row) {
-    return undefined
-  }
-  return {
-    attemptId,
-    lineageId: row.lineage_id,
-    stage: row.stage,
-    lotsPerSession: row.lots_per_session,
-  } satisfies LotGroup
+  return (await lotGroupsOf(client, [attemptId])).get(attemptId)
+}
+
+/** The group each of these attempts runs, by attempt; none for the rest. */
+export async function lotGroupsOf(client: Pool | PoolClient, attemptIds: readonly string[]) {
+  const { rows } = await selectLotGroups(client, attemptIds)
+  return new Map<string, LotGroup>(
+    rows.map((row) => [
+      row.attempt_id,
+      {
+        attemptId: row.attempt_id,
+        lineageId: row.lineage_id,
+        stage: row.stage,
+        lotsPerSession: row.lots_per_session,
+      },
+    ]),
+  )
 }
 
 /** The group whose session lineage this is, or undefined for a job's own lineage. */

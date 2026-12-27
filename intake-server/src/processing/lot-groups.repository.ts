@@ -44,15 +44,16 @@ export function selectLineageFacts(client: PoolClient, lineageId: string) {
   )
 }
 
-export function selectLotGroup(client: PoolClient | Pool, attemptId: string) {
+export function selectLotGroups(client: PoolClient | Pool, attemptIds: readonly string[]) {
   return client.query<{
+    attempt_id: string
     lineage_id: string
     stage: LotGroupStage
     lots_per_session: number
   }>(
-    `SELECT lineage_id, stage, lots_per_session FROM public.processing_lot_group
-     WHERE attempt_id=$1`,
-    [attemptId],
+    `SELECT attempt_id, lineage_id, stage, lots_per_session FROM public.processing_lot_group
+     WHERE attempt_id=ANY($1::uuid[])`,
+    [[...attemptIds]],
   )
 }
 
