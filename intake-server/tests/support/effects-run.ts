@@ -61,11 +61,16 @@ async function approvedFile(digest: string) {
   return files.find((bytes) => sha256(bytes).toString('hex') === digest) ?? files[0]!
 }
 
-/** An approved run of an effects plan, indexed as approval leaves it, and the inventory it writes to. */
+/**
+ * An approved run of an effects plan, indexed as approval leaves it, and the inventory it writes to.
+ * `state` may hold the tables of a run of the plan, which are indexed already.
+ */
 export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: FakeExecutor = {}) {
   const db = fakeExecutor({ ...state, plan })
   const { client, pool, tables } = db
-  await retainSupportedIndex(client, RUN.runId, plan)
+  if (!tables.executor_supported_operation!.length) {
+    await retainSupportedIndex(client, RUN.runId, plan)
+  }
   const inventory = fakeInventory(plan, instead)
   const witnessed: { intentId: string; sent: number }[] = []
   const deps: ApplyDependencies = {

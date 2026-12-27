@@ -85,7 +85,8 @@ export const DESIGNATED_EFFECTS_MANIFEST = Object.freeze({
  * batch's catalogue drafts created before the Parts that use them, and changes to an existing Part:
  * a populated parameter replaced while it still holds the reviewed value, and a manufacturer or
  * supplier part of a company it has none of. A datasheet goes on the Part this plan creates and on
- * the lot's manufacturer part, when that has none.
+ * the lot's manufacturer part, when that has none. A provenance file goes on each record the round
+ * wrote to, once it has settled.
  */
 export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   ...FOURTH_EFFECTS_MANIFEST,
@@ -102,6 +103,7 @@ export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts',
   existingPartChange: 'parameter_expected_value_or_absent_company_part',
   manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none',
+  provenanceFiles: 'json_attachment_per_written_record_after_the_round',
 })
 
 /** The same `/5` scope on a designated InvenTree server. */
@@ -138,6 +140,8 @@ export type CapabilityKind =
   | 'existing_part_change'
   /** A datasheet on a manufacturer part, and the comment that says so on a new Part's. */
   | 'manufacturer_datasheet'
+  /** A provenance file on a Part, company part, stock item or company the round wrote to. */
+  | 'record_file'
 
 export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
 
@@ -175,6 +179,7 @@ const FIFTH_KINDS: readonly CapabilityKind[] = [
   'catalogue_create',
   'existing_part_change',
   'manufacturer_datasheet',
+  'record_file',
 ]
 
 /**

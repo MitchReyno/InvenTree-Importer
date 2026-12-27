@@ -167,6 +167,7 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
       objects: ['executor_record_identity'],
     })
   }
+  plan.push(...recordFileGrants(purpose))
   if (purpose === 'delivery') {
     plan.push({
       on: 'table',
@@ -207,6 +208,41 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
     )
   }
   return plan
+}
+
+/** The operator makes, stops and takes on requests; only the apply child writes files and their journal. */
+function recordFileGrants(purpose: 'approval' | 'apply' | 'delivery'): GrantStatement[] {
+  const ifRelation = 'executor_record_file_request'
+  const request = ['executor_record_file_request']
+  const journal = [
+    'executor_record_file',
+    'executor_record_file_intent',
+    'executor_record_file_result',
+    'executor_record_file_check',
+  ]
+  const read: GrantStatement = {
+    on: 'table',
+    privileges: ['SELECT'],
+    objects: [...request, ...journal],
+    ifRelation,
+  }
+  if (purpose === 'apply') {
+    return [read, { on: 'table', privileges: ['INSERT'], objects: journal, ifRelation }]
+  }
+  if (purpose === 'delivery') {
+    return [read]
+  }
+  return [
+    read,
+    { on: 'table', privileges: ['INSERT'], objects: request, ifRelation },
+    {
+      on: 'table',
+      privileges: ['UPDATE'],
+      objects: request,
+      columns: ['stop_requested', 'dispatch_sequence', 'actor_id'],
+      ifRelation,
+    },
+  ]
 }
 
 export async function grantExecutor(

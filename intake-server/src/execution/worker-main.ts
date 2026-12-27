@@ -3,7 +3,8 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { loadRun } from './authority.service.ts'
-import { executeRun } from './apply.service.ts'
+import { executeRun, type ApplyDependencies } from './apply.service.ts'
+import { sendRecordFiles } from './record-files/record-files-apply.service.ts'
 import { ExternalGate, WriterConnection } from './ownership.service.ts'
 import type { WorkerInput } from './supervisor.ts'
 import { settled } from '#/events/settled.ts'
@@ -43,24 +44,20 @@ process.on(
       try {
         const authority = await loadRun(db.pool, input.runId)
         await writer.acquire(authority.plan.deploymentId)
-        const result = await executeRun(
-          {
-            pool: db.pool,
-            mediaStore: input.mediaBlobRoot
-              ? await BlobStore.initialize(
-                  input.mediaBlobRoot,
-                  await readMediaStoreIdentity(db.pool),
-                )
-              : undefined,
-            writer,
-            gate: new ExternalGate(input.gateRoot),
-            claimToken: input.claimToken,
-            profile: input.profile,
-            stopped: () => stopping,
-          },
-          input.runId,
-          input.recoveryIds,
-        )
+        const deps: ApplyDependencies = {
+          pool: db.pool,
+          mediaStore: input.mediaBlobRoot
+            ? await BlobStore.initialize(input.mediaBlobRoot, await readMediaStoreIdentity(db.pool))
+            : undefined,
+          writer,
+          gate: new ExternalGate(input.gateRoot),
+          claimToken: input.claimToken,
+          profile: input.profile,
+          stopped: () => stopping,
+        }
+        const result = input.recordFiles
+          ? await sendRecordFiles(deps, input.runId, input.recordFiles)
+          : await executeRun(deps, input.runId, input.recoveryIds)
         if (process.connected) {
           await new Promise<void>((resolve, reject) =>
             process.send!({ kind: 'result', result }, (error) =>

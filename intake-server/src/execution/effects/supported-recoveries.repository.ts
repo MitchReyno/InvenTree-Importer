@@ -63,3 +63,18 @@ export function selectRunSupportedRecoveryKinds(
       ),
   )
 }
+
+/** The records the operator named for a run's lost creates. */
+export function selectNamedRecords(client: Pool | PoolClient, runId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        operationKey: supportedRecoveries.operationKey,
+        remotePk: supportedRecoveries.remotePk,
+      })
+      .from(supportedRecoveries)
+      .where(
+        and(eq(supportedRecoveries.runId, runId), eq(supportedRecoveries.kind, 'name_record')),
+      ),
+  )
+}

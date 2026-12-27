@@ -15,6 +15,9 @@ function read() {
     extract_failure: 'pdf_encrypted',
     fetched_from: { url: 'https://maker.example/a.pdf' },
     datasheet_fetch: { lot_id: 'lot', url: 'https://maker.example/a.pdf' },
+    last_round: { round_number: '1' },
+    record_files: { state: 'ended' },
+    record_file_counts: [{ model: 'part', count: '1' }],
     batch_archived: true,
     waiting_truncated: true,
     undelivered: 'unconfirmed',
@@ -33,17 +36,21 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.strictEqual(forReadLevel(at('14'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
+    const { record_files: _files, record_file_counts: _counts, ...thirteen } = read()
+    assert.deepEqual(forReadLevel(at('13'), read()) as unknown, thirteen)
+    const { last_round: _round, ...twelve } = thirteen
+    assert.deepEqual(forReadLevel(at('12'), read()) as unknown, twelve)
     const {
       extract_failure: _failure,
       fetched_from: _fetched,
       datasheet_fetch: _datasheet,
       ...ten
-    } = read()
+    } = twelve
     assert.deepEqual(forReadLevel(at('11'), read()) as unknown, ten)
     assert.deepEqual(forReadLevel(at('10'), read()) as unknown, ten)
     const { blocks_approval: _blocks, ...nine } = ten
@@ -120,7 +127,7 @@ describe('read-level', () => {
         { certainty: 'none', conflict: 'earlier_stock_found' },
       ],
     }
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.deepEqual(forReadLevel(at('13'), value), value)
     const none = { certainty: 'none' }
     assert.deepEqual(forReadLevel(at('12'), value) as unknown, {
       lots: [{ approved: false }],
@@ -137,7 +144,7 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.strictEqual(forReadLevel(at('14'), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
@@ -159,6 +166,7 @@ describe('read-level', () => {
     const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
     const value = { versions: [original, crop, extract], derivations: [extract] }
 
+    assert.strictEqual(forReadLevel(at('14'), value), value)
     assert.deepEqual(forReadLevel(at('12'), value), value)
     assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })
