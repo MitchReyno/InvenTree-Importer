@@ -9,7 +9,7 @@ import { successorOf } from '#test/support/stage-briefs.ts'
 
 useSystemClock()
 
-describe('successors of a lot an operator moves', () => {
+describe('regroup.service', () => {
   test('an operator move supersedes queued successors, and a stale pin settles at claim', async (t) => {
     const { fixture, deps, batchId, read, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')

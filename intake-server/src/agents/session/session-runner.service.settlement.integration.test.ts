@@ -29,7 +29,7 @@ import { transaction } from '#/db/database.ts'
 
 useSystemClock()
 
-describe('claiming a stage session’s sealed pack', () => {
+describe('session-runner claims and settlement', () => {
   async function profileText(fixture: Fixture, profileId: string) {
     const rows = await fixture.db.pool.query<{ text: string }>(
       "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id=$1",

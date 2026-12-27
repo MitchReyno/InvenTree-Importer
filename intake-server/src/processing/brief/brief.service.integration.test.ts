@@ -41,7 +41,7 @@ import { canonicalRecord } from '@invimport/contracts/json'
 
 useSystemClock()
 
-describe('the vocabulary a brief seals', () => {
+describe('brief.service', () => {
   test('a Research brief seals the vocabulary; Examine and Images briefs have no such section', async (t) => {
     const batch = await formedBatch(t, {
       stageInputs: true,

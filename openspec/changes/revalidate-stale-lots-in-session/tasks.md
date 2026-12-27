@@ -107,7 +107,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED: one decision table (row identity current or not, a stale note or none, revisions equal or not, a current `match` item carrying the row's revision or not, acknowledged or not) run against `lotMayRun` and `lotMayRunSql` in `processing/lot-may-run.integration.test.ts`; a finished one-lot group whose lot's reading is corrected, once the new identity settles, returned by the worker's claim query and run with its `match` item delivered, and not returned while its identity is stale with no item (control); a woken group not sent back to waiting by the claim while its `match` item is pending; `addPinned` naming a lot session's current identity sources; integration cases: a publish refused after an identity change and accepted after the session acknowledges the `match` item; a citation of the lot's current identity accepted, and of another lot's refused (control); Start fresh refused only while the lot's current identity is stale. They fail because the sealed pins decide today.
 
-- Verification: the cases through `pnpm db:intake test:files`, with `intake-server/src/processing/currentness.service.stale-identities.integration.test.ts`; `pnpm test`; `pnpm test:obligations`.
+- Verification: the cases through `pnpm db:intake test:files`, with `intake-server/src/processing/currentness.service.stale-identities.integration.test.ts` and `intake-server/src/processing/stable-identity.service.successors.integration.test.ts`; `pnpm test`; `pnpm test:obligations`.
 
 - Risks and decisions: a reader not in the table is found in 3.1 and added to design D3 before 3.2.
 
