@@ -482,7 +482,7 @@ async function setVersion(client: PoolClient, lotId: string) {
 
 /**
  * Proposals relying on newly stale ones through a `proposal` source are stale for the same
- * reason, in the same transaction, and their sessions are told; Inventory then waits.
+ * reason, in the same transaction, and their sessions are told.
  */
 async function cascadeStale(
   client: PoolClient,

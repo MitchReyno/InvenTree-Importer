@@ -731,7 +731,13 @@ Searched the packages, guides, specs and open plans for the version, profile and
   - Every sentence joining an identity or a successor to queueing or starting. Besides the reviewer's two, five comments and one line of `stages.md` said the identity queues work. They now say Match does.
   - The placement entry of every test file this PR changes. Five, the reviewer's two included, were out of date. Two test titles named a switch that is gone.
 
-- **Before round 4.** The simulated batch now makes what relied on a regrouped set stale, with no notice, as `lotRegrouped` does: all 159 scripted-lead tests pass with no expected state changed. Checked the reason the lead writes as `agent_writer` against its grants: it needs them for Match's search.
+- **Before round 4.** The simulated batch now makes what relied on a regrouped set stale, as `lotRegrouped` does: all 159 scripted-lead tests pass with no expected state changed. Checked the reason the lead writes as `agent_writer` against its grants: it needs them for Match's search.
+
+- **Round 4** (`8bfd4e14a`, one fresh Opus 5.6 reviewer). No runtime fault. Two blocking findings, both valid:
+  - Introduced: four sentences about removed behaviour were left, three of them in tests, which the search above had skipped, and one that named Inventory only. Six more were older or only awkward. All are corrected.
+  - The simulated batch said a lead that moves an observation gets no notice. The server tells it once for each proposal that cited the observation (`observationRemoved`). The simulation now does so, with a test of its own.
+
+- **Before round 5.** Repeated the identity-and-queue search over test files, and read every other mention of Inventory in Processing, agents, guides and contracts: the rest are Settings, import runs, the InvenTree target or tests that Inventory is refused. Compared the simulated move with `bumpObservationSet` step by step: citing proposals first, then the set left, then the set joined. All 159 scripted-lead tests still pass.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 

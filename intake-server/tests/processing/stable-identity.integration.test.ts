@@ -39,7 +39,7 @@ describe('stable-identity', () => {
     return String(published.id)
   }
 
-  test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {
+  test('Match queues a lot’s Research and Images, pinned to its stable identity', async (t) => {
     const { lot, successors, identities, pinned } = await formedBatch(t)
     for (const label of ['led 0603 red', '16 mhz crystal']) {
       const formed = await lot(label)
@@ -59,7 +59,7 @@ describe('stable-identity', () => {
     }
   })
 
-  test('a lot regrouped before its successors start supersedes them; the next identity queues fresh ones', async (t) => {
+  test('a lot regrouped before its successors start supersedes them; Match queues fresh ones after the next identity', async (t) => {
     const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors, identities, pinned } =
       await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -201,7 +201,7 @@ describe('stable-identity', () => {
     assert.strictEqual(after.attempt_state, 'cancelled')
   })
 
-  test('an identity relying on an older observation set is stale and queues nothing', async (t) => {
+  test('an identity relying on an older observation set is stale and leads to no work', async (t) => {
     const { fixture, batchId, read, lot, successors } = await formedBatch(t)
     const led = await lot('led 0603 red')
     const before = await successors(led.id)
@@ -319,7 +319,7 @@ describe('stable-identity', () => {
     assert.strictEqual(new Set(sealed.map((input) => JSON.stringify(input.agent))).size, 1)
   })
 
-  test('with no provider on, a stable identity stands and queues no successors', async (t) => {
+  test('with no provider on, a stable identity stands and Match queues no successors', async (t) => {
     const batch = await formedBatch(t, {
       profileId: 'native-agent/3',
       // A save refuses a page with every provider off, so the rows are set directly.

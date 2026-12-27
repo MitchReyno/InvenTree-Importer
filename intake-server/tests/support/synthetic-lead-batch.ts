@@ -30,8 +30,10 @@ import { syntheticLeadTurn } from '#/agents/session/synthetic-lead/synthetic-lea
  *   `withLeadSession`). Otherwise the call takes the next revision. An observation the operator
  *   edited is only suggested for the lot (`editedObservation`, `suggestMembership`); any other
  *   leaves the lot it was in and joins this one, bumping both lots' observation sets and changed
- *   revisions (`setActiveLot`, `bumpObservationSet`). Moving one leaves its own revision. What relied
- *   on either set is stale, with no notice to the lead that did it (`lotRegrouped`).
+ *   revisions (`setActiveLot`, `bumpObservationSet`). Moving one leaves its own revision. What cited a
+ *   moved observation is stale, and the lead is told of each, though it made the move
+ *   (`observationRemoved`). What relied on either set is then stale with no notice (`lotRegrouped`,
+ *   `lotRegroupedNotices`).
  * - `read_batch` gives one brief page with the lots, the observations, the photos and each one's note
  *   (`agents/tools/brief-read.service.ts` `readBriefPage`). A removed photo's observations and note are
  *   not listed, nor counted as members (`processing/brief/brief-removal.service.ts` `withoutRemovedMedia`).
@@ -73,6 +75,7 @@ export const pinnedId = (prefix: string, n: number) =>
 
 export const BATCH_ID = pinnedId('ba', 1)
 const ACTOR_ID = pinnedId('ac', 1)
+const ATTEMPT_ID = pinnedId('ad', 1)
 const CREATED_AT = '2026-12-04T00:00:00.000Z'
 
 export interface Photo {
@@ -188,6 +191,8 @@ interface Proposal {
   subject: string
   value?: string
   cites: string
+  /** What it says it relies on (`relies_on.fields`). */
+  fields: string[]
   observations: string[]
   notes: string[]
   sets: string[]
@@ -515,7 +520,6 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
     const target = lot
     let suggested = false
     const joined: string[] = []
-    const regrouped = new Set<string>()
     for (const id of cited.filter((each) => !target.members.includes(each))) {
       if (rowOf(id)!.operatorEdited) {
         suggested = true
@@ -529,15 +533,14 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
         from.members = from.members.filter((member) => member !== id)
         from.version += 1
         from.changedRevision = next
-        regrouped.add(from.id)
+        leftLot(id, from, target)
       }
       target.members.push(id)
       target.version += 1
       target.changedRevision = next
       joined.push(id)
-      regrouped.add(target.id)
+      staleChanges(relying([], [], [target.id]), 'lot_regrouped')
     }
-    staleChanges(relying([], [], [...regrouped]), 'lot_regrouped')
     const suggestion = suggested ? ' (suggested)' : ''
     writes.push(`lot ${target.name} +${joined.length}${suggestion}`)
     return ok({ revision: String(next), id: target.id, suggested })
@@ -648,6 +651,7 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
       subject: proposal.subject_id,
       value,
       cites,
+      fields: (proposal.relies_on as { fields: string[] }).fields,
       observations: observationIds,
       notes: sources.notes,
       sets: sources.sets.map((each) => String(each.lot_id)),
@@ -748,15 +752,36 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
       })
       .sort((a, b) => a.proposal_id.localeCompare(b.proposal_id))
 
-  const tellLead = (fields: string[], reason: string, changes: Reply[]) => {
+  const tellLead = (
+    fields: string[],
+    reason: string,
+    changes: Reply[],
+    source: Reply = { kind: 'operator', actor_id: ACTOR_ID },
+  ) => {
     notify('revision', {
       schema_version: 'bench-intake-revision/2',
       fields,
       reason,
       changes,
-      source: { kind: 'operator', actor_id: ACTOR_ID },
+      source,
       brief_revision: String(revision),
     })
+  }
+
+  /** The lead moved an observation out of a lot, at the revision its call took. */
+  const leftLot = (observationId: string, from: Lot, to: Lot) => {
+    for (const proposal of relying([observationId], [], [])) {
+      tellLead(
+        proposal.fields,
+        'An observation a proposal cited left the lot; revise the proposal.',
+        [
+          { kind: 'observation', observation_id: observationId, lot_from: from.id, lot_to: to.id },
+          ...staleChanges([proposal], 'evidence_removed'),
+        ],
+        { kind: 'session', stage: 'examine', attempt_id: ATTEMPT_ID },
+      )
+    }
+    staleChanges(relying([], [], [from.id]), 'lot_regrouped')
   }
 
   /** Review corrects the observation's region: it is the operator's from now on. */

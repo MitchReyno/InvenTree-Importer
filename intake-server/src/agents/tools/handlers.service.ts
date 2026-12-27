@@ -1612,9 +1612,7 @@ export function sessionTools(context: SessionToolContext) {
       )
     }
     // A stable identity from the lead session requests the lot's Match search, whose settlement
-    // starts Research and Images. It takes the job locks, so it runs before the estimate
-    // publishes to the stream.
-    // A facts record replaces the lot's earlier one and starts nothing.
+    // starts Research and Images. A facts record replaces the lot's earlier one and starts nothing.
     if (proposal.schema_version === 'examine-facts/1') {
       await supersedeEarlierFacts(client, principal.batchId, proposal.subject_id, id)
     } else if (onWriter && principal.subjectId === null) {

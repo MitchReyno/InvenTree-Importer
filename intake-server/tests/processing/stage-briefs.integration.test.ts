@@ -148,7 +148,7 @@ describe('stage-briefs', () => {
     const attemptId = await requeueResearch(fixture, batchId, led.id)
     const sealed = await sealedInput(fixture, attemptId)
     const manifest = stageInput(sealed.manifest)
-    // Start pins the lot's stable identity, as stable-identity queueing does.
+    // Start pins the lot's stable identity, as Match's queueing does.
     const [identity] = await batch.identities(led.id)
     assert.deepEqual(manifest.pinned_proposal_ids, [identity.id])
     assert.ok(sealed.bytes.length <= MAX_PROCESSING_INPUT_BYTES)
