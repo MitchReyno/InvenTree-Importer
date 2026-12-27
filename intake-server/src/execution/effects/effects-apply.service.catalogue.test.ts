@@ -100,7 +100,7 @@ describe('effects-apply.service', () => {
       }
     })
 
-    test('a refusal names its fields, and stays unknown', async () => {
+    test('a refusal names its fields, settles, and rules out what needed it', async () => {
       const units = caseNamed('template_create_units_invalid').response
       const twice = caseNamed('category_create_duplicate_under_parent').response
       for (const [kind, name, reply, refusedFields] of [
@@ -109,13 +109,23 @@ describe('effects-apply.service', () => {
       ] as const) {
         const run = await catalogueRun(SMALL[name], onCreate(kind, reply))
 
-        assert.strictEqual((await run.apply()).state, 'recovery_required')
+        assert.strictEqual((await run.apply()).state, 'settled_incomplete')
+        assert.isNull(run.tables.executor_guard![0]!.active_run, 'it frees its source')
         assert.deepInclude(await run.state(run.keys[name]), {
-          certainty: 'unknown',
+          certainty: 'none',
           rejected: true,
           refusedFields: [...refusedFields],
         })
-        assert.strictEqual(kindsSent(run).at(-1), kind)
+        assert.lengthOf(
+          kindsSent(run).filter((sent) => sent === kind),
+          1,
+        )
+        assert.notInclude(kindsSent(run), 'create_part')
+        assert.strictEqual((await run.state(run.keys.createPart)).ruledOutBy, 'not_made')
+        const sent = run.inventory.writes().length
+
+        await run.apply()
+        assert.lengthOf(run.inventory.writes(), sent, 'nothing is sent again')
       }
     })
 

@@ -130,6 +130,7 @@ export function categoryTree(nodes: Node[]): TreeItem[] {
   )
 }
 
+// TODO(#1449): InvenTree uses the Part's default location for such stock, if it has one.
 const NO_LOCATION: Node = {
   key: 'location:none',
   kind: 'location',

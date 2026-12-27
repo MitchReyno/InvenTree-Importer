@@ -17,6 +17,8 @@ import { supportedEffectsPreview, partAttachmentsPreview } from './effects-previ
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
+import { placedStock } from '#/execution/effects/placed-stock.service.ts'
 import { recordUsable } from '#/execution/effects/state-rules.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
@@ -480,6 +482,14 @@ export async function manualRunSnapshot(
   }
   const waiting = dispatchWaiting(dispatch)
   const state = reportedRunState(journal, dispatch)
+  const supported = isEffectsPlan(preparation.plan)
+    ? await supportedStates(client, runId, preparation.plan)
+    : null
+  // What the real server does with a line that gives no location (`placedStock`).
+  const placed =
+    isEffectsPlan(preparation.plan) && isRealServerVersion(preparation.plan.version) && supported
+      ? await placedStock(client, runId, preparation.plan, supported)
+      : new Map<string, string | null>()
   const operations = journal.operations.map((operation) => {
     const effect = preparation.preview.effects.find(
       (value) => value.lot_id === operation.operationKey,
@@ -487,6 +497,7 @@ export async function manualRunSnapshot(
     if (!effect) {
       fail('retained_preparation_corrupt', 409)
     }
+    const location = placed.get(operation.operationKey)
     return {
       operation_key: operation.operationKey,
       lot_id: effect.lot_id,
@@ -496,6 +507,7 @@ export async function manualRunSnapshot(
       remote_pk: operation.remotePk,
       part_label: effect.part_label,
       location_label: effect.location_label,
+      ...(location === undefined ? {} : { unplaced: { location_pk: location } }),
       // TODO(#1345): a stock plan interrupted before its first request is offered nothing here.
       // From the journal, not the projection: an interrupted dispatch whose create was never sent
       // is recovered by an explicit original-run selection, like an effect's.
@@ -543,9 +555,6 @@ export async function manualRunSnapshot(
   const certainties = new Set([...operations, ...attachments].map((value) => value.certainty))
   const effectCertainty = certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
   const streamResult = await selectStreamHeadText(client, row.stream_id)
-  const supported = isEffectsPlan(preparation.plan)
-    ? await supportedStates(client, runId, preparation.plan)
-    : null
   const deleted = supported ? await provenDeleted(client, runId) : null
   const inactive = dispatchState !== 'running' && dispatchState !== 'queued'
   const partOutputs = isEffectsPlan(preparation.plan)

@@ -8,13 +8,19 @@ import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 import { sha256 } from '#/digest.ts'
 import { RECOVERY_KIND, DISPATCH_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
+import {
+  givenAnswerRefusal,
+  selectSupportedRecovery,
+} from '#/execution/effects/effects-recovery.service.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { isStepChoice } from '#/execution/effects/step-recovery.ts'
 import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
-import type { ManualRunDto } from '@invimport/contracts'
+import type { EffectAnswerDto, ManualRunDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
@@ -34,6 +40,8 @@ export async function runCommand(
     attachment_keys?: string[]
     effect_keys?: string[]
     assessment_keys?: string[]
+    effect_key?: string
+    answer?: EffectAnswerDto
   },
   action: 'start' | 'cancel' | 'recover',
   /** Refuses unless the operator's access was just checked. It asks InvenTree, so it runs first. */
@@ -102,16 +110,25 @@ export async function runCommand(
           await publishManualRun(client, runId)
           return accepted
         }
+        const recoveryIds: string[] = []
+        if (input.effect_key && input.answer) {
+          recoveryIds.push(
+            await selectAnswer(
+              client,
+              config,
+              current,
+              authority.plan,
+              input.effect_key,
+              input.answer,
+            ),
+          )
+        }
         const selectedEffects = payload.effect_keys ?? []
         const selectedAssessments = payload.assessment_keys ?? []
         const selected = payload.operation_keys ?? []
         const selectedAttachments = payload.attachment_keys ?? []
         if (
-          (!selected.length &&
-            !selectedAttachments.length &&
-            !selectedEffects.length &&
-            !selectedAssessments.length) ||
-          [selected, selectedAttachments, selectedEffects, selectedAssessments].filter(
+          [recoveryIds, selected, selectedAttachments, selectedEffects, selectedAssessments].filter(
             (keys) => keys.length,
           ).length !== 1 ||
           selectedEffects.some((key) => !resumableAction(current, key)) ||
@@ -133,7 +150,6 @@ export async function runCommand(
         ) {
           fail('create_not_recoverable', 409)
         }
-        const recoveryIds: string[] = []
         for (const effectKey of selectedEffects) {
           recoveryIds.push(
             await selectSupportedRecovery(
@@ -195,6 +211,33 @@ export async function runCommand(
       },
     ),
   )
+}
+
+/** Selects the operator's answer for one effect, or refuses it by why the run can't take it. */
+async function selectAnswer(
+  client: PoolClient,
+  config: ManualConfig,
+  current: ManualRunDto,
+  plan: ExecutablePlan,
+  effectKey: string,
+  input: EffectAnswerDto,
+) {
+  // Offered only while nothing of the run is being sent.
+  const offered = current.supported_effects?.some(
+    (effect) => effect.operation_key === effectKey && effect.effect_answers,
+  )
+  if (!offered || !isEffectsPlan(plan)) {
+    fail('effect_answer_not_offered', 409)
+  }
+  const answer: GivenAnswer =
+    input.kind === 'settle_not_made'
+      ? { kind: input.kind, shownPks: input.not_these }
+      : { kind: input.kind, remotePk: input.remote_pk }
+  const refusal = await givenAnswerRefusal(client, current.run_id, plan, effectKey, answer)
+  if (refusal) {
+    fail(refusal, 409)
+  }
+  return selectSupportedRecovery(client, current.run_id, effectKey, config.actorId, answer)
 }
 
 /** Whether this run was started already, so starting it again only returns the first result. */

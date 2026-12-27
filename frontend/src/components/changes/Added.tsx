@@ -16,6 +16,7 @@ import {
   PageStack,
 } from '#/components/ui'
 import { leftOutLots, readyLotIds } from '#/changes/model'
+import { notMade } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
@@ -83,6 +84,7 @@ export function Added({
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
   const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
+  const unmade = runs.reduce((total, run) => total + notMade(run).length, 0)
   const refusals = runs.reduce((total, run) => total + refused(run).length, 0)
   // Lots neither added by a round nor waiting in a prepared selection.
   const placed = new Set([
@@ -116,6 +118,7 @@ export function Added({
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
+        <Pill tone={unmade ? 'warn' : 'neutral'}>{unmade} not made</Pill>
         <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
         {activity && <span>{activity}</span>}
       </Strip>

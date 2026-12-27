@@ -1,5 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Id, PositivePk, Digest } from './scalars.ts'
+import { Id, IsoTime, PositivePk, Digest } from './scalars.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -104,7 +104,8 @@ export const MAX_SUPPORTED_EFFECTS = 410
  * whose own record it has since deleted. A `/5` change to an existing Part stops when the parameter
  * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
  * value, the Part already has a manufacturer or supplier part of that company, the company is no
- * longer a manufacturer or supplier, or the Part is no longer purchaseable.
+ * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
+ * answer for an unknown effect: it made nothing, or its record is kept as it is.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -130,6 +131,8 @@ export const SupportedEffectConflict = Type.Union(
       'supplier_part_present',
       'company_role_missing',
       'part_not_purchaseable',
+      'create_not_made',
+      'record_kept_as_found',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -172,6 +175,51 @@ export const PartOutput = object({
     Type.Literal('unavailable'),
   ]),
 })
+/** The most stock items one "nothing was made" answer looks through, shows or rules out. */
+export const MAX_MATCHING_STOCK = 100
+/** Stock equal to what a lost create sent, which the operator says is or isn't the one. */
+export const MatchingStock = object({
+  pk: PositivePk,
+  quantity: Type.String({ maxLength: 64 }),
+  location_pk: Type.Union([Type.Null(), PositivePk]),
+  batch: Type.String({ maxLength: 256 }),
+  /** When InvenTree says it was created: its own text, in its own zone, which it doesn't name. */
+  inventree_created: Type.String({ maxLength: 64 }),
+})
+/** What the latest check of an unknown effect's record found, when it didn't match. */
+export const EffectRecordCheck = object({
+  remote_pk: PositivePk,
+  /**
+   * `differs`: the effect's own kind of record, on its own Part or item, with other values.
+   * `elsewhere`: on another. `older`: stock made before the create was sent.
+   */
+  found: Type.Union(
+    (['differs', 'elsewhere', 'older', 'missing', 'unreadable'] as const).map((value) =>
+      Type.Literal(value),
+    ),
+  ),
+  /** The sent fields it holds other values for, by InvenTree's names. */
+  fields: Type.Array(Type.String({ pattern: '^[A-Za-z_]{1,64}$' }), { maxItems: 8 }),
+  /** The operator may keep it as it is, which settles the effect. */
+  keepable: Type.Boolean(),
+})
+/** What an unknown effect's operator can answer, given only while nothing is still being sent. */
+export const EffectAnswers = object({
+  /** The record is lost: it may have been made, but nothing names it. */
+  lost: Type.Union([
+    Type.Null(),
+    object({
+      /** When "nothing was made" is accepted, and whether it is by now. */
+      not_made_from: IsoTime,
+      not_made_ready: Type.Boolean(),
+      /** Stock that contradicts the latest "nothing was made". */
+      matching_stock: Type.Array(MatchingStock, { maxItems: MAX_MATCHING_STOCK }),
+      /** That answer's look through InvenTree's stock didn't finish, so it settled nothing. */
+      stock_unread: Type.Boolean(),
+    }),
+  ]),
+  check: Type.Union([Type.Null(), EffectRecordCheck]),
+})
 export const SupportedEffectResult = object({
   ...SupportedEffectPreview.properties,
   certainty: Type.Union([Type.Literal('none'), Type.Literal('unknown'), Type.Literal('confirmed')]),
@@ -190,19 +238,21 @@ export const SupportedEffectResult = object({
     Type.Literal('settle_without_link'),
     Type.Literal('resend_tags'),
   ]),
-  /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
+  /**
+   * InvenTree refused the write's values (400) and stored nothing. It is never sent again. An
+   * update, link or tags step still names the record it was sent to in `remote_pks`.
+   */
   rejected: Type.Optional(Type.Literal(true)),
-  /** The fields InvenTree's refusal of a `/5` catalogue create names, such as `units`. */
+  /** The fields InvenTree's refusal of a `/5` catalogue create or an update names, such as `units`. */
   refused_fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
   ),
   /** Refused before sending: the field it expected to be empty was filled. Nothing was written. */
   conflict: Type.Optional(SupportedEffectConflict),
-  /**
-   * Unknown with no record attributed, so no check can settle it: look in InvenTree. It is never
-   * sent again.
-   */
-  manual_inspection: Type.Optional(Type.Literal(true)),
+  /** When that conflict was recorded, for one that is the operator's own answer. */
+  effect_answered_at: Type.Optional(IsoTime),
+  /** What the operator can answer for an unknown effect nothing else can settle. */
+  effect_answers: Type.Optional(EffectAnswers),
   /** The item a `/4` conflict names: the key's owner, or the created item another barcode keys. */
   key_owner: Type.Optional(PositivePk),
   /**
@@ -219,10 +269,10 @@ export const SupportedEffectResult = object({
   attribution_unreadable: Type.Optional(Type.Literal(true)),
   /** Never sent, and a record it was for or names is deleted, so it never will be. */
   target_deleted: Type.Optional(Type.Literal(true)),
-  /**
-   * Never sent, and the manufacturer part it needs was refused as a conflict, so it never will be.
-   */
-  dependency_conflict: Type.Optional(Type.Literal(true)),
+  /** Never sent, and a create it needs made nothing or was kept as found, so it never will be. */
+  not_sent_because: Type.Optional(
+    Type.Union([Type.Literal('not_made'), Type.Literal('kept_as_found')]),
+  ),
   /**
    * Confirmed, but the Part or stock item it was written to has since been found deleted. What it
    * wrote may have gone too, or be left on no record.
@@ -239,6 +289,9 @@ export const effectsSchemas = {
   SupportedEffectConflict,
   SupportedEffectPreview,
   PartOutput,
+  MatchingStock,
+  EffectRecordCheck,
+  EffectAnswers,
   SupportedEffectResult,
 }
 export type InventoryPartSpecDto = Static<typeof InventoryPartSpec>
@@ -247,3 +300,6 @@ export type InventoryModelDto = Static<typeof InventoryModel>
 export type SupportedEffectPreviewDto = Static<typeof SupportedEffectPreview>
 export type SupportedEffectResultDto = Static<typeof SupportedEffectResult>
 export type PartOutputDto = Static<typeof PartOutput>
+export type MatchingStockDto = Static<typeof MatchingStock>
+export type EffectRecordCheckDto = Static<typeof EffectRecordCheck>
+export type EffectAnswersDto = Static<typeof EffectAnswers>

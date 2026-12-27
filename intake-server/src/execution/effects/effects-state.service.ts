@@ -3,6 +3,8 @@ import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { refusedFields } from '#/execution/response.ts'
 import type { EffectsPlan } from './effects-plan.ts'
+import { answerFacts } from './answer-facts.service.ts'
+import type { AnswerFacts } from './create-answers.ts'
 import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import { attributedCreatePks } from './catalogue-body.ts'
 import { deletedRecords } from './deleted-records.ts'
@@ -24,12 +26,14 @@ import {
   createdRecord,
   fileExpectation,
   withDeletedTargets,
-  withDependencyConflicts,
   withUnconfirmedDependencies,
+  withUnmadeNeeds,
+  type RuledOutBy,
 } from './state-rules.ts'
 import { tagsFactsFor } from './tags-facts.service.ts'
 import type { TagsFacts } from './tags-recovery.ts'
-import { writeTarget } from './write-target.ts'
+import { writeRefused } from './write-refusals.ts'
+import { isUpdate, writeTarget } from './write-target.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
@@ -39,9 +43,12 @@ export interface SupportedState {
   remotePks: string[]
   createIntentId: string | null
   verification: 'matches' | 'missing_or_changed' | 'unavailable' | null
-  /** The latest create got a validation error (400) and no record is attributed to it. */
+  /**
+   * InvenTree refused the write's values and stored nothing (`writeRefused`), so its certainty is
+   * `none` and it is never sent again. An update's `remotePks` still name the record it was sent to.
+   */
   rejected: boolean
-  /** The fields that refusal names when a `/5` catalogue create got it, else empty. */
+  /** The fields that refusal names when a `/5` catalogue create or an update got it, else empty. */
   refusedFields: string[]
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
@@ -50,9 +57,12 @@ export interface SupportedState {
    * existing Part whose re-read found another state than the reviewed one. Also an unknown Part
    * attachment (`/1`–`/5`), Part image or gaps fill (`/3`–`/5`) or stock attachment (`/4`, `/5`)
    * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
-   * tags update whose own record it said is deleted.
+   * tags update whose own record it said is deleted. Also an unknown effect the operator answered
+   * for: it made nothing, or its record is kept as it is.
    */
   conflict: SupportedConflictReason | null
+  /** When that conflict was recorded. */
+  conflictAt: Date | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
   keyOwner: string | null
   /** What a refused change to an existing Part found there, read from the conflict's own reply. */
@@ -75,10 +85,12 @@ export interface SupportedState {
   recordDeleted: boolean
   /** Never sent, and a record it would be written to or name is proven deleted. */
   targetDeleted: boolean
-  /** A supplier part never sent, whose manufacturer part this run should have added conflicted. */
-  dependencyConflict: boolean
+  /** Never sent, and a create it needs made no record it may use. */
+  ruledOutBy: RuledOutBy | null
   /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
   parentDeleted: boolean
+  /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
+  answerFacts: AnswerFacts | null
 }
 
 /** Verification never deletes attribution or makes a historical create repeatable. */
@@ -87,8 +99,8 @@ export async function supportedStates(
   runId: string,
   plan: EffectsPlan,
 ): Promise<SupportedState[]> {
-  const attempts = (await selectSupportedCreateAttempts(client, runId)).map(withWriteTarget)
-  for (const row of attempts) {
+  const written = (await selectSupportedCreateAttempts(client, runId)).map(withWriteTarget)
+  for (const row of written) {
     if (row.outcome === 'response') {
       if (!row.responseBytes || !row.responseDigest) {
         throw new Error('supported_result_authority_missing')
@@ -103,6 +115,7 @@ export async function supportedStates(
     ? await latestScans(client, runId)
     : new Map<string, ScanOutcome>()
   const assessments = await selectSupportedAssessments(client, runId)
+  const attempts = written.map((row) => withAnsweredRecord(row, assessments, conflicts))
   const deleted = await provenDeleted(client, runId)
   const states: SupportedState[] = [
     ...plan.effects.map((effect) => ({ operationKey: effect.operationKey, kind: effect.kind })),
@@ -169,10 +182,21 @@ export async function supportedStates(
       conflict?.reason === 'attachment_parent_missing' ||
       conflict?.reason === 'part_missing' ||
       conflict?.reason === 'own_record_missing'
+    const answered =
+      conflict?.reason === 'create_not_made' || conflict?.reason === 'record_kept_as_found'
     // A tags conflict is recorded only by a read that settles the step, sent or not.
-    const settled = ((link || tags) && conflict !== undefined) || provenGone
+    const settled = ((link || tags) && conflict !== undefined) || provenGone || answered
+    const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
+    const rejected =
+      !conflict &&
+      !rows.some(positiveReceipt) &&
+      writeRefused(
+        operation.kind,
+        rows.filter((row) => row.certainty !== 'none'),
+      )
     const unresolved =
       !settled &&
+      !rejected &&
       rows.some(
         (row) =>
           row.certainty !== 'none' &&
@@ -182,24 +206,16 @@ export async function supportedStates(
     const confirmed = rows.find(
       (row) => (row.certainty === 'confirmed' && !transfer) || positiveReceipt(row),
     )
-    const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
     const certainty = unresolved ? 'unknown' : confirmed ? 'confirmed' : 'none'
-    const latest = rows.at(-1)
-    // TODO(#1417): an update always has a PK, so one InvenTree refuses stays unknown for good.
-    const rejected =
-      certainty !== 'confirmed' &&
-      remotePks.length === 0 &&
-      latest?.outcome === 'response' &&
-      // Only a validation error refuses the value; 401, 403, 404 or 429 say nothing about it.
-      latest.status === 400
     const scan = scans.get(operation.operationKey)
     return {
       rejected,
       refusedFields:
-        rejected && isCatalogueCreateKind(operation.kind)
-          ? refusedFields(latest.responseBytes)
+        rejected && (isCatalogueCreateKind(operation.kind) || sentUpdate(rows.at(-1)!))
+          ? refusedFields(rows.at(-1)!.responseBytes)
           : [],
       conflict: conflict?.reason ?? null,
+      conflictAt: conflict?.createdAt ?? null,
       keyOwner:
         conflict?.responseBytes && conflict.reason.startsWith('attribution_')
           ? conflictOwner(conflict.responseBytes)
@@ -219,10 +235,22 @@ export async function supportedStates(
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
       existingRecord: null,
       targetDeleted: false,
-      dependencyConflict: false,
+      ruledOutBy: null,
       parentDeleted: false,
+      answerFacts: null,
     }
   })
+  for (const state of states) {
+    const sent = attempts.find((row) => row.id === state.createIntentId)
+    if (state.certainty === 'unknown' && sent && takesAnswer(state)) {
+      state.answerFacts = await answerFacts(client, runId, plan, {
+        state,
+        request: sent.requestBytes,
+        sentAt: sent.createdAt,
+        assessment: assessments.findLast((row) => row.operationKey === state.operationKey) ?? null,
+      })
+    }
+  }
   const created = attributedCreatePks(states)
   const named = states.map((state) => ({
     ...state,
@@ -233,11 +261,47 @@ export async function supportedStates(
       created,
     ),
   }))
-  const ruledOut = withDependencyConflicts(plan, withDeletedTargets(plan, named, deleted))
+  const ruledOut = withUnmadeNeeds(plan, withDeletedTargets(plan, named, deleted))
   return withUnconfirmedDependencies(plan, ruledOut)
 }
 
+/** A link or tags step settles by its own reads (`stepRecovery`), never by an answer. */
+function takesAnswer({ kind }: SupportedState) {
+  return kind !== 'link_stock_barcode' && kind !== 'stock_tags'
+}
+
+/** A link names a record too, but its refusal lists the reply's own headings, not sent fields. */
+function sentUpdate({ requestBytes, requestDigest }: CreateAttempt) {
+  verifyBytes(requestBytes, requestDigest)
+  return isUpdate(strictJson(requestBytes.toString('utf8')))
+}
+
 type CreateAttempt = Awaited<ReturnType<typeof selectSupportedCreateAttempts>>[number]
+type Assessment = Awaited<ReturnType<typeof selectSupportedAssessments>>[number]
+type Conflict = Awaited<ReturnType<typeof selectSupportedConflicts>>[number]
+
+/**
+ * A create whose reply gave no record takes the one the operator named, once a check of it matched
+ * or they kept it as found. Each later rule then reads it as any create's own record.
+ */
+function withAnsweredRecord(
+  row: CreateAttempt,
+  assessments: readonly Assessment[],
+  conflicts: readonly Conflict[],
+): CreateAttempt {
+  if (row.certainty === 'none' || row.remotePks?.length) {
+    return row
+  }
+  const kept = conflicts.find(
+    (item) => item.operationKey === row.operationKey && item.reason === 'record_kept_as_found',
+  )
+  const answer = assessments.find(
+    (item) =>
+      item.createIntentId === row.id &&
+      (item.outcome === 'matches' || item.intentId === kept?.intentId),
+  )
+  return answer ? { ...row, remotePks: [answer.remotePk] } : row
+}
 
 /**
  * A write interrupted before its result was kept may have been sent, and only a result carries

@@ -3,6 +3,7 @@ import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
+import { answerReadIn } from '#/changes/answer-due'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import type {
@@ -61,6 +62,23 @@ interface Props {
   displayOnly?: boolean
 }
 
+/** What a recovery asks for, in the command's own fields. */
+function recoveryOf(selection?: RunRecoverySelection) {
+  switch (selection?.kind) {
+    case 'answer':
+      return { effect_key: selection.key, answer: selection.answer }
+    case 'effect':
+      return { effect_keys: selection.keys }
+    case 'assessment':
+      return { assessment_keys: selection.keys }
+    case 'attachment':
+      return { attachment_keys: selection.keys }
+    case 'stock':
+    case undefined:
+      return { operation_keys: selection?.keys ?? [] }
+  }
+}
+
 function commandMessage(error: unknown) {
   // Refused before anything was recorded, here or by the server.
   if (refusedForAccess(error)) {
@@ -77,6 +95,12 @@ function commandMessage(error: unknown) {
       original_contribution_already_approved:
         'This contribution already has an approval. Use its original run; never create replacement stock.',
       create_not_recoverable: 'This operation cannot safely resume. Inspect the original outcome.',
+      effect_answer_not_offered:
+        'This step can’t take that answer now, so nothing was recorded. Look at what it says now, then answer again.',
+      matching_stock_changed:
+        'The stock shown for this answer has changed, so nothing was recorded. Look at the items shown now, then answer again.',
+      record_already_attributed:
+        'That record is already the result of another step, so it can’t be this one’s. Nothing was recorded.',
       prior_part_unconfirmed:
         'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
       prior_part_spec_changed:
@@ -140,7 +164,7 @@ export function ManualWorkspace({
   const workspaceFresh = useFreshRead({
     queryKey: workspaceKey,
     queryFn: () => client.workspace(batch.id),
-    refetchInterval: pollInterval,
+    refetchInterval: (read) => pollInterval || answerReadIn(read?.runs ?? [], Date.now()),
     // The stored projection keeps Review's lots only; Changes waits for its own read.
     restored: stage === 'review' ? restoredWorkspace : undefined,
   })
@@ -392,13 +416,7 @@ export function ManualWorkspace({
       if (action === 'recover') {
         await client.recover(
           run.run_id,
-          selection?.kind === 'effect'
-            ? { ...input, effect_keys: selection.keys }
-            : selection?.kind === 'assessment'
-              ? { ...input, assessment_keys: selection.keys }
-              : selection?.kind === 'attachment'
-                ? { ...input, attachment_keys: selection.keys }
-                : { ...input, operation_keys: selection?.keys ?? [] },
+          { ...input, ...recoveryOf(selection) },
           crypto.randomUUID(),
         )
       } else {

@@ -121,18 +121,18 @@ describe('field questions service reads', () => {
     assert.match(settings[0].text, /for share/)
   })
 
-  test('a batch without Match’s pipeline, or with no lead input, has no agent outcomes but keeps its blocks', async () => {
+  test('a batch without Match’s pipeline, or that no session has worked on, has no agent outcomes but keeps its blocks', async () => {
     const lots = [TEST_IDS.lot]
     const options = { lock: false, ...NO_FILLS }
     const flagged = [
       { match: /^select "id" from "processing_job"/, reply: () => [{ id: 'job' }] },
       { match: "kind='problem' AND state='open'", reply: () => [{ lot_id: TEST_IDS.lot }] },
     ]
-    const noLead = await client('bench-intake-input/7', [
+    const unworked = await client('bench-intake-input/7', [
       ...flagged,
       { match: 'SELECT i.manifest_bytes', reply: () => [] },
     ])
-    for (const reader of [await client('bench-intake-input/6', flagged), noLead]) {
+    for (const reader of [await client('bench-intake-input/6', flagged), unworked]) {
       const read = await lotAgentOutcomes(reader.client, FAKE_BINDING, counted(), lots, options)
       assert.isEmpty(read.outcomes)
       assert.isFalse(readsSettings(reader.queries))
@@ -207,7 +207,7 @@ describe('field questions service reads', () => {
       held: false,
       settings: true,
     })
-    // An undetermined one holds whatever the setting; with no lead input there is nothing to hold.
+    // An undetermined one holds whatever the setting; with no session's input there is nothing to hold.
     assert.deepEqual(await holds({ undetermined: true, low: false }), {
       held: false,
       settings: false,
