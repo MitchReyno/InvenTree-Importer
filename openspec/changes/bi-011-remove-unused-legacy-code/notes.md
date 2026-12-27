@@ -761,6 +761,8 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 10** (`a37c60899`, the same reviewer, for this merge). No runtime fault, the merge is sound and both tests are in the right place. The reviewer repeated the comparison with the same result. One blocking finding, a wrong file count in the entry above, now removed.
 
+- **Before round 11.** Merged `main` for #1470, #1474 and #1486. #1486 splits seven test files this change edits, so each of those edits was put back where its case went, and every line this change had added to them was checked for in the new files. The session-rows case for an input the app would refuse stays out: this change had already moved it to `lot-claim.service.inputs.integration.test.ts` ("Start fresh is refused for a claimed lot whose inputs no session can take now"). #1470's batched reads keep their code, and the `TODO(#1097)` it closes is gone. Its query-count test no longer names the removed `stageInputs` option.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

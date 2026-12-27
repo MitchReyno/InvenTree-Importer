@@ -1,8 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import type { PoolClient } from 'pg'
+import { inspect } from 'node:util'
+import type { Pool, PoolClient, QueryConfig } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { captureInTransaction, lockCaptureForEdit } from '#/capture/capture.service.ts'
 import {
   inboxProcessing,
   processingActivity,
@@ -16,6 +17,10 @@ import {
   liveLotIds,
   retiredLotIds,
 } from '#/processing/steps.ts'
+import { processingService } from '#/processing/processing.service.ts'
+import { listAgentSessions } from '#/agents/session/sessions.service.ts'
+import { readSessionHistory } from '#/agents/tools/history.service.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -217,5 +222,75 @@ describe('server-read-optimizations', () => {
         spy.restore()
       }
     })
+  })
+
+  /** Every statement `work` sends on the pool, each with its values. */
+  async function sentOn(pool: Pool, work: () => Promise<unknown>) {
+    const sent: string[] = []
+    const connect = pool.connect.bind(pool)
+    pool.connect = (async () => {
+      const client = await connect()
+      const query = client.query
+      client.query = ((statement: string | QueryConfig, values?: unknown[]) => {
+        const { text, values: own = [] } =
+          typeof statement === 'string' ? { text: statement } : statement
+        sent.push(inspect([text, values ?? own], { depth: null, maxStringLength: null }))
+        return (query as (...args: unknown[]) => unknown).call(client, statement, values)
+      }) as PoolClient['query']
+      const release = client.release.bind(client)
+      client.release = (error) => {
+        client.query = query
+        client.release = release
+        release(error)
+      }
+      return client
+    }) as Pool['connect']
+    try {
+      await work()
+    } finally {
+      pool.connect = connect
+    }
+    return sent
+  }
+
+  test('the browser’s reads ask each question once, however many lots and sessions need it', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture: f, batchId } = batch
+    for (const label of ['led 0603 red', '16 mhz crystal']) {
+      const lot = await batch.lot(label)
+      for (const row of await batch.successors(lot.id)) {
+        await runSessionTurn(batch.deps, row.attempt_id, new AbortController().signal)
+      }
+    }
+    const service = processingService(f.api.pool, f.config, lockCaptureForEdit)
+    const readRecords = recordsReader(f.api.pool, f.config, f.config, true)
+
+    // The same checks, each asking PostgreSQL itself.
+    const fresh = await transaction(f.api.pool, async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      const { snapshot } = await captureInTransaction(client, f.config, batchId)
+      return processingSnapshot(client, f.config, snapshot, { startFresh: true })
+    })
+    assert.strictEqual(fresh.jobs.length, 5)
+    assert.isAbove(fresh.jobs.filter((job) => job.start_fresh?.allowed).length, 0)
+    assert.deepEqual(await service.read(batchId), fresh)
+
+    const reads = {
+      processing: () => service.read(batchId),
+      records: () => readRecords.withProcessing(batchId),
+      sessions: () => listAgentSessions(f.api.pool, f.config, { batch_id: batchId }),
+      history: () => readSessionHistory(f.api.pool, f.config, batchId, fresh.jobs[0].id),
+    }
+    const counts: Record<string, number> = {}
+    for (const [name, read] of Object.entries(reads)) {
+      const sent = await sentOn(f.api.pool, read)
+      const repeated = sent.filter((statement, index) => sent.indexOf(statement) !== index)
+      assert.deepEqual(repeated, [], name)
+      counts[name] = sent.length
+    }
+    // 143, 153 and 140 when written; asking afresh, they were 534, 593 and 639.
+    assert.isAtMost(counts.processing, 150)
+    assert.isAtMost(counts.records, 160)
+    assert.isAtMost(counts.sessions, 150)
   })
 })

@@ -292,15 +292,18 @@ export function selectResumeFacts(client: PoolClient, attemptId: string) {
   )
 }
 
-export function selectQueuedScanTakes(client: PoolClient, attemptId: string) {
+export function selectQueuedScanTakes(client: PoolClient, attemptIds: readonly string[]) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db
-      .select({ takes: sql<boolean>`${attemptNotHeld(db)}` })
+      .select({
+        attemptId: agentSessions.attemptId,
+        takes: sql<boolean>`${attemptNotHeld(db)}`,
+      })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
       .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(and(eq(agentSessions.attemptId, attemptId))),
+      .where(inArray(agentSessions.attemptId, [...attemptIds])),
   )
 }
 
