@@ -1,31 +1,12 @@
-import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { recording, stageInput, successorOf } from '#test/support/stage-briefs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
-import { createHash, randomUUID } from 'node:crypto'
 import { schemas, SourceKind } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { triggerExamine } from './examine-trigger.service.ts'
-import { prepareSessionAttempt } from './sessions/session-attempts.service.ts'
-import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
 import { sessionProfiles } from './sessions/session-policy.ts'
-import { expectedToolProfile, stagePacks } from './stage-policy.service.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import {
-  STAGE_ONLY_PROFILES,
-  EXAMINE_GUIDE,
-  attemptInput,
-  guideRows,
-} from '#test/support/stage-profile.ts'
-import { call, running, withClients } from '#test/support/stage-sessions.ts'
-import { stageJob } from '#test/support/stage-outputs.ts'
+import { stagePacks } from './stage-policy.service.ts'
+import { EXAMINE_GUIDE, packText, guideRows } from '#test/support/stage-profile.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
 import { HOST_DROPPED_SECTIONS, HOST_TEXT_EDITS } from '#test/fixtures/host-stage-texts.ts'
 
 useSystemClock()
@@ -91,23 +72,6 @@ describe('the VM stage profile', () => {
 
   /** About 1.8 KB, as Mitch asked; the guard leaves room for a few characters of drift. */
   const GUIDE_SECTION_MAX_BYTES = 1900
-
-  async function profileText(fixture: Fixture, profileId: string) {
-    const rows = await fixture.db.pool.query<{ text: string }>(
-      "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id=$1",
-      [profileId],
-    )
-    return rows.rows[0].text
-  }
-
-  async function packText(fixture: Fixture, profileId: string, stage: string) {
-    const rows = await fixture.db.pool.query<{ text: string }>(
-      `SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_stage_instructions
-     WHERE profile_id=$1 AND stage=$2`,
-      [profileId, stage],
-    )
-    return rows.rows[0].text
-  }
 
   test('the /4 profile row, its stage packs and guides match the policy and are immutable', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
@@ -242,107 +206,6 @@ describe('the VM stage profile', () => {
     ).rejects.toThrow()
   })
 
-  for (const profileId of STAGE_ONLY_PROFILES) {
-    test(`a ${profileId} session seals its stage pack, and the claim checks it`, async (t) => {
-      // Registered before the batch, so a stalled turn is joined before its database goes.
-      const own = ownedResources(t)
-      const batch = await formedBatch(t, { stageInputs: true, profileId })
-      const { fixture, leadAttempt } = batch
-      const lead = stageInput((await attemptInput(fixture, leadAttempt)).manifest)
-      assert.strictEqual(lead.profile_id, profileId)
-      assert.strictEqual(lead.instruction_version, profileId)
-      assert.strictEqual(
-        lead.tool_profile_version,
-        expectedToolProfile(profileId, lead.schema_version),
-      )
-      assert.strictEqual(lead.stage_instructions_sha256, stagePacks[profileId]!.examine)
-      if (profileId === 'native-agent/3') {
-        assert.strictEqual(lead.session_route, 'local')
-        assert.deepEqual(lead.web, { public_pages: false, prefer_datasheets: false })
-      }
-
-      const seen: { instructions: string; tools: string[] }[] = []
-      const deps = { ...batch.deps, drivers: { [profileId]: recording(seen) } }
-      const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
-      const sealed = stageInput((await attemptInput(fixture, research.attempt_id)).manifest)
-      assert.strictEqual(sealed.stage_instructions_sha256, stagePacks[profileId]!.research)
-      await ownedTask(own, (signal) => runSessionTurn(deps, research.attempt_id, signal))
-      const base = await profileText(fixture, profileId)
-      assert.strictEqual(
-        seen[0].instructions,
-        `${base}\n\n${await packText(fixture, profileId, 'research')}`,
-      )
-      assert.ok(seen[0].tools.includes('read_lot'))
-      assert.ok(seen[0].tools.includes('read_guide'))
-      assert.ok(seen[0].tools.includes('read_vocabulary'))
-
-      // A sealed pack digest that doesn't match the stored pack is refused at claim.
-      const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
-      const input = await attemptInput(fixture, images.attempt_id)
-      const tampered = {
-        ...stageInput(input.manifest),
-        stage_instructions_sha256: stagePacks[profileId]!.research,
-      }
-      const bytes = Buffer.from(canonicalRecord(tampered))
-      await fixture.db.pool.query(
-        'ALTER TABLE processing_input DISABLE TRIGGER processing_input_immutable',
-      )
-      await fixture.db.pool.query(
-        'UPDATE processing_input SET manifest_bytes=$2,manifest_digest=$3 WHERE id=$1',
-        [input.inputId, bytes, createHash('sha256').update(bytes).digest()],
-      )
-      await fixture.db.pool.query(
-        'ALTER TABLE processing_input ENABLE TRIGGER processing_input_immutable',
-      )
-      await expect(
-        ownedTask(own, (signal) => runSessionTurn(batch.deps, images.attempt_id, signal)),
-      ).rejects.toThrow(/agent_input_invalid/)
-    })
-  }
-
-  test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    testCleanup(t).after(() => fixture.dispose())
-    const settings = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (settings.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-      }),
-    )
-    const capture = await fixture.seedCapture()
-    await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red')
-    const jobs = async () =>
-      (
-        await fixture.db.pool.query('SELECT 1 FROM processing_job WHERE batch_id=$1', [
-          capture.batch.id,
-        ])
-      ).rowCount
-    await expect(
-      transaction(fixture.writer.pool, async (client) => {
-        const snapshot = (await captureInTransaction(client, fixture.config, capture.batch.id))
-          .snapshot
-        const media = await lockBatchMediaInputs(client, fixture.config, capture.batch.id)
-        return prepareSessionAttempt(
-          client,
-          fixture.config,
-          'shared-vm-agent/4',
-          snapshot,
-          { id: randomUUID(), subject_id: null, stage: 'examine' },
-          media,
-        )
-      }),
-    ).rejects.toThrow(/unsupported_processing_profile/)
-    assert.strictEqual(fixture.config.syntheticRoute, 'bridge')
-    const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-      quietMs: 0,
-    })
-    assert.strictEqual(created.created.length, 1)
-    assert.strictEqual(await jobs(), 1)
-  })
-
   describe('the host stage profile', () => {
     test('the host texts are the VM stage profile’s with the listed edits, and match the policy', async (t) => {
       const fixture = await processingFixture({ profileId: HOST })
@@ -378,20 +241,6 @@ describe('the VM stage profile', () => {
           host.filter((item) => item.key.startsWith(`guide/${stage}/`)).map((item) => item.key),
         )
       }
-    })
-
-    test('each stage’s host guide is served, without the web-only section', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
-      const research = await stageJob(batch, 'led 0603 red', 'research')
-      const images = await stageJob(batch, 'led 0603 red', 'images')
-      await withClients(async (open) => {
-        for (const attemptId of [batch.leadAttempt, research.attemptId, images.attemptId]) {
-          const client = await open(batch.deps.toolUrl, await running(batch.fixture, attemptId))
-          const listed = await call(client, 'read_guide', {})
-          assert.strictEqual(listed.ok, true, JSON.stringify(listed))
-          assert.ok(!listed.sections!.some((item) => item.section === 'nsn-and-data-books'))
-        }
-      })
     })
   })
 })

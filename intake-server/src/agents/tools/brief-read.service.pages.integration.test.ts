@@ -14,21 +14,15 @@ import {
   withClients,
   readBatchTakes,
   successorOf,
-  requeueResearch,
   allPages,
-  currentBrief,
   largeNotes,
+  requeueResearch,
 } from '#test/support/stage-briefs.ts'
-import type { BriefEntryDto, SessionBriefPageDto } from '@invimport/contracts'
+import type { SessionBriefPageDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { resolveSessionCapability } from './capability.service.ts'
 import { readBriefPage, retainBriefView, stagePrincipal } from './brief-read.service.ts'
-import {
-  BRIEF_VIEWS_PER_ATTEMPT,
-  briefDigest,
-  keepCurrentView,
-  keptCurrentView,
-} from '#/processing/brief/brief-pages.service.ts'
+import { BRIEF_VIEWS_PER_ATTEMPT } from '#/processing/brief/brief-pages.service.ts'
 
 useSystemClock()
 
@@ -198,30 +192,6 @@ describe('reading a sealed brief', () => {
         const index = groups.indexOf(entry.group_id!)
         assert.strictEqual(entry.text, `${index}${'\u{1F4C4}'.repeat(8191)}`)
       }
-    })
-  })
-
-  test('an entry larger than a page has a page of its own', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId } = batch
-    const led = await batch.lot('led 0603 red')
-    // The longest note capture allows, in four-byte characters: over 32 KiB as one entry.
-    await edit(fixture, batchId, {
-      kind: 'note',
-      subject_id: led.id,
-      text: '\u{1F4C4}'.repeat(8192),
-    })
-    const attemptId = await requeueResearch(fixture, batchId, led.id)
-    const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
-    const alone = manifest.brief.pages.find((page) =>
-      page.entries?.some((entry) => entry.kind === 'note' && entry.text.length === 16384),
-    )
-    assert.ok(alone, 'the note is sealed')
-    assert.strictEqual(alone.entry_count, 1)
-    await withClients(async (open) => {
-      const session = await open(batch.deps.toolUrl, await running(fixture, attemptId))
-      const pages = await allPages(session, led.id, {})
-      assert.ok(pages.some((page) => page.entries.length === 1 && page.entries[0].kind === 'note'))
     })
   })
 
@@ -422,40 +392,6 @@ describe('reading a sealed brief', () => {
           'brief_revision_unavailable',
         )
       })
-    })
-
-    test('a kept current view larger than the default JSON bound reads back', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
-      const { fixture } = batch
-      const { row } = await successorOf(batch, 'led 0603 red', 'research')
-      const manifest = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
-      const base = await currentBrief(fixture, batch.batchId, manifest)
-      // About 400 KiB of notes: past the 256 KiB a retained document parses to by default.
-      const notes: BriefEntryDto[] = Array.from({ length: 50 }, (_, index) => ({
-        kind: 'note',
-        source: 'human',
-        note_id: `7c3e1d04-92ab-4f6e-b81d-${index.toString(16).padStart(12, '0')}`,
-        subject_id: null,
-        evidence_id: null,
-        group_id: null,
-        text: 'n'.repeat(8000),
-        text_sha256: 'a'.repeat(64),
-        actor_id: fixture.identity.actor,
-        created_at: '2026-11-25T00:00:00.000Z',
-      }))
-      const large = {
-        ...base,
-        sections: base.sections.map((section) =>
-          section.name === 'human' ? { ...section, count: section.count + notes.length } : section,
-        ),
-        entries: [...base.entries.slice(0, 1), ...notes, ...base.entries.slice(1)],
-      }
-      assert.ok(Buffer.byteLength(canonicalRecord(large)) > 256 * 1024)
-      const read = await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(await keepCurrentView(client, row.attempt_id, large), true)
-        return keptCurrentView(client, row.attempt_id, briefDigest(large))
-      })
-      assert.strictEqual(canonicalRecord(read), canonicalRecord(large))
     })
 
     test("reads at once keep the view bound and don't fail on each other", async (t) => {

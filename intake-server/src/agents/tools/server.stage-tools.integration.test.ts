@@ -1,4 +1,5 @@
-import { running, successorOf, toolNames } from '#test/support/stage-briefs.ts'
+import { successorOf, toolNames } from '#test/support/stage-briefs.ts'
+import { running } from '#test/support/stage-sessions.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'

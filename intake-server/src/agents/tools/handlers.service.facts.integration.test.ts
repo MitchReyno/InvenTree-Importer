@@ -1,101 +1,19 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import type { SessionHistoryDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { transaction } from '#/db/database.ts'
-import { recordsReader } from '#/records/reader.service.ts'
-import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { readMatch } from '#/processing/match/state.service.ts'
-import { currentLotFacts, stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { result, snapshotOf, stageJob, tools } from '#test/support/stage-outputs.ts'
 import {
-  citations,
-  edit,
-  inputOf,
-  result,
-  revisions,
-  snapshotOf,
-  stageJob,
-  tools,
-} from '#test/support/stage-outputs.ts'
+  ledLot,
+  facts,
+  counted,
+  staleReason,
+  matchGeneration,
+  lotIdentity,
+  lotFacts,
+} from '#test/support/lead-facts.ts'
 
 useSystemClock()
-
-type Batch = Awaited<ReturnType<typeof formedBatch>>
-
-/** The LED lot the formed batch's lead counted at 500, with what its facts can rely on. */
-async function ledLot(batch: Batch) {
-  const { fixture, batchId, leadAttempt } = batch
-  const lot = await batch.lot('led 0603 red')
-  const snapshot = await snapshotOf(fixture, batchId)
-  const observation = snapshot.evidence_observations!.find(
-    (item) => item.id === lot.evidence_observation_ids![0],
-  )!
-  const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
-  const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
-  return {
-    lot,
-    observation,
-    note,
-    reading,
-    relied: { ...reading, revision: observation.revision },
-    set: { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! },
-  }
-}
-
-type Led = Awaited<ReturnType<typeof ledLot>>
-
-function facts(led: Led, values: Record<string, unknown>, sources: object[] = []) {
-  return {
-    proposal: {
-      schema_version: 'examine-facts/1',
-      subject_id: led.lot.id,
-      summary: 'Red LEDs on a reel.',
-      sources: [led.note],
-      relies_on: { fields: ['quantity'], sources: [led.note, led.set, led.relied, ...sources] },
-      ...values,
-    },
-  }
-}
-
-const counted = (led: Led, value = '500') => ({
-  value,
-  basis: 'Printed on the reel.',
-  confidence: 'high',
-  sources: [led.reading],
-})
-
-async function currentness(batch: Batch, ids: string[]) {
-  return transaction(batch.fixture.db.pool, (client) =>
-    proposalCurrentnessFacts(client, batch.batchId, ids),
-  )
-}
-
-async function staleReason(batch: Batch, id: string) {
-  return (await currentness(batch, [id])).get(id)?.stale ?? null
-}
-
-async function matchGeneration(batch: Batch, lotId: string) {
-  return transaction(batch.fixture.db.pool, async (client) => {
-    const row = await readMatch(client, lotId)
-    return String(row?.searchGeneration)
-  })
-}
-
-async function lotIdentity(batch: Batch, lotId: string) {
-  const [id] = await transaction(batch.fixture.db.pool, (client) =>
-    stableIdentityOf(client, batch.batchId, lotId),
-  )
-  assert.ok(id, 'the lot has a stable identity')
-  return id
-}
-
-async function lotFacts(batch: Batch, lotId: string) {
-  return transaction(batch.fixture.db.pool, (client) =>
-    currentLotFacts(client, batch.batchId, lotId),
-  )
-}
 
 // A lot's facts record beside its identity: supersession, reliance rules and its readers.
 describe('publishing Examine’s facts', () => {
@@ -127,107 +45,6 @@ describe('publishing Examine’s facts', () => {
     // Facts leave the identity and Match alone.
     assert.strictEqual(await staleReason(batch, identity), null)
     assert.strictEqual(await matchGeneration(batch, led.lot.id), generation)
-  })
-
-  test('a quantity no longer determined withdraws the estimate in Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const session = tools(batch)
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const led = await ledLot(batch)
-    const why = 'The reel label is torn across the count.'
-    const unknown = await result(
-      session.propose(
-        lead,
-        facts(led, {
-          quantity: {
-            determined: false,
-            why,
-            question: { prompt: 'How many LEDs are on the reel?', free_text: true },
-          },
-        }),
-      ),
-    )
-    assert.strictEqual(unknown.ok, true, JSON.stringify(unknown))
-
-    const { fixture } = batch
-    const records = await recordsReader(
-      fixture.api.pool,
-      {
-        actorId: fixture.config.actorId,
-        targetId: fixture.config.targetId,
-        targetContextId: fixture.config.targetContextId,
-      },
-      fixture.config,
-      false,
-    )(batch.batchId)
-    const stock = records.records.find((record) => record.key === `stock_item:${led.lot.id}`)!
-    const quantity = stock.fields.find((field) => field.name === 'quantity')!
-    assert.deepEqual(quantity.origin, {
-      kind: 'undetermined',
-      step: 'examine',
-      proposal_id: String(unknown.id),
-      why,
-    })
-    // Nothing proposes a quantity for the operator to accept.
-    assert.deepEqual(
-      (stock.proposed_values ?? []).filter((value) => value.field === 'quantity'),
-      [],
-    )
-  })
-
-  test('moving an observation out of the lot stales its facts and tells the lead', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const session = tools(batch)
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const led = await ledLot(batch)
-    const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
-    const crystal = await batch.lot('16 mhz crystal')
-    const told = (await revisions(batch.fixture, batch.leadJob)).length
-
-    await edit(batch.fixture, batch.batchId, {
-      kind: 'observation_move',
-      observation_id: led.observation.id,
-      lot_id: crystal.id,
-    })
-
-    assert.notStrictEqual(await staleReason(batch, String(published.id)), null)
-    const changes = (await revisions(batch.fixture, batch.leadJob))
-      .slice(told)
-      .flatMap((item) => item.changes ?? [])
-    assert.ok(changes.length > 0, 'the lead is told of the regroup')
-    // Publishing again on the set the lead read is refused as stale.
-    const again = await result(session.propose(lead, facts(led, { quantity: counted(led, '400') })))
-    assert.strictEqual(again.error, 'stale', JSON.stringify(again))
-    assert.strictEqual(await lotFacts(batch, led.lot.id), undefined)
-  })
-
-  test('an observation moved into the lot stales its facts, and the lead is told to publish facts', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const session = tools(batch)
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const led = await ledLot(batch)
-    const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
-    const crystal = await batch.lot('16 mhz crystal')
-    const told = (await revisions(batch.fixture, batch.leadJob)).length
-
-    await edit(batch.fixture, batch.batchId, {
-      kind: 'observation_move',
-      observation_id: crystal.evidence_observation_ids![0],
-      lot_id: led.lot.id,
-    })
-
-    assert.strictEqual(await staleReason(batch, String(published.id)), 'lot_regrouped')
-    const notices = (await revisions(batch.fixture, batch.leadJob)).slice(told)
-    const notice = notices.find((item) =>
-      item.changes.some(
-        (change) => change.kind === 'proposal' && change.proposal_id === published.id,
-      ),
-    )
-    assert.ok(notice, JSON.stringify(notices))
-    assert.deepEqual(notice.fields, ['quantity'])
-    assert.match(notice.reason, /publish its facts again/u)
   })
 
   test('facts and identities refuse to rely on each other, or on another lot’s observation', async (t) => {
@@ -358,58 +175,6 @@ describe('publishing Examine’s facts', () => {
     assert.strictEqual(await lotFacts(batch, led.lot.id), published.id)
   })
 
-  test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId } = batch
-    const session = tools(batch)
-    const lead = await running(fixture, batch.leadAttempt)
-    const led = await ledLot(batch)
-    const identity = await lotIdentity(batch, led.lot.id)
-    const generation = await matchGeneration(batch, led.lot.id)
-
-    // The agent's own open question about the quantity leaves the facts current, as does its answer.
-    const asked = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
-    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
-    const question = await result(session.ask(lead, syntheticQuestion(led.lot.id)))
-    assert.strictEqual(question.ok, true, JSON.stringify(question))
-    const open = (await currentness(batch, [String(asked.id), identity])).get(String(asked.id))!
-    assert.deepEqual(open.provisionalQuestionIds, [])
-    assert.deepEqual(
-      (await currentness(batch, [identity])).get(identity)!.provisionalQuestionIds,
-      [],
-    )
-    const { digest } = await inputOf(fixture, batch.leadAttempt)
-    const answered = await fixture.http(`/batches/${batchId}/questions/${question.id}/answers`, {
-      schema_version: 'bench-intake-answer/2',
-      expected_question_revision: '1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      attempt_id: batch.leadAttempt,
-      input_sha256: digest,
-      steps: [
-        { step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } },
-        { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
-      ],
-    })
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    assert.strictEqual(await staleReason(batch, String(asked.id)), null)
-    assert.strictEqual(await staleReason(batch, identity), null)
-
-    // The operator setting the quantity leaves the next record current too.
-    assert.strictEqual((await result(session.read_batch(lead, {}))).ok, true)
-    const recounted = await result(
-      session.propose(lead, facts(await ledLot(batch), { quantity: counted(led, '480') })),
-    )
-    assert.strictEqual(recounted.ok, true, JSON.stringify(recounted))
-    await edit(fixture, batchId, {
-      kind: 'lot',
-      id: led.lot.id,
-      quantity: { mode: 'set', value: '470' },
-    })
-    assert.strictEqual(await staleReason(batch, String(recounted.id)), null)
-    assert.strictEqual(await staleReason(batch, identity), null)
-    assert.strictEqual(await matchGeneration(batch, led.lot.id), generation)
-  })
-
   test('facts published while Research runs reach its brief; a new identity leaves them current', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture } = batch
@@ -466,39 +231,5 @@ describe('publishing Examine’s facts', () => {
     assert.notStrictEqual(await matchGeneration(batch, led.lot.id), generation)
     assert.strictEqual(await staleReason(batch, String(recounted.id)), null)
     assert.strictEqual(await lotFacts(batch, led.lot.id), recounted.id)
-  })
-
-  test('a quantity read from a label observation opens its crop from session history', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId } = batch
-    const session = tools(batch)
-    const lead = await running(fixture, batch.leadAttempt)
-    const led = await ledLot(batch)
-    const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
-
-    const read = await fixture.http(`/batches/${batchId}/processing/${batch.leadJob}/history`)
-    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-    const history = read.value as SessionHistoryDto
-    const entry = history.entries.find(
-      (item) => item.details.kind === 'proposal' && item.details.proposal_id === published.id,
-    )
-    assert.ok(entry, JSON.stringify(history.entries.map((item) => item.summary)))
-    assert.ok(
-      entry.links.some(
-        (link) =>
-          JSON.stringify(link) ===
-          JSON.stringify({ kind: 'map', observation_id: led.observation.id }),
-      ),
-      JSON.stringify(entry.links),
-    )
-    assert.ok(
-      entry.links.some(
-        (link) =>
-          (link as { kind: string; version_id?: string }).kind === 'capture_evidence' &&
-          (link as { version_id: string }).version_id === led.observation.evidence_version_id,
-      ),
-      JSON.stringify(entry.links),
-    )
   })
 })

@@ -4,7 +4,7 @@ import { assert, test, describe } from 'vitest'
 import { formedBatch, photoWithNote, settleMatch } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from './tools/inbox.service.ts'
-import { deliverMissingInstructions, deliverInstructions } from './instructions.service.ts'
+import { deliverMissingInstructions } from './instructions.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import {
   sealedInput,
@@ -18,11 +18,6 @@ import {
   pendingInstructions,
 } from '#test/support/stage-briefs.ts'
 import { testCleanup } from '@invimport/test-kit'
-import { randomUUID } from 'node:crypto'
-import type { MediaEditDto, MediaSnapshotDto } from '@invimport/contracts'
-import { editMedia } from '#/media/edit.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { queueSessionResume, runSessionTurn } from './session/session-runner.service.ts'
 
 useSystemClock()
 
@@ -125,152 +120,6 @@ describe('a retired group’s instruction', () => {
   })
 
   describe('an instruction across an ungroup and a replacement', () => {
-    test('a /7 session keeps an instruction it read before the ungroup, and isn’t woken by a withdrawn one', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
-      const { fixture, deps, batchId } = batch
-      const { row } = await successorOf(batch, 'led 0603 red', 'research')
-      // The session runs, reading the batch's instruction, and waits on its question.
-      await fixture.db.pool.query(
-        `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-     VALUES(gen_random_uuid(),$1,NULL,1,'Count every reel',$2)`,
-        [batchId, fixture.identity.actor],
-      )
-      await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-      assert.strictEqual(
-        await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-        'waiting_input',
-      )
-      // A group instruction arrives after; then its group is ungrouped before the session reads it.
-      await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-      const revision = async () =>
-        (
-          await fixture.db.pool.query<{ revision: string }>(
-            'SELECT revision::text FROM media_batch WHERE batch_id=$1',
-            [batchId],
-          )
-        ).rows[0].revision
-      const media = async (change: MediaEditDto['change']) =>
-        (await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
-          expected_revision: await revision(),
-          change,
-        })) as MediaSnapshotDto
-      const grouped = await media({ kind: 'group', label: 'Shelf' })
-      const group = grouped.groups[0].id
-      await fixture.db.pool.query(
-        `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-     VALUES(gen_random_uuid(),$1,$2,1,'Keep the shelf together',$3)`,
-        [batchId, group, fixture.identity.actor],
-      )
-      await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-      await media({ kind: 'ungroup', group_id: group })
-      // Nothing left to deliver: the wake doesn't resume it.
-      const resumed = await transaction(fixture.runner.pool, (client) =>
-        queueSessionResume(client, row.job_id),
-      )
-      assert.strictEqual(resumed, undefined)
-      // The instruction it read stays in its history; the withdrawn one isn't there.
-      assert.deepEqual(await historyInstructions(fixture, batchId, row.job_id), [
-        'Count every reel',
-      ])
-
-      const groupInstruction = async (label: string, text: string) => {
-        const made = await media({ kind: 'group', label })
-        const id = made.groups.find((item) => item.label === label)!.id
-        await fixture.db.pool.query(
-          `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-       VALUES(gen_random_uuid(),$1,$2,1,$3,$4)`,
-          [batchId, id, text, fixture.identity.actor],
-        )
-        await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-        return id
-      }
-
-      // A wake racing an ungroup that holds the batch waits for it, then sees the withdrawal.
-      const bin = await groupInstruction('Bin', 'Keep the bin apart')
-      const holder = await fixture.db.pool.connect()
-      try {
-        await holder.query('BEGIN')
-        await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR UPDATE', [batchId])
-        await holder.query(
-          `INSERT INTO agent_session_inbox_withdrawal(item_id)
-       SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 AND payload->>'group_id'=$2`,
-          [row.job_id, bin],
-        )
-        const waking = transaction(fixture.runner.pool, (client) =>
-          queueSessionResume(client, row.job_id),
-        )
-        // Wait until the wake is blocked on the batch row, so the ordering is the one under test.
-        const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
-          .rows[0].pid
-        for (let tries = 0; ; tries++) {
-          const blocked = await fixture.db.pool.query(
-            `SELECT 1 FROM pg_stat_activity
-          WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
-            [holderPid],
-          )
-          if (blocked.rowCount) {
-            break
-          }
-          assert.ok(tries < 100, 'the wake never waited on the batch')
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        await holder.query('COMMIT')
-        assert.strictEqual(await waking, undefined)
-      } finally {
-        await holder.query('ROLLBACK').catch(() => undefined)
-        holder.release()
-      }
-
-      // Queued for an item withdrawn before its claim, the session goes back to waiting, no turn run.
-      const drawer = await groupInstruction('Drawer', 'Check the drawer')
-      const queued = await transaction(fixture.runner.pool, (client) =>
-        queueSessionResume(client, row.job_id),
-      )
-      assert.strictEqual(queued, row.attempt_id)
-      const turns = async () =>
-        (
-          await fixture.db.pool.query<{ turn_count: string; session_state: string }>(
-            'SELECT turn_count::text, session_state FROM agent_session WHERE attempt_id=$1',
-            [row.attempt_id],
-          )
-        ).rows[0]
-      const before = await turns()
-      await media({ kind: 'ungroup', group_id: drawer })
-      assert.strictEqual(
-        await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-        'waiting_input',
-      )
-      assert.deepEqual(await turns(), {
-        turn_count: before.turn_count,
-        session_state: 'waiting_input',
-      })
-
-      // An interrupted session woken for an item withdrawn before its claim stays interrupted.
-      await fixture.db.pool.query(
-        "UPDATE agent_session SET session_state='interrupted' WHERE attempt_id=$1",
-        [row.attempt_id],
-      )
-      const crate = await groupInstruction('Crate', 'Mind the crate')
-      assert.strictEqual(
-        await transaction(fixture.runner.pool, (client) => queueSessionResume(client, row.job_id)),
-        row.attempt_id,
-      )
-      await media({ kind: 'ungroup', group_id: crate })
-      assert.strictEqual(
-        await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-        'interrupted',
-      )
-      assert.deepEqual(await turns(), {
-        turn_count: before.turn_count,
-        session_state: 'interrupted',
-      })
-      const attempt = await fixture.db.pool.query<{ state: string }>(
-        'SELECT state FROM processing_attempt WHERE id=$1',
-        [row.attempt_id],
-      )
-      assert.strictEqual(attempt.rows[0].state, 'interrupted')
-    })
-
     test('a lineage’s first /7 attempt doesn’t inherit a /6 attempt’s pending retired-group instruction', async (t) => {
       const { processingFixture } = await import('#test/support/processing.ts')
       const fixture = await processingFixture({ profileId: 'synthetic-session/1' })

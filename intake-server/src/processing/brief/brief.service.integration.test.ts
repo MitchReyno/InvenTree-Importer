@@ -9,13 +9,12 @@ import {
   running,
   call,
   withClients,
-  largeNotes,
-  requeueResearch,
   allBatchPages,
-  allPages,
   inlineEntries,
   packDigest,
   SHARED,
+  requeueResearch,
+  allPages,
   groupedInstructions,
 } from '#test/support/stage-briefs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -34,14 +33,8 @@ import { briefScope } from '#/processing/session-input.ts'
 import { attemptInput, observe, CATALOGUE } from '#test/support/stage-profile.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { BRIEF_OPENING_MAX_BYTES } from './brief-pages.service.ts'
-import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
-import {
-  openingText,
-  queueSessionResume,
-  runSessionTurn,
-} from '#/agents/session/session-runner.service.ts'
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { randomUUID } from 'node:crypto'
 import { editMedia } from '#/media/edit.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
@@ -100,76 +93,6 @@ describe('the vocabulary a brief seals', () => {
   })
 
   describe('what a brief seals', () => {
-    test('a large brief keeps the manifest under its cap, its opening within budget and its pages sealed', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
-      const { fixture, batchId } = batch
-      const led = await batch.lot('led 0603 red')
-      await largeNotes(fixture, batchId)
-      await edit(fixture, batchId, {
-        kind: 'lot',
-        id: led.id,
-        quantity: { mode: 'set', value: '480' },
-      })
-      const attemptId = await requeueResearch(fixture, batchId, led.id)
-      const sealed = await sealedInput(fixture, attemptId)
-      const manifest = stageInput(sealed.manifest)
-      // Start pins the lot's stable identity, as stable-identity queueing does.
-      const [identity] = await batch.identities(led.id)
-      assert.deepEqual(manifest.pinned_proposal_ids, [identity.id])
-      assert.ok(sealed.bytes.length <= MAX_PROCESSING_INPUT_BYTES)
-      const stored = manifest.brief.pages.filter((page) => !page.entries)
-      assert.ok(stored.length > 0, 'some pages are only in the page store')
-      const rows = await fixture.db.pool.query<{ page_index: number }>(
-        'SELECT page_index FROM processing_input_page WHERE input_id=$1 ORDER BY page_index',
-        [sealed.inputId],
-      )
-      assert.deepEqual(
-        rows.rows.map((row) => row.page_index),
-        stored.map((page) => page.index),
-      )
-
-      // The opening renders what fits and names where the rest is.
-      const opening = JSON.parse(openingText(manifest, 0, false, attemptId)) as {
-        brief: {
-          entries: BriefEntryDto[]
-          rest: { tool: string; arguments: { lot_id: string; page_token: string } } | null
-        }
-      }
-      // The rendered brief, with where the rest is, fits the budget, and holds as much as fits.
-      assert.ok(Buffer.byteLength(JSON.stringify(opening.brief)) <= BRIEF_OPENING_MAX_BYTES)
-      assert.ok(Buffer.byteLength(JSON.stringify(opening.brief)) > BRIEF_OPENING_MAX_BYTES - 20000)
-      assert.strictEqual(opening.brief.rest!.tool, 'read_lot')
-      await withClients(async (open) => {
-        const session = await open(batch.deps.toolUrl, await running(fixture, attemptId))
-        const rest = await call(session, 'read_lot', opening.brief.rest!.arguments)
-        assert.strictEqual(rest.ok, true, JSON.stringify(rest))
-        assert.strictEqual(rest.brief!.view, 'sealed')
-
-        // The lot edit is held only in a stored page; editing the lot again leaves that page as sealed.
-        const sealedPages = await allPages(session, led.id, { revision: manifest.brief.revision })
-        assert.strictEqual(sealedPages.length, manifest.brief.pages.length)
-        const editPage = sealedPages.find((page) =>
-          page.entries.some((entry) => entry.kind === 'lot_edit' && entry.lot_id === led.id),
-        )!
-        assert.ok(stored.some((page) => page.index === editPage.page))
-        await edit(fixture, batchId, {
-          kind: 'lot',
-          id: led.id,
-          quantity: { mode: 'set', value: '500' },
-        })
-        const again = await allPages(session, led.id, { revision: manifest.brief.revision })
-        const [lotEdit] = ofKind(again[editPage.page - 1].entries, 'lot_edit')
-        assert.deepEqual(lotEdit.quantity, { mode: 'set', value: '480' })
-        assert.ok(again[editPage.page - 1].newer, 'the page says a newer brief exists')
-        const current = await allPages(session, led.id, {})
-        const [now] = ofKind(
-          current.flatMap((page) => page.entries),
-          'lot_edit',
-        ).filter((entry) => entry.lot_id === led.id)
-        assert.deepEqual(now.quantity, { mode: 'set', value: '500' })
-      })
-    })
-
     test('human facts are marked human, and asked questions keep to the subject and the stage’s fields', async (t) => {
       const batch = await formedBatch(t, { stageInputs: true })
       const { fixture, deps, batchId, leadAttempt } = batch

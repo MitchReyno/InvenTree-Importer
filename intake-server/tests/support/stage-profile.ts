@@ -31,6 +31,15 @@ export async function attemptInput(fixture: Fixture, attemptId: string) {
   }
 }
 
+export async function packText(fixture: Fixture, profileId: string, stage: string) {
+  const rows = await fixture.db.pool.query<{ text: string }>(
+    `SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_stage_instructions
+     WHERE profile_id=$1 AND stage=$2`,
+    [profileId, stage],
+  )
+  return rows.rows[0].text
+}
+
 export async function guideRows(fixture: Fixture, profileId: string, stage: string) {
   const rows = await fixture.db.pool.query<{ section: string; text: string; bytes: number }>(
     `SELECT section,convert_from(text_bytes,'UTF8') AS text,octet_length(text_bytes) AS bytes

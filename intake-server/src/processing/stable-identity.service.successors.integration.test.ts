@@ -16,7 +16,11 @@ import {
   snapshotOf,
   stageJob,
   tools,
+  revisions,
 } from '#test/support/stage-outputs.ts'
+import type { SessionRevisionV2Dto } from '@invimport/contracts'
+import { pinnedIdentityCurrent } from './stable-identity.service.ts'
+import type { PoolClient } from 'pg'
 
 useSystemClock()
 
@@ -190,5 +194,135 @@ describe('successors of an identity that no longer stands', () => {
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
+  })
+
+  describe('an identity changed by an edit nothing recorded', () => {
+    test('an edit no stale write covers is caught when Review is read and when a successor is claimed', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, batchId, leadJob } = batch
+      const crystal = await batch.lot('16 mhz crystal')
+      const research = await stageJob(batch, '16 mhz crystal', 'research')
+      const pinned = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
+      const [identityId] = pinned
+      // Both are reads only, as the read-only Processing read and Start fresh preflight need.
+      const readOnly = <T>(read: (client: PoolClient) => Promise<T>) =>
+        transaction(fixture.runner.pool, async (client) => {
+          await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+          return read(client)
+        })
+      const currentness = () =>
+        readOnly((client) => proposalCurrentnessFacts(client, batchId, [identityId]))
+      assert.strictEqual((await currentness()).get(identityId)?.stale, null)
+      // Changed by a path that writes no stale row: here, straight in the database. A count says
+      // nothing of what the item is; a reading does.
+      const change = (set: string) =>
+        fixture.db.pool.query(
+          `UPDATE capture_evidence_observation SET ${set}, revision=revision+1 WHERE id=$1`,
+          [crystal.evidence_observation_ids![0]],
+        )
+      await change('visible_count=7')
+      assert.strictEqual((await currentness()).get(identityId)?.stale, null)
+      assert.strictEqual(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), true)
+      await change(`readings=jsonb_set(readings, '{markings}', '["32 MHz"]')`)
+      // Review reads the identity as stale before anything writes it so.
+      assert.strictEqual((await currentness()).get(identityId)?.stale, 'source_superseded')
+      const rowsBefore = await fixture.db.pool.query(
+        'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
+        [identityId],
+      )
+      assert.strictEqual(rowsBefore.rowCount, 0)
+      assert.strictEqual(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), false)
+      // The claim doesn't start Research from it; the identity is stale and the lead is told.
+      assert.strictEqual(
+        await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
+        'cancelled',
+      )
+      const stale = await fixture.db.pool.query<{ reason: string }>(
+        'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
+        [identityId],
+      )
+      assert.strictEqual(stale.rows[0]?.reason, 'source_superseded')
+      const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
+      assert.ok(
+        told.some((change) => change.kind === 'proposal' && change.proposal_id === identityId),
+        JSON.stringify(told),
+      )
+      // Images, claimed after, doesn't start either, and the lead is told once.
+      const images = await stageJob(batch, '16 mhz crystal', 'images')
+      assert.strictEqual(
+        await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
+        'cancelled',
+      )
+      const notices = await fixture.db.pool.query<{ payload: SessionRevisionV2Dto }>(
+        'SELECT payload FROM agent_session_inbox WHERE session_lineage_id=$1 AND idempotency_key=$2',
+        [leadJob, `basis:${identityId}`],
+      )
+      assert.strictEqual(notices.rowCount, 1)
+      // Who made the change isn't known, so the app is named as finding it.
+      assert.deepEqual(notices.rows[0].payload.source, { kind: 'app' })
+    })
+  })
+
+  describe('an identity of a lot split in Review', () => {
+    test('an identity citing the set of a lot split in Review isn’t current, and can’t be published again', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, batchId, leadAttempt } = batch
+      const session = tools(batch)
+      const led = await batch.lot('led 0603 red')
+      const crystal = await batch.lot('16 mhz crystal')
+      const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
+      const beside = {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: crystal.id,
+          summary: 'A crystal, beside the LEDs.',
+          sources: [note],
+          relies_on: {
+            fields: ['markings', 'identity'],
+            sources: [
+              note,
+              {
+                kind: 'observation_set',
+                lot_id: crystal.id,
+                version: crystal.observation_set_version,
+              },
+              { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
+            ],
+          },
+          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          candidates: [],
+        },
+      }
+      const published = await result(session.propose(await running(fixture, leadAttempt), beside))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      const research = await stageJob(batch, '16 mhz crystal', 'research')
+      const current = await snapshotOf(fixture, batchId)
+      await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+        batchId,
+        randomUUID(),
+        {
+          expected_revision: current.revision,
+          preview: false,
+          change: {
+            kind: 'split_lot',
+            lot_id: led.id,
+            children: [
+              { label: 'LED half A', quantity: '250' },
+              { label: 'LED half B', quantity: '250' },
+            ],
+          },
+        },
+      )
+      const facts = await transaction(fixture.runner.pool, (client) =>
+        proposalCurrentnessFacts(client, batchId, [String(published.id)]),
+      )
+      assert.notStrictEqual(facts.get(String(published.id))?.stale, null)
+      const again = await result(session.propose(await running(fixture, leadAttempt), beside))
+      assert.strictEqual(again.error, 'stale', JSON.stringify(again))
+      assert.strictEqual(
+        await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
+        'cancelled',
+      )
+    })
   })
 })

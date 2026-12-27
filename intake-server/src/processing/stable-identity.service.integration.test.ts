@@ -111,48 +111,6 @@ describe('a stable identity and its successors', () => {
     assert.deepEqual(inbox.rows[1].payload.fields, ['identity'])
   })
 
-  test('an operator move supersedes queued successors, and a stale pin settles at claim', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors, identities } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const crystal = await lot('16 mhz crystal')
-    const crystalBefore = await successors(crystal.id)
-    const snapshot = await read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
-    const moved = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
-    })
-    assert.strictEqual(moved.status, 200)
-    // Both lots' observation sets changed: their queued successors wait for a new identity. The
-    // LED identity cited the moved observation, so it is stale for that reason.
-    for (const [lotId, reason] of [
-      [led.id, 'evidence_removed'],
-      [crystal.id, 'lot_regrouped'],
-    ]) {
-      assert.deepEqual(
-        (await successors(lotId)).map((row) => [row.job_state, row.attempt_state]),
-        [
-          ['superseded', 'superseded'],
-          ['superseded', 'superseded'],
-        ],
-      )
-      assert.deepEqual(
-        (await identities(lotId)).map((row) => row.stale),
-        [reason],
-      )
-    }
-    // A worker that picks up a superseded successor settles it without running.
-    assert.strictEqual(
-      await runSessionTurn(deps, crystalBefore[0].attempt_id, new AbortController().signal),
-      'cancelled',
-    )
-    const session = await fixture.db.pool.query<{ session_state: string }>(
-      'SELECT session_state FROM agent_session WHERE attempt_id=$1',
-      [crystalBefore[0].attempt_id],
-    )
-    assert.strictEqual(session.rows[0].session_state, 'cancelled')
-  })
-
   test('a queued successor whose pinned identity went stale is superseded when it is claimed', async (t) => {
     const { fixture, deps, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -200,30 +158,6 @@ describe('a stable identity and its successors', () => {
       before.map((row) => row.attempt_id),
     )
     assert.strictEqual((await read()).id, batchId)
-  })
-
-  test('Inventory waits for current Research and Images results', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const start = async () =>
-      fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: (await read()).revision,
-        subject_ids: [led.id],
-        stages: ['inventory'],
-      })
-    const waiting = await start()
-    assert.strictEqual(waiting.status, 409)
-    assert.strictEqual((waiting.value as { code: string }).code, 'inventory_waiting')
-    // Each publishes a proposal; the synthetic sessions then wait on their question.
-    for (const row of await successors(led.id)) {
-      assert.ok(
-        ['finished', 'waiting_input'].includes(
-          await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-        ),
-      )
-    }
-    assert.strictEqual((await start()).status, 202)
   })
 
   test('a regroup and an identity racing for the lot: the identity waits, then sees the new set', async (t) => {

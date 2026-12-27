@@ -588,6 +588,32 @@ describe('the Processing start command on a session profile', () => {
     })
   })
 
+  describe('starting Inventory', () => {
+    test('Inventory waits for current Research and Images results', async (t) => {
+      const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
+      const led = await lot('led 0603 red')
+      const start = async () =>
+        fixture.http(`/batches/${batchId}/processing`, {
+          schema_version: 'bench-intake-processing/1',
+          expected_capture_revision: (await read()).revision,
+          subject_ids: [led.id],
+          stages: ['inventory'],
+        })
+      const waiting = await start()
+      assert.strictEqual(waiting.status, 409)
+      assert.strictEqual((waiting.value as { code: string }).code, 'inventory_waiting')
+      // Each publishes a proposal; the synthetic sessions then wait on their question.
+      for (const row of await successors(led.id)) {
+        assert.ok(
+          ['finished', 'waiting_input'].includes(
+            await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
+          ),
+        )
+      }
+      assert.strictEqual((await start()).status, 202)
+    })
+  })
+
   describe('the input a start seals', () => {
     test('Start before a lead follows the configuration on both synthetic routes', async (t) => {
       const { processingFixture } = await import('#test/support/processing.ts')
