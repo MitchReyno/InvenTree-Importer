@@ -4,6 +4,7 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import { sealed } from './model.ts'
 import {
+  batchInputProfile,
   batchInputVersion,
   configuredInputVersion,
   expectedToolProfile,
@@ -67,6 +68,26 @@ describe('stage-policy.service', () => {
     }
     assert.strictEqual(await batchInputVersion(client(), vm, BATCH), 'bench-intake-input/7')
     assert.strictEqual(await batchInputVersion(client(), native, BATCH), 'bench-intake-input/6')
+  })
+
+  test('the profile is the one a /7 session was sealed for, and none for any other batch', async () => {
+    const profileOf = (input?: object) => {
+      const retained = input && sealed(input)
+      const { pool } = fakePool([
+        {
+          match: 'processing_input',
+          reply: () =>
+            retained ? [{ manifest_bytes: retained.bytes, manifest_digest: retained.digest }] : [],
+        },
+      ])
+      return batchInputProfile(pool as unknown as PoolClient, BATCH)
+    }
+    const current = { schema_version: 'bench-intake-input/7', profile_id: 'native-agent/3' }
+
+    assert.strictEqual(await profileOf(current), 'native-agent/3')
+    assert.isNull(await profileOf())
+    assert.isNull(await profileOf({ ...current, profile_id: 'toString' }))
+    assert.isNull(await profileOf({ ...current, schema_version: 'bench-intake-input/6' }))
   })
 
   test('a lead whose bytes changed is refused', async () => {

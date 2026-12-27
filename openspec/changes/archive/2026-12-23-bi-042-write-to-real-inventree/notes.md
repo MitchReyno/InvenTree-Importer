@@ -229,11 +229,11 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
   - About a medium change: roughly 6,000 lines removed, mostly tests. A retained `/2` or `/3` target would then need wiping, which the decision allows.
 - \#1246 (Low): cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
 - \#1248 (Medium, marked in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
-- \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked `TODO(#1244)` in `supported-effect-result.ts`.
+- \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked in `supported-effect-result.ts`.
 - \#1249 (Low, `TODO(#1249)` in `designate.service.ts`): a designation can report a refusal although its activation was published.
 - \#1250 (Low, `TODO(#1250)` in `cutover.service.ts`): two kinds of `/2` run block the switch to `/3` for good. BI-011's PR-K removes the switch, and its task 11 names the issue.
-- \#1251 (Low, `TODO(#1251)` in `supported-effect-result.ts`): a lost create other than stock doesn't name the record to look for in InvenTree.
-- \#1252 (Low, `TODO(#1252)` in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
+- \#1251 (Low, marked in `supported-effect-result.ts`): a lost create other than stock doesn't name the record to look for in InvenTree.
+- \#1252 (Low, marked in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
 - \#1253 (Medium, marked in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.
 - \#1254 (Low, `TODO(#1254)` in `InvenTreeSection.tsx` and `ConnectionDetails.tsx`): a configured server reads as not configured until the connection is read.
 - \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Fixed since: the mock serves both from recordings.

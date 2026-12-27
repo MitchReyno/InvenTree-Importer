@@ -33,7 +33,7 @@ describe('the records proof page', () => {
     await existingValue(await openRecord('category/82', 'Capacitors'), 'Name')
     cleanup()
     // The first load compiles the contract validators, which outruns the default under coverage.
-  }, 30_000)
+  })
 
   it('holds only Examine records the server takes', () => {
     const { batch, proposals } = proof.proofExamined()

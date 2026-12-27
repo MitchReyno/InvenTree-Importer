@@ -1,0 +1,20 @@
+schema: bench-intake
+created: 2026-12-27
+x-planning:
+  id: BI-086
+  allocation:
+    request: 287fa35a-ddab-49b3-a888-972961bb4d4e
+    runId: "52051836148"
+  type: Feature
+  priority: Unassessed
+  # Designation and the runner exist; the work is the launcher's settings and safeguards.
+  size: M
+  decision: Planned
+  prerequisites:
+    - bi-085-write-to-inventree-1-7
+    - bi-043-import-parity-with-cli
+  conditions: Waits for BI-085 and for bi-043-import-parity-with-cli's task 8. The first
+    real write waits until Mitch says the server is ready.
+  intent: Nothing can send writes to a real InvenTree server. Let `pnpm dev` do it for one
+    designated server, off by default, signed in, and only from code on main.
+  evidence: Mitch decided EW-1 to EW-4 on 2026-12-27. The app's own data stays disposable.

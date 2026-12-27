@@ -37,7 +37,7 @@ const RECORDS = {
  * A record an input names: made in this round, read into the batch, or made in another round.
  * `effects` are this round's, then the batch's other rounds'.
  */
-function inputName(
+export function inputName(
   input: keyof typeof RECORDS,
   effect: Effect,
   effects: Effects,
@@ -134,7 +134,7 @@ function dependantsOf(effect: Effect, effects: Effects) {
   return effects.filter((item) => {
     const waits =
       item.certainty === 'none' &&
-      !item.target_deleted &&
+      !ruledOut(item) &&
       item.dependencies.some((key) => needed.has(key))
     if (waits) {
       needed.add(item.operation_key)
@@ -164,28 +164,148 @@ export function heldBack(
   )
 }
 
+/** The new record a change to an existing Part waits for while that record's result isn't known. */
+export function awaitedRecord(
+  effect: Effect,
+  effects: Effects,
+  batch: CaptureSnapshotDto,
+  named: Effects = effects,
+) {
+  const unknown = effects.find(
+    (item) => item.certainty === 'unknown' && dependantsOf(item, effects).includes(effect),
+  )
+  return isPartChange(effect) && unknown ? quoted(unknown, named, batch) : undefined
+}
+
 const FIELDS: Record<string, string> = {
+  data: 'value',
   parent: 'parent category',
   template: 'parameter template',
 }
 const listed = new Intl.ListFormat('en')
 
-/** Why nothing came of a create InvenTree answered as invalid. */
-export function refusalText(effect: Effect) {
-  const noun = catalogueNoun(effect)
-  const open = 'The round stays open, so a corrected value cannot be sent yet.'
-  if (!noun) {
-    return `InvenTree refused this value, so nothing was created. ${open}`
-  }
-  const fields = (effect.refused_fields ?? []).map(
-    (field) => FIELDS[field] ?? field.replaceAll('_', ' '),
-  )
-  return fields.length
-    ? `InvenTree refused this ${noun}’s ${listed.format(fields)}, so nothing was created. ${open}`
-    : `InvenTree refused this ${noun} without naming a field, so nothing was created. It may already have the same record. ${open}`
+/**
+ * How a value InvenTree refused can still be added, by what it was for. Its round never sends it
+ * again, and holds its lots and drafts, so they can't go into a later one.
+ */
+const WAY_ON = {
+  part: 'Add it to the Part in InvenTree instead.',
+  change: 'Change it on the Part in InvenTree instead.',
+  item: 'Set it on the stock item in InvenTree instead.',
+  draft: 'To send a corrected one, make a new draft for a new lot.',
+  lot: 'To send a corrected value, add a new lot.',
+} as const
+
+/** Null for a kind whose refusal settles nothing, so it is never called refused. */
+const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
+  create_category: 'draft',
+  create_template: 'draft',
+  create_category_link: 'draft',
+  create_manufacturer: 'draft',
+  create_location: 'draft',
+  create_company: 'draft',
+  create_part: 'lot',
+  create_stock: 'lot',
+  parameter: 'part',
+  parameter_fill: 'part',
+  manufacturer: 'part',
+  supplier: 'part',
+  parameter_change: 'change',
+  add_manufacturer_part: 'part',
+  add_supplier_part: 'part',
+  part_attachment: null,
+  datasheet_fill: null,
+  stock_attachment: null,
+  part_image: 'part',
+  link_stock_barcode: 'item',
+  stock_tags: 'item',
 }
 
-/** Whether an effect belongs to a Part this round will never create; any such Part, for stock. */
+/** What a refused update left as it was, for one that changes something but a value. */
+const UNCHANGED: Partial<Record<Effect['kind'], string>> = {
+  part_image: 'the Part’s image wasn’t changed',
+  link_stock_barcode: 'the stock item’s barcode wasn’t changed',
+  stock_tags: 'the stock item’s tags weren’t changed',
+}
+
+const fieldList = (effect: Effect) =>
+  listed.format(
+    (effect.refused_fields ?? []).map((field) => FIELDS[field] ?? field.replaceAll('_', ' ')),
+  )
+
+/** The same for an update, which is refused with the record it was sent to still named. */
+function updateRefusal(effect: Effect) {
+  const by = CORRECTED_BY[effect.kind]
+  const fields = fieldList(effect)
+  const refusal = fields ? `InvenTree refused the new ${fields}` : 'InvenTree refused this change'
+  const unchanged = UNCHANGED[effect.kind] ?? 'the value wasn’t changed'
+  return `${refusal}, so ${unchanged}. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
+}
+
+/** Why nothing came of a write InvenTree answered as invalid, and what can be done instead. */
+export function refusalText(effect: Effect) {
+  if (effect.remote_pks.length > 0) {
+    return updateRefusal(effect)
+  }
+  const noun = catalogueNoun(effect)
+  const added = addedCompanyPart(effect) ?? 'value'
+  const by = CORRECTED_BY[effect.kind]
+  const after = `so nothing was created. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
+  if (!noun) {
+    return `InvenTree refused this ${added}, ${after}`
+  }
+  const fields = fieldList(effect)
+  return fields
+    ? `InvenTree refused this ${noun}’s ${fields}, ${after}`
+    : `InvenTree refused this ${noun} without naming a field, ${after} It may already have the same record.`
+}
+
+/** Whether an effect never will be sent, because a record it needs is gone or was never made. */
+export const ruledOut = (effect: Effect) =>
+  effect.target_deleted === true || effect.not_sent_because !== undefined
+
+/** Why a step that needs another record never will be sent, when that record wasn't deleted. */
+const NEVER_SENT: Record<NonNullable<Effect['not_sent_because']>, string> = {
+  not_made: 'a record it needs was never made.',
+  kept_as_found: 'a record it needs was kept as it is, not as this round planned it.',
+}
+
+/** The same for a manufacturer part added to an existing Part, which needs only its manufacturer. */
+const MANUFACTURER_PART_NEVER_SENT: typeof NEVER_SENT = {
+  not_made: 'its manufacturer was never added.',
+  kept_as_found: 'its manufacturer was kept as it is, not as this round planned it.',
+}
+
+/** The manufacturer part of its own round that a supplier part is of. */
+export interface NeededPart {
+  name: string
+  /** The operator kept the record found for it, which isn't what was sent. */
+  kept: boolean
+}
+
+/** `NEVER_SENT` for one step; a line's own steps can also be ruled out by its refused barcode link. */
+export function neverSentBecause(
+  { kind, not_sent_because: because, stock_item: item }: Effect,
+  needed?: NeededPart,
+) {
+  if (!because) {
+    return null
+  }
+  if (needed) {
+    const part = `the manufacturer part “${needed.name}” it is of`
+    return needed.kept
+      ? `${part} was kept as it is, not as this round planned it.`
+      : `${part} was never added.`
+  }
+  if (kind === 'add_manufacturer_part') {
+    return MANUFACTURER_PART_NEVER_SENT[because]
+  }
+  return because === 'not_made' && item
+    ? `stock item #${item} was never linked to this line’s intake barcode.`
+    : NEVER_SENT[because]
+}
+
+/** Whether an effect's Part never will be made, since a record it needs was deleted; any Part, for stock. */
 export function partNeverMade(effect: Effect, effects: Effects) {
   return effects.some(
     (item) =>
@@ -203,7 +323,7 @@ export function stockNeverAdded(effect: Effect, effects: Effects) {
     effects.some(
       (item) =>
         item.kind === 'create_stock' &&
-        item.target_deleted === true &&
+        ruledOut(item) &&
         effect.dependencies.includes(item.operation_key),
     )
   )

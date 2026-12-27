@@ -42,7 +42,7 @@ function presentPart({ existing_record: found, inputs }: Effect, noun: string) {
     : `the Part already had the ${noun} “${found.value}” from this company (#${found.pk})`
 }
 
-/** Why a change to an existing Part was refused, where its kind or what was found says more. */
+/** Why a change to an existing Part was stopped, where its kind or what was found says more. */
 export function changeConflict(effect: Effect): string | null {
   const { conflict } = effect
   const added = COMPANY_PARTS[effect.kind]
@@ -72,6 +72,19 @@ export function changeMade(effect: Effect) {
   return added
     ? `Added to the Part as ${added} #${effect.remote_pks[0]}`
     : `Changed from “${effect.inputs.expected}” to “${effect.inputs.data}”`
+}
+
+/** What a change whose result isn't known may have done, and for a value what settles it. */
+export function changeUnknown(effect: Effect, sending: boolean) {
+  const added = addedCompanyPart(effect)
+  if (added) {
+    return `This ${added} may have been added to the Part. It is never sent again.`
+  }
+  const { expected, data } = effect.inputs
+  const unknown = `It isn’t known whether the value changed from “${expected}” to “${data}”.`
+  return sending
+    ? unknown
+    : `${unknown} An inspection reads what the parameter holds now, so entering “${data}” yourself in InvenTree settles this too. It is never sent again.`
 }
 
 /** The InvenTree Part a change is on, by the batch's latest read of it. */

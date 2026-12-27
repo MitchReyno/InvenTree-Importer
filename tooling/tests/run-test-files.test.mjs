@@ -73,7 +73,7 @@ test('arguments: files, a name pattern, concurrency, the timeout and the sweep',
     files: ['a.test.ts'],
     namePattern: null,
     concurrency: null,
-    timeoutMs: 60_000,
+    timeoutMs: 120_000,
     sweep: true,
     checkout: null,
   })
@@ -119,7 +119,7 @@ test('built-in files run in one invocation, serial files after it and one at a t
     ],
   )
   const [parallel, serial] = steps.map((step) => step.args)
-  assert.deepEqual(parallel.slice(0, 3), ['TSX', '--test', '--test-timeout=60000'])
+  assert.deepEqual(parallel.slice(0, 3), ['TSX', '--test', '--test-timeout=120000'])
   assert.equal(parallel[3], '--import')
   assert.equal(parallel[4], join(root, 'tooling/test-placement/guard.mjs'))
   assert.ok(parallel.includes('--test-concurrency=2'))

@@ -3,6 +3,8 @@ import { validate } from '@invimport/contracts'
 import {
   LOT,
   LOST,
+  NOT_MADE,
+  kept,
   KEYS,
   PARAMETER_KEY,
   catalogueIssues,
@@ -31,6 +33,8 @@ test('the catalogue round’s fixtures are shapes the server can send', () => {
     'a refusal': () => validate('ManualRun', catalogueRun({ [KEYS.grade]: refusal('choices') })),
     'changed records': () =>
       validate('ManualRun', catalogueRun(changedBefore(PARAMETER_KEY, 'accessTime', 'maker'))),
+    'an answered create': () => validate('ManualRun', catalogueRun({ [KEYS.memory]: NOT_MADE })),
+    'a kept record': () => validate('ManualRun', catalogueRun({ [KEYS.memory]: kept('612') })),
     'its issues': () =>
       validate('ManualPreparationResult', {
         status: 'blocked',

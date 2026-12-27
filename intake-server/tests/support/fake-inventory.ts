@@ -1,17 +1,24 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import type { inventoryTransport } from '#/inventory/transport.ts'
+import { NEWEST_STOCK_PAGE, type inventoryTransport } from '#/inventory/transport.ts'
+import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
+import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { caseNamed } from './inventree-recordings.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 export type Fields = Record<string, unknown>
-type Reply = { status: number; body: unknown }
+export type Reply = { status: number; body: unknown }
 /** One transport call: its method, then its arguments after the plan. */
 export type Call = [method: string, ...given: unknown[]]
 /** Replaces the reply to a call that has been carried out; `drop` loses the connection. */
 export type Instead = (call: Call) => Reply | 'drop' | undefined
+
+/** A creation time as InvenTree 1.5.0 answers one: its zone's minute (settings.py:514, 735). */
+export function createdText(at: Date) {
+  return at.toISOString().slice(0, 16).replace('T', ' ')
+}
 
 /** The PK InvenTree gives the first record of each kind. */
 export const FIRST = {
@@ -86,6 +93,8 @@ const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_location: (pk) => ({ pk, name: `Location ${pk}` }),
 }
 
+type StockListed = { part: string; createdAfter: string; offset: number }
+
 /**
  * The inventory behind one run's transport, keeping what it is sent. A `/3` plan is answered as the
  * owned fake does (`tests/fixtures/effects-fake.ts`) and later plans as InvenTree 1.5.0 was
@@ -96,6 +105,8 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
   const calls: Call[] = []
   const records = new Map<string, Fields>()
   const files = new Map<string, Buffer>()
+  const deletedParts = new Set<string>()
+  const defaultLocations = new Map<string, string>()
   const real = isRealServerVersion(plan.version)
 
   const store = (family: keyof typeof FIRST, fields: Fields) => {
@@ -107,9 +118,13 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
   }
   const family = (kind: string) => (kind in FIRST ? kind : 'other') as keyof typeof FIRST
   const item = (pk: string) => records.get(`create_stock:${pk}`)
-  const partRow = (pk: string) =>
-    records.get(`create_part:${pk}`) ??
-    (Number(pk) < FIRST.create_part ? { pk, name: `Existing Part ${pk}`, category: '81' } : null)
+  const partRow = (pk: string) => {
+    if (deletedParts.has(pk)) {
+      return null
+    }
+    const existing = { pk, name: `Existing Part ${pk}`, category: '81' }
+    return records.get(`create_part:${pk}`) ?? (Number(pk) < FIRST.create_part ? existing : null)
+  }
 
   const attach = (body: Buffer, contentType: string): Reply => {
     const { modelType, modelId, comment, filename, bytes } = parseAttachmentMultipart(
@@ -140,6 +155,19 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
       const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
       return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
+    // As `/4`'s and `/5`'s own fake lists it (`newestStock`), which has the source of each rule.
+    listNewestStock: ({ part, createdAfter, offset }: StockListed) => {
+      if (!partRow(part)) {
+        return { status: 400, body: { part: [INVALID_CHOICE] } }
+      }
+      const rows = [...records]
+        .filter(([key, row]) => key.startsWith('create_stock:') && String(row.part) === part)
+        .map(([, row]) => row)
+        .filter((row) => row.creation_date !== null && String(row.creation_date) > createdAfter)
+        .sort((a, b) => String(b.creation_date).localeCompare(String(a.creation_date)))
+      const results = rows.slice(offset, offset + NEWEST_STOCK_PAGE)
+      return found({ count: rows.length, next: null, previous: null, results })
+    },
     // Only the fills of a Part already in InvenTree list its rows; their test gives the page.
     matchList: () => ({ status: 503, body: {} }),
     readSupported: (kind: string, pk: string) => {
@@ -152,10 +180,25 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         return { status: 201, body: store(family(kind), body) }
       }
       if (kind === 'create_stock') {
+        const part = String(body.part)
+        if (!partRow(part)) {
+          return { status: 400, body: { part: 'Valid part must be supplied' } }
+        }
         const quantity = Number(body.quantity)
+        // Sent with no location, it goes to its Part's default one (1.5.0's stock/api.py:1150).
+        const location = body.location ?? defaultLocations.get(part) ?? null
         return {
           status: 201,
-          body: [store('create_stock', { ...body, ...price(body), quantity, barcode_hash: '' })],
+          body: [
+            store('create_stock', {
+              ...body,
+              ...price(body),
+              quantity,
+              location,
+              barcode_hash: '',
+              creation_date: createdText(clock.wallNow()),
+            }),
+          ],
         }
       }
       const model = kind === 'parameter' ? { model_type: 'part.part' } : {}
@@ -253,6 +296,17 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     calls,
     records,
     files,
+    /** Gives a Part a default location. */
+    setDefaultLocation: (part: string, location: string) => defaultLocations.set(part, location),
+    /** Deletes a Part and its stock (`deletePart`, tests/fixtures/inventree-1.5.0-fake.ts). */
+    deletePart: (part: string) => {
+      deletedParts.add(part)
+      for (const [key, row] of records) {
+        if (key.startsWith('create_stock:') && String(row.part) === part) {
+          records.delete(key)
+        }
+      }
+    },
     /** The calls that would have written something, in order. */
     writes: () => calls.filter(([method]) => method.startsWith('send')),
   }

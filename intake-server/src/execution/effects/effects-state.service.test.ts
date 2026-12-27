@@ -99,6 +99,34 @@ describe('effects-state', () => {
     )
   })
 
+  /** The answers to one Part image's writes, oldest first; `null` is a lost one. */
+  const imageSent = (...replies: SentWrite['reply'][]): SentWrite[] =>
+    replies.map((reply) => ({
+      operationKey: keys.existingImage,
+      body: { pk: EXISTING_PART, image: true },
+      updatedPk: EXISTING_PART,
+      reply,
+    }))
+  // DRF's `ImageField` (rest_framework/fields.py), read from its source, not recorded.
+  const IMAGE_REFUSED = { status: 400, body: { image: ['Upload a valid image.'] } }
+
+  test('a refused update changed nothing, and still names its record and the refused field', async () => {
+    const refused = await derived(keys.existingImage, { sent: imageSent(IMAGE_REFUSED) })
+    assert.deepInclude(refused, {
+      certainty: 'none',
+      rejected: true,
+      remotePks: [EXISTING_PART],
+      refusedFields: ['image'],
+      answerFacts: null,
+    })
+  })
+
+  test('an update with a lost reply stays unknown, whatever a later send was answered', async () => {
+    const sent = imageSent(null, IMAGE_REFUSED)
+    const state = await derived(keys.existingImage, { sent })
+    assert.deepInclude(state, { certainty: 'unknown', rejected: false, refusedFields: [] })
+  })
+
   /** The read before a write to the reused Part, which found it deleted. */
   const REUSED_GONE: MissingRead = {
     operationKey: keys.reusedStock,

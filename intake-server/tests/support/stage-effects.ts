@@ -5,8 +5,10 @@ import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts
 import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import { MEDIA_CAPABILITY, type MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
-import type { SupportedRecoveryKind } from '#/execution/schema.ts'
+import {
+  selectSupportedRecovery,
+  type RecoverySelection,
+} from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { decodeEffectsPlan, type EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import {
@@ -200,7 +202,7 @@ export async function stageEffectsFixture() {
       }
     }
 
-    async function recover(runId: string, key: string, kind: SupportedRecoveryKind) {
+    async function recover(runId: string, key: string, kind: RecoverySelection) {
       return transaction(fixture.db.pool, (client) =>
         selectSupportedRecovery(client, runId, key, fixture.identity.actor, kind),
       )
