@@ -1900,6 +1900,12 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 | The Part's own page and preview for such a lot                                                    | The preview still says "No location": pre-existing, [#1449](https://github.com/MitchReyno/InvenTree-Importer/issues/1449) |
 | `TimeoutOverflowWarning` in the page tests                                                        | In runs before this change too. It counts down to a fixed date in test data                                               |
 
+### Review round 2 (2026-12-27)
+
+On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted. Confirming that fix found the sibling: an item whose Part was deleted, which takes its stock with it (`parentDeleted`). It is left out too.
+
+**Impact check.** `recordDeleted` and `parentDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) ask `recordDeleted` already, and the effect rows say `parentDeleted`. `placedStock` was the one that asked neither, and `runs.service.ts` is its only caller.
+
 ## PR-F: datasheet extracts, Fetch PDF and placement (2026-12-24)
 
 Task 6. The design is D6 and its state table rows, rewritten against the code before the build.
@@ -2216,3 +2222,25 @@ The connection is held only once the gate has let the request through, so a refu
 | A lost datasheet ruled "Nothing was made" that InvenTree did keep             | The next round's list shows its comment, so it isn't sent again  |
 
 **Guards proved by removing them.** The text for a refused repeat (`DatasheetFetch.test.tsx`); keeping a sent command's key through an access refusal (`DatasheetFetch.test.tsx`, `useRetainedCommand.test.tsx`); counting a running fetch as unsaved (`DatasheetFetch.test.tsx`); answering a repeat from the first reply under the lock (`access.integration.test.ts`); and the file name a list gives (`inventree-1.5.0-fifth-fake.integration.test.ts`).
+
+### Third merge, and what a page says of a deleted record (2026-12-27)
+
+PR-M's head after its second review, `844dc74af`. A page that says InvenTree has a record must ask whether any step proved that record deleted, and whether what it is on was.
+
+**Fixed, `Introduced`.** A confirmed file on a manufacturer part said so when the manufacturer part was proven deleted, but not when its Part was. InvenTree deletes the one with the other (`company/models.py:525`), and a step on the Part may be all that is told. The file's row then said only "Historical effect confirmed". It now says that the manufacturer part was found deleted, and that the file may be on nothing. A file not sent yet isn't ruled out by its Part: it reads the manufacturer part first, which someone may have moved to another Part.
+
+**The other places**, found by searching the pages for `manufacturer part`, `datasheet` and `remote_pks`:
+
+| Text                                                                  | Why it holds                                                                                                             |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| "Added to the Part as manufacturer part #88"                          | Says what happened. Once the Part is deleted the row says so. A manufacturer part deleted alone shows in its files' rows |
+| "manufacturer part #88 had a datasheet in InvenTree before this run…" | In the past, from the list that stopped it                                                                               |
+| What to look for after a lost upload                                  | Names the record it was sent to. A cascade leaves the file, and its list still answers, so it is still where to look     |
+| "Approval doesn't add it again…" and Review's "InvenTree has…"        | From a read of the Part as it is now, not from a run                                                                     |
+| The datasheet's copy in Records                                       | About the batch's own file                                                                                               |
+
+**Limits.** A manufacturer part also goes with its company, and a file's row doesn't follow that. `Pre-existing`: a confirmed photo or tags step on a stock item says nothing when only the item's Part was proven deleted. Both rows then say only that InvenTree confirmed them at the time.
+
+**Impact check.** `parentDeleted` has one setter, `withDeletedTargets`, and two readers: the row's `parent_deleted`, and `placedStock`, which asks it of stock lines only. `datasheetStep` is null for every other kind, so plans before `/5` are marked as they were. The mark changes no recovery, claim or send.
+
+**Adversarial pass.** Tried the manufacturer part deleted, its Part deleted, and another Part deleted, for a manufacturer part that is held, added to an existing Part, or made with a new one, with one file sent and one not. Removing the new check fails `state-rules.existing-parts.test.ts`.

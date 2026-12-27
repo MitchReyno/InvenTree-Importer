@@ -144,6 +144,42 @@ describe('state-rules for changes to an existing Part', () => {
     assert.deepEqual(marked('targetDeleted', withDeletedTargets(files, after, gone)), [pages, book])
   })
 
+  test('a datasheet on a manufacturer part says when that, or its Part, has gone since', () => {
+    for (const on of ['new', 'added', 'held'] as const) {
+      const [pages, book] = placedKeys(on)
+      const { plan: files } = datasheetPlan(on)
+      const pks: Partial<Record<string, string>> = {
+        create_part: '144',
+        manufacturer: '88',
+        add_manufacturer_part: '88',
+      }
+      const states = files.effects.map(({ operationKey, kind }) => {
+        const pk = operationKey === pages ? '900' : pks[kind]
+        return supportedState({ operationKey, kind, ...(pk ? made(pk) : {}) })
+      })
+      const marks = (record: TargetRecord | null) => {
+        const has = (target: TargetRecord | null) =>
+          target !== null && target.model === record?.model && target.pk === record.pk
+        return withDeletedTargets(files, states, { has })
+          .filter((state) => [pages, book].includes(state.operationKey))
+          .map((state) => [state.parentDeleted, state.targetDeleted])
+      }
+
+      assert.deepEqual(marks({ model: 'ManufacturerPart', pk: '88' }), [
+        [true, false],
+        [false, true],
+      ])
+      // One not sent yet reads the manufacturer part first, which may be on another Part by now.
+      assert.deepEqual(marks({ model: 'Part', pk: '144' }), [
+        [true, false],
+        [false, false],
+      ])
+      for (const other of [null, { model: 'Part', pk: '145' } as const]) {
+        assert.deepEqual(marks(other).flat(), [false, false, false, false])
+      }
+    }
+  })
+
   test('a supplier part waits for its manufacturer part, but not once it is ruled out', () => {
     const waits = (states: SupportedState[]) =>
       namesIf(withUnconfirmedDependencies(plan, states), (state) => state.dependencyUnconfirmed)

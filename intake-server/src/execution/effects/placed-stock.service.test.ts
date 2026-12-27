@@ -92,6 +92,21 @@ describe('placed-stock.service', () => {
     assert.deepEqual(await run.placed(), { [line!]: '55', [other!]: '55' })
   })
 
+  test('an item a later step finds deleted, or its Part, has no place, though it stays confirmed', async (t) => {
+    const run = await stockRun(t, { defaultLocation: '55' })
+    const [line, other] = run.lines
+    const states = await run.states()
+    assert.strictEqual((await run.state(line!)).certainty, 'confirmed')
+
+    for (const gone of [{ recordDeleted: true }, { parentDeleted: true }]) {
+      const found = states.map((state) =>
+        state.operationKey === line ? { ...state, ...gone } : state,
+      )
+      const placed = await placedStock(run.pool, RUN.runId, run.plan, found)
+      assert.deepEqual(Object.fromEntries(placed), { [line!]: null, [other!]: '55' })
+    }
+  })
+
   test('an item its reply named but didn’t confirm isn’t given a place', async (t) => {
     const body = [{ pk: 7101, location: 55, quantity: 1 }]
     const run = await stockRun(t, {}, onCreate('create_stock', { status: 201, body }))

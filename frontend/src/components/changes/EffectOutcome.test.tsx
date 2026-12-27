@@ -645,6 +645,9 @@ test('a manufacturer part’s datasheet says what was there, or what was deleted
   expect(text(fill({ kind: 'datasheet_fill', conflict: 'datasheet_present' }))).toMatch(
     /^Not written: the Part had a datasheet/,
   )
+  expect(text(file({ certainty: 'confirmed', remote_pks: ['900'], parent_deleted: true }))).toMatch(
+    /^InvenTree confirmed this when it was sent, but manufacturer part #88 has since been found deleted\./,
+  )
   const gone = file({ target_deleted: true, dependencies: [id(9)] })
   expect(text(gone)).toBe(
     'Not sent, and never will be: manufacturer part #88, or another record it needs, was deleted in InvenTree.',

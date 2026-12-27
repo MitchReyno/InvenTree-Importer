@@ -164,6 +164,25 @@ export function writtenTo(
 }
 
 /**
+ * The Part a datasheet's manufacturer part is on. InvenTree deletes a manufacturer part with its
+ * Part, and says so only of the Part (`company/models.py:525`).
+ */
+function ownerOfTarget(
+  plan: EffectsPlan,
+  state: SupportedState,
+  states: readonly SupportedState[],
+) {
+  const datasheet = datasheetStep(plan, state)
+  if (!datasheet) {
+    return null
+  }
+  const { part: pk, partSubjectId } = datasheet
+  return pk === null
+    ? madeBy(states, logicalEffectKey(partSubjectId, 'create_part'))
+    : { model: 'Part' as const, pk }
+}
+
+/**
  * The record an effect needs besides the one it is written to: a supplier Part's manufacturer
  * Part, the pages a whole document goes beside, a stock line's location, or a new location's parent.
  */
@@ -289,7 +308,8 @@ export function withDeletedTargets(
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      return deleted.has(parent) ? { ...state, parentDeleted: true } : state
+      const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
+      return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [parent, alsoNamed(plan, state, states), ...catalogueNeeds(plan, state, states)]
     return waiting(state) && needs.some((record) => deleted.has(record))
