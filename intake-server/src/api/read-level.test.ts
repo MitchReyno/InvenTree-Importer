@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { READ_LEVEL_HEADER } from '@invimport/contracts'
+import { READ_LEVEL, READ_LEVEL_HEADER } from '@invimport/contracts'
 import { forReadLevel } from './read-level.ts'
 
 const at = (level: string | string[]) => ({ [READ_LEVEL_HEADER]: level })
@@ -36,7 +36,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('16'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -146,7 +146,8 @@ describe('read-level', () => {
       ],
       effects: [{ certainty: 'none', ...deleted, deleted_need: 'create' }],
     }
-    assert.strictEqual(forReadLevel(at('16'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('15'), value), value)
     assert.deepEqual(forReadLevel(at('14'), value) as unknown, {
       lots: [{ last_round: { ...round, ...deleted } }, value.lots[1]],
       effects: [{ certainty: 'none', ...deleted }],
@@ -161,7 +162,7 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('16'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
@@ -183,7 +184,7 @@ describe('read-level', () => {
     const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
     const value = { versions: [original, crop, extract], derivations: [extract] }
 
-    assert.strictEqual(forReadLevel(at('16'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('12'), value), value)
     assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })
@@ -243,6 +244,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('15'), read) as unknown, {
       observations: [{ id: 'a', model: 'category', observed_at: 'now' }],
       results: read.results,
+    })
+  })
+
+  test('a new category’s check, and a brief category’s path, are taken out for an older level', () => {
+    const read = {
+      draft_offers: [{ field: 'category', name: 'Diodes', category_check: 'checked' }],
+      entries: [{ kind: 'vocabulary', label: 'Memory', path: 'ICs/Memory' }],
+    }
+    assert.deepEqual(forReadLevel(at('17'), read), read)
+    assert.deepEqual(forReadLevel(at('16'), read) as unknown, {
+      draft_offers: [{ field: 'category', name: 'Diodes' }],
+      entries: [{ kind: 'vocabulary', label: 'Memory' }],
     })
   })
 

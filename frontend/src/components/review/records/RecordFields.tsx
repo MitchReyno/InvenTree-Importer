@@ -10,6 +10,7 @@ import { STEP_LABELS } from '#/records/model'
 import { valueWhy } from '#/records/outcome-words'
 import { space } from '#/theme/generated/tokens'
 import { AskControl } from './AskControl'
+import { categoryCheckText } from '#/records/category-check'
 import type { Save } from './draft'
 import { FieldQuestion } from './FieldQuestion'
 import { FieldSourceChip } from './FieldSourceChip'
@@ -215,6 +216,7 @@ function Source({
           <Small key={index}>
             Proposed {item.value}: {item.why}
             {item.nearest && ` Instead: ${item.nearest}`}
+            {item.category_check && ` ${categoryCheckText(item.category_check) ?? ''}`}
             {item.reason && ` Proposed because: ${item.reason}`}
           </Small>
         ))}

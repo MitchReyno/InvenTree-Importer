@@ -20,7 +20,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * lot to the operator review and the records read, and what can be prepared again to the run reads;
  * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
  * the preparation and run reads; level 15 added which create lost the record a step needs to the run
- * reads, and that a step it ruled out was for one to the operator review and the records read.
+ * reads, and that a step it ruled out was for one to the operator review and the records read;
+ * level 17 added what was established about a new category's name to the Processing, session history
+ * and records reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -60,6 +62,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   record_file_counts: 14,
   record_files: 14,
   deleted_need: 15,
+  category_check: 17,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -105,7 +108,11 @@ const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 16, structur
 /** The read level that gave the step that ruled another out a deleted record as its reason. */
 const RULED_OUT_BY_DELETION = 15
 
+/** The read level that added a category's place to a brief's vocabulary, gated by holder as above. */
+const VOCABULARY_PATH_LEVEL = 17
+
 const LATEST = Math.max(
+  VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
   ...Object.values(OBSERVATION_LEVEL),
@@ -123,6 +130,9 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
     return OBSERVATION_LEVEL[key]
+  }
+  if (key === 'path' && 'kind' in holder && holder.kind === 'vocabulary') {
+    return VOCABULARY_PATH_LEVEL
   }
   if (key === 'ruled_out_by' && value && typeof value === 'object' && 'target_deleted' in value) {
     return RULED_OUT_BY_DELETION

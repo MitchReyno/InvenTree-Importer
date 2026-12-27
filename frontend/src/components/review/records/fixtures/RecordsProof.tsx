@@ -293,6 +293,8 @@ const processing = {
         {
           id: id('8', 4),
           message_id: id('8', 5),
+          // InvenTree couldn't be searched when this was proposed.
+          category_check: 'unchecked',
           value: {
             schema_version: 'bench-intake-proposal/5',
             subject_id: id('a', 2),
@@ -466,6 +468,7 @@ const inventreeCategories = [
   category('81', 'Resistors'),
   category('82', 'Capacitors'),
   category('83', 'Diodes'),
+  category('85', 'Capacitors/Ceramic capacitors'),
   category('84', 'Crystals'),
   category('90', 'Integrated circuits', true),
   category('91', 'Integrated circuits/Memory'),

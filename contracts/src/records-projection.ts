@@ -15,6 +15,7 @@ import type { ConfidenceDto, SourceKindDto } from './value-evidence.ts'
 import { citedEntry, recordSources, said as saidOf, type MediaKinds } from './records-sources.ts'
 import type { ValueComparison } from './sources-summary.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
+import type { CategoryCheckDto } from './category-check.ts'
 import {
   deployedPartChanges,
   existingPartChanges,
@@ -1502,6 +1503,8 @@ export function projectRecords({
   // One catalogue per Part: from a current proposal before a stale or superseded one (job state
   // and the proposal's own currentness), about the Part itself
   // before one of its lots. Retained proposals carry no order, so ties take the first read.
+  type ProposedCatalogue = { catalogue: Catalogue; check: CategoryCheckDto | undefined }
+
   const catalogueOf = (subjects: string[]) => {
     const entries = subjects.flatMap((subject, rank) =>
       (proposals.get(subject) ?? []).map((entry) => ({ entry, rank })),
@@ -1511,8 +1514,11 @@ export function projectRecords({
     const current = entries.filter(({ entry }) => entry.current)
     return (current.length ? current : entries)
       .sort((left, right) => left.rank - right.rank)
-      .map(({ entry }) => (entry.proposal.value as { catalogue?: Catalogue }).catalogue)
-      .find((catalogue): catalogue is Catalogue => Boolean(catalogue))
+      .map(({ entry }) => ({
+        catalogue: (entry.proposal.value as { catalogue?: Catalogue }).catalogue,
+        check: entry.proposal.category_check,
+      }))
+      .find((entry): entry is ProposedCatalogue => Boolean(entry.catalogue))
   }
 
   const observedCompanies = (role: Role) =>
@@ -1534,10 +1540,15 @@ export function projectRecords({
     )
 
   for (const part of parts) {
-    const catalogue = catalogueOf([part.id, ...lotsOf([part.id])])
-    if (!catalogue) {
+    const proposed = catalogueOf([part.id, ...lotsOf([part.id])])
+    if (!proposed) {
       continue
     }
+    const { catalogue, check } = proposed
+
+    const checked = (field: string) =>
+      field === 'category' && check ? { category_check: check } : {}
+
     const spec = specs.get(part.id) ?? null
 
     // A proposed-new company becomes its own decision record only on a Part being created that
@@ -1601,12 +1612,12 @@ export function projectRecords({
         continue
       }
       if (offer !== null) {
-        offers.push(offer)
+        offers.push({ ...offer, ...checked(offer.field) })
         continue
       }
       const shown = unsupportedValue(catalogue, item.path, item.reason, label, catalogueCreation)
       if (shown) {
-        unsupported.push(shown)
+        unsupported.push({ ...shown, ...checked(shown.field) })
       }
     }
     if (partRecord && unsupported.length) {

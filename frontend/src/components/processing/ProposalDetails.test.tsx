@@ -65,6 +65,20 @@ it('shows a facts record’s values with compact chips listing their sources, an
   expect(within(popover).getByRole('link', { name: /Reel label/ })).toBeVisible()
 })
 
+it('says beside a new category that InvenTree wasn’t checked for it', () => {
+  const unchecked = { ...details, proposal: researchedPart, category_check: 'unchecked' as const }
+  render(
+    <ProposalDetails
+      entry={{ ...entry, details: unchecked } as SessionHistoryEntryDto}
+      details={unchecked as typeof details}
+      context={{ batchId: 'b', jobId: 'j', step: 'research' }}
+    />,
+  )
+  expect(screen.getByText(/Linear regulators \(new\)/)).toHaveTextContent(
+    /Not checked against InvenTree/,
+  )
+})
+
 it('lists each value in conflict with its own sources', async () => {
   const user = userEvent.setup()
   const conflicted = { ...details, proposal: examinedFactsInConflict }

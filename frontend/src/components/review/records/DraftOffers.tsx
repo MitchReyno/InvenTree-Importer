@@ -10,6 +10,7 @@ import {
 import { color, radius, space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
+import { CategoryCheckNote } from './CategoryCheckNote'
 import {
   TOP_LEVEL,
   TOP_LEVEL_CHOICE,
@@ -129,6 +130,7 @@ export function DraftOffers({
               {offerText(offer, reusedLabel, under)}
             </Button>
             {offer.reason && <Small>Proposed because: {offer.reason}</Small>}
+            <CategoryCheckNote check={offer.category_check} />
             {clash ? (
               <Small role="note">{clash}</Small>
             ) : (
