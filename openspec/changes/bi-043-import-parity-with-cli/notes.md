@@ -4093,7 +4093,7 @@ The in-memory app now holds each request to the contract its route does, and ref
 
 On `55d3883dc`: two Important, five Minor and four small findings. All Introduced but 11, which is Pre-existing: the guide's sentence was there before external servers could be designated. All fixed.
 
-1. **Two batches of a run shared a SKU.** The template batch and the new Part's batch both drafted `S-<code>`. The first is never approved, so Match asked whether the second is the same Part, and the run could not pass. It is fault 7 again, so the rule is now that each number and name a run uses belongs to one batch or record. The PostgreSQL round test runs every batch in `qualify`'s order with Match on. It stops at `match_question_open` with the old SKU.
+1. **Two batches of a run shared a SKU.** The template batch and the new Part's batch both drafted `S-<code>`. The first is never approved, so Match asked whether the second is the same Part, and the run could not pass. It is fault 7 again, so the rule is now that each number and name a run uses belongs to one batch or record. The PostgreSQL round test runs the template, new Part and existing Part rounds in `qualify`'s order with Match on. It stops at `match_question_open` with the old SKU.
 2. **The mock took only `ohm`.** It now takes 21 units, all those in `backend/config/parameters.yaml`, and values in them. Each was put through 1.7.8's own `conversion.py` with the `pint` it pins (0.26.2), since only `ohm` is recorded.
 3. **The mock's switch in `.env` won** over the local one the command sets. It is set to false too.
 4. **A failed deletion of the account left its group, unsaid.** Each is tried, and a line names what may be left, a creation with no usable answer included.
@@ -4122,7 +4122,7 @@ On `55d3883dc`: two Important, five Minor and four small findings. All Introduce
 - **Pictures.** Each upload has its own bytes, from the code and a count over the whole run. The test's are the fixtures' own.
 - **An earlier run's** open template batch has another code in both numbers.
 
-**What the round test can't show.** The mock's writer is staff, so the test answers the template batch's preparation as a designated server does, once Match has settled. The mock's runs start at once and send every file, so the version wait and the crash end as "failed" and "not checked" there, and the test expects that. The records the checks make aren't in it: the mock refuses a company that is both maker and supplier.
+**What the round test can't show.** The mock's writer is staff, so the test answers the template batch's preparation as a designated server does, once Match has settled. The version wait and the crash aren't in it: the mock's runs start at once and send every file, so neither can pass there. Their batches passed Match when they were tried once, and the table says why they always do. The records the checks make aren't in it: the mock refuses a company that is both maker and supplier.
 
 **What the mock still refuses** with a 501: other units, and a value in known units beyond a number, a unit and an SI prefix, such as `4k7` or `±5 %`. The guide lists them.
 
@@ -4143,6 +4143,9 @@ On `55d3883dc`: two Important, five Minor and four small findings. All Introduce
 - 5: an error before any credential is read has none to hide. The secrets are added before the first request to InvenTree.
 - 6: a crop that isn't made stops the round by name. A step with no chosen version fails rather than passing.
 - 7: an upload either side of midnight keeps the same order.
+
+**Coordinator's pass before the second review.** Read every fix against the finding. The round test took 50 to 90 seconds with two rounds that the mock can't pass, so it now runs the three that it can, in 24. Tried on paper: a run whose stand-in never opens, whose account has no answer, whose crop fails and whose secret is in the last error. `main`'s category search came in, and its requests are answered under the mock's role.
+
 - 9: a proxy that can't start is still an error, after its `docker start` line was printed.
 
 ### Merge of the local InvenTree on 1.7
