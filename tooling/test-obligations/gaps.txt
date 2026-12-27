@@ -106,12 +106,10 @@ intake-server/src/execution/deployments.repository.ts integration-test
 intake-server/src/execution/effects/identities.repository.ts integration-test
 intake-server/src/execution/effects/supported-assessments.repository.ts integration-test
 intake-server/src/execution/effects/supported-recoveries.repository.ts integration-test
-intake-server/src/execution/grants.ts integration-test
 intake-server/src/execution/guards.repository.ts integration-test
 intake-server/src/execution/operations.repository.ts integration-test
 intake-server/src/execution/runs.repository.ts integration-test
 intake-server/src/execution/sources.repository.ts integration-test
-intake-server/src/execution/stock-journal.repository.ts integration-test
 intake-server/src/execution/supervisor.ts functional-test
 intake-server/src/execution/supervisor.ts unit-test
 intake-server/src/execution/writer-lock.repository.ts integration-test
@@ -195,7 +193,6 @@ intake-server/src/processing/sessions/session-answers.service.ts integration-tes
 intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/review/events.service.ts integration-test
-intake-server/src/review/grants.ts integration-test
 intake-server/src/review/mark-reviewed.service.ts integration-test
 intake-server/src/review/preparation/preparation-issues.repository.ts integration-test
 intake-server/src/review/preparation/preparation-issues.service.ts integration-test
