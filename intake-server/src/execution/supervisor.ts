@@ -89,7 +89,10 @@ async function startChild<Result>(input: SupervisorInput) {
     child,
     completed,
     async stop() {
-      child.send({ kind: 'stop' })
+      // One that has just ended has no channel left.
+      if (child.connected) {
+        child.send({ kind: 'stop' }, () => undefined)
+      }
       return completed
     },
   }

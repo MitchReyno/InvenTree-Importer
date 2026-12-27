@@ -2366,3 +2366,24 @@ The maintainer left it out of this change and gave it to purchase orders (BI-005
 - **Removed:** task 18, PR-Q, "Import archive in the plan", "Apply the import archive", and the archive in "Target effect capability gating". That requirement's company scenario now uses a provenance upload, which `inventree-effects/1` doesn't admit either.
 - **Moved to BI-005's README:** how it would be built.
 - **Still named here:** the CLI's behaviour in the proposal and D8, and the measurements above.
+
+### Building PR-G: the runner and its commands (2026-12-27)
+
+What 7.6 changed from the plan, and what trying to break it found. All of it is in unmerged code, so nothing here is filed.
+
+| Tried                                                                      | Result                                                                                                                                                                       |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stop** before the runner has asked for the files                         | It was accepted and did nothing. It now makes the request the runner ends as `stopped`                                                                                       |
+| Files give way, a step is resumed, then **Stop**                           | The request still named the dispatch before, so the runner asked again once the new one ended. An ended request now covers the round's latest dispatch, except one cut short |
+| **Try again** after **Stop**, with the last request still out              | It takes the stop back, instead of answering that they are being sent and then ending                                                                                        |
+| A round whose stored plan can't be read                                    | It ends as `unavailable`. Otherwise the runner would try it for ever, before every later round                                                                               |
+| The runner's connections lost while files are sent                         | The request stays `sending`, and the next pass ends it as `interrupted`. The round's state doesn't change                                                                    |
+| Another dispatch queued while files are sent, and the check for it failing | Files stop in both cases, so an unreadable queue never holds a round back                                                                                                    |
+| The deployment's own record changed                                        | The run's read already refuses this (Pre-existing, `checkDeployment`), so **Try again** only compares the deployment's ID                                                    |
+| A stop sent to a child that has just exited                                | `child.send` would emit an error nothing handles. It is now sent only over an open channel                                                                                   |
+
+- **A Stop pressed just as the runner takes the request up** can answer 412, as cancelling a run does. The page reads again and it can be pressed again.
+- **One runner for each deployment is assumed,** as the writer claim already does. Two would end each other's requests as `interrupted`.
+- **A queued dispatch that can never be delivered** holds files back. One with a delivery conflict isn't counted.
+- **#1353** is fixed in the inspection it names: `/2` and later runs only, since earlier plans have no steps that can be ruled out.
+- **Impact.** Readers of a run's snapshot (`manual.service.ts`, `run-commands.service.ts`, `imports.service.ts`) take the new optional field unchanged. Older pages lose `record_files` and `record_file_counts` through read level 13. `endRequest`'s callers are the pass and the test helper. The two new joined statements are listed in `table-ownership.json`.

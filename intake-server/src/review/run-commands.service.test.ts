@@ -1,12 +1,16 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { mediaManifestDigest } from './media/media-plan.ts'
+import { requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { onCreate } from '#test/support/fake-inventory.ts'
+import { recordFilesRound } from '#test/support/record-files-round.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { BATCH, dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
+import { manualRunSnapshot } from './runs.service.ts'
 import { runCommand } from './run-commands.service.ts'
 
 const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
@@ -113,6 +117,25 @@ describe('run-commands.service', () => {
         actor_id: RUN.actorId,
       })
       assert.deepEqual(events(), [CHANGED])
+    })
+
+    test('stops the round’s provenance files, if any are being sent', async () => {
+      const round = await recordFilesRound({
+        instead: onCreate('create_stock', { status: 400, body: {} }),
+      })
+      await requestFiles(round.client, RUN.runId, null, 1n)
+      const { revision } = await manualRunSnapshot(round.client, round.config, RUN.runId)
+
+      await runCommand(
+        round.pool,
+        round.config,
+        RUN.runId,
+        'key',
+        { expected_run_revision: revision },
+        'cancel',
+      )
+
+      assert.isTrue(round.requests()[0]!.stop_requested)
     })
 
     test('of a finished run is accepted and does nothing', async () => {

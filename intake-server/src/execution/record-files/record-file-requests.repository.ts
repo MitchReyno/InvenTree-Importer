@@ -29,47 +29,40 @@ export function insertRequest(
   return executeDatabaseQuery(queryDatabase(client).insert(recordFileRequests).values(request))
 }
 
-/** Asks the run's open request to stop; the runner ends it. */
-export function stopOpenRequest(client: PoolClient, runId: string) {
+/** Sets whether the run's open request should stop. */
+export function setOpenRequestStop(client: PoolClient, runId: string, stopRequested: boolean) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(recordFileRequests)
-      .set({ stopRequested: true })
-      .where(
-        and(
-          eq(recordFileRequests.runId, runId),
-          ne(recordFileRequests.state, 'ended'),
-          eq(recordFileRequests.stopRequested, false),
-        ),
-      ),
+      .set({ stopRequested })
+      .where(and(eq(recordFileRequests.runId, runId), ne(recordFileRequests.state, 'ended'))),
   )
 }
 
-/** Takes up a queued request as of the round's latest dispatch. */
-export function claimRequest(client: PoolClient, id: string, dispatchSequence: bigint) {
+/** Moves an open request from one state to the other, as of one of the round's dispatches. */
+export function moveRequest(
+  client: PoolClient,
+  id: string,
+  from: 'queued' | 'sending',
+  to: { state: 'queued' | 'sending'; dispatchSequence: bigint },
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(recordFileRequests)
-      .set({ state: 'sending', dispatchSequence })
-      .where(and(eq(recordFileRequests.id, id), eq(recordFileRequests.state, 'queued'))),
+      .set(to)
+      .where(and(eq(recordFileRequests.id, id), eq(recordFileRequests.state, from))),
   )
 }
 
-/** Puts back a request that gave way, so it is taken up again. */
-export function requeueRequest(client: PoolClient, id: string) {
+export function endOpenRequest(
+  client: PoolClient,
+  id: string,
+  ended: { state: 'ended'; endCode: RecordFileEnd; dispatchSequence?: bigint },
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(recordFileRequests)
-      .set({ state: 'queued' })
-      .where(and(eq(recordFileRequests.id, id), eq(recordFileRequests.state, 'sending'))),
-  )
-}
-
-export function endRequest(client: PoolClient, id: string, endCode: RecordFileEnd) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .update(recordFileRequests)
-      .set({ state: 'ended', endCode, endedAt: sql`now()` })
+      .set({ ...ended, endedAt: sql`now()` })
       .where(and(eq(recordFileRequests.id, id), ne(recordFileRequests.state, 'ended'))),
   )
 }

@@ -7,7 +7,7 @@ import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-pla
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { evidencePreview } from '#/review/media/media-preview.ts'
-import { supportedEffectsPreview } from '#/review/effects-preview.ts'
+import { recordFileCountsPreview, supportedEffectsPreview } from '#/review/effects-preview.ts'
 import { fakeExecutor, ORIGIN, RUN, STOCK_PLAN, type FakeExecutor } from './fake-executor.ts'
 import type { Row, Tables } from './fake-tables.ts'
 
@@ -50,6 +50,7 @@ export function previewOf(plan: ExecutablePlan, reviewBytes: Buffer): ManualPrev
           attachments: [],
           evidence: plan.evidence.map(evidencePreview),
           media_inputs_sha256: plan.mediaInputsDigest,
+          ...(plan.recordFiles ? { record_file_counts: recordFileCountsPreview(plan) } : {}),
         }
       : {}),
   } as ManualPreviewDto

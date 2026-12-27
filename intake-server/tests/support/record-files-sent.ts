@@ -1,12 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { StageEffectsPlanInput } from '#/execution/effects/stage-effects-plan.ts'
 import { encodeRecordBasis, type RecordBasis } from '#/execution/record-files/basis.ts'
-import {
-  endRequest,
-  insertRequest,
-} from '#/execution/record-files/record-file-requests.repository.ts'
+import { endRequest, requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
 import type { FourthEffects } from './fourth-effects.ts'
 import { sendFilesInProcess } from './in-process-apply.ts'
@@ -29,10 +25,7 @@ export async function reserveWithFiles(
     plan,
     /** One request, ended as the runner ends one, however its sending ends. */
     async send(options: Parameters<typeof sendFilesInProcess>[3] = {}) {
-      const requestId = randomUUID()
-      await transaction(pool, (client) =>
-        insertRequest(client, { id: requestId, runId, actorId: null, dispatchSequence: 1n }),
-      )
+      const requestId = await transaction(pool, (client) => requestFiles(client, runId, null, 1n))
       try {
         const input = {
           requestId,

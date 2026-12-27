@@ -5,6 +5,7 @@ import {
 } from '#/execution/record-files/record-files-apply.service.ts'
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { effectsRun } from './effects-run.ts'
 import { RUN } from './fake-executor.ts'
 import type { Call, Instead, Reply } from './fake-inventory.ts'
@@ -13,10 +14,15 @@ import { newRecordsPlan, type NewRecords } from './new-records-plan.ts'
 import { recordBasis } from './record-files.ts'
 
 /** A `/5` run and the files its round is due, sent as the runner's child sends them. */
-export async function recordFilesRun(records: NewRecords = { makes: 'stock' }, instead?: Instead) {
+export async function recordFilesRun(
+  records: NewRecords = { makes: 'stock' },
+  instead?: Instead,
+  changes: (plan: EffectsPlan) => Partial<EffectsPlan> = () => ({}),
+) {
   const planned = newRecordsPlan({ version: 5, ...records })
-  const basis = encodeRecordBasis(recordBasis(planned.plan))
-  const plan = { ...planned.plan, recordFiles: { basisDigest: basis.digest.toString('hex') } }
+  const changed = { ...planned.plan, ...changes(planned.plan) }
+  const basis = encodeRecordBasis(recordBasis(changed))
+  const plan = { ...changed, recordFiles: { basisDigest: basis.digest.toString('hex') } }
   /** Answers instead of the usual reply while the files are being sent. */
   const faults: { instead: Instead } = { instead: () => undefined }
   const run = await effectsRun(plan, (call) => faults.instead(call) ?? instead?.(call))

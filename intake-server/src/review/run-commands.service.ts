@@ -25,6 +25,7 @@ import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
+import { stopFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { cancelRun, loadRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
 import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import { manualRunSnapshot, runIdentity } from './runs.service.ts'
@@ -94,6 +95,7 @@ export async function runCommand(
             return accepted
           }
           await cancelRun(client, runId, config.actorId)
+          await stopFiles(client, runId)
           await publishManualRun(client, runId)
           return accepted
         }

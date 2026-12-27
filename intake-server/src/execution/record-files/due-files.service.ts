@@ -29,15 +29,15 @@ export type RoundFile = Pick<JournalledFile, 'recordModel' | 'recordPk'> &
   Pick<FileState, 'reason' | 'over'>
 
 /**
- * The files a round owes and has, one for each record. While a step's outcome is unknown nothing
- * more is due, so only those already made are listed.
+ * The files a round owes and has, one for each record. While a step's outcome is unknown the round
+ * isn't settled and nothing more is due, so only those already made are listed.
  */
 export async function roundFiles(
   client: PoolClient,
   runId: string,
   plan: EffectsPlan,
   states: readonly SupportedState[],
-): Promise<RoundFile[]> {
+): Promise<{ settled: boolean; files: RoundFile[] }> {
   const files = await runFiles(client, runId)
   const listed = new Map(
     latestFiles(files).map(({ recordModel, recordPk, state }): [string, RoundFile] => {
@@ -45,13 +45,14 @@ export async function roundFiles(
       return [fileRecord({ recordModel, recordPk }), { recordModel, recordPk, reason, over }]
     }),
   )
-  if (!unsettled(states)) {
+  const settled = !unsettled(states)
+  if (settled) {
     for (const { record } of dueRecords(plan, statesByKey(states), files)) {
       const due = { recordModel: record.model, recordPk: record.pk }
       listed.set(fileRecord(due), { ...due, reason: 'not_sent', over: false })
     }
   }
-  return [...listed.values()]
+  return { settled, files: [...listed.values()] }
 }
 
 /**

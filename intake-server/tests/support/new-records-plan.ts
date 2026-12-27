@@ -53,6 +53,8 @@ export interface NewRecords {
    * bare Part with its file and stock, or only stock on a Part already in InvenTree. A run re-reads its whole plan at each step, so a smaller one is quicker.
    */
   makes?: 'all' | 'part' | 'file' | 'stock'
+  /** False to attach no photo to the first line's stock. */
+  photographed?: boolean
   /** Whether the new company has a logo. */
   logo?: boolean
   tags?: string[]
@@ -76,6 +78,7 @@ export function newRecordsPlan({
   unplaced = false,
   earlier,
   lines = 0,
+  photographed = true,
   details = {},
   stockTags = [],
 }: NewRecords = {}) {
@@ -136,7 +139,8 @@ export function newRecordsPlan({
     ]),
     operations: [line(1, makes !== 'stock', makes === 'all'), line(2, false)],
     evidence: [image],
-    attachments: version >= 4 ? [{ ...photo, destination: 'stock_attachment' }] : [],
+    attachments:
+      version >= 4 && photographed ? [{ ...photo, destination: 'stock_attachment' }] : [],
     partImages: [],
     gapsFills: [],
   }

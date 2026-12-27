@@ -6,12 +6,11 @@ import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 import {
-  claimRequest,
-  endRequest,
+  endOpenRequest,
   insertRequest,
-  requeueRequest,
+  moveRequest,
   selectLatestRequests,
-  stopOpenRequest,
+  setOpenRequestStop,
 } from './record-file-requests.repository.ts'
 
 useSystemClock()
@@ -36,19 +35,29 @@ describe('record-file-requests.repository', () => {
       ),
     ).rejects.toThrow()
 
-    await by(runner, (client) => claimRequest(client, first, 4n))
+    await by(runner, (client) =>
+      moveRequest(client, first, 'queued', { state: 'sending', dispatchSequence: 4n }),
+    )
     assert.deepInclude(await latest(), { id: first, state: 'sending', dispatchSequence: 4n })
-    await expect(by(runner, (client) => stopOpenRequest(client, runId))).rejects.toThrow()
-    await expect(by(api, (client) => endRequest(client, first, 'done'))).rejects.toThrow()
-    await by(api, (client) => stopOpenRequest(client, runId))
-    await by(runner, (client) => requeueRequest(client, first))
+    await expect(by(runner, (client) => setOpenRequestStop(client, runId, true))).rejects.toThrow()
+    await expect(
+      by(api, (client) => endOpenRequest(client, first, { state: 'ended', endCode: 'done' })),
+    ).rejects.toThrow()
+    await by(api, (client) => setOpenRequestStop(client, runId, true))
+    await by(runner, (client) =>
+      moveRequest(client, first, 'sending', { state: 'queued', dispatchSequence: 4n }),
+    )
     assert.deepInclude(await latest(), { state: 'queued', stopRequested: true })
 
-    await by(runner, (client) => endRequest(client, first, 'stopped'))
+    await by(runner, (client) =>
+      endOpenRequest(client, first, { state: 'ended', endCode: 'stopped' }),
+    )
     // Nothing is open, so none of these changes it.
-    await by(api, (client) => stopOpenRequest(client, runId))
-    await by(runner, (client) => claimRequest(client, first, 5n))
-    await by(runner, (client) => endRequest(client, first, 'done'))
+    await by(api, (client) => setOpenRequestStop(client, runId, true))
+    await by(runner, (client) =>
+      moveRequest(client, first, 'queued', { state: 'sending', dispatchSequence: 5n }),
+    )
+    await by(runner, (client) => endOpenRequest(client, first, { state: 'ended', endCode: 'done' }))
     assert.deepInclude(await latest(), { state: 'ended', endCode: 'stopped', dispatchSequence: 4n })
     await expect(
       f.fixture.db.pool.query('UPDATE executor_record_file_request SET dispatch_sequence = 9'),

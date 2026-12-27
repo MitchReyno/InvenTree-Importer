@@ -129,6 +129,59 @@ const capability = Type.Union([
   Type.Literal('inventree-effects/1'),
   Type.Literal('inventree-effects/2'),
 ])
+const recordFileModel = Type.Union([
+  Type.Literal('part'),
+  Type.Literal('manufacturerpart'),
+  Type.Literal('supplierpart'),
+  Type.Literal('stockitem'),
+  Type.Literal('company'),
+])
+/** A round's provenance files: one for each record it wrote to, apart from its effects. */
+const recordFiles = object({
+  /**
+   * `waiting` for the round to settle, `queued` or `sending` while the runner has them to send,
+   * `stopping` once the operator asked, or `ended`.
+   */
+  state: Type.Union(
+    (['waiting', 'queued', 'sending', 'stopping', 'ended'] as const).map((value) =>
+      Type.Literal(value),
+    ),
+  ),
+  /** Why the last sending ended, for a state of `ended`. */
+  ended: Type.Union([
+    Type.Union(
+      (
+        [
+          'done',
+          'failed',
+          'stopped',
+          'cancelled',
+          'not_settled',
+          'unavailable',
+          'interrupted',
+        ] as const
+      ).map((value) => Type.Literal(value)),
+    ),
+    Type.Null(),
+  ]),
+  total: Type.Integer({ minimum: 0 }),
+  attached: Type.Integer({ minimum: 0 }),
+  unattached: Type.Array(
+    object({
+      model: recordFileModel,
+      pk: PositivePk,
+      reason: Type.Union(
+        (
+          ['not_sent', 'refused', 'not_allowed', 'not_known', 'changed', 'record_deleted'] as const
+        ).map((value) => Type.Literal(value)),
+      ),
+    }),
+    // Each file's record has a step of its own.
+    { maxItems: MAX_SUPPORTED_EFFECTS },
+  ),
+  can_attach: Type.Boolean(),
+  can_stop: Type.Boolean(),
+})
 export const ManualPreview = object({
   id: Id,
   batch_id: Id,
@@ -151,6 +204,13 @@ export const ManualPreview = object({
       minItems: 1,
       maxItems: MAX_CATALOGUE_DRAFTS,
     }),
+  ),
+  /** How many records of each kind can get a provenance file; absent from plans without them. */
+  record_file_counts: Type.Optional(
+    Type.Array(
+      object({ model: recordFileModel, count: Type.String({ pattern: '^[1-9][0-9]{0,2}$' }) }),
+      { minItems: 1, maxItems: 5 },
+    ),
   ),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
@@ -232,6 +292,7 @@ export const ManualRun = object({
   ),
   part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
   part_outputs: Type.Optional(Type.Array(PartOutput, { maxItems: 10 })),
+  record_files: Type.Optional(recordFiles),
   supported_effects: Type.Optional(
     Type.Array(SupportedEffectResult, { maxItems: MAX_SUPPORTED_EFFECTS }),
   ),

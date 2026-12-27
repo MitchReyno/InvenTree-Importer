@@ -202,6 +202,25 @@ export function manualClient(baseUrl: string, csrfToken: string, transport: type
           headers: commandHeaders(key),
         }),
       ),
+
+    /** Sends every provenance file of a round that isn't attached. */
+    attachRecordFiles: (id: string, input: ManualRunCommand, key: string) =>
+      successfulData(
+        client.POST('/api/v1/runs/{id}/attach-record-files', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
+
+    stopRecordFiles: (id: string, input: ManualRunCommand, key: string) =>
+      successfulData(
+        client.POST('/api/v1/runs/{id}/stop-record-files', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
   }
 }
 

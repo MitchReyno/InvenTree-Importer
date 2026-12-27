@@ -15,6 +15,8 @@ import {
   type ManualRunnerConfig,
 } from './runner.service.ts'
 import { dispatchWaits, durableDispatch, exitOnceStopped } from './dispatch-wait.ts'
+import { recordFilesPasses } from './record-files-pass.service.ts'
+import { writerTurns } from './writer-turns.ts'
 import { drainRunner, runnerLifecycle } from './runner-lifecycle.ts'
 import { failureRun, keyedFailureRun } from '#/events/failure-run.ts'
 import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
@@ -71,6 +73,7 @@ async function main() {
   })
   const waits = dispatchWaits()
   const lifecycle = runnerLifecycle()
+  const turns = writerTurns()
   DBOS.registerWorkflow(
     async (payload: unknown) => {
       requireHandlerVersion(DBOS.applicationVersion, build)
@@ -80,13 +83,15 @@ async function main() {
       }
       return durableDispatch(DBOS, workflowId, waits, () =>
         lifecycle.track(() =>
-          attemptManualDispatch(
-            db.pool,
-            config,
-            workflowId,
-            payload,
-            undefined,
-            lifecycle.stopping,
+          turns.dispatch(() =>
+            attemptManualDispatch(
+              db.pool,
+              config,
+              workflowId,
+              payload,
+              undefined,
+              lifecycle.stopping,
+            ),
           ),
         ),
       )
@@ -114,6 +119,11 @@ async function main() {
     failed: 'manual_revoked_dispatch_settle_failed',
     recovered: 'manual_revoked_dispatch_settle_recovered',
   })
+  const recordFiles = recordFilesPasses(turns, lifecycle, {
+    pool: db.pool,
+    config,
+    stopping: lifecycle.stopping,
+  })
   writeMarker('stdout', runnerReadyLine(config.profile))
   try {
     while (!lifecycle.stopping()) {
@@ -125,6 +135,7 @@ async function main() {
       } catch (error) {
         revocationPasses.failed({ error })
       }
+      recordFiles()
       await sleep(500)
     }
   } finally {

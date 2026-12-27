@@ -2965,6 +2965,22 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "bbb117d8fbeae91c",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review",
+        "outbox": "db"
+      },
+      "constants": ["outbox"],
+      "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
@@ -2988,6 +3004,22 @@
       "access": "read",
       "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" },
       "reason": "Reads an issue page only within its batch's actor and target context, so the scope check and read are one statement."
+    },
+    {
+      "file": "src/review/record-file-rounds.repository.ts",
+      "fingerprint": "04e2390acd30dcf3",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_record_file_request": "execution",
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_preparation_record_basis": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "reason": "Picks the next settled round whose provenance files are due by its latest dispatch and its newest request for them. Asked twice a second, so it can't read every round to compare the two."
     }
   ]
 }

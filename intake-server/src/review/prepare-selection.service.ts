@@ -29,7 +29,11 @@ import {
 } from './preparation/preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
-import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
+import {
+  partAttachmentsPreview,
+  recordFileCountsPreview,
+  supportedEffectsPreview,
+} from './effects-preview.ts'
 import {
   selectedPartTransfers,
   observePartTransfers,
@@ -756,6 +760,7 @@ export async function prepareSelection(
           evidenceLabels.set(evidence.id, evidence.label)
         }
       }
+      const fileCounts = isEffectsPlan(plan) ? recordFileCountsPreview(plan) : undefined
       const preview: ManualPreviewDto = {
         id: preparationId,
         batch_id: batchId,
@@ -791,6 +796,7 @@ export async function prepareSelection(
               supported_effects: supportedEffectsPreview(plan),
               part_attachments: partAttachmentsPreview(plan, material.effects),
               ...(notes.length ? { catalogue_notes: notes } : {}),
+              ...(fileCounts ? { record_file_counts: fileCounts } : {}),
             }
           : {}),
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),

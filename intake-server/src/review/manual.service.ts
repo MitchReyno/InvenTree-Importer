@@ -33,6 +33,11 @@ import { markReviewed } from './mark-reviewed.service.ts'
 import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
+import {
+  attachRecordFiles,
+  stopRecordFiles,
+  type RecordFilesCommand,
+} from './record-files.service.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparation/preparations.repository.ts'
@@ -199,6 +204,9 @@ export function manualService(
       action: Parameters<typeof runCommand>[5],
       requireFreshAccess?: () => Promise<void>,
     ) => runCommand(pool, config, runId, key, input, action, requireFreshAccess),
+    attachRecordFiles: (command: RecordFilesCommand, requireFreshAccess?: () => Promise<void>) =>
+      attachRecordFiles(pool, config, command, requireFreshAccess),
+    stopRecordFiles: (command: RecordFilesCommand) => stopRecordFiles(pool, config, command),
     async run(runId: string) {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')

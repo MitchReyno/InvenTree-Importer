@@ -25,7 +25,8 @@ describe('due-files.service', () => {
     return {
       ...run,
       keep: () => keepDueFiles(client, plan, basis, approval, input.requestId),
-      listed: async () => roundFiles(client, runId, plan, await run.states()),
+      listed: async () => (await roundFiles(client, runId, plan, await run.states())).files,
+      settled: async () => (await roundFiles(client, runId, plan, await run.states())).settled,
     }
   }
 
@@ -58,11 +59,12 @@ describe('due-files.service', () => {
   })
 
   test('an unsettled round owes nothing and keeps nothing', async () => {
-    const { keep, listed, tables } = await world(
+    const { keep, listed, settled, tables } = await world(
       { makes: 'stock' },
       onCreate('create_stock', 'drop'),
     )
 
+    assert.isFalse(await settled())
     assert.isFalse(await keep())
     assert.deepEqual(await listed(), [])
     assert.deepEqual(tables.executor_record_file, [])

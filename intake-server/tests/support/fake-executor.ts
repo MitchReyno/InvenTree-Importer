@@ -540,6 +540,9 @@ export function fakeExecutor({
         switched_at: at,
         ...(table === 'executor_cancel' ? { id: String(tables.executor_cancel!.length + 1) } : {}),
         ...(SEQUENCED.includes(table) ? { sequence: written } : {}),
+        ...(table === 'executor_record_file_request'
+          ? { state: 'queued', stop_requested: false, end_code: null, ended_at: null }
+          : {}),
         ...defaults(table, written),
       }
     },
