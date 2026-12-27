@@ -115,6 +115,18 @@ test('debug mode shows the kept bytes, and the decoder once one has read them', 
   expect(version('Shown derived').queryByText('Decoder build')).toBeNull()
 })
 
+test('a PDF too large for InvenTree says so, and never that it can be attached whole', () => {
+  const pdf = { media_type: 'application/pdf', byte_size: String(12 * 1024 * 1024) } as const
+  const long = photoVersion(0x102, 2, { ...pdf, state: 'limit_exceeded', pages: [] })
+  show([long])
+  expect(
+    version('Shown original').getByText(/^Too long or too large to preview. /),
+  ).toHaveTextContent(
+    'The whole file is over 10 MiB, the most InvenTree takes. Cut out the pages you need below.',
+  )
+  expect(screen.queryByText(/attached whole/)).toBeNull()
+})
+
 test('pages are cut from a PDF original, even one too long to preview, and progress is said there', async () => {
   const long = photoVersion(0x102, 2, {
     media_type: 'application/pdf',
@@ -142,7 +154,9 @@ test('pages are cut from a PDF original, even one too long to preview, and progr
     onDirtyChange: vi.fn(),
   })
   const document = version('Shown original')
-  expect(document.getByText(/Too long or too large to preview/)).toBeVisible()
+  expect(
+    document.getByText(/^Too long or too large to preview. It can still be attached whole/),
+  ).toBeVisible()
   expect(document.getByRole('status')).toHaveTextContent('Cutting pages 3–5…')
   expect(version('Shown derived').queryByRole('form')).toBeNull()
 

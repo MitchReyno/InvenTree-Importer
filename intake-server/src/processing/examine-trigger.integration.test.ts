@@ -4,6 +4,13 @@ import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.servi
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
+import { markFetched } from '#test/support/fetched-media.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { transaction } from '#/db/database.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { isLeadEvidence } from '#/media/lead-evidence.ts'
+import { awaitingFirstExamine } from '#/processing/examine-evidence.service.ts'
+import { leadEvidenceSql } from '#/processing/inputs.repository.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 
 useSystemClock()
@@ -130,6 +137,76 @@ describe('examine-trigger', () => {
         inbox.rows.map((row) => [row.kind, row.actor_id, row.payload.version_id]),
         [['evidence', null, back.version]],
       )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a fetched datasheet is the lead’s only once it is linked or grouped, removed and restored or not', async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    try {
+      const { batch } = await fixture.seedCapture()
+      const lot = batch.lots[0]!
+      const { pool } = fixture.db
+      const sweep = () => triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      await grantMedia(pool, fixture.api.name, 'api')
+      const media = mediaEditor(fixture.api.pool, fixture.config, batch.id)
+      const fetched = async (label: string) => {
+        const file = await seedPhoto(fixture, batch.id, { width: 612, height: 792 }, label)
+        await markFetched(pool, file.evidence, `https://maker.example/${label}.pdf`)
+        return file
+      }
+      /** The two forms of the rule agree on every file of the batch. */
+      const agrees = async () => {
+        const { rows } = await pool.query<{ evidence_id: string; ours: boolean }>(
+          `SELECT v.evidence_id, ${leadEvidenceSql('v')} AS ours FROM media_version v WHERE v.batch_id=$1`,
+          [batch.id],
+        )
+        const ours = new Map(rows.map((row) => [row.evidence_id, row.ours]))
+        const { evidence } = await media.snapshot()
+        assert.deepEqual(
+          evidence.map((file) => [file.label, isLeadEvidence(file)]),
+          evidence.map((file) => [file.label, ours.get(file.id)]),
+        )
+      }
+      const linked = await fetched('linked')
+      const grouped = await fetched('grouped')
+      await agrees()
+
+      // Alone they start no lead, and Match isn't told to wait for one.
+      assert.deepEqual((await sweep()).created, [])
+      const waiting = await transaction(pool, (client) => awaitingFirstExamine(client, batch.id))
+      assert.isFalse(waiting)
+
+      await seedPhoto(fixture, batch.id, { width: 768, height: 512 }, 'Packet')
+      assert.lengthOf((await sweep()).created, 1)
+      assert.deepEqual(await sweep(), { created: [], notified: [], failed: [] })
+      const [lead] = await leadJobs(fixture, batch.id)
+      const told = async () => {
+        const { rows } = await pool.query<{ evidence: string }>(
+          `SELECT payload->>'evidence_id' AS evidence FROM agent_session_inbox
+           WHERE session_lineage_id=$1`,
+          [lead.id],
+        )
+        return rows.map((row) => row.evidence)
+      }
+
+      // Nor is it told of one taken away and brought back.
+      const evidence_ids = [linked.evidence]
+      await media.applied({ kind: 'remove', evidence_ids })
+      await media.applied({ kind: 'restore', evidence_ids })
+      assert.deepEqual(await told(), [])
+
+      const link = { kind: 'link', evidence_id: linked.evidence, subject_id: lot.id } as const
+      await media.applied({ ...link, linked: true })
+      const bench = (await media.applied({ kind: 'group', label: 'Bench' })).groups[0]!
+      await media.applied({ kind: 'move', evidence_id: grouped.evidence, group_id: bench.id })
+      await agrees()
+      assert.sameMembers((await sweep()).notified, [linked.version, grouped.version])
+
+      await media.applied({ ...link, linked: false })
+      await media.applied({ kind: 'move', evidence_id: grouped.evidence, group_id: null })
+      await agrees()
     } finally {
       await fixture.dispose()
     }

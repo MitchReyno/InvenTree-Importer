@@ -6,7 +6,13 @@ import type { MediaEvidenceDto, MediaSnapshotDto, MediaVersionDto } from '@invim
 import { Button, DebugDetails, Link, PhotoStage, Small, Subheading } from '#/components/ui'
 import { mediaResource } from '#/media/types'
 import { previewImage } from '#/media/images'
-import { canCutPages, derivationText, type PageRange } from '#/media/page-extract'
+import {
+  canCutPages,
+  derivationText,
+  documentSizeText,
+  unfinishedDerivations,
+  type PageRange,
+} from '#/media/page-extract'
 import { PageRangeForm } from './PageRangeForm'
 
 /** The file viewer's page stage: one height for every page, so the dialog never jumps. */
@@ -95,11 +101,7 @@ export function MediaEvidenceCard({
               )}
             </figure>
           ))}
-          {canCutPages(version) && version.state !== 'ready' && (
-            <Small>
-              Too long or too large to preview. It can still be attached whole, or cut below.
-            </Small>
-          )}
+          {documentSizeText(version) && <Small>{documentSizeText(version)}</Small>}
           {extract && canCutPages(version) && (
             <>
               <PageRangeForm
@@ -108,13 +110,11 @@ export function MediaEvidenceCard({
                 onExtract={(range) => extract.onExtract(version, range)}
                 onDirtyChange={extract.onDirtyChange}
               />
-              {extract.derivations
-                .filter((item) => item.state !== 'ready')
-                .map((item) => (
-                  <Small key={item.id} role="status">
-                    {derivationText(item)}
-                  </Small>
-                ))}
+              {unfinishedDerivations(extract.derivations).map((item) => (
+                <Small key={item.id} role="status">
+                  {derivationText(item)}
+                </Small>
+              ))}
             </>
           )}
           <Link href={mediaResource(batchId, 'versions', version.id)} download>

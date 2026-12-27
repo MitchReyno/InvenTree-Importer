@@ -42,6 +42,8 @@ export interface FakePhoto {
   /** The lots linked to it. */
   lots?: readonly string[]
   removed?: boolean
+  /** Where it was fetched from; an upload has none. */
+  fetchedFrom?: string
 }
 
 export interface FakeCrop {
@@ -264,7 +266,13 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     { match: /^select count\(.*from "media_evidence"/, reply: () => [[String(photos.length)]] },
     {
       match: /^select "id", "label", "source_url", "fetched_at" from "media_evidence"/,
-      reply: () => photos.map(({ n }) => [photoIds(n).evidence, `Photo ${n}`, null, null]),
+      reply: () =>
+        photos.map(({ n, fetchedFrom }) => [
+          photoIds(n).evidence,
+          `Photo ${n}`,
+          fetchedFrom ?? null,
+          fetchedFrom ? AT : null,
+        ]),
     },
     {
       match: /^select "id" from "media_evidence"/,

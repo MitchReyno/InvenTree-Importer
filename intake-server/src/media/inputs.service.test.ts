@@ -141,6 +141,18 @@ describe('inputs.service', () => {
     )
   })
 
+  test('the lead is given a fetched datasheet only once it is linked, and its lot is given it then', () => {
+    const source = { url: 'https://example.com/a.pdf', fetched_at: '2026-01-01T00:00:00.000Z' }
+    const fetched = decodedPhoto(1, { fetched_from: source })
+    const linked = { ...fetched, linked_subject_ids: [LOT] }
+    const scoped = (item: typeof fetched, scope: Parameters<typeof scopeMediaInputs>[1]) =>
+      versionsOf(snapshot({ evidence: [item, decodedPhoto(2)] }), scope)
+
+    assert.deepEqual(scoped(fetched, BATCH_MEDIA_SCOPE), [testId('6', 2)])
+    assert.deepEqual(scoped(linked, BATCH_MEDIA_SCOPE), [testId('6', 1), testId('6', 2)])
+    assert.deepEqual(scoped(linked, [LOT]), [testId('6', 1)])
+  })
+
   test('more subjects or versions than a manifest holds are refused', () => {
     const subjects = Array.from({ length: MEDIA_INPUT_MAX_SUBJECTS + 1 }, (_, n) =>
       testId('8', n + 1),

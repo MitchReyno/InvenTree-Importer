@@ -1,6 +1,22 @@
-import { partImageChoice, validParameterFillValue } from '@invimport/contracts'
+import {
+  datasheetAdvice,
+  datasheetFetch,
+  fetchedCopiesOf,
+  foundDatasheet,
+  largeVersionsOf,
+  partImageChoice,
+  validParameterFillValue,
+  WITHOUT_DATASHEET,
+  type FoundDatasheet,
+  type ResearchDatasheet,
+} from '@invimport/contracts'
 import type { PoolClient } from 'pg'
-import type { CaptureSnapshotDto, DecidedTarget, ManualIssueDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  DecidedTarget,
+  ManualIssueDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
@@ -16,7 +32,8 @@ import { requireBoundedClosure } from './media/media-material.service.ts'
 import { confirmedFills } from '#/records/fills.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media/media-plan.ts'
-import { researchDatasheet } from '#/processing/research-datasheet.service.ts'
+import { currentDatasheet, researchDatasheet } from '#/processing/research-datasheet.service.ts'
+import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
@@ -384,13 +401,18 @@ export async function stageScope(
     }
 
     // Research's datasheet waits for the operator only until they choose the Part's attachment.
-    const awaitsDatasheet = async (partId: string) =>
-      !material.partAttachments?.has(partId) &&
-      (await researchDatasheet(client, lotId, facts)) !== undefined
+    const awaitedDatasheet = async (partId: string) => {
+      const found = material.partAttachments?.has(partId)
+        ? undefined
+        : await researchDatasheet(client, lotId, facts)
+      return found
+        ? [datasheetFileRequired(lotId, await whatWasFound(client, snapshot, media, partId, found))]
+        : []
+    }
 
     const created = existing ? undefined : parts.find((part) => part.subjectId === partSubjectId)
-    if (placesDatasheets && created?.prior === null && (await awaitsDatasheet(created.subjectId))) {
-      issues.push(datasheetFileRequired(lotId))
+    if (placesDatasheets && created?.prior === null) {
+      issues.push(...(await awaitedDatasheet(created.subjectId)))
     }
     if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
       const selected = selectedDatasheet(material, partSubjectId)
@@ -414,8 +436,8 @@ export async function stageScope(
             lotId,
           ),
         )
-      } else if (datasheet === 'absent' && (await awaitsDatasheet(partSubjectId))) {
-        issues.push(datasheetFileRequired(lotId))
+      } else if (datasheet === 'absent') {
+        issues.push(...(await awaitedDatasheet(partSubjectId)))
       }
       const known = facts.target.parameters
       if (known.state === 'unknown') {
@@ -631,9 +653,6 @@ export async function stageScope(
   }
 }
 
-/** Characters of a photo's label an issue quotes, within the issue message's 256. */
-const QUOTED_LABEL_CHARACTERS = 80
-
 /** Why a confirmed image of the lot can't be planned. */
 function imageIssue(
   lotId: string,
@@ -652,18 +671,12 @@ function imageIssue(
         'A confirmed image of this lot is still being cropped. Prepare again once it is ready.',
         lotId,
       )
-    case 'outside_lot': {
-      const characters = [...problem.label]
-      const label =
-        characters.length > QUOTED_LABEL_CHARACTERS
-          ? `${characters.slice(0, QUOTED_LABEL_CHARACTERS - 1).join('')}…`
-          : problem.label
+    case 'outside_lot':
       return issue(
         'image_source_outside_lot',
-        `A confirmed image of this lot comes from “${label}”, which is no longer one of its photos. Confirm its images again in Processing › Images.`,
+        `A confirmed image of this lot comes from “${quotedLabel(problem.label)}”, which is no longer one of its photos. Confirm its images again in Processing › Images.`,
         lotId,
       )
-    }
   }
 }
 
@@ -676,10 +689,32 @@ function factUnknown(code: string, what: string, lotId: string) {
   )
 }
 
-function datasheetFileRequired(lotId: string) {
+/** What this lot's Research found, with the copy the Part's record offers in place of an address. */
+async function whatWasFound(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  media: MediaSnapshotDto | undefined,
+  partId: string,
+  datasheet: ResearchDatasheet,
+) {
+  const files = media ?? { evidence: [] }
+  const found = new Map<string, ResearchDatasheet | undefined>()
+  if (!datasheet.version) {
+    const lots = snapshot.lots.filter(
+      (lot) => lot.part_subject_id === partId && !lot.retired && !lot.excluded,
+    )
+    for (const lot of lots) {
+      found.set(lot.id, await currentDatasheet(client, lot.id))
+    }
+  }
+  const offer = datasheetFetch([...found.keys()], (lot) => found.get(lot), fetchedCopiesOf(files))
+  return foundDatasheet(datasheet, offer, largeVersionsOf(files))
+}
+
+function datasheetFileRequired(lotId: string, found: FoundDatasheet) {
   return issue(
     'datasheet_file_required',
-    'Research found a datasheet, but the Part’s attachment isn’t chosen. Use Fetch PDF on its record or add the PDF in Capture, then choose it in Lots. To go on without one, choose “No attachment for this Part” there.',
+    `${datasheetAdvice(found, true)} ${WITHOUT_DATASHEET}`,
     lotId,
   )
 }

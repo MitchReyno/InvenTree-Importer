@@ -1417,3 +1417,37 @@ test('cutting pages asks for that range of the opened PDF, and a refusal is said
   expect(await viewer.findByRole('alert')).toHaveTextContent('holds as many versions as it can')
   expect(viewer.getByRole('textbox', { name: 'First page' })).toHaveValue('140')
 })
+
+test('a crop or cut that failed names its file, until the same one is tried again', async () => {
+  const recipe = {
+    version: 'pdf-page-extract/1' as const,
+    source_version_id: '90000000-0000-4000-8000-000000000009',
+    source_digest: 'a'.repeat(64),
+    first_page: 3,
+    last_page: 5,
+  }
+
+  const cut = (n: number, state: 'interrupted' | 'ready', first_page = 3) => ({
+    id: `80000000-0000-4000-8000-00000000000${n}`,
+    evidence_id: front,
+    recipe: { ...recipe, first_page },
+    state,
+    version_id: null,
+  })
+
+  const client = mediaClient()
+  const derivations = [cut(1, 'interrupted'), cut(2, 'ready'), cut(3, 'interrupted', 4)]
+  vi.mocked(client.snapshot).mockResolvedValue({ ...initial, derivations })
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+  expect(await screen.findByText(/Couldn’t cut/)).toHaveTextContent(
+    'Front label: Couldn’t cut pages 4–5. Try again.',
+  )
+})

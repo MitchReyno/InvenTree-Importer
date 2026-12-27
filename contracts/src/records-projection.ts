@@ -25,13 +25,12 @@ import {
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
+import { datasheetFetch, type FetchedCopies, type LargeVersions } from './datasheet-advice.ts'
 import {
-  datasheetFetch,
   type PartAttachments,
   existingPartFills,
   existingTargets,
   existingPartUnsupported,
-  type FetchedCopies,
   type FillConfirmation,
   inheritsEstimate,
   lotEstimate,
@@ -172,8 +171,10 @@ export interface RecordsInput {
   match?: BatchMatchDto
   /** Lots whose current image selection holds a confirmed Part image. */
   partImages?: readonly { lotId: string; versionId: string }[]
-  /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
-  datasheetSubjects?: readonly string[]
+  /** The datasheet PDF selected as the Part attachment, by subject. */
+  datasheets?: readonly { subjectId: string; versionId: string }[]
+  /** Versions InvenTree would refuse for their size. */
+  largeVersions?: LargeVersions
   /** The Parts whose attachment is chosen, as a file or as none. */
   partAttachments?: PartAttachments
   /** Copies fetched from Research's datasheet addresses; without media none can be fetched. */
@@ -870,7 +871,8 @@ export function projectRecords({
   lotGroups,
   match,
   partImages = [],
-  datasheetSubjects = [],
+  datasheets: chosenDatasheets = [],
+  largeVersions = new Map(),
   partAttachments = new Map(),
   fetchedCopies,
   fillConfirmations = [],
@@ -909,6 +911,7 @@ export function projectRecords({
       .filter((lot) => lot.part_subject_id !== null && partIds.includes(lot.part_subject_id))
       .map((lot) => lot.id)
 
+  const datasheets = new Map(chosenDatasheets.map((item) => [item.subjectId, item.versionId]))
   const proposals = proposalsBySubject(processing)
   const records: BatchRecordDto[] = []
 
@@ -955,18 +958,17 @@ export function projectRecords({
 
   /** Fetch PDF for a Part record whose lots have a datasheet address, until one is chosen or declined. */
   const fetchOf = (partId: string | null, lotIds: readonly string[]) => {
-    if (partId && partAttachments.get(partId) === 'declined') {
+    const chosen = [partId, ...lotIds].some(
+      (subject) => subject !== null && datasheets.has(subject),
+    )
+    if (!fetchedCopies || chosen || (partId && partAttachments.get(partId) === 'declined')) {
       return {}
     }
 
-    const own = (lotId: string) => {
-      const entry = currentOf([lotId])
-      return entry && { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
-    }
+    const own = (lotId: string) =>
+      (currentOf([lotId])?.proposal.value as ResearchV1Dto | undefined)?.datasheet
 
-    const offer =
-      fetchedCopies &&
-      datasheetFetch(partId, lotIds, own, new Set(datasheetSubjects), fetchedCopies)
+    const offer = datasheetFetch(lotIds, own, fetchedCopies)
     return offer ? { datasheet_fetch: offer } : {}
   }
 
@@ -1065,6 +1067,7 @@ export function projectRecords({
       return {}
     }
     const entry = currentResearch(part.id)
+    const targetLots = targets.map((target) => target.lot.lot_id)
     // Every lot deciding for the Part adds its fills; they are grouped at the Part.
     const fills = existingPartFills(
       targets,
@@ -1072,7 +1075,9 @@ export function projectRecords({
       (lotId) => lotResearch(lotId, part.id),
       {
         imageVersions: imageVersions.get(mappedPk) ?? [],
-        datasheetSubjects: new Set(datasheetSubjects),
+        datasheets,
+        large: largeVersions,
+        fetch: fetchOf(part.id, targetLots).datasheet_fetch,
         attachment: partAttachments.get(part.id),
         fills: fillConfirmations,
         stageEffects,
@@ -1102,23 +1107,21 @@ export function projectRecords({
       ...unchanged,
     ].slice(0, 40)
     // A chosen manufacturer part takes the datasheet too, whatever the Part itself lacks.
-    const datasheetLots = targets
-      .map((target) => target.lot.lot_id)
-      .filter(
-        (lotId) =>
-          fills.some((fill) => fill.kind === 'datasheet') ||
-          companyParts.some(
-            (choice) =>
-              choice.lot_id === lotId &&
-              choice.role === 'manufacturer' &&
-              choice.part_pk === found.target.part_pk,
-          ),
-      )
+    const datasheetLots = targetLots.filter(
+      (lotId) =>
+        fills.some((fill) => fill.kind === 'datasheet') ||
+        companyParts.some(
+          (choice) =>
+            choice.lot_id === lotId &&
+            choice.role === 'manufacturer' &&
+            choice.part_pk === found.target.part_pk,
+        ),
+    )
     return {
       match_target: {
         decision: found.decision,
         ...found.target,
-        lot_ids: targets.map(({ lot }) => lot.lot_id),
+        lot_ids: targetLots,
       },
       ...fetchOf(part.id, datasheetLots),
       ...(fills.length ? { fills } : {}),

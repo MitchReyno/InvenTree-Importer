@@ -678,7 +678,7 @@ test('a confirmed datasheet fills what’s missing, while a description change s
         },
       ),
     ]),
-    datasheetSubjects: [fillLot],
+    datasheets: [{ subjectId: fillLot, versionId: id(999) }],
   })
   const part = byKey(result, `part:${fillPart}`)
   assert.deepEqual(part.fills, [
@@ -918,8 +918,14 @@ test('a Part offers to fetch a datasheet Research has only an address for, until
     copy,
   })
   // Nothing to fetch: a file already chosen, a file Research found itself, or no media to keep it.
-  assert.equal(offered({ url }, { datasheetSubjects: [crystalPart] }), undefined)
-  assert.equal(offered({ url }, { datasheetSubjects: [crystalLot] }), undefined)
+  assert.equal(
+    offered({ url }, { datasheets: [{ subjectId: crystalPart, versionId: id(999) }] }),
+    undefined,
+  )
+  assert.equal(
+    offered({ url }, { datasheets: [{ subjectId: crystalLot, versionId: id(999) }] }),
+    undefined,
+  )
   assert.equal(offered({ url, version: { evidence_id: id(860), version_id: id(861) } }), undefined)
   assert.equal(offered({ url }, { fetchedCopies: undefined }), undefined)
   // “No attachment” answers it. A photo doesn't, and the lot has no such choice of its own.
@@ -990,11 +996,32 @@ test('a datasheet that is only an address needs a file until the Part’s attach
   assert.deepEqual(fills({}), [
     [
       'needs_file',
-      'Research found only a web address. Fetch the PDF or add it in Capture, then choose it as the Part’s attachment in Lots. To go on without one, choose “No attachment for this Part” there.',
+      'Research found only a web address for the datasheet. Use Fetch PDF on the Part’s record or add the PDF in Capture, then choose it as the Part’s attachment in Lots. To go without one, choose “No attachment for this Part” there.',
     ],
   ])
+  const chosen = [{ subjectId: fillPart, versionId: id(999) }]
+  const [[ready] = []] = fills({ datasheets: chosen })
+  assert.equal(ready, 'ready')
+  const large = (kind: 'original' | 'derived') => new Map([[id(999), kind]])
+  assert.deepEqual(fills({ datasheets: chosen, largeVersions: large('original') }), [
+    [
+      'needs_file',
+      'The PDF chosen is over 10 MiB, the most InvenTree takes. Cut out the pages you need in Capture, then choose them instead.',
+    ],
+  ])
+  assert.match(
+    fills({ datasheets: chosen, largeVersions: large('derived') })[0]?.[1] ?? '',
+    /Cut fewer pages in Capture/,
+  )
+  const copy = { evidence_id: id(850), state: 'usable' as const, too_large: true as const }
+  const [[waiting, advice] = []] = fills({ fetchedCopies: new Map([[datasheet.url, copy]]) })
+  assert.equal(waiting, 'needs_file')
+  assert.match(advice ?? '', /^The datasheet was fetched, but it is over 10 MiB.*Cut out the pages/)
   assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'selected']]) }), [
-    ['needs_confirmation', 'Select the datasheet PDF as the Part’s attachment to confirm it.'],
+    [
+      'needs_confirmation',
+      'Choose the datasheet PDF as the Part’s attachment in Lots to confirm it.',
+    ],
   ])
   assert.deepEqual(fills({ partAttachments: new Map([[fillPart, 'declined']]) }), [])
 })

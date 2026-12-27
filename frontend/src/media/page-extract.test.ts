@@ -4,9 +4,12 @@ import { mediaId, photoVersion } from '#/test/media-evidence'
 import {
   canCutPages,
   derivationText,
+  documentSizeText,
   extractedPages,
   pageRangeText,
   parsePageRange,
+  unfinishedDerivations,
+  versionKindText,
 } from './page-extract'
 
 const extract = {
@@ -46,6 +49,12 @@ describe('page extracts', () => {
       'pages 3–5',
     )
     expect(extractedPages(photoVersion(2, 1))).toBeNull()
+    const kinds = [
+      photoVersion(2, 1),
+      photoVersion(2, 1, { kind: 'derived', recipe: extract }),
+      photoVersion(2, 1, { kind: 'derived' }),
+    ]
+    expect(kinds.map(versionKindText)).toEqual(['Original', 'Pages 3–5', 'Documentary crop'])
     expect(pageRangeText({ first_page: 7, last_page: 7 })).toBe('page 7')
   })
 
@@ -55,6 +64,7 @@ describe('page extracts', () => {
     ['4999', '5000', 0, { first_page: 4999, last_page: 5000 }],
     ['1', '30', 30, { first_page: 1, last_page: 30 }],
     ['1', '31', 0, 'Choose at most 30 pages.'],
+    ['4999', '5001', 0, 'Enter page numbers up to 5000. Pages of a longer document can’t be cut.'],
     ['5', '3', 0, 'The last page can’t come before the first.'],
     ['2', '13', 12, 'This document has 12 pages.'],
     ['0', '3', 0, 'Enter whole page numbers, starting from 1.'],
@@ -63,6 +73,40 @@ describe('page extracts', () => {
     ['', '', 0, 'Enter whole page numbers, starting from 1.'],
   ])('reads “%s” to “%s” of %i pages', (first, last, length, expected) => {
     expect(parsePageRange(first, last, length)).toEqual(expected)
+  })
+
+  it('says when a file is too large for InvenTree, and what is left to do', () => {
+    const pdf = { media_type: 'application/pdf', byte_size: String(10 * 1024 * 1024 + 1) } as const
+
+    const text = (extra: Parameters<typeof photoVersion>[2]) =>
+      documentSizeText(photoVersion(2, 1, { ...pdf, ...extra }))
+
+    expect(text({})).toMatch(/^The whole file is over 10 MiB.*Cut out the pages/)
+    expect(text({ state: 'limit_exceeded' })).toMatch(
+      /^Too long or too large to preview. The whole/,
+    )
+    expect(text({ state: 'limit_exceeded', byte_size: String(10 * 1024 * 1024) })).toMatch(
+      /attached whole, or cut below\.$/,
+    )
+    expect(text({ kind: 'derived', recipe: extract })).toMatch(/^These pages are over.*Cut fewer/)
+    expect(text({ byte_size: '1024' })).toBeNull()
+    expect(text({ state: 'encrypted' })).toBeNull()
+    expect(text({ media_type: 'image/jpeg' })).toBeNull()
+  })
+
+  it('leaves out a failure once the same cut is tried again, and keeps only its newest', () => {
+    const tries = (...states: ('queued' | 'ready' | 'interrupted' | 'malformed')[]) =>
+      states.map((state, index) => derivation({ id: mediaId(20 + index), state }))
+
+    const left = (items: ReturnType<typeof tries>) =>
+      unfinishedDerivations(items).map(({ id }) => id)
+
+    expect(left(tries('interrupted', 'ready'))).toEqual([])
+    expect(left(tries('interrupted', 'queued'))).toEqual([mediaId(21)])
+    expect(left(tries('interrupted', 'malformed'))).toEqual([mediaId(21)])
+    expect(left(tries('ready', 'interrupted'))).toEqual([mediaId(21)])
+    const other = derivation({ id: mediaId(30), recipe: { ...extract, last_page: 4 } })
+    expect(left([...tries('interrupted'), { ...other, state: 'ready' }])).toEqual([mediaId(20)])
   })
 
   it('says how a crop or an extract is going, and what to do about a refusal', () => {

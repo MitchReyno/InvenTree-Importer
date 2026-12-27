@@ -61,3 +61,31 @@ The operator SHALL be able to fetch a Research datasheet URL as a retained PDF, 
 - **GIVEN** a URL that answers with HTML
 - **WHEN** the operator chooses Fetch PDF
 - **THEN** nothing is retained, and the record says the address doesn't serve a PDF.
+
+#### Scenario: One of the server's own names can't be looked up
+
+- **GIVEN** the app's or InvenTree's own host name doesn't resolve, so the address can't be compared with it
+- **WHEN** the operator chooses Fetch PDF
+- **THEN** nothing is asked of the site, the record blames the server and not the site, and the log names the host.
+
+### Requirement: Advice about a datasheet fits its file
+
+Text telling the operator to choose, attach, cut or fetch a datasheet SHALL fit what preparation then does with it. A PDF over 10 MiB SHALL be called too large for InvenTree, with cutting its pages as the way on, and never be offered whole. The advice SHALL name the Part's attachment, and SHALL say to confirm the Part first when there is none.
+
+#### Scenario: A long data book over 10 MiB
+
+- **GIVEN** a 12 MiB PDF too long to preview
+- **WHEN** the operator opens it in Capture
+- **THEN** it says the whole file is over 10 MiB and to cut out the pages needed.
+
+#### Scenario: A proposed Part
+
+- **GIVEN** an AI lot with no Part, whose Research found only a datasheet address
+- **WHEN** its record is shown
+- **THEN** it offers Fetch PDF, and says to confirm the Part and then choose the PDF as the Part's attachment.
+
+#### Scenario: A cut that failed and was tried again
+
+- **GIVEN** cutting pages `3-5` failed
+- **WHEN** the operator asks for the same pages again and they are cut
+- **THEN** the earlier failure is no longer shown.

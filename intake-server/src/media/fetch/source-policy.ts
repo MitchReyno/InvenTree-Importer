@@ -1,6 +1,8 @@
 import ipaddr from 'ipaddr.js'
 import { isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'
+import type { DatasheetFetchRefusal } from '@invimport/contracts/media'
+import { log } from '#/events/log.ts'
 import { FetchRefusal, refuseFetch } from './fetch-refusal.ts'
 
 const MAX_URL_BYTES = 2048
@@ -77,21 +79,31 @@ export const systemResolver: SourceResolver = async (hostname) => {
   return addresses.map(({ address, family }) => ({ address, family: family === 4 ? 4 : 6 }))
 }
 
-async function addressesOf(hostname: string, resolve: SourceResolver) {
+/** Every IP address a host has, or the refusal when its name gives none. */
+async function addressesOf(
+  hostname: string,
+  resolve: SourceResolver,
+  unknown: DatasheetFetchRefusal,
+) {
   const literal = isIP(hostname)
   if (literal) {
     return [{ address: hostname, family: literal as 4 | 6 }]
   }
   const addresses = await resolve(hostname).catch((cause: unknown) => {
-    throw new FetchRefusal('datasheet_unreachable', { cause })
+    throw new FetchRefusal(unknown, { cause })
   })
-  if (!addresses.length) {
-    refuseFetch('datasheet_unreachable')
+  return addresses.length ? addresses : refuseFetch(unknown)
+}
+
+/** The IP addresses of a protected server. One that can't be compared stops every fetch. */
+async function protectedAddresses(host: string, resolve: SourceResolver) {
+  try {
+    const addresses = await addressesOf(host, resolve, 'datasheet_check_failed')
+    return addresses.map(({ address }) => ipaddr.process(address).toString())
+  } catch (error) {
+    log.warn({ event: 'datasheet_protected_host_unresolved', host, error })
+    throw error
   }
-  if (addresses.length > MAX_DNS_ANSWERS) {
-    refuseFetch('datasheet_address_refused')
-  }
-  return addresses
 }
 
 /**
@@ -110,15 +122,15 @@ export async function pinSource(
   if (protectedHosts.has(hostname)) {
     refuseFetch('datasheet_address_refused')
   }
-  const addresses = (await addressesOf(hostname, resolve)).map(({ address }) =>
-    publicSourceAddress(address),
-  )
+  const found = await addressesOf(hostname, resolve, 'datasheet_unreachable')
+  if (found.length > MAX_DNS_ANSWERS) {
+    refuseFetch('datasheet_address_refused')
+  }
+  const addresses = found.map(({ address }) => publicSourceAddress(address))
   for (const host of protectedHosts) {
-    for (const { address } of await addressesOf(host, resolve)) {
-      const own = ipaddr.process(address).toString()
-      if (addresses.some((item) => item.address === own)) {
-        refuseFetch('datasheet_address_refused')
-      }
+    const own = await protectedAddresses(host, resolve)
+    if (addresses.some(({ address }) => own.includes(address))) {
+      refuseFetch('datasheet_address_refused')
     }
   }
   return { url, address: addresses[0] }

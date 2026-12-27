@@ -295,6 +295,7 @@ describe('currentness.service', () => {
       batchId: BATCH,
       evidenceIds: [EVIDENCE.evidence_id],
       lotIds: [LOT],
+      tellsLead: true,
       revision: '4',
     }
 
@@ -309,6 +310,18 @@ describe('currentness.service', () => {
       assert.lengthOf(Object.keys(staled()), 3)
       assert.include(items(LEAD)[0]!.reason, 'from this batch')
       assert.include(items(RESEARCH).at(-1)!.reason, 'this lot used')
+    })
+
+    test('removed tells the lead nothing of a file that wasn’t its, unless it relied on it', async () => {
+      const relied = await world()
+      relied.state.lots = { [PHOTO]: LOT }
+      await evidenceRemoved(relied.client, { ...removed, tellsLead: false })
+      assert.include(relied.items(LEAD)[0]!.reason, 'from this batch')
+
+      const { client, state } = await world()
+      state.lots = {}
+      const unread = await evidenceRemoved(client, { ...removed, tellsLead: false })
+      assert.deepEqual(unread.notified, [RESEARCH, IMAGES])
     })
 
     test('removed is told to the lot’s sessions alone once the lead has ended', async () => {
@@ -368,7 +381,7 @@ describe('currentness.service', () => {
     await lotRegroupedNotices(client, [IDENTITY], BY_OPERATOR)
     await fieldsSuperseded(client, ANSWERED)
     const photo = { batchId: BATCH, revision: '4' }
-    await evidenceRemoved(client, { ...photo, evidenceIds: [], lotIds: [LOT] })
+    await evidenceRemoved(client, { ...photo, evidenceIds: [], lotIds: [LOT], tellsLead: true })
     await evidenceRestored(client, { ...photo, versions: [] })
 
     assert.lengthOf(queries.slice(asked), 7, 'each asks only whether Processing is there')

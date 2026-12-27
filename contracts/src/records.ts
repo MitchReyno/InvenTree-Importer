@@ -739,7 +739,12 @@ export const BatchRecord = object({
       lot_id: Id,
       url: Type.String({ minLength: 1, maxLength: 2048 }),
       copy: Type.Optional(
-        object({ evidence_id: Id, state: choice(['preparing', 'usable', 'unusable']) }),
+        object({
+          evidence_id: Id,
+          state: choice(['preparing', 'usable', 'unusable']),
+          /** InvenTree would refuse the whole file, so pages must be cut from it. Omitted otherwise. */
+          too_large: Type.Optional(Type.Literal(true)),
+        }),
       ),
     }),
   ),

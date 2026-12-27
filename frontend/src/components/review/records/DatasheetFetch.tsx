@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import styled from 'styled-components'
 import {
+  datasheetAdvice,
   webPageUrlAccepted,
   type BatchRecordDto,
   type MediaDatasheetFetchDto,
@@ -19,15 +20,10 @@ type Offer = NonNullable<BatchRecordDto['datasheet_fetch']>
 type Props = {
   batchId: string
   offer: Offer
+  /** False on a proposed Part, which has no attachment to choose until it is confirmed. */
+  hasPart: boolean
   disabled: boolean
   report: (dirty: boolean) => void
-}
-
-const COPY_TEXT: Record<NonNullable<Offer['copy']>['state'], string> = {
-  preparing: 'Fetched. The copy is still being checked.',
-  usable:
-    'Fetched. Cut out the pages you need, or attach the whole file: choose it as the attachment in Lots.',
-  unusable: 'A copy was fetched, but it can’t be opened as a PDF.',
 }
 
 /** Why the last try failed and, while an earlier one may have kept the copy, that too. */
@@ -45,7 +41,7 @@ function failureText({
 }
 
 /** Fetch PDF: keeps a copy of the datasheet Research found only an address for. */
-export function DatasheetFetch({ batchId, offer, disabled, report }: Props) {
+export function DatasheetFetch({ batchId, offer, hasPart, disabled, report }: Props) {
   const { media } = useApiClients()
   const scope = useServerScope()
   const queryClient = useQueryClient()
@@ -90,12 +86,14 @@ export function DatasheetFetch({ batchId, offer, disabled, report }: Props) {
           url
         )}
       </Address>
-      {copy && (
+      {(copy || !hasPart) && (
         <Small role="status">
-          {COPY_TEXT[copy.state]}{' '}
-          <Link href={batchHref(batchId, { tab: 'capture', photoId: copy.evidence_id })}>
-            Open the copy
-          </Link>
+          {datasheetAdvice({ kind: 'address', ...(copy ? { copy } : {}) }, hasPart)}{' '}
+          {copy && (
+            <Link href={batchHref(batchId, { tab: 'capture', photoId: copy.evidence_id })}>
+              Open the copy
+            </Link>
+          )}
         </Small>
       )}
       {(fetchable || command.pending) && (

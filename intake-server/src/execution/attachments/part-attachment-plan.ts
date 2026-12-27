@@ -1,7 +1,8 @@
 import { canonical } from '@invimport/contracts/json'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { wholeDocument } from '#/execution/effects/manufacturer-datasheets.ts'
-import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import {
   logicalEffectKey,
   type EffectOperation,

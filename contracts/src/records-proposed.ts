@@ -14,7 +14,14 @@ import type {
   WebPageSourceDto,
 } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
-import { isUsableVersion, type MediaSnapshotDto, type MediaVersionDto } from './media.ts'
+import {
+  datasheetAdvice,
+  foundDatasheet,
+  smallerFileAdvice,
+  TOO_LARGE_FOR_INVENTREE,
+  WITHOUT_DATASHEET,
+  type LargeVersions,
+} from './datasheet-advice.ts'
 import { companiesAgree, partNumber } from './identifiers.ts'
 import {
   citedEntry,
@@ -1144,7 +1151,12 @@ export function existingPartFills(
   researchOf: ResearchOf,
   confirmed: {
     imageVersions: readonly string[]
-    datasheetSubjects: ReadonlySet<string>
+    /** The datasheet chosen for each Part or lot that has one, by version. */
+    datasheets: ReadonlyMap<string, string>
+    /** Versions InvenTree would refuse for their size. */
+    large: LargeVersions
+    /** The Part's Fetch PDF, if its record has one. */
+    fetch: BatchRecordDto['datasheet_fetch']
     /** The Part's own attachment choice. Declined, it gets no datasheet, so none is shown. */
     attachment?: 'selected' | 'declined'
     fills: readonly FillConfirmation[]
@@ -1185,26 +1197,43 @@ export function existingPartFills(
     })
   }
   const lacking = filling.filter((item) => lacks(item, 'datasheet'))
-  if (lacking.length && confirmed.attachment !== 'declined') {
-    const subjects = [partId, ...filling.map((item) => item.lot.lot_id)]
-    const ready = subjects.some((subject) => confirmed.datasheetSubjects.has(subject))
+
+  const datasheetFill = ([chosen]: readonly string[]): Pick<Fill, 'state' | 'detail'> => {
+    const tooLarge = chosen === undefined ? undefined : confirmed.large.get(chosen)
+    if (tooLarge) {
+      const advice = smallerFileAdvice({ kind: tooLarge, media_type: 'application/pdf' })
+      return {
+        state: 'needs_file',
+        detail: `The PDF chosen is ${TOO_LARGE_FOR_INVENTREE}. ${advice}`,
+      }
+    }
+    if (chosen !== undefined) {
+      return {
+        state: 'ready',
+        detail: clip(`One approval adds the confirmed datasheet to ${name}.`),
+      }
+    }
+    const research = lacking.flatMap((item) => researchOf(item.lot.lot_id)?.value.datasheet ?? [])
+    // The address comes first, since the record offers to fetch it.
+    const given = research.find(({ version }) => version === undefined) ?? research[0]
     // A chosen file that isn't a datasheet leaves this optional, so nothing waits for one.
-    const urlOnly =
-      confirmed.attachment === undefined &&
-      lacking.some((item) => {
-        const datasheet = researchOf(item.lot.lot_id)?.value.datasheet
-        return datasheet?.url !== undefined && datasheet.version === undefined
-      })
-    fills.push({
-      kind: 'datasheet',
-      label: 'Datasheet',
-      state: ready ? 'ready' : urlOnly ? 'needs_file' : 'needs_confirmation',
-      detail: ready
-        ? clip(`One approval adds the confirmed datasheet to ${name}.`)
-        : urlOnly
-          ? 'Research found only a web address. Fetch the PDF or add it in Capture, then choose it as the Part’s attachment in Lots. To go on without one, choose “No attachment for this Part” there.'
-          : 'Select the datasheet PDF as the Part’s attachment to confirm it.',
-    })
+    if (confirmed.attachment !== undefined || !given) {
+      return {
+        state: 'needs_confirmation',
+        detail: 'Choose the datasheet PDF as the Part’s attachment in Lots to confirm it.',
+      }
+    }
+    return {
+      state: given.version ? 'needs_confirmation' : 'needs_file',
+      detail: `${datasheetAdvice(foundDatasheet(given, confirmed.fetch, confirmed.large), true)} ${WITHOUT_DATASHEET}`,
+    }
+  }
+
+  if (lacking.length && confirmed.attachment !== 'declined') {
+    const chosen = [partId, ...filling.map((item) => item.lot.lot_id)].flatMap(
+      (subject) => confirmed.datasheets.get(subject) ?? [],
+    )
+    fills.push({ kind: 'datasheet', label: 'Datasheet', ...datasheetFill(chosen) })
   }
   for (const item of filling) {
     fills.push(
@@ -1220,56 +1249,6 @@ export function existingPartFills(
     .sort((a, b) => priority(a) - priority(b))
     .slice(0, 40)
     .map(applies)
-}
-
-/** The newest copy fetched from each address, and whether it can be chosen yet. */
-export type FetchedCopies = ReadonlyMap<
-  string,
-  NonNullable<NonNullable<BatchRecordDto['datasheet_fetch']>['copy']>
->
-
-export function fetchedCopiesOf(media: Pick<MediaSnapshotDto, 'evidence'>): FetchedCopies {
-  const copies = new Map<string, { evidence_id: string; at: string; state: CopyState }>()
-  for (const { id, fetched_from: source, versions } of media.evidence) {
-    const original = versions.find((version) => version.kind === 'original')
-    if (source && original && source.fetched_at > (copies.get(source.url)?.at ?? '')) {
-      copies.set(source.url, { evidence_id: id, at: source.fetched_at, state: copyState(original) })
-    }
-  }
-  return new Map([...copies].map(([url, { evidence_id, state }]) => [url, { evidence_id, state }]))
-}
-
-type CopyState = 'preparing' | 'usable' | 'unusable'
-
-function copyState(version: MediaVersionDto): CopyState {
-  if (version.state === 'queued') {
-    return 'preparing'
-  }
-  return isUsableVersion(version) ? 'usable' : 'unusable'
-}
-
-/**
- * The address to fetch a Part's datasheet from: the first of its lots whose own Research names one
- * without a file, unless a datasheet is already chosen. The server fetches only a lot's own address.
- */
-export function datasheetFetch(
-  partId: string | null,
-  lotIds: readonly string[],
-  ownResearch: ResearchOf,
-  chosen: ReadonlySet<string>,
-  copies: FetchedCopies,
-): NonNullable<BatchRecordDto['datasheet_fetch']> | undefined {
-  if ([partId, ...lotIds].some((subject) => subject !== null && chosen.has(subject))) {
-    return undefined
-  }
-  for (const lotId of lotIds) {
-    const datasheet = ownResearch(lotId)?.value.datasheet
-    if (datasheet?.url !== undefined && datasheet.version === undefined) {
-      const copy = copies.get(datasheet.url)
-      return { lot_id: lotId, url: datasheet.url, ...(copy ? { copy } : {}) }
-    }
-  }
-  return undefined
 }
 
 /** One fill lot's key parameters Match found missing, each with Research's value and its own. */

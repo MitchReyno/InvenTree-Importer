@@ -468,6 +468,7 @@ export const DATASHEET_FETCH_REFUSALS = [
   'datasheet_address_refused',
   'datasheet_redirected',
   'datasheet_unreachable',
+  'datasheet_check_failed',
   'datasheet_timed_out',
   'datasheet_not_pdf',
   'datasheet_too_large',
@@ -540,6 +541,21 @@ export const mediaSchemas = {
   MediaEdit,
   MediaDatasheetFetch,
   MediaRemovalImpact,
+}
+
+/** InvenTree's comment on a whole document beside the datasheet pages cut from it. */
+export const FULL_DATASHEET_COMMENT = 'Datasheet (full document)'
+
+/**
+ * InvenTree 1.5.0 refuses an attachment or image over this, its default for
+ * `INVENTREE_UPLOAD_MAX_SIZE`. A `/5` plan's bytes are read by it, so another limit needs a new
+ * plan version.
+ */
+export const INVENTREE_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024
+export const INVENTREE_UPLOAD_LIMIT = `${INVENTREE_UPLOAD_LIMIT_BYTES / 1024 / 1024} MiB`
+
+export function overInvenTreeLimit(byteSize: string) {
+  return Number(byteSize) > INVENTREE_UPLOAD_LIMIT_BYTES
 }
 
 /**

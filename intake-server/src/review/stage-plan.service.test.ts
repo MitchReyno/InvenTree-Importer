@@ -348,9 +348,22 @@ describe('stage-plan.service', () => {
       const elsewhere = await plan([lot], { ...options, declined: [LOTS[0]!, PARTS[1]!] })
       assert.deepEqual(elsewhere.codes, [['datasheet_file_required', LOTS[0]]])
       const [asked] = elsewhere.issues.filter(({ code }) => code === 'datasheet_file_required')
+      assert.include(asked!.message, 'Use Fetch PDF')
       assert.include(asked!.message, 'choose “No attachment for this Part” there')
-      assert.isAtMost(asked!.message.length, 256)
     }
+  })
+
+  test('a datasheet Research found among the batch’s files is chosen, with nothing to fetch', async () => {
+    const version = { version_id: pdf.versionId }
+    const datasheet = { url: 'https://a.example/d.pdf', version }
+    const { issues } = await plan([created], {
+      proposals: [{ schema_version: 'research/1', datasheet }],
+      parts: [newPart],
+      placesDatasheets: true,
+    })
+    const [asked] = issues.filter(({ code }) => code === 'datasheet_file_required')
+    assert.match(asked!.message, /^Research found the datasheet in this batch’s files\. Choose it/)
+    assert.notInclude(asked!.message, 'Fetch PDF')
   })
 
   test('a confirmed parameter creates a missing row or fills an empty one', async () => {

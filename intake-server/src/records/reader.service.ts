@@ -5,6 +5,7 @@ import {
   DEFAULT_DECISION_SETTINGS,
   lotLocationGroups,
   fetchedCopiesOf,
+  largeVersionsOf,
   mediaKindsOf,
   projectRecords,
   type BatchRecordsDto,
@@ -121,8 +122,16 @@ export function recordsReader(
               }),
             )
           : [],
-        datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
-        ...(media ? { partAttachments: partAttachmentModes(media.snapshot) } : {}),
+        ...(media
+          ? {
+              datasheets: [...datasheetVersions(media.snapshot)].map(([subjectId, versionId]) => ({
+                subjectId,
+                versionId,
+              })),
+              largeVersions: largeVersionsOf(media.snapshot),
+              partAttachments: partAttachmentModes(media.snapshot),
+            }
+          : {}),
         ...(media && processingConfig ? { fetchedCopies: fetchedCopiesOf(media.snapshot) } : {}),
         fillConfirmations: fillsOf(confirmed),
         changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>

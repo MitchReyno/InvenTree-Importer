@@ -9331,6 +9331,8 @@ export interface components {
                 copy?: {
                     evidence_id: string;
                     state: "preparing" | "usable" | "unusable";
+                    /** @constant */
+                    too_large?: true;
                 };
             };
             location_proposal?: {

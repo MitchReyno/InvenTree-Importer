@@ -14,6 +14,7 @@ import {
   insertMembership,
   selectLatestMemberships,
 } from '#/media/groups.repository.ts'
+import { isLeadEvidence } from '#/media/lead-evidence.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { clearRemovedImages } from '#/media/image-selections/image-selection-edit.service.ts'
 import { currentRemovals, retainRemoval, selectionsOfVersions } from './removal.service.ts'
@@ -100,6 +101,7 @@ export async function removeEvidence(
     batchId: change.batchId,
     evidenceIds: [...ids].sort(),
     lotIds: affectedLots(before, ids, lotIds),
+    tellsLead: before.evidence.some((item) => ids.has(item.id) && isLeadEvidence(item)),
     revision: change.revision,
   })
 }
@@ -124,7 +126,8 @@ async function restoreGrouping(client: PoolClient, binding: CaptureBinding, chan
 
 /**
  * Restores removed items as a new event. Stale proposals stay stale; the Examine lead receives
- * each restored original as new evidence. A cleared attachment selection or image stays cleared.
+ * each restored original that is its to examine as new evidence. A cleared attachment selection or
+ * image stays cleared.
  */
 export async function restoreEvidence(
   client: PoolClient,
@@ -140,7 +143,15 @@ export async function restoreEvidence(
     await retainRemoval(client, binding, change.batchId, change.revision, evidenceId, false)
   }
   await restoreGrouping(client, binding, change)
-  const originals = await selectOriginalVersions(client, change.batchId, [...change.evidenceIds])
+  const { evidence } = await mediaSnapshot(client, binding, change.batchId)
+  const forLead = evidence.filter(
+    (item) => change.evidenceIds.includes(item.id) && isLeadEvidence(item),
+  )
+  const originals = await selectOriginalVersions(
+    client,
+    change.batchId,
+    forLead.map((item) => item.id),
+  )
   await evidenceRestored(client, {
     batchId: change.batchId,
     versions: originals,

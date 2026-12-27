@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { EffectAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { namedList, waitingText } from '#/changes/catalogue-holds'
 import {
   catalogueNoun,
@@ -74,7 +75,10 @@ function conflictReason(
     return `the stock item this line created (#${effect.key_owner}) already carries another barcode`
   }
   if (conflict === 'datasheet_present' && isMakerFile(effect)) {
-    return `${inspectionTarget(effect)} had a datasheet in InvenTree before this run could add one`
+    // A whole document follows the run's own pages, so what stopped it may have come after them.
+    return effect.inputs.comment === FULL_DATASHEET_COMMENT
+      ? `${inspectionTarget(effect)} had a datasheet in InvenTree that this run didn’t add`
+      : `${inspectionTarget(effect)} had a datasheet in InvenTree before this run could add one`
   }
   const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
   return `${changeConflict(effect) ?? CONFLICTS[conflict]}${owner}`

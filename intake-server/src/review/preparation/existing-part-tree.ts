@@ -1,6 +1,6 @@
 import type { PreparationNodeDto } from '@invimport/contracts'
+import { INVENTREE_UPLOAD_LIMIT } from '@invimport/contracts/media'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { SERVER_UPLOAD_LIMIT } from '#/execution/effects/stock-steps.ts'
 import type { CatalogueRef } from '#/execution/effects/catalogue-plan.ts'
 import {
   existingPartChangeKey,
@@ -16,7 +16,7 @@ import {
 /** What the row of a datasheet says when the document it was cut from isn't sent with it. */
 export function wholeLeftOut(datasheet: MediaPlanEvidence, evidence: Iterable<MediaPlanEvidence>) {
   return wholeDocument(datasheet, evidence) === 'too_large'
-    ? `The whole document isn’t sent: InvenTree takes files up to ${SERVER_UPLOAD_LIMIT}, so it stays only in this app.`
+    ? `The whole document isn’t sent: InvenTree takes files up to ${INVENTREE_UPLOAD_LIMIT}, so it stays only in this app.`
     : null
 }
 

@@ -225,6 +225,16 @@ When a confirmed extract's whole document is over 10 MiB, preparation SHALL plan
 - **WHEN** it is prepared
 - **THEN** the plan attaches the extract as `Datasheet` to the Part and its manufacturer part, plans no `Datasheet (full document)`, and Review says why.
 
+### Requirement: A missing datasheet's block says how to clear it
+
+`datasheet_file_required` SHALL name what Research found. For a file of the batch it SHALL say to choose that file as the Part's attachment in Lots. For an address alone it SHALL say to use Fetch PDF or, once a copy is fetched, to choose that copy. When the file or the copy is over 10 MiB it SHALL say to cut out pages instead.
+
+#### Scenario: Research found the batch's own file
+
+- **GIVEN** Research names a retained PDF of the batch as a new Part's datasheet, and none is chosen
+- **WHEN** the lot is prepared
+- **THEN** the block says to choose that file as the Part's attachment, and doesn't mention Fetch PDF.
+
 ### Requirement: Existing-Part datasheets stay gaps fills
 
 An existing Part SHALL get a datasheet only as a gaps fill, unchanged from "Datasheet fills are attachments", and that fill's file MAY be a retained extract.

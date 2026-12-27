@@ -4,11 +4,33 @@ import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import type { CurrentJob, Stage } from './model.ts'
 import { processingInputs } from './schema.ts'
 
-/** Ready originals Examine has not observed. Callers constrain the batch and lead delivery. */
+/**
+ * SQL for media's `isLeadEvidence` on the evidence item owning the `media_version` row aliased
+ * `alias`. It reads no observation links: `readyUnobservedOriginals` leaves observed files out. The
+ * alias is a fixed identifier, never input.
+ */
+export function leadEvidenceSql(alias: string) {
+  const own = (row: string) =>
+    `${row}.batch_id=${alias}.batch_id AND ${row}.evidence_id=${alias}.evidence_id`
+
+  return `(NOT EXISTS (SELECT 1 FROM public.media_evidence e
+      WHERE e.id=${alias}.evidence_id AND e.source_url IS NOT NULL)
+    OR (SELECT g.group_id FROM public.media_group_selection g
+      WHERE ${own('g')} ORDER BY g.revision DESC LIMIT 1) IS NOT NULL
+    OR EXISTS (SELECT 1 FROM public.media_subject_link l
+      WHERE ${own('l')} AND l.linked AND NOT EXISTS (
+        SELECT 1 FROM public.media_subject_link later
+        WHERE ${own('later')} AND later.subject_id=l.subject_id AND later.revision>l.revision)))`
+}
+
+/**
+ * Ready originals that are Examine's and that it has not observed. Callers constrain the batch and
+ * lead delivery.
+ */
 export const readyUnobservedOriginals = `FROM public.media_version v
   JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
   JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')}
+  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')} AND ${leadEvidenceSql('v')}
     AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)`
 
 /**

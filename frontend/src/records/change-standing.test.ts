@@ -31,7 +31,7 @@ it('says one approval makes a change only while InvenTree stands as it was confi
 
 it('has nothing left to do for a value or company part InvenTree has already', () => {
   const linked =
-    'Approval doesn’t add it again. A supplier part added with it links to it, and a datasheet chosen for this lot goes on it if it has none.'
+    'Approval doesn’t add it again. A supplier part added with it links to it, and a datasheet chosen as its Part’s attachment goes on it if it has none.'
   for (const [found, text] of [
     [valueNow('1%'), 'Nothing is left to do here.'],
     // Someone made the row again with the value wanted.

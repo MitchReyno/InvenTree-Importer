@@ -40,6 +40,7 @@ import {
   type StageFixture,
 } from '#test/support/stage-preparation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
+import { markFetched } from '#test/support/fetched-media.ts'
 import { researchDatasheet } from '#test/support/research-datasheet.ts'
 import {
   confirmImages,
@@ -782,6 +783,61 @@ describe('stage-preparation', () => {
         ['part', 'Datasheet (full document)'],
       ],
     )
+  })
+
+  test('what a Part is told of its datasheet is what preparing then does, whatever was found and its size', async (t) => {
+    const { stage, batchId, a } = await newPartLot(t)
+    const url = 'https://example.com/book.pdf'
+    const sizes = { small: 2048, large: 12 * 1024 * 1024 }
+    const pdf = (size: keyof typeof sizes, fill: number) =>
+      seedOriginal(stage, batchId, 'application/pdf', [], Buffer.alloc(sizes[size], fill))
+    const files = { small: await pdf('small', 1), large: await pdf('large', 2) }
+    const asked = async () => {
+      const result = (await prepare(stage, batchId, [a])) as { issues?: ManualIssueDto[] }
+      return result.issues?.map(({ code, message }) => [code, message] as const) ?? []
+    }
+    const fetched = async (size: keyof typeof sizes) => {
+      const copy = await pdf(size, 3)
+      await markFetched(stage.db.pool, copy.evidence, url)
+      return copy
+    }
+    // The addresses come last: a fetched copy stays its address's from then on.
+    const given = [
+      ['file', 'small'],
+      ['file', 'large'],
+      ['both', 'small'],
+      ['both', 'large'],
+      ['address', undefined],
+      ['address', 'small'],
+      ['address', 'large'],
+    ] as const
+    for (const [found, size] of given) {
+      const name = `${found} ${size ?? 'not fetched'}`
+      const file = size && (found === 'address' ? await fetched(size) : files[size])
+      await selectDatasheet(stage, batchId, a, 'unset')
+      await researchDatasheet(stage, batchId, a, {
+        ...(found === 'file' ? {} : { url }),
+        ...(found !== 'address' && file ? { version: { version_id: file.version } } : {}),
+        sources: [],
+      })
+
+      const [[code, advice] = [], ...others] = await asked()
+      assert.deepEqual([code, others], ['datasheet_file_required', []], name)
+      assert.strictEqual(advice!.includes('Fetch PDF'), found === 'address' && !file, name)
+      assert.include(advice, 'as the Part’s attachment in Lots.', name)
+      const takesWhole = advice!.includes('hoose it, or pages')
+      assert.strictEqual(takesWhole, size === 'small', name)
+      if (file) {
+        await selectDatasheet(stage, batchId, a, file)
+        const refused = (await asked()).map(([refusal]) => refusal)
+        assert.deepEqual(refused, takesWhole ? [] : ['attachment_exceeds_server_limit'], name)
+        // The way round it that the advice gives.
+        await selectDatasheet(stage, batchId, a, await seedPages(stage, batchId, file))
+        assert.deepEqual(await asked(), [], name)
+      }
+      await selectDatasheet(stage, batchId, a, 'declined')
+      assert.deepEqual(await asked(), [], name)
+    }
   })
 
   function approve(stage: Fixture, preview: ManualPreviewDto) {

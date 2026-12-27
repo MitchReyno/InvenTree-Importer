@@ -603,8 +603,8 @@ async function captureRevision(client: PoolClient, batchId: string) {
  * a cited version, an observation on one of its versions or one of its evidence notes, wherever the
  * proposal names it (its sources, its catalogue values or `relies_on`), is stale
  * with `evidence_removed`, and so is everything built on those. The Examine lead gets a batch
- * notice and the affected lots' Research and Images sessions a notice each, keyed by the revision
- * so a later removal after a restore is told again.
+ * notice if any was its to examine, and the affected lots' Research and Images sessions a notice
+ * each, keyed by the revision so a later removal after a restore is told again.
  */
 export async function evidenceRemoved(
   client: PoolClient,
@@ -612,6 +612,8 @@ export async function evidenceRemoved(
     batchId: string
     evidenceIds: readonly string[]
     lotIds: readonly string[]
+    /** Whether any was the Examine lead's to examine; a lead relying on one is told anyway. */
+    tellsLead: boolean
     revision: string
   },
 ) {
@@ -651,7 +653,7 @@ export async function evidenceRemoved(
       relied.set(lineage, relied.get(lineage) ?? [])
     }
   }
-  if (lead) {
+  if (lead && input.tellsLead) {
     relied.set(lead, relied.get(lead) ?? [])
   }
   const removed: RevisionChangeDto[] = input.evidenceIds.map((evidenceId) => ({

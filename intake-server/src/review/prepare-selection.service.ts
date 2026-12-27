@@ -1,3 +1,4 @@
+import { smallerFileAdvice, TOO_LARGE_FOR_INVENTREE } from '@invimport/contracts'
 import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import {
@@ -16,7 +17,7 @@ import {
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import { SERVER_UPLOAD_LIMIT, uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
+import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertPreparation,
@@ -78,6 +79,7 @@ import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-pla
 import { mediaPreview } from './media/media-preview.ts'
 import { retainPreparationMedia } from './media/media-preparation.service.ts'
 import { preparedPlan } from './media/media-plan.ts'
+import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import {
   lockedCapture,
@@ -400,11 +402,12 @@ async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
   )
   return oversized.map((file) => {
     const evidence = labels.find((row) => row.id === file.version.evidenceId)
-    const label = evidence?.label ?? `File version ${file.version.versionId}`
+    const label = evidence ? quotedLabel(evidence.label) : `File version ${file.version.versionId}`
+    const { kind, mediaType } = file.version
     const size = (Number(file.version.byteSize) / (1024 * 1024)).toFixed(1)
     return issue(
       'attachment_exceeds_server_limit',
-      `${label} is ${size} MiB; InvenTree accepts uploads up to ${SERVER_UPLOAD_LIMIT}. Choose a smaller file.`,
+      `${label} is ${size} MiB, ${TOO_LARGE_FOR_INVENTREE}. ${smallerFileAdvice({ kind, media_type: mediaType })}`,
       file.lotId,
     )
   })

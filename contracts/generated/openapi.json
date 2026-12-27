@@ -19547,6 +19547,10 @@
                         "type": "string"
                       }
                     ]
+                  },
+                  "too_large": {
+                    "const": true,
+                    "type": "boolean"
                   }
                 }
               }

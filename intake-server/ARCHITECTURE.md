@@ -93,7 +93,7 @@ Reads occur outside locks, with three concurrent requests and a thirty-second ov
 A second locked dependency/history check precedes immutable plan/preview/index publication. The sealed prepare-outcome response binds the complete canonical preview, including human-facing labels and excluded lot IDs; workspace and approval verify its digest, schema, encoding and exact preview/command/batch/preparation identity.
 Approval (`review/approve-preparation.service.ts`) rechecks current authority but executes the exact retained plan bytes; it never substitutes a freshly serialized draft.
 
-Before the first Examine lead in a fresh `/7` batch, Start waits while any present, ready original lacks an observation, including an unassigned original within the quiet period.
+Before the first Examine lead in a fresh `/7` batch, Start waits while any present, ready original other than a fetched datasheet lacks an observation, including an unassigned original within the quiet period.
 An evidence-free batch uses its operator-entered lots’ Match decisions. Creating the first Examine lead later preserves those decisions.
 
 For a `/7` batch (by `batchInputVersion`, the rule Start uses), preparation also runs Match's validation before approval (`review/match/match-gate.service.ts`, `processing/match/validation.service.ts`).

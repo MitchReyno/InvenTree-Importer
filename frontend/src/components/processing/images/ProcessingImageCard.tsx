@@ -6,6 +6,7 @@ import { Dialog, Heading, Link, Panel, PhotoStage, Small } from '#/components/ui
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
 import { mediaResource } from '#/media/types'
 import { previewImage, shownVersion } from '#/media/images'
+import { extractedPages, versionKindText } from '#/media/page-extract'
 import type { MediaIdentityLabels } from '#/media/identity-labels'
 
 /** The card's picture box; every card shares it, so the gallery stays even. */
@@ -64,7 +65,7 @@ export function ProcessingImageCard({ batchId, source, labels, unavailable }: Pr
       <Versions aria-label={`Versions of ${name}`}>
         {source.versions.map((version) => (
           <div key={version.id}>
-            <strong>{version.kind === 'original' ? 'Original' : 'Documentary crop'}</strong>
+            <strong>{versionKindText(version)}</strong>
             <Small>
               {version.state} · {count(version.pages.length, 'page')}
             </Small>
@@ -74,7 +75,9 @@ export function ProcessingImageCard({ batchId, source, labels, unavailable }: Pr
                 target="_blank"
                 rel="noreferrer"
               >
-                Open exact {version.kind === 'original' ? 'original' : 'crop'} preview
+                Open exact{' '}
+                {version.kind === 'original' ? 'original' : (extractedPages(version) ?? 'crop')}{' '}
+                preview
               </Link>
             )}
           </div>

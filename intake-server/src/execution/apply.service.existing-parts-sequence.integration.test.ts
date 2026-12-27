@@ -14,7 +14,8 @@ import {
   manufacturerDatasheetKey,
   type ManufacturerDatasheet,
 } from '#/execution/effects/manufacturer-datasheets.ts'
-import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { cutFrom, placed } from '#test/support/manufacturer-datasheets.ts'
 import { seedPages } from '#test/support/stage-images.ts'
 import { neverSent } from '#/execution/effects/state-rules.ts'

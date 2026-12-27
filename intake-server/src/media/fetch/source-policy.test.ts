@@ -1,4 +1,5 @@
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, expect, test, vi } from 'vitest'
+import { log } from '#/events/log.ts'
 import {
   canonicalSourceUrl,
   pinSource,
@@ -118,7 +119,7 @@ describe('source-policy', () => {
     assert.deepEqual(looked, [])
   })
 
-  test('a host with no answer is unreachable, and so is a protected one that can’t be compared', async () => {
+  test('a host with no answer is unreachable, and a protected one that can’t be compared is named in the log', async () => {
     const failing = (failed: string) => async (hostname: string) => {
       if (hostname === failed) {
         throw new Error('ENOTFOUND')
@@ -126,15 +127,24 @@ describe('source-policy', () => {
       return [PUBLIC]
     }
 
-    for (const resolve of [
-      resolver({ 'maker.example': [] }),
-      failing('maker.example'),
-      failing('inventory.example'),
-    ]) {
-      await expect(pinSource(URL_, PROTECTED, resolve)).rejects.toMatchObject({
-        code: 'datasheet_unreachable',
-      })
+    const warned = vi.spyOn(log, 'warn').mockImplementation(() => {})
+
+    for (const [resolve, code] of [
+      [resolver({ 'maker.example': [] }), 'datasheet_unreachable'],
+      [failing('maker.example'), 'datasheet_unreachable'],
+      [resolver({ 'inventory.example': [] }), 'datasheet_check_failed'],
+      [failing('inventory.example'), 'datasheet_check_failed'],
+    ] as const) {
+      await expect(pinSource(URL_, PROTECTED, resolve)).rejects.toMatchObject({ code })
     }
+    expect(warned.mock.calls.map(([record]) => record)).toEqual(
+      Array.from({ length: 2 }, () =>
+        expect.objectContaining({
+          event: 'datasheet_protected_host_unresolved',
+          host: 'inventory.example',
+        }),
+      ),
+    )
   })
 
   test('the app and its InvenTree are always protected', () => {

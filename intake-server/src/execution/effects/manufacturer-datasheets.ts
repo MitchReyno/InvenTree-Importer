@@ -1,12 +1,12 @@
 import { canonical } from '@invimport/contracts/json'
+import { FULL_DATASHEET_COMMENT, overInvenTreeLimit } from '@invimport/contracts/media'
 import { validateEvidence, type MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { id, pk } from '#/execution/plan.ts'
-import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { referenceInput, type CatalogueTarget } from './catalogue-plan.ts'
 import { logicalEffectKey, planRecord } from './effects-keys.ts'
 import type { EffectOperation, PartBinding } from './effects-plan.ts'
 import { existingPartChangeKey, type ExistingPartChange } from './existing-part-changes.ts'
-import { overServerLimit } from './stock-steps.ts'
 
 /** The PDF kept as the datasheet, or the whole document it was cut from. */
 type DatasheetDocument = 'datasheet' | 'full_document'
@@ -40,7 +40,7 @@ export function wholeDocument(
   if (!whole) {
     throw new Error('media_original_authority_missing')
   }
-  return overServerLimit(whole) ? 'too_large' : 'beside'
+  return overInvenTreeLimit(whole.byteSize) ? 'too_large' : 'beside'
 }
 
 export function datasheetComment(document: DatasheetDocument) {

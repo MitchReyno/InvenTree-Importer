@@ -19,6 +19,7 @@ import {
   withEvidence,
   type EvidenceSelection,
 } from '#/operator/evidence-location'
+import { versionKindText } from '#/media/page-extract'
 import { fullPreview, needsFullResolution, previewImage } from '#/media/images'
 import {
   mediaDisplayLabels,
@@ -418,9 +419,8 @@ export function EvidenceViewer({
             )}
             <DebugDetails label="Preview source">
               <p>
-                {page.width} × {page.height} source pixels ·{' '}
-                {version.kind === 'original' ? 'Retained original' : 'Prepared documentary crop'}.
-                Zoom enlarges the retained preview; it does not change the source.
+                {page.width} × {page.height} source pixels · {versionKindText(version)}. Zoom
+                enlarges the retained preview; it does not change the source.
               </p>
             </DebugDetails>
           </>

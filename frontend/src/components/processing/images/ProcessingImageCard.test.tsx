@@ -54,6 +54,24 @@ test('each version says what it is, and links its preview once it has one', () =
   expect(within(second).queryByRole('link')).toBeNull()
 })
 
+test('pages cut from a document are named by their numbers', () => {
+  const pages = photoVersion(0x103, 2, {
+    kind: 'derived',
+    media_type: 'application/pdf',
+    recipe: {
+      version: 'pdf-page-extract/1',
+      source_version_id: mediaId(0x102),
+      source_digest: 'a'.repeat(64),
+      first_page: 3,
+      last_page: 5,
+    },
+  })
+  show(photoEvidence(2, 'a.pdf', { versions: [pages] }))
+  expect(versions('a.pdf')).toHaveTextContent('Pages 3–5')
+  expect(versions('a.pdf')).not.toHaveTextContent('crop')
+  expect(screen.getByRole('link', { name: 'Open exact pages 3–5 preview' })).toBeVisible()
+})
+
 test.each([
   ['still being prepared', [photoVersion(0x102, 2, { state: 'queued', pages: [] })], 'queued'],
   ['with no versions', [], 'No versions'],
