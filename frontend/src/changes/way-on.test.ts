@@ -166,32 +166,38 @@ describe('the way on for the batch as it is now', () => {
     expect(now(A, [], {}, { archived: true })).toBeUndefined()
   })
 
-  it('is what the next round stops on, for a record kept as found that is there still', () => {
+  it('is to look in Records at a record kept as found, which may stop the next round or not', () => {
     const keep = (kind: string, out: string[] = [], batch: Batch = {}) =>
-      now(
+      wayFrom(
         PART,
         out,
         { ...kept('9101'), kind, rejected: undefined, may_prepare_again: undefined },
         batch,
       )
 
-    const clear = 'Clear it in Records, then prepare again.'
-    expect(keep('parameter_fill')).toBe(clear)
-    expect(keep('add_manufacturer_part')).toBe(clear)
-    expect(keep('add_supplier_part')).toBe(clear)
-    expect(keep('parameter_change')).toBe(
-      'Confirm it again or clear it in Records, then prepare again.',
-    )
-    expect(keep('datasheet_fill')).toBe(
+    for (const kind of [
+      'parameter_fill',
+      'parameter_change',
+      'add_manufacturer_part',
+      'add_supplier_part',
+    ]) {
+      expect(keep(kind), kind).toEqual({
+        text: 'Preparing checks InvenTree again.',
+        here: 'Preparing checks InvenTree again.',
+        place: 'Records',
+      })
+    }
+    // Preparing always stops on an upload that isn't there as it was sent.
+    expect(keep('datasheet_fill')?.text).toBe(
       'Clear the PDF chosen for the Part in Lots, then prepare again.',
     )
     // Nothing stops on these: a new Part's own, or a stock item, stays with its claimed lot.
-    expect(keep('parameter')).toBeUndefined()
-    expect(keep('create_stock')).toBeUndefined()
+    expect(keep('parameter')).toBeNull()
+    expect(keep('create_stock')).toBeNull()
     // Nor where no lot of the round can be prepared.
-    expect(keep('parameter_fill', [], { claimed: [A, B] })).toBeUndefined()
-    expect(keep('parameter_fill', [B], { claimed: [A] })).toBeUndefined()
-    expect(keep('parameter_fill', [], { archived: true })).toBeUndefined()
+    expect(keep('parameter_fill', [], { claimed: [A, B] })).toBeNull()
+    expect(keep('parameter_fill', [B], { claimed: [A] })).toBeNull()
+    expect(keep('parameter_fill', [], { archived: true })).toBeNull()
   })
 
   it('leaves out a lot no round can take, when it asks which are excluded', () => {

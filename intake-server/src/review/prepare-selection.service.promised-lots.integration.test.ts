@@ -1,5 +1,10 @@
 import { assert, describe, test, type TestContext } from 'vitest'
-import { LOT_PROMISES, type LotPromise, type OperatorReviewDto } from '@invimport/contracts'
+import {
+  LOT_PROMISES,
+  type LotPromise,
+  type ManualRunDto,
+  type OperatorReviewDto,
+} from '@invimport/contracts'
 import { answerEffect, answerUnknowns } from '#test/support/create-answers.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
@@ -211,6 +216,31 @@ const CASES: Record<LotPromise, Case | Record<string, Case>> = {
 
       await batch.accepted(fill(null, '0.1 W'))
 
+      await complete(batch)
+    },
+    async 'the company of the manufacturer part a supplier part names'(t) {
+      const batch = await releasedBatch(t)
+      const made = { company: await batch.company(maker), number: 'MPN-1' }
+      const sold = { company: await batch.company(supplier), number: 'SKU-1' }
+      await batch.accepted(batch.companyPart('manufacturer', made))
+      await batch.accepted(batch.companyPart('supplier', sold))
+      const { runId, step } = await stoppedBy(batch, 'add_supplier_part', () =>
+        batch.fake.deleteCatalogue('company', String(maker.pk)),
+      )
+      assert.isTrue(step.targetDeleted)
+      await finishRound(batch.fixture.db.pool, batch, runId)
+      const { value } = await batch.fixture.http(`/runs/${runId}`)
+      const effects = (value as ManualRunDto).supported_effects!
+      const needed = effects.find(({ kind }) => kind === 'add_manufacturer_part')!
+      const waiting = effects.find(({ kind }) => kind === 'add_supplier_part')!
+      assert.strictEqual(waiting.deleted_need, needed.operation_key)
+      assert.isNotEmpty(await batch.codes())
+
+      await batch.accepted(batch.companyPart('manufacturer', null, { base: made }))
+
+      const planned = await batch.planned()
+      assert.include(planned, 'add_supplier_part')
+      assert.notInclude(planned, 'add_manufacturer_part')
       await complete(batch)
     },
     async 'the Part'(t) {

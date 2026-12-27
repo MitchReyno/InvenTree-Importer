@@ -10,7 +10,7 @@ import {
 } from '#/test/existing-part'
 import { testId } from '@invimport/contracts/testing'
 import { changeStanding, companyPartFound, parameterFound, type Found } from './change-standing'
-import { claimedText, fillRound, type ReadValue } from './round-standing'
+import { changeRound, claimedText, fillRound, type ReadValue } from './round-standing'
 
 const ROUND = { round_number: '2', run_id: testId('e', 2) }
 const ADDED: LotRoundDto = { ...ROUND, outcome: 'made', live: true, stock_item: '60' }
@@ -472,6 +472,20 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       /If the Part was deleted, choose another in Lots and set this again for it\. If not, clear this\. Then prepare again\.$/
     expect(fill({ target_deleted: true })?.text).toMatch(says)
     expect(value({ target_deleted: true }, has('5%')).shown[2]).toMatch(says)
+  })
+
+  it('stopped with its manufacturer part, by a record that lost, says to clear that one', () => {
+    const facts = {
+      target_deleted: true,
+      ruled_out_by: { kind: 'add_manufacturer_part', target_deleted: true },
+    } as const
+    const { text } = changeRound(
+      { kind: 'supplier_part', last_planned: planned({ planned: 'SKU-1', ...facts }) },
+      { claim: undefined, value: 'SKU-1', found: { kind: 'as_confirmed' } },
+    )!
+    expect(text).toBe(
+      'Its manufacturer part wasn’t added: a record it needs was deleted in InvenTree. If the Part was deleted, choose another in Lots and set this again for it. If not, clear its manufacturer part. Then prepare again.',
+    )
   })
 
   it('whose Part was deleted goes with another Part, whatever this one had', () => {

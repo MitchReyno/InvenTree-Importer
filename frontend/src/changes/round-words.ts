@@ -94,23 +94,30 @@ const PLACE_OF_TARGET: Partial<Record<StepKind, Place>> = {
 }
 
 /**
- * What a step names besides a Part, and what to do in Records when that is what was deleted. Its
- * round doesn't say which it was.
+ * Kinds that name another record besides a Part, and what a step that needs one calls it. Clearing
+ * it in Records helps when that other is what was deleted: its round doesn't say which it was.
  */
 const BESIDE_PART: Partial<Record<StepKind, string>> = {
-  parameter_fill: 'clear this',
-  parameter_change: 'clear this',
-  add_manufacturer_part: 'clear this',
-  add_supplier_part: 'clear this',
-  manufacturer_datasheet: 'check its manufacturer part',
+  parameter_fill: 'its value',
+  parameter_change: 'its value',
+  add_manufacturer_part: 'its manufacturer part',
+  add_supplier_part: 'its supplier part',
+}
+
+function withoutPart(kind: StepKind, needed: boolean) {
+  if (kind === 'manufacturer_datasheet') {
+    return 'check its manufacturer part'
+  }
+  const name = BESIDE_PART[kind]
+  return name && `clear ${needed ? name : 'this'}`
 }
 
 /** Kinds set for their Part alone, which another Part doesn't take over. */
 const SET_FOR_PART: ReadonlySet<StepKind> = new Set(['datasheet_fill', 'part_attachment'])
 
-/** What to do about a step a deleted record stopped. */
-function afterDeletion(step: Stopped): Advice {
-  const otherwise = BESIDE_PART[step.kind]
+/** What to do about a step a deleted record stopped; `needed` when another step says it. */
+function afterDeletion(step: Stopped, needed = false): Advice {
+  const otherwise = withoutPart(step.kind, needed)
   if (otherwise) {
     return advice((place) => PROMISES.deleted_replaced(otherwise, place), step)
   }
@@ -332,19 +339,24 @@ export function beforeAgain(step: Stopped): Advice | null {
   return step.target_deleted ? afterDeletion(step) : null
 }
 
-/** What the next round stops on where a record kept as found is still there, by what it was for. */
-const LEFT_THERE: Partial<Record<StepKind, Conflict>> = {
-  parameter_fill: 'parameter_present',
-  parameter_change: 'existing_value_changed',
-  add_manufacturer_part: 'manufacturer_part_present',
-  add_supplier_part: 'supplier_part_present',
-  datasheet_fill: 'datasheet_present',
-}
+/**
+ * Kinds whose record kept as found may stop the next round, leave nothing to send, or be the value
+ * it replaces, which is sent again. Only Records reads which.
+ */
+const KEPT_CHECKED_AGAIN: ReadonlySet<StepKind> = new Set([
+  'parameter_fill',
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+])
 
 /** What to do about a step whose record was kept as found, before its lot is prepared again. */
 export function afterKeeping({ kind }: Pick<Stopped, 'kind'>): Advice | null {
-  const conflict = LEFT_THERE[kind]
-  return conflict ? beforeAgain({ kind, conflict }) : null
+  // Preparing stops on an upload that InvenTree doesn't have as it was sent.
+  if (kind === 'datasheet_fill') {
+    return beforeAgain({ kind, conflict: 'datasheet_present' })
+  }
+  return KEPT_CHECKED_AGAIN.has(kind) ? advice(PROMISES.checked_again, { kind }) : null
 }
 
 /**
@@ -358,7 +370,7 @@ export function onceNeeded(needed?: Stopped): Advice {
     return advice(PROMISES.needed_decided, needed, place)
   }
   if (needed?.target_deleted) {
-    return afterDeletion(needed)
+    return afterDeletion(needed, true)
   }
   const stopped = needed && stopsAgain(needed) ? whyNotMade(needed) : undefined
   return { text: PROMISES.needed_made(stopped) }
