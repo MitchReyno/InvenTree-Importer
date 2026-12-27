@@ -10,7 +10,7 @@ import { Banner, Button, Link, Small } from '#/components/ui'
 import { useApiClients, useServerScope } from '#/context'
 import { batchHref } from '#/navigation/batch-route'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import { useRetainedCommand } from '#/operator/useRetainedCommand'
+import { useRetainedCommand, type RetainedCommand } from '#/operator/useRetainedCommand'
 import { serverQueryKey } from '#/queries/scope'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 
@@ -28,6 +28,20 @@ const COPY_TEXT: Record<NonNullable<Offer['copy']>['state'], string> = {
   usable:
     'Fetched. Cut out the pages you need, or attach the whole file: choose it as the attachment in Lots.',
   unusable: 'A copy was fetched, but it can’t be opened as a PDF.',
+}
+
+/** Why the last try failed and, while an earlier one may have kept the copy, that too. */
+function failureText({
+  failure,
+  message,
+  pending,
+}: Pick<RetainedCommand<unknown, unknown>, 'failure' | 'message' | 'pending'>) {
+  if (failure?.kind === 'uncertain') {
+    return 'The copy may not have been kept. Try again: it can’t be kept twice.'
+  }
+  return pending && failure?.kind === 'rejected'
+    ? `${message} An earlier try may have kept the copy, and trying again can’t keep it twice.`
+    : message
 }
 
 /** Fetch PDF: keeps a copy of the datasheet Research found only an address for. */
@@ -104,11 +118,7 @@ export function DatasheetFetch({ batchId, offer, disabled, report }: Props) {
       )}
       {command.failure && (
         <div role="alert">
-          <Banner tone="bad">
-            {command.failure.kind === 'uncertain'
-              ? 'The copy may not have been kept. Try again: it can’t be kept twice.'
-              : command.message}
-          </Banner>
+          <Banner tone="bad">{failureText(command)}</Banner>
         </div>
       )}
     </Section>

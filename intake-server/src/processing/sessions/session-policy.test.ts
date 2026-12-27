@@ -5,16 +5,14 @@ import {
   selectableProfile,
   sessionProfiles,
   vmAgentProfile,
-  vmToolProfile,
   webAccess,
 } from './session-policy.ts'
 
 describe('session-policy', () => {
-  test('only the VM tool profile reaches the web', () => {
+  test('only the VM profile runs in a guest and reaches the web', () => {
     const profiles = Object.keys(sessionProfiles)
 
-    assert.deepEqual(profiles.filter(vmToolProfile), ['shared-vm-agent/4'])
-    assert.deepEqual(profiles.filter(vmAgentProfile), ['shared-vm-agent/1', 'shared-vm-agent/4'])
+    assert.deepEqual(profiles.filter(vmAgentProfile), ['shared-vm-agent/4'])
     assert.deepEqual(
       [...profiles, undefined].filter((profile) => webAccess(profile) === 'available'),
       ['shared-vm-agent/4'],

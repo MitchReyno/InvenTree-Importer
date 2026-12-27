@@ -338,6 +338,18 @@ describe('stage-effects-apply', () => {
     assert.strictEqual((await run.state()).certainty, 'confirmed')
   })
 
+  test('a checkbox is confirmed by the value InvenTree keeps for the word sent', async () => {
+    for (const [data, outcome] of [
+      ['True', 'matches'],
+      ['False', 'missing_or_changed'],
+    ]) {
+      const run = await parameterReplyLost()
+      const body = { ...emptyRow(data!), template_detail: { checkbox: true } }
+      await run.verify([{ call: PARAMETER_CALL, reply: { status: 200, body } }])
+      assert.deepEqual(run.outcomes(), [outcome])
+    }
+  })
+
   test('a new parameter is written once its Part shows none, and needs no check', async () => {
     // Only a `/3` plan sends `part.part`, and only the owned fake takes it: InvenTree 1.5.0 is
     // sent `part` (`parameter_create.json`). `effectsFakeRequest` answers with the row it stored.

@@ -33,4 +33,4 @@ Uploads follow [the rules every effect does](effects.md#a-refused-write-and-a-cr
 - **An unknown one takes the operator's answer**: the attachment's ID, "nothing was made", or keeping one that differs. The named attachment is compared with this step's file, comment and manufacturer part. Its own read needs no list, so an answer still settles it once the manufacturer part is gone.
 - **A file is ruled out** (`not_sent_because`) when its manufacturer part, or the pages it goes beside, was never made or was kept as found. One of those deleted since marks it `target_deleted`. A lost manufacturer part the operator names gets its files.
 
-InvenTree returns the comment and file name as sent. Its storage renames a file only when that record has one of the same name, and each name here holds its own step's key.
+InvenTree returns the comment and file name as sent, and both are compared exactly. Its storage adds a suffix only when that record has a file of the same name. Each name here holds its step's key, which repeats only when one batch sends the same file to the same manufacturer part again.

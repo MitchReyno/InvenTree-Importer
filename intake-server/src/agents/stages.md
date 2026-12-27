@@ -94,7 +94,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
   `synthetic-session/1` has one fixture section per stage.
 - **Vocabulary:** `read_vocabulary` (`/7` Research only) returns the batch's catalogue vocabulary as it stands, optionally of one kind (`kind`) and with labels containing `search` regardless of case, 50 entries to a page with a `next_page_token` that continues only the same kind and search, and is refused as `stale` once the matching records change.
   It is the batch's observations, not InvenTree's whole catalogue: the session worker has no target reader.
-- **On the VM:** `/4` runs on the paired VM: the predicates `vmToolProfile` and `vmAgentProfile` in `processing/sessions/session-policy.ts` admit it to the bridge, coordinator, guest and tool worker, the web gates and protected origins.
+- **On the VM:** `/4` runs on the paired VM: the predicate `vmAgentProfile` in `processing/sessions/session-policy.ts` admits it to the bridge, coordinator, guest and tool worker, the web gates and protected origins.
   A `/7` photo fetch is released once the guest acknowledges it (the coordinator holds the next tool request for at most `RELEASE_HOLD_MS`); the send re-checks Match holds under a share lock on the lots' Match rows; and the guest reports every item the provider accepted, so a lot group acknowledges each lot through its accepted prefix.
 - **Image tools:** the deployment's dispatcher (`host-runner-media.compose.yaml`) or, locally, the host's shared decoder owner, so one slot limit covers the tools and photo decodes.
 

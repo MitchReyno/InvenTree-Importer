@@ -100,6 +100,17 @@ test('a refusal points to the session, and the draft can be sent again', async (
   expect(onSend).toHaveBeenCalledOnce()
 })
 
+test.each(['sign_in_required', 'setup_required', 'no_access'])(
+  'a redo refused with %s says why, and doesn’t blame the session',
+  async (code) => {
+    const { onSend } = show({ failure: { kind: 'rejected', code } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Your input is kept')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('the session didn’t accept it')
+    await userEvent.click(button('Send to Images')!)
+    expect(onSend).toHaveBeenCalledOnce()
+  },
+)
+
 test('once the page has to be reloaded, nothing can be sent', () => {
   show({ failure: { kind: 'boundary', code: 'history_changed' } })
   expect(screen.getByRole('alert')).not.toHaveTextContent('the session didn’t accept it')

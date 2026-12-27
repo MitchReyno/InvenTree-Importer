@@ -6,6 +6,7 @@ import {
   deletePart,
   dropDeferredLinks,
   keyItem,
+  setDefaultLocation,
   takeFromItem,
   initializeInventreeFake,
   inventreeFakeRequest,
@@ -332,6 +333,10 @@ export async function inventoryFake(
     /** Deletes an item, as someone removing it in InvenTree would. */
     async deleteItem(pk: string) {
       await change(() => deleteItem(pool, pk))
+    },
+    /** Gives a Part a default location, for the InvenTree 1.5.0 behaviours. */
+    async setDefaultLocation(part: string, location: string) {
+      await change(() => setDefaultLocation(pool, part, location))
     },
     /** Deletes a Part, as someone removing it in InvenTree would. */
     async deletePart(pk: string) {

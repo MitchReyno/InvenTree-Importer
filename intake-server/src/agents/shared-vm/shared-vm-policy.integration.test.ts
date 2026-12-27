@@ -128,7 +128,7 @@ describe('shared-vm-policy', () => {
       ),
     )
     // The guest its lane started for this turn.
-    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude')
     own(async () => {
       socket.destroy()
     })
@@ -136,7 +136,6 @@ describe('shared-vm-policy', () => {
     await serveGuestTurn(socket, {
       lane,
       provider: 'claude',
-      isolated: true,
       reapProof: true,
       sessionsRoot,
       reapPath: join(root, 'reap', 'turn'),
@@ -242,7 +241,7 @@ describe('shared-vm-policy', () => {
       }
 
       const fetchAll = async (request: Parameters<typeof startMcpProxy>[0]) => {
-        const proxy = await startMcpProxy(request, true, 'file')
+        const proxy = await startMcpProxy(request, 'file')
         try {
           for (const _reply of replies) {
             const response = await fetch(proxy.toolUrl, {
@@ -462,7 +461,7 @@ describe('shared-vm-policy', () => {
         ),
       )
       // The guest its lane started for this turn.
-      const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
+      const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude')
       own(async () => {
         socket.destroy()
       })
@@ -472,7 +471,6 @@ describe('shared-vm-policy', () => {
           serveGuestTurn(socket, {
             lane,
             provider: 'claude',
-            isolated: true,
             reapProof: true,
             sessionsRoot,
             reapPath: join(root, 'reap', 'turn'),
@@ -558,7 +556,6 @@ describe('shared-vm-policy', () => {
             serveGuestTurn(guest as unknown as TLSSocket, {
               lane: { ...GUEST_LANE, route: 'claude', version_id: 'f'.repeat(32) },
               provider: 'claude',
-              isolated: true,
               reapProof: true,
               sessionsRoot,
               reapPath: join(turnRoot, 'reap', 'turn'),
@@ -583,7 +580,7 @@ describe('shared-vm-policy', () => {
   )
 
   test(
-    'a tool-worker peer that cannot publish turn policy is dropped before any command',
+    'a guest without turn policy or evidence release support is dropped before any command',
     { timeout: 30000 },
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'bench-old-peer-'))
@@ -597,22 +594,24 @@ describe('shared-vm-policy', () => {
           protectedHosts,
         })
         testCleanup(t).after(() => bridge.close())
-        const offered = await laneOffer(t, { port, root }, 'claude', 'tools')
+        const offered = await laneOffer(t, { port, root }, 'claude')
         const stop = new AbortController()
-        const turn = laneContext(laneManifest('claude', 'tools'), { signal: stop.signal })
+        const turn = laneContext(laneManifest('claude'), { signal: stop.signal })
         const running = bridge.driver(laneTurn, turn.value).catch(() => undefined)
         const { socket, binding: lane } = await offered.started
         testCleanup(t).after(() => socket.destroy())
         const received: Buffer[] = []
         socket.on('data', (bytes: Buffer) => received.push(bytes))
         const frames = new Frames(socket)
-        // The greeting of a supervisor from before turn policies existed.
+        // The greeting of a supervisor from before turn policies or evidence release existed.
         await frames.send({
           ready: protocol,
           reapProof: true,
           terminalProbe: true,
           builtinTools: true,
           turnPolicy,
+          // Each greeting lacks one thing only, so its own check refuses it.
+          evidenceRelease: turnPolicy ? undefined : 1,
           evidenceFiles: true,
           claudeSubscription: true,
           lane,

@@ -10172,6 +10172,9 @@ export interface components {
                 recovery_allowed: boolean;
                 part_label?: string;
                 location_label?: string;
+                unplaced?: {
+                    location_pk: string | null;
+                };
             }[];
             cursor: components["schemas"]["LiveCursor"];
         };

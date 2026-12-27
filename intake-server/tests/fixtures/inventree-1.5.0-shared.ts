@@ -226,6 +226,13 @@ export function missingPk(pk: string) {
   return `Invalid pk "${pk}" - object does not exist.`
 }
 
+/**
+ * A list filter's refusal of a record that isn't there (`ModelChoiceFilter`; `choiceRefusal` has the
+ * source).
+ */
+export const INVALID_CHOICE =
+  'Select a valid choice. That choice is not one of the available choices.'
+
 /** Whether InvenTree has no such Part: it was deleted, or its PK was never given out. */
 export async function partMissing(client: Client, pk: string) {
   const made = await client.query('SELECT 1 FROM fake_part WHERE pk = $1', [pk])

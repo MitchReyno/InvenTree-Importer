@@ -54,6 +54,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     'model_type',
     'model_id',
     'attachment',
+    'filename',
     'link',
     'comment',
     'upload_date',
@@ -568,11 +569,16 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual([...(patched.tags as string[])].sort(), byName)
   })
 
-  test('a stock tag keeps the spelling another record holds', async () => {
+  test('a stock or Part tag keeps the spelling another record holds', async () => {
     await fake.holdTag('held-Spelling')
     const item = await createItem()
     await send('PATCH', `/api/stock/${item}/?tags=true`, { tags: ['HELD-SPELLING'] })
     assert.deepEqual(await tagsOf(item), ['held-Spelling'])
+    // A Part shares the same tags, and the micro sign is Greek mu's upper case.
+    await fake.holdTag('10\u03bcF')
+    const part = { name: 'Spelled', category: 81, copy_category_parameters: false }
+    const made = await send('POST', '/api/part/', { ...part, tags: ['10\u00b5F'] })
+    assert.deepEqual((made.body as Json).tags, ['10\u03bcF'])
     const missing = await send('PATCH', '/api/stock/99999/?tags=true', { tags: ['a'] })
     assert.deepEqual(missing, caseNamed('stock_read_deleted').response)
   })
@@ -1457,7 +1463,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       parameter({ note: 'x' }),
       parameter({ template: 3946, data: '1 V' }),
       parameter({ template: 3946, data: '1 bananas' }),
-      parameter({ template: 3947, data: 'true' }),
       parameter({ template: 3949, data: '1' }),
       // A second value for the template on one Part.
       parameter({ model_id: 3941, template: 3946, data: '2' }),
@@ -2153,8 +2158,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const listed = async (pk: string) => {
       const on = `model_type=manufacturerpart&model_id=${pk}&ordering=upload_date&limit=100&offset=0`
       const reply = await send('GET', `/api/attachment/?${on}`)
-      const { results } = reply.body as { results: { attachment: string }[] }
-      return { status: reply.status, files: results.map((row) => row.attachment.split('/').at(-1)) }
+      const { results } = reply.body as { results: { filename: string }[] }
+      return { status: reply.status, files: results.map((row) => row.filename) }
     }
     for (const [part, cascaded] of [
       [4154, false],
@@ -2813,6 +2818,76 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const listed = page(second).results[0]!
     assert.strictEqual(listed.creation_date, '2026-01-02 03:04')
     assert.deepEqual((await send('GET', `/api/stock/${older}/`)).body, listed)
+  })
+
+  test('a Part’s newest stock leaves out items with no date only when a day is asked for', async () => {
+    await fake.seedMatch({ parts: [{ pk: 4403, name: 'Stocked undated', image: null }] })
+    const item = { part: '4403', location: null, quantity: '5' }
+    const undated = await fake.addItem({ ...item, created: null })
+    const older = await fake.addItem({ ...item, created: new Date('2026-01-01T23:59:00Z') })
+    const [first, second] = [await fake.addItem(item), await fake.addItem(item)]
+    const listed = async (day = '') => {
+      const list = '/api/stock/?part=4403&include_variants=false&ordering=-creation_date&limit=25'
+      const reply = await send('GET', list + day)
+      return (reply.body as { results: Json[] }).results.map((row) => String(row.pk))
+    }
+
+    // PostgreSQL sorts nulls first when descending, and one time by the PK, as descending.
+    const all = await listed()
+    assert.strictEqual(all[0], undated)
+    assert.strictEqual(all.at(-1), older)
+    assert.deepEqual(await listed('&created_after=2026-01-02'), [second, first])
+  })
+
+  test('a deleted Part’s newest stock is refused, not empty', async () => {
+    await fake.seedMatch({ parts: [{ pk: 4404, name: 'Stocked and gone', image: null }] })
+    await fake.addItem({ part: '4404', location: null, quantity: '5' })
+    await fake.deletePart('4404')
+
+    const reply = await send(
+      'GET',
+      '/api/stock/?part=4404&include_variants=false&ordering=-creation_date&limit=25',
+    )
+
+    const part = ['Select a valid choice. That choice is not one of the available choices.']
+    assert.deepEqual(reply, { status: 400, body: { part } })
+  })
+
+  test('stock created with no location goes to its Part’s default one', async () => {
+    await fake.setDefaultLocation('13', '48')
+    const placed = async (body: Json) => {
+      const reply = await send('POST', '/api/stock/', { ...STOCK_BODY, part: 13, ...body })
+      const [row] = reply.body as Json[]
+      const read = await send('GET', `/api/stock/${String(row!.pk)}/`)
+      assert.strictEqual((read.body as Json).location, row!.location)
+      return row!.location
+    }
+
+    assert.strictEqual(await placed({ location: null }), 48)
+    assert.strictEqual(await placed({ location: 43 }), 43)
+    await fake.deleteOwnRecord('location', '48')
+    assert.isNull(await placed({ location: null }))
+  })
+
+  test('a checkbox stores a word as InvenTree reads it, and an unknown one as false', async () => {
+    await fake.seedMatch({ parts: [{ pk: 4405, name: 'Flagged', image: null }] })
+    const words = { Yes: 'True', on: 'True', No: 'False', maybe: 'False' }
+    await fake.seedCatalogue({
+      templates: Object.keys(words).map((word, index) => ({
+        pk: 4410 + index,
+        name: `Flag ${word}`,
+        checkbox: true,
+      })),
+    })
+    for (const [index, [word, stored]] of Object.entries(words).entries()) {
+      const reply = await send('POST', '/api/parameter/', {
+        model_type: 'part',
+        model_id: 4405,
+        template: 4410 + index,
+        data: word,
+      })
+      assert.deepInclude(reply.body, { data: stored }, word)
+    }
   })
 
   test('a write with any one field missing, extra or of another type is refused', async () => {

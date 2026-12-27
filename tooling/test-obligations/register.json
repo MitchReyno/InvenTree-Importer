@@ -195,6 +195,19 @@
       "ui": ["frontend/src/App.bootstrap.feature.test.tsx"]
     },
     {
+      "id": "access-sign-in",
+      "name": "The owner signs in with InvenTree and reaches the workspace; anyone else, a missing permission or an ended session is refused, and an open page keeps its unsaved edits",
+      "specs": ["access-identity"],
+      "process": true,
+      "server": [
+        "intake-server/src/access/access.integration.test.ts",
+        "intake-server/src/access/checks.service.integration.test.ts",
+        "intake-server/src/access/routes.integration.test.ts",
+        "intake-server/src/access/start.functional.test.ts"
+      ],
+      "ui": ["frontend/src/App.access.feature.test.tsx"]
+    },
+    {
       "id": "agent-cancel-recover",
       "name": "Cancel or pause a session; shutdown settles turns in flight; startup confirms held capacity",
       "specs": ["processing-agent-sessions", "processing-coordination"],

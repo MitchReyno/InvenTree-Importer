@@ -15,6 +15,10 @@ Follow the [API access contract](../openspec/specs/frontend-api-access/spec.md).
 
 Bootstrap establishes scope and supplies the ephemeral CSRF token. Treat a missing feature client as unavailable. Distinguish API availability, stream coverage, inventory reachability and provider readiness. Success in one says nothing about the others.
 
+In sign-in mode, [`page-access.ts`](src/access/page-access.ts) alone decides whether the page shows its workspace, pauses it or covers it, from bootstrap answers and sign-outs heard from other tabs. Only an allowed answer to a request sent after the last sign-out brings it back.
+While access is lost the write gate refuses writes and holds reads until it returns, so content stays as last seen. A covered workspace stays mounted for its unsaved edits but nothing of it is drawn. No command is sent again by itself.
+Clearing it drops the edits, stored reads and every client bound to it.
+
 Before changing layout read the [design system](../openspec/specs/ui-design-system/spec.md) and [frontend guide](README.md).
 Preserve the approved palette, keyboard and touch alternatives, safety notices and draft guards at narrow widths.
 
@@ -43,7 +47,7 @@ Never overwrite an accepted draft on refetch. After a conflict retain input unti
 
 ## Live server updates
 
-A socket frame invalidates reads. Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes.
+A socket frame invalidates reads. Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
 A history boundary stops requests and late results. Preserve unsaved work for comparison and explicit discard. Never send it into restored history. Read [handoff rules](src/lifecycle/README.md) before changing bootstrap, transport, navigation or resend handling.
 
 ## Capture grouped workspace

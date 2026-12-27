@@ -97,9 +97,16 @@ describe('read-level', () => {
       { ...sent, conflict: 'record_kept_as_found', effect_answered_at: '2026-01-01T00:00:00.000Z' },
       { ...sent, not_sent_because: 'not_made' },
       { ...sent, conflict: 'part_missing' },
+      { ...sent, unplaced: { location_pk: null } },
     ]
     assert.deepEqual(forReadLevel(at('11'), effects), effects)
-    assert.deepEqual(forReadLevel(at('10'), effects) as unknown, [sent, sent, sent, effects[3]])
+    assert.deepEqual(forReadLevel(at('10'), effects) as unknown, [
+      sent,
+      sent,
+      sent,
+      effects[3],
+      sent,
+    ])
   })
 
   test('an older level gets no item of a group it doesn’t know', () => {

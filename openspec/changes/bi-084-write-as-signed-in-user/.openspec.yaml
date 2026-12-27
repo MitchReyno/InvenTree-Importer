@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2026-12-24
+x-planning:
+  id: BI-084
+  allocation:
+    request: abe70ba9-a560-443b-a743-c1842faebbbc
+    runId: "51505703774"
+  type: Feature
+  priority: Unassessed
+  size: Unknown
+  decision: Idea
+  prerequisites:
+    - bi-083-sign-in-with-inventree
+  conditions: Needs writes to InvenTree 1.7.0 or later, which no change owns yet.

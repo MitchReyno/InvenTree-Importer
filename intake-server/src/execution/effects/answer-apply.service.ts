@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { lockRun } from '#/execution/authority.service.ts'
 import { cancellationVersion } from '#/execution/cancellation.service.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
+import { recordGone, responseObject, responsePk } from '#/execution/response.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 import { NEWEST_STOCK_PAGE, type inventoryTransport } from '#/inventory/transport.ts'
@@ -26,6 +26,7 @@ import {
 import { performSupportedRequest } from './effects-request.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKey, type EffectStep } from './effects-step.ts'
+import { dayBefore } from './stock-age.ts'
 import { insertSupportedConflict } from './supported-assessments.repository.ts'
 import { selectSentCreateIntent } from './supported-journal.repository.ts'
 
@@ -135,6 +136,8 @@ const keptRecord: Settles = async (client, { runId, plan }, { remotePk }, state)
 /**
  * Reads the Part's newest stock, then each item that may be the one sent, so the settle can judge
  * them from their own retained replies (`AnswerFacts.matchingStock`). False when a read failed.
+ * A deleted Part took its stock with it (`StockItem.part`, `on_delete=CASCADE`, stock/models.py), so
+ * nothing is left to look through.
  */
 async function readMatchingStock(
   deps: ApplyDependencies,
@@ -151,20 +154,21 @@ async function readMatchingStock(
   }
 
   const candidates = new Set<string>()
+  const createdAfter = dayBefore(current.answerFacts!.sentAt)
   for (let offset = 0; offset < MOST_STOCK; offset += NEWEST_STOCK_PAGE) {
     const page = await performSupportedRequest(
       deps,
       context,
       step,
       'read',
-      { kind: 'list_newest_stock', part, offset: String(offset) },
-      () => transport.listNewestStock(context.plan, { part, offset }),
+      { kind: 'list_newest_stock', part, createdAfter, offset: String(offset) },
+      () => transport.listNewestStock(context.plan, { part, createdAfter, offset }),
       recovery,
       STOCK_PAGE_BYTES,
     )
     const rows = page?.status === 200 ? stockRows(page.bytes) : null
     if (!rows) {
-      return false
+      return page !== null && partGone(deps, context, transport, step, recovery, part)
     }
     for (const item of rows) {
       if (mayBeSent(context.plan, sent.request_bytes, item, current.answerFacts!, 'list')) {
@@ -199,6 +203,31 @@ async function readMatchingStock(
     }
   }
   return true
+}
+
+/**
+ * Whether InvenTree says the Part is deleted. Its stock list refuses a Part that isn't there as it
+ * does any other filter (`ModelChoiceFilter`, stock/api.py:644), so only the Part's own 404 says so.
+ */
+async function partGone(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: EffectStep,
+  recovery: SupportedRecovery,
+  part: string,
+) {
+  const operation = { kind: 'get_part', pk: part } as const
+  const read = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'read',
+    operation,
+    () => transport.read(context.plan, operation),
+    recovery,
+  )
+  return read !== null && recordGone(read.status, read.bytes, 'Part')
 }
 
 /** The items on one page of stock, or null when it isn't InvenTree's list. */

@@ -1175,26 +1175,6 @@ async function requireFigures(
   return resolved.figures
 }
 
-/**
- * A preview's images need the larger evidence frame. The `shared-vm-agent/1` relay doesn't
- * negotiate it, so a preview there would break its frame; it is refused before anything renders.
- */
-function requirePreviewRelay(principal: SessionPrincipal) {
-  if (principal.manifest.profile_id === 'shared-vm-agent/1') {
-    throw new ToolRefusal(
-      'validation_failed',
-      'Previews are not available in this session. Ask without preview; the operator sees the pictures.',
-      [
-        {
-          path: '/preview',
-          rule: 'unsupported',
-          reason: 'This session cannot receive preview images.',
-        },
-      ],
-    )
-  }
-}
-
 /** Stores a preview's marked render requests, refusing when too many are already waiting. */
 async function queuePreviews(
   client: PoolClient,
@@ -2069,7 +2049,6 @@ export function sessionTools(context: SessionToolContext) {
             ? await requireFigures(client, principal, ask.figures, context)
             : []
           if (ask.preview) {
-            requirePreviewRelay(principal)
             previews = {
               lotId: principal.subjectId,
               ids: await queuePreviews(client, principal, figures),

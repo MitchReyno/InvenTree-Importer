@@ -14,8 +14,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * message sent to one session, and each lot's brief in a group's, to the session history; level 10
  * added whether a question blocks approval to the Processing read, and flagged problems to the
  * attention read; level 11 added the answers an unknown effect takes, and what they and refusals
- * rule out, to the run reads; level 12 added why a page extract failed, and where a fetched file
- * came from, to the media snapshot, and the datasheet address a Part can fetch to the records read.
+ * rule out, and where InvenTree put stock sent with no location, to the run reads; level 12 added
+ * why a page extract failed, and where a fetched file came from, to the media snapshot, and the
+ * datasheet address a Part can fetch to the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -43,6 +44,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   effect_answers: 11,
   effect_answered_at: 11,
   not_sent_because: 11,
+  unplaced: 11,
   extract_failure: 12,
   fetched_from: 12,
   datasheet_fetch: 12,

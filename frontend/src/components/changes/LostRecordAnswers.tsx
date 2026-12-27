@@ -5,6 +5,7 @@ import type {
   EffectAnswersDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
+import { answerMinute } from '#/changes/answer-due'
 import { typedRecord, type LostRecord } from '#/changes/lost-records'
 import { Button, EventTime, Link, Paragraph, Small } from '#/components/ui'
 import { Form, TextField } from '#/forms'
@@ -93,7 +94,7 @@ export function LostRecordAnswers({
         {!ready && (
           <>
             InvenTree may still be finishing it, so this can be answered from{' '}
-            <EventTime at={answers.not_made_from} clockToday />.
+            <EventTime at={answerMinute(answers.not_made_from)} clockToday />.
           </>
         )}
       </Small>

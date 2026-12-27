@@ -85,6 +85,26 @@ describe('effects-evidence', () => {
     assert.isFalse(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }))
   })
 
+  test('a location is no difference on an item sent with none, as its Part may have a default', () => {
+    const rules = replyRules('bench-effects-plan/4', 'create_stock', true)
+    const unplaced = { part: '5', location: null }
+
+    assert.isTrue(fieldsMatch({ part: 5, location: 12 }, unplaced, rules))
+    assert.isTrue(fieldsMatch({ part: 5, location: null }, unplaced, rules))
+    assert.deepEqual(differingFields({ part: 6, location: 12 }, unplaced, rules), ['part'])
+    assert.deepEqual(differingFields({ part: 5 }, unplaced, rules), ['location'])
+    assert.isFalse(fieldsMatch({ part: 5, location: 12 }, { part: '5', location: '43' }, rules))
+    assert.isFalse(fieldsMatch({ part: 5, location: 12 }, unplaced), 'earlier plans compare it')
+  })
+
+  test('a checkbox’s value is compared as InvenTree stores it, only for /4', () => {
+    const row = { data: 'True', template_detail: { checkbox: true } }
+
+    assert.isTrue(fieldsMatch(row, { data: 'Yes' }, real))
+    assert.isFalse(fieldsMatch(row, { data: 'No' }, real))
+    assert.isFalse(fieldsMatch(row, { data: 'Yes' }))
+  })
+
   test('stock details read back as InvenTree answers them: a number for status and price', () => {
     const rules = replyRules('bench-effects-plan/5', 'create_stock')
     const body = {

@@ -25,6 +25,14 @@ export function createdBefore(created: unknown, sentAt: Date) {
   return latest !== null && latest < sentAt.getTime() - CLOCK_DRIFT
 }
 
+/**
+ * A day whose midnight, in any zone InvenTree may keep, comes before every item a create sent at
+ * `sentAt` can have made (`createdBefore`).
+ */
+export function dayBefore(sentAt: Date) {
+  return new Date(sentAt.getTime() - 24 * 60 * MINUTE).toISOString().slice(0, 10)
+}
+
 /** The stock a run's preparation read, all of it before the run sent anything. */
 export type StockHeldBefore = ReadonlySet<TargetRecord['pk']>
 

@@ -1,6 +1,6 @@
 // Relay lanes and the turn keeper behind them, in the test process, in front of the real bridge.
 // Each lane behaves as the real ones do, and cites the code it follows:
-// - it offers `bench-lane/2 <provider> <method> <kind>` and sends nothing more until the
+// - it offers `bench-lane/2 <provider> <method> tools` and sends nothing more until the
 //   coordinator's start line (`relay.mjs`, `LANE_OFFER` and `awaitStart`);
 // - it reads the start line whole, across reads, and takes only `go default`, `go probe` or
 //   `go <version_id>` (`relay.mjs`, `awaitStart` and `START_LINE`);
@@ -24,11 +24,7 @@ import { join } from 'node:path'
 import { connect, type TLSSocket } from 'node:tls'
 import { pairedCertificates } from './vm-pairing.ts'
 import { freePort } from '@invimport/test-kit/io'
-import {
-  emptyProcessingMedia,
-  manualInputFixture,
-  stageLeadInputFixture,
-} from './processing-input.ts'
+import { stageLeadInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import {
@@ -38,7 +34,6 @@ import {
 } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/turns/guest-turn.ts'
 import type { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
-import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import type { TurnChild } from '#/agents/session/slots.service.ts'
@@ -46,7 +41,6 @@ import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 
 export type LaneProvider = 'claude' | 'codex'
 export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key'
-export type LaneKind = 'tools' | 'plain'
 
 export type { LaneBinding }
 
@@ -56,7 +50,6 @@ export interface StartedLane {
   binding: LaneBinding
   /** The guest's TLS connection, over the lane's own connection. */
   socket: TLSSocket
-  kind: LaneKind
   /** The lane's connection: the relay's end of it. */
   lane: Socket
 }
@@ -67,7 +60,6 @@ const START_LINE = /^go (default|probe|[0-9a-f]{32})$/
 const MAX_START_LINE = 64
 
 export const TIMING: TurnTiming = {
-  toolWorkerPeerWaitMs: 1500,
   peerWaitMs: 1500,
   startupHoldMs: 5000,
   startupWaitMs: 5000,
@@ -127,13 +119,9 @@ export class FakeKeeper {
   }
 }
 
-/**
- * A sealed session input the guest accepts for the route: a `/7` Examine lead on
- * `shared-vm-agent/4` for tools, a `/6` lot on `shared-vm-agent/1` otherwise.
- */
+/** A sealed session input the route's guest accepts: a `/7` Examine lead. */
 export function laneManifest(
   provider: LaneProvider,
-  kind: LaneKind,
   authentication: 'api_key' | 'subscription' = 'subscription',
 ): SessionDriverContext['manifest'] {
   const agent = {
@@ -141,26 +129,7 @@ export function laneManifest(
     authentication,
     model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
   }
-  if (kind === 'tools') {
-    return stageLeadInputFixture(agent)
-  }
-  const capture = manualInputFixture()
-  const lot = capture.lots[0].id
-  const media = emptyProcessingMedia(capture, lot)
-  return sessionInputV6(
-    sessionLotInputManifest(
-      capture,
-      lot,
-      'research',
-      { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-      {
-        id: 'shared-vm-agent/1',
-        agent,
-        settingsRevision: '1',
-        web: { public_pages: false, prefer_datasheets: false },
-      },
-    ),
-  )
+  return stageLeadInputFixture(agent)
 }
 
 export const laneTurn = {
@@ -260,10 +229,10 @@ export function laneRelay(
     })
   }
 
-  const startGuest = async (lane: Socket, route: LaneRoute, kind: LaneKind, selector: string) => {
+  const startGuest = async (lane: Socket, route: LaneRoute, selector: string) => {
     // The relay offers its next lane once one starts (`relay.mjs`, `fillLanes`).
     if (options.serve) {
-      void offer(route, kind)
+      void offer(route)
     }
     await options.beforeResolve?.(route, selector)
     const binding = keeper.resolve(route, selector)
@@ -283,7 +252,7 @@ export function laneRelay(
     })
     socket.on('error', () => socket.destroy())
     await once(socket, 'secureConnect')
-    const startedLane = { selector, binding, socket, kind, lane }
+    const startedLane = { selector, binding, socket, lane }
     onStarted(startedLane)
     return startedLane
   }
@@ -292,17 +261,13 @@ export function laneRelay(
    * One lane of `route`, offered with `offerLine` (the current one unless given). Resolves once
    * the offer is written; the lane starts when the coordinator asks.
    */
-  const offer = async (
-    route: LaneRoute,
-    kind: LaneKind,
-    offerLine?: string,
-  ): Promise<OfferedLane> => {
+  const offer = async (route: LaneRoute, offerLine?: string): Promise<OfferedLane> => {
     const lane = netConnect(port, '127.0.0.1')
     sockets.add(lane)
     lane.on('error', () => lane.destroy())
     await once(lane, 'connect')
     const method = route.endsWith('-key') ? 'api_key' : 'subscription'
-    lane.write(offerLine ?? `bench-lane/2 ${route.replace('-key', '')} ${method} ${kind}\n`)
+    lane.write(offerLine ?? `bench-lane/2 ${route.replace('-key', '')} ${method} tools\n`)
     const startLine = new Promise<string>((settle, fail) => {
       let received = Buffer.alloc(0)
       const read = (bytes: Buffer) => {
@@ -338,7 +303,7 @@ export function laneRelay(
         keeper.remove(runId).catch(() => undefined)
       }
     })
-    const startedLane = startLine.then((selector) => startGuest(lane, route, kind, selector))
+    const startedLane = startLine.then((selector) => startGuest(lane, route, selector))
     // A lane that never starts is no failure of its own; whoever awaits it sees why.
     startedLane.catch(() => undefined)
     return { lane, started: startedLane }
@@ -375,8 +340,8 @@ export async function laneWorld(
   const relay = laneRelay(t, { port, root, keeper }, options)
 
   /** One lane of `route`, offered; resolves once the offer is written. */
-  const offer = async (route: LaneRoute, kind: LaneKind, offerLine?: string) =>
-    (await relay.offer(route, kind, offerLine)).lane
+  const offer = async (route: LaneRoute, offerLine?: string) =>
+    (await relay.offer(route, offerLine)).lane
 
   return {
     root,
@@ -390,17 +355,21 @@ export async function laneWorld(
   }
 }
 
-/** The flags the real guest greets with for its kind (`guest-turn.ts`, `serveGuestTurn`). */
+/** The flags every real guest greets with (`guest-turn.ts`, `serveTurn`). */
+export const TOOL_GUEST = {
+  ready: protocol,
+  reapProof: true,
+  terminalProbe: true,
+  builtinTools: true,
+  evidenceFiles: true,
+  evidenceRelease: 1,
+  turnPolicy: true,
+}
+
+/** The real guest's greeting on its lane. */
 export function laneGreeting(started: StartedLane, extra: Record<string, unknown> = {}) {
-  const tools = started.kind === 'tools'
   return {
-    ready: protocol,
-    reapProof: tools,
-    terminalProbe: true,
-    builtinTools: tools,
-    evidenceFiles: tools,
-    ...(tools ? { evidenceRelease: 1 } : {}),
-    turnPolicy: tools,
+    ...TOOL_GUEST,
     claudeSubscription: started.binding.route === 'claude',
     apiKeyProvider: started.binding.route.endsWith('-key')
       ? started.binding.route.slice(0, -4)
@@ -424,12 +393,10 @@ export function realGuest(
   started: StartedLane,
   runNative?: typeof nativeTurn,
 ) {
-  const tools = started.kind === 'tools'
   const route = started.binding.route
   return serveGuestTurn(started.socket, {
     provider: route.startsWith('claude') ? 'claude' : 'codex',
-    isolated: tools,
-    reapProof: tools,
+    reapProof: true,
     sessionsRoot: world.sessionsRoot,
     reapPath: join(world.root, 'reap-' + started.binding.run_id),
     policyPath: join(world.root, 'policy-' + started.binding.run_id + '.json'),
@@ -448,10 +415,9 @@ export async function offerGuest(
   t: TestHooks,
   where: { port: number; root: string },
   route: LaneRoute,
-  kind: LaneKind,
   greeting: Record<string, unknown>,
 ) {
-  const offered = await laneOffer(t, where, route, kind)
+  const offered = await laneOffer(t, where, route)
   const greeted = offered.started.then(async (started) => {
     const frames = new Frames(started.socket)
     await frames.send({ ...greeting, lane: started.binding })
@@ -466,7 +432,6 @@ export async function laneOffer(
   t: TestHooks,
   { port, root }: { port: number; root: string },
   route: LaneRoute,
-  kind: LaneKind,
 ) {
   const recordsDir = join(root, 'runs')
   await mkdir(recordsDir, { recursive: true })
@@ -476,7 +441,7 @@ export async function laneOffer(
   keeper.defaults.codex = DEFAULT_VERSION
   keeper.defaults['codex-key'] = DEFAULT_VERSION
   keeper.defaults['claude-key'] = DEFAULT_VERSION
-  return laneRelay(t, { port, root, keeper }).offer(route, kind)
+  return laneRelay(t, { port, root, keeper }).offer(route)
 }
 
 /** The version a lane-started guest's default mounts, unless a test sets its own. */
@@ -491,9 +456,8 @@ export async function laneGuest(
   t: TestHooks,
   where: { port: number; root: string },
   route: LaneRoute,
-  kind: LaneKind,
 ) {
-  return (await laneOffer(t, where, route, kind)).started
+  return (await laneOffer(t, where, route)).started
 }
 
 export function isVersion(value: string) {

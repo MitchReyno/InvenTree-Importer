@@ -131,21 +131,32 @@ function listPath(operation: ListOperation) {
 export const NEWEST_STOCK_PAGE = 25
 
 /**
- * One Part's own stock, newest first. InvenTree 1.5.0 orders by `creation_date` (stock/api.py:1344)
- * and adds the stock of the Part's variants unless told not to (stock/api.py:631-660).
+ * One Part's own stock created after a day began, newest first. InvenTree 1.5.0 orders by
+ * `creation_date` (stock/api.py:1344) and adds the stock of the Part's variants unless told not to
+ * (stock/api.py:631-660). The day also leaves out items with no creation date, which PostgreSQL
+ * would list before every other.
  */
-function newestStockPath(part: string, offset: number) {
-  if (!isPk(part) || !validPage({ limit: NEWEST_STOCK_PAGE, offset })) {
+function newestStockPath({ part, createdAfter, offset }: NewestStockRead) {
+  const dayGiven = /^\d{4}-\d{2}-\d{2}$/.test(createdAfter)
+  if (!isPk(part) || !dayGiven || !validPage({ limit: NEWEST_STOCK_PAGE, offset })) {
     throw new Error('list_operation_refused')
   }
   const query = new URLSearchParams({
     part,
     include_variants: 'false',
+    created_after: createdAfter,
     ordering: '-creation_date',
     limit: String(NEWEST_STOCK_PAGE),
     offset: String(offset),
   })
   return `/api/stock/?${query.toString()}`
+}
+
+interface NewestStockRead {
+  part: string
+  /** `YYYY-MM-DD`, whose midnight is the server's own (`InvenTreeDateFilter`). */
+  createdAfter: string
+  offset: number
 }
 
 interface MatchPage {
@@ -849,9 +860,9 @@ export function inventoryTransport(
       assertBinding(binding)
       return request(matchListPath(operation, timeoutMs), 'GET', undefined, {}, timeoutMs)
     },
-    async listNewestStock(binding: TargetBinding, input: { part: string; offset: number }) {
+    async listNewestStock(binding: TargetBinding, input: NewestStockRead) {
       assertBinding(binding)
-      const path = newestStockPath(input.part, input.offset)
+      const path = newestStockPath(input)
       return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
     },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {

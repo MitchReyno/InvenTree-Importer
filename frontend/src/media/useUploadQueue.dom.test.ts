@@ -107,8 +107,8 @@ describe('useUploadQueue', () => {
       ['b.png', '2'],
     ])
     expect(vi.mocked(ports.finish).mock.calls).toEqual([
-      [receipt(1), GROUP],
-      [receipt(2), GROUP],
+      [receipt(1), GROUP, expect.any(Function)],
+      [receipt(2), GROUP, expect.any(Function)],
     ])
     expect(ports.onDirtyChange).toHaveBeenLastCalledWith(false)
   })

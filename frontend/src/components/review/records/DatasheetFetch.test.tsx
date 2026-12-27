@@ -1,9 +1,11 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import type { MediaClient } from '#/media/types'
+import { deferred } from '#/test/deferred'
 import { mediaId, photoVersion } from '#/test/media-evidence'
 import { render } from '#/test/render'
 import { DatasheetFetch } from './DatasheetFetch'
@@ -72,6 +74,53 @@ test('an unknown outcome is retried as the same request, or dropped', async () =
   await userEvent.click(button('Stop trying'))
   expect(report).toHaveBeenLastCalledWith(false)
   expect(button('Fetch PDF')).toBeEnabled()
+})
+
+test.each([
+  ['the server refuses it', new IntakeRequestError(401, 'sign_in_required'), /session has ended/],
+  ['the page may not send it', new WritesBlocked('no_access'), /can’t confirm your access/],
+])(
+  'access lost before a repeat says why, and the same request finishes it: %s',
+  async (_case, lost, says) => {
+    const { fetchDatasheet, report } = show()
+    fetchDatasheet.mockRejectedValueOnce(new TypeError('connection reset'))
+    fetchDatasheet.mockRejectedValueOnce(lost)
+
+    await userEvent.click(button('Fetch PDF'))
+    await userEvent.click(button('Try again'))
+    expect(screen.getByRole('alert')).toHaveTextContent(says)
+    expect(screen.getByRole('alert')).toHaveTextContent('An earlier try may have kept the copy')
+    expect(report).toHaveBeenLastCalledWith(true)
+
+    await userEvent.click(button('Try again'))
+    expect(new Set(fetchDatasheet.mock.calls.map(([, , key]) => key)).size).toBe(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(report).toHaveBeenLastCalledWith(false)
+  },
+)
+
+test('refused for access at first, nothing was fetched and the page says only why', async () => {
+  const { fetchDatasheet, report } = show()
+  fetchDatasheet.mockRejectedValueOnce(new IntakeRequestError(403, 'access_unverified'))
+
+  await userEvent.click(button('Fetch PDF'))
+
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    /^×InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.$/,
+  )
+  expect(report).toHaveBeenLastCalledWith(false)
+})
+
+test('a fetch still running counts as unsaved work', async () => {
+  const reply = deferred<MediaReceiptDto>()
+  const { fetchDatasheet, report } = show()
+  fetchDatasheet.mockReturnValueOnce(reply.promise)
+
+  await userEvent.click(button('Fetch PDF'))
+  expect(report).toHaveBeenLastCalledWith(true)
+
+  await act(async () => reply.resolve(receipt))
+  expect(report).toHaveBeenLastCalledWith(false)
 })
 
 test.each([

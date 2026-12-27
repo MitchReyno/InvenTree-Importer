@@ -12,6 +12,7 @@ import {
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import { datasheetFinding } from '#/inventory/datasheet.ts'
+import { holdsValue } from '#/inventory/parameter-values.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import {
   decodeMatchListPage,
@@ -643,7 +644,7 @@ function writeObserved(effect: StageEffect, part: string, row: Record<string, un
     row.model_type === PART_PARAMETER_MODEL &&
     samePk(row.model_id, destination.model_id) &&
     samePk(row.template, destination.template) &&
-    row.data === written.value
+    holdsValue(row, written.value)
   )
 }
 

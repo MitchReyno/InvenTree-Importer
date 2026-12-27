@@ -24,10 +24,15 @@ describe('answers-sequence', () => {
     | { kind: 'equal' | 'equal_old' | 'other' }
     /** What happens to the item a create really made; `land` is one stored long after its send. */
     | { kind: 'delete_made' | 'change_made' | 'land_made' }
+    /** Someone deletes the lines' Part with its stock, or gives it a default location. */
+    | { kind: 'delete_part' | 'default_location' }
     | { kind: 'cancel' | 'stop' | 'crash' }
 
   const PART = '144'
-  const EQUAL = { part: PART, location: '43', quantity: '17' }
+  const QUANTITY = '17'
+  /** What the lines ask for, unless their run gives no location. */
+  const LOCATION = '43'
+  const DEFAULT_LOCATION = '55'
   const DAYS_AGO = 3 * 24 * 60 * 60_000
 
   /** How the focused create goes wrong; each seed takes the next. */
@@ -58,6 +63,8 @@ describe('answers-sequence', () => {
     'differs',
     'too_early',
     'landed_late',
+    'part_deleted',
+    'default_location',
     'complete',
   ]
   const DEFAULT_SEEDS = 36
@@ -72,6 +79,11 @@ describe('answers-sequence', () => {
 
   interface World {
     lines: Map<string, Line>
+    /** Where both lines ask for their stock, or null for nowhere. */
+    location: string | null
+    /** Where InvenTree puts an item sent with no location. */
+    defaultLocation: string | null
+    partDeleted: boolean
     focus: Focus
     focused: boolean
     /** The items the creates really made, by line, whatever the journal knows. */
@@ -90,8 +102,11 @@ describe('answers-sequence', () => {
   }
   type Item = Awaited<ReturnType<FourthEffects['fixture']['fake']['items']>>[number]
 
-  const isEqual = (item: Item) =>
-    item.part === PART && item.location === EQUAL.location && item.quantity === EQUAL.quantity
+  /** A line that asks for no location takes an item anywhere, since its Part's default may apply. */
+  const isEqual = (item: Item, { location }: World) =>
+    item.part === PART &&
+    (location === null || item.location === location) &&
+    item.quantity === QUANTITY
   const of = (sets: Map<Line, Set<string>>, line: Line) => sets.get(line) ?? new Set<string>()
   function keep(sets: Map<Line, Set<string>>, line: Line, pks: readonly string[]) {
     sets.set(line, new Set([...of(sets, line), ...pks]))
@@ -111,19 +126,29 @@ describe('answers-sequence', () => {
     return line && (await madeStands(f, world, line)) ? line : null
   }
 
+  /** The events that add an item. */
+  const ADDS: ReadonlySet<Event['kind']> = new Set(['equal', 'equal_old', 'other', 'land_made'])
+
   async function land(f: FourthEffects, runId: string, step: Event, world: World) {
     const { fake } = f.fixture
+    const placed = world.location ?? world.defaultLocation
+    const equal = { part: PART, location: placed, quantity: QUANTITY }
+    // InvenTree holds no stock of a Part it doesn't have.
+    if (world.partDeleted && ADDS.has(step.kind)) {
+      world.pending = null
+      return
+    }
     switch (step.kind) {
       case 'fault':
         return fake.fault(step.value)
       case 'equal':
-        await fake.addItem(EQUAL)
+        await fake.addItem(equal)
         return
       case 'equal_old':
-        world.old.add(await fake.addItem({ ...EQUAL, created: new Date(Date.now() - DAYS_AGO) }))
+        world.old.add(await fake.addItem({ ...equal, created: new Date(Date.now() - DAYS_AGO) }))
         return
       case 'other':
-        await fake.addItem({ ...EQUAL, quantity: '5' })
+        await fake.addItem({ ...equal, quantity: '5' })
         return
       case 'delete_made': {
         const line = await madeLine(f, runId, world)
@@ -135,11 +160,17 @@ describe('answers-sequence', () => {
       }
       case 'land_made':
         if (world.pending) {
-          world.made.set(world.pending, await fake.addItem(EQUAL))
+          world.made.set(world.pending, await fake.addItem(equal))
           world.pending = null
           world.reached.add('landed_late')
         }
         return
+      case 'delete_part':
+        world.partDeleted = true
+        return fake.deletePart(PART)
+      case 'default_location':
+        world.defaultLocation = DEFAULT_LOCATION
+        return fake.setDefaultLocation(PART, DEFAULT_LOCATION)
       case 'stop':
         world.stopping = true
         return
@@ -156,6 +187,9 @@ describe('answers-sequence', () => {
   function anyEvent(random: Random, world: World): Event {
     if (world.pending && random.chance(0.5)) {
       return { kind: 'land_made' }
+    }
+    if (random.chance(0.1)) {
+      return { kind: random.chance(0.5) ? 'delete_part' : 'default_location' }
     }
     if (random.chance(0.6)) {
       const kinds = ['equal', 'equal_old', 'other', 'delete_made', 'change_made'] as const
@@ -303,7 +337,9 @@ describe('answers-sequence', () => {
     line: Line,
     world: World,
   ) {
-    const standing = new Set((await f.fixture.fake.items()).filter(isEqual).map((item) => item.pk))
+    const standing = new Set(
+      (await f.fixture.fake.items()).filter((item) => isEqual(item, world)).map((item) => item.pk),
+    )
     const others = new Set(
       states.flatMap((state) =>
         world.lines.has(state.operationKey) && world.lines.get(state.operationKey) !== line
@@ -328,6 +364,9 @@ describe('answers-sequence', () => {
       assert.ok(world.denied.has(line), 'the operator said nothing was made')
       assert.deepEqual(await contradicting(f, states, line, world), [])
       world.reached.add(of(world.ruledOut, line).size ? 'ruled_out' : 'not_made')
+      if (world.partDeleted) {
+        world.reached.add('part_deleted')
+      }
     } else if (state.conflict === 'record_kept_as_found') {
       assert.ok(of(world.kept, line).has(pk!), 'the operator kept this item')
       world.reached.add('kept')
@@ -336,6 +375,12 @@ describe('answers-sequence', () => {
       world.reached.add('named')
     } else if (state.certainty === 'confirmed') {
       assert.strictEqual(pk, world.made.get(line), 'only its reply names it')
+    }
+    if (state.certainty === 'confirmed' && world.location === null) {
+      const item = (await f.fixture.fake.items()).find((held) => held.pk === pk)
+      if (item?.location === DEFAULT_LOCATION) {
+        world.reached.add('default_location')
+      }
     }
   }
 
@@ -397,7 +442,7 @@ describe('answers-sequence', () => {
       assert.strictEqual(early, 'effect_answer_not_offered')
       world.reached.add('too_early')
       keep(world.ruledOut, line, answer.shownPks)
-      const equal = (await f.fixture.fake.items()).filter(isEqual)
+      const equal = (await f.fixture.fake.items()).filter((item) => isEqual(item, world))
       world.denied.set(
         line,
         equal.map((item) => item.pk),
@@ -502,14 +547,16 @@ describe('answers-sequence', () => {
     const log: string[] = []
     const f = await fifthEffectsFixture()
     try {
+      const location = random.chance(0.5) ? LOCATION : null
       const { runId } = await f.reserve({
-        operations: LINES.map((line) =>
-          f.stock(line, { location: EQUAL.location, quantity: EQUAL.quantity }),
-        ),
+        operations: LINES.map((line) => f.stock(line, { location, quantity: QUANTITY })),
       })
       const focused = random.pick(LINES)!
       const world: World = {
         lines: new Map(LINES.map((line) => [f.capture[line].id, line])),
+        location,
+        defaultLocation: null,
+        partDeleted: false,
         focus: FOCUSES[(seed - 1) % FOCUSES.length]!,
         focused: false,
         made: new Map(),
@@ -523,7 +570,10 @@ describe('answers-sequence', () => {
         stopping: false,
         reached: new Set(),
       }
-      log.push(`focus: ${world.focus} on ${focused}`)
+      log.push(`focus: ${world.focus} on ${focused}, sent to ${location ?? 'no location'}`)
+      if (random.chance(0.5)) {
+        await land(f, runId, { kind: 'default_location' }, world)
+      }
       if (random.chance(0.7)) {
         await land(f, runId, { kind: 'equal_old' }, world)
       }

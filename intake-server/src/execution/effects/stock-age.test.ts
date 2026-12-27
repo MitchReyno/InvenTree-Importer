@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { createdBefore, provenOlder } from './stock-age.ts'
+import { createdBefore, dayBefore, provenOlder } from './stock-age.ts'
 
 const SENT = new Date('2026-09-02T12:00:00Z')
 
@@ -24,6 +24,20 @@ describe('stock-age', () => {
       assert.isFalse(createdBefore(created, SENT))
     })
   }
+
+  test('the day to list stock from leaves out nothing the send can have made, in any zone', () => {
+    const drift = 5 * 60_000
+    for (const sent of [
+      '2026-09-02T00:00:00.000Z',
+      '2026-09-02T12:00:00Z',
+      '2026-09-02T23:59:59.999Z',
+    ]) {
+      const day = dayBefore(new Date(sent))
+      assert.strictEqual(day, '2026-09-01')
+      // The furthest west zone's midnight is the latest one of that day.
+      assert.isBelow(Date.parse(`${day}T00:00:00-12:00`), Date.parse(sent) - drift)
+    }
+  })
 
   test('an item read before the send is older, whatever its time says', () => {
     const held = new Set(['9'])

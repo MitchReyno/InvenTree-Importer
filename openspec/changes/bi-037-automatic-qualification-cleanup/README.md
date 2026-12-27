@@ -6,7 +6,7 @@ Not planned yet. Plan it when unattended qualification is wanted. Nothing here h
 
 ## Draft design (not reviewed again)
 
-- **Row label.** When `INTAKE_QUALIFICATION_ROW` is set, each launcher (`relay.mjs` for the plain route, `tool-turn.sh`, `personal-claude.sh`, `personal-codex.sh`) adds `--label org.invimport.qualification-row=<value>` to every container it starts. `live-tools.sh` adds the same label to its visual-fixture containers.
+- **Row label.** When `INTAKE_QUALIFICATION_ROW` is set, each launcher (the turn keeper, `personal-claude.sh`, `personal-codex.sh`) adds `--label org.invimport.qualification-row=<value>` to every container it starts. `live-tools.sh` adds the same label to its visual-fixture containers.
 - **Cleanup check.** A row is clean once its launchers have exited and a successful guest `docker ps -a --filter label=org.invimport.qualification-row=<value>` returns nothing. It doesn't rely on `guest_launch` lines, so a line lost when a relay is killed can't hide a container. The next row starts only after that; otherwise qualification on that VM stops.
 - **Regression.** Drop the launchers' stderr and check that cleanup still finds the containers by label.
 

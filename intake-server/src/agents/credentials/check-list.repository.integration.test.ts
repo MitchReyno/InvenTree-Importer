@@ -23,7 +23,7 @@ describe('credential-check-list-repository', () => {
   })
 
   async function setup(t: TestContext) {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const hold = async (version: string, state = 'held', checkedAgo = '5 minutes') => {
       await fixture.db.pool.query(
