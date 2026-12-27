@@ -151,7 +151,7 @@ describe('stage-outputs-successors', () => {
       turnCapacity: () => assert.fail('a parked repair requested a slot'),
     }
     const eventsBefore = Number(await events())
-    // It stays queued, without a turn, until the lead's next identity releases it; the repair is
+    // It stays queued, without a turn, until the lead's next identity supersedes it; the repair is
     // published once, and refusing again publishes nothing.
     assert.strictEqual(
       await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),

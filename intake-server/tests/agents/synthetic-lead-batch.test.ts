@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, describe, onTestFinished, test } from 'vitest'
-import { leadOn, photo } from './synthetic-lead-batch.ts'
+import { leadOn, photo } from '#test/support/synthetic-lead-batch.ts'
 
 describe('synthetic-lead-batch', () => {
   test('a lead that moves a cited observation to another lot is told what that made stale', async () => {
@@ -35,6 +35,21 @@ describe('synthetic-lead-batch', () => {
     // One notice for each proposal that cited it, from the lead's own session.
     const told = batch.pendingInbox().map(({ kind, payload }) => ({ kind, payload }))
     assert.strictEqual(told.length, settled.proposals.length)
+    const named = told.map(({ payload }) => {
+      const { fields, changes } = payload as {
+        fields: string[]
+        changes: Record<string, unknown>[]
+      }
+      return { fields, id: changes[1].proposal_id, kind: changes[1].proposal_kind }
+    })
+    assert.strictEqual(new Set(named.map((each) => each.id)).size, named.length)
+    assert.sameDeepMembers(
+      named.map(({ fields, kind }) => ({ fields, kind })),
+      batch.accepted.map((proposal) => ({
+        fields: (proposal.relies_on as { fields: string[] }).fields,
+        kind: proposal.schema_version,
+      })),
+    )
     for (const { kind, payload } of told) {
       assert.strictEqual(kind, 'revision')
       const revision = payload as {
@@ -49,8 +64,8 @@ describe('synthetic-lead-batch', () => {
         lot_to: reply.id,
       })
       assert.deepEqual(
-        revision.changes.slice(1).map((change) => change.reason),
-        ['evidence_removed'],
+        revision.changes.slice(1).map(({ kind, state, reason }) => ({ kind, state, reason })),
+        [{ kind: 'proposal', state: 'stale', reason: 'evidence_removed' }],
       )
     }
   })

@@ -204,7 +204,14 @@ describe('stable-identity', () => {
   test('an identity relying on an older observation set is stale and leads to no work', async (t) => {
     const { fixture, batchId, read, lot, successors } = await formedBatch(t)
     const led = await lot('led 0603 red')
+    const searches = async () =>
+      (
+        await fixture.db.pool.query('SELECT 1 FROM processing_match_search WHERE lot_id=$1', [
+          led.id,
+        ])
+      ).rowCount
     const before = await successors(led.id)
+    const searched = await searches()
     // The lot is grouped again after the identity read it.
     await fixture.db.pool.query(
       'UPDATE capture_lot SET observation_set_version=observation_set_version+1 WHERE id=$1',
@@ -222,6 +229,12 @@ describe('stable-identity', () => {
       return onLeadIdentity(client, capture.snapshot, proposal, proposalId)
     })
     assert.strictEqual(outcome, 'not_stable')
+    const stale = await fixture.db.pool.query(
+      'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
+      [proposalId],
+    )
+    assert.deepEqual(stale.rows, [{ reason: 'lot_regrouped' }])
+    assert.strictEqual(await searches(), searched)
     assert.deepEqual(
       (await successors(led.id)).map((row) => row.attempt_id),
       before.map((row) => row.attempt_id),

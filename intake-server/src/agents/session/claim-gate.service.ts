@@ -63,7 +63,7 @@ export async function claimGate(
     return { kind: 'wait', block: 'match', repaired: false }
   }
   // A session that has run resumes only while its identity is current; otherwise it waits,
-  // queued and without a slot, until the lead's next identity releases it.
+  // queued and without a slot, until the lead's next identity supersedes it.
   if (turnCount > 0n) {
     const pin = await pinCheck(client, manifest.pinned_proposal_ids)
     if (!pin.current) {

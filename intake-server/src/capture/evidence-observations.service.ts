@@ -324,7 +324,7 @@ async function bumpObservationSet(
   if (change.removed) {
     await observationRemoved(client, lotId, change.removed, change.other, context)
   }
-  // Successors that have not started wait for the next stable identity.
+  // Successors that have not started are superseded.
   const regrouped = await lotRegrouped(client, lotId)
   await lotRegroupedNotices(client, regrouped.stale, context)
   // Sessions already working on the lot hear about new evidence.
