@@ -86,7 +86,6 @@ Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.m
 To accelerate a spawned worker process without adding a test mode to `src/time/install.ts`, pass `--import tsx --import <resolved tests/support/workers/fast-clock-preload.ts>` and set `INTAKE_TEST_FAST_CLOCK_SPEED=<speed>` in the child's environment.
 The preload uses `node:module` `registerHooks` to intercept the resolved clock-install module URL before application imports load and invoke `useFastClock(speed, { scaleWall: false })`, so monotonic deadlines and clock timers run faster while wall timestamps stay aligned with PostgreSQL and the parent test process.
 Keep cases that compare a real-time external timeout (such as DBOS's 10 s shutdown wait) against an application cutoff on `systemClock` without the preload.
-The no-receipt stale-slot case sets `INTAKE_TEST_REAP_CHECK_MS` on that worker only. Unset, the reap budget stays `STARTUP_REAP_CHECK_MS` (45 s).
 
 The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `tests/app/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and nested cleanup scopes, with each seed's end checked by the last cleanup the seed registers.
 
