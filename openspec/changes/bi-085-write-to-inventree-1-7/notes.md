@@ -146,7 +146,7 @@ Accepted:
 
 Merging main brought BI-043's datasheets, which add a step kind of their own at the same places. Both kinds are kept:
 
-- The note's migration is now `0103`, after main's `0100` to `0102`. Its list of kinds holds both, since each migration replaces the whole list.
+- The note's migration was renumbered as main took each number. It merged as `0103` just after another `0103`, so a follow-up made it `0105`. Its list of kinds holds both, since each migration replaces the whole list.
 - A datasheet has its own step function. A note still takes the plain create path, so it is left out of `OWN_STEPS`.
 - The plan limit stays 420: main's 410 plus one note for each of the ten lines. Datasheets count among the 300 catalogue effects.
 - BI-043's "prepare again" (#1485) came with a second merge, and replaced the rule for which refused fields are named. Its rule already covers a note. The table of every step kind now holds the note, so its test checks that a note ruled out by its lost stock is planned again in the next round.
