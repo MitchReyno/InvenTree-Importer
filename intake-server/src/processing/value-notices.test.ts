@@ -309,6 +309,14 @@ describe('value-notices', () => {
         ]),
         [['mpn', 'LTST-C190']],
       )
+      // The same text whatever order they were read in, so the pair is told once.
+      assert.deepEqual(
+        against([
+          ['ltst-c190', ...kingbright],
+          ['LTST-C190', ...liteOn],
+        ]),
+        [['mpn', 'LTST-C190']],
+      )
       assert.deepEqual(
         against([
           ['LTST-C190', ...liteOn],

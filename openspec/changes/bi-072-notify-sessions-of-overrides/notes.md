@@ -1243,6 +1243,10 @@ The deep profile then passed 40 runs from seed 1286080958 in 19 minutes. No run 
 
 - **B1:** with `main`'s #1470, which limits the statements a browser read makes, the settling check's second count for each parked session went over the limit. One statement now returns both counts.
 
+### Review round 3 (the same two on `73e83bd07`)
+
+Nothing blocking. Waking: no findings. Rule and writers: two non-blocking, both fixed. `design.md` still described the removed selector, and one MPN spelled two ways on a Part could be told again when InvenTree listed them in another order, so the spelling told no longer depends on order.
+
 ## Open items
 
 - From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.

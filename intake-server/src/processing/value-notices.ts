@@ -83,7 +83,8 @@ export function operatorIdentityOf(
     return undefined
   }
   const { makers, complete } = decided.identity
-  const mpns = makers.flatMap(({ mpn }) => mpn ?? [])
+  // Sorted, so one MPN spelled two ways gives the same text whatever order InvenTree lists them in.
+  const mpns = makers.flatMap(({ mpn }) => mpn ?? []).sort()
   const companies = makers.map(({ manufacturer: { pk, name } }) => ({
     value: { company_pk: pk },
     name,
