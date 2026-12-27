@@ -180,6 +180,27 @@ describe('matchingGroups', () => {
     ).flatMap(({ options }) => options)
   }
 
+  it('a typed path leads the categories under it, held or not', () => {
+    const tree = [
+      record('1', 'Passives'),
+      record('2', 'Passives/Resistors'),
+      record('3', 'Passives/Resistors/SMD'),
+      record('4', 'Passives/Resistors/Thin resistors'),
+      record('5', 'Résistances'),
+    ]
+    for (const held of tree) {
+      const batch = holding(read(1, held.pk, held.name, { path: held.path }))
+      for (const wanted of tree) {
+        for (const typed of [wanted.path, wanted.path.replaceAll('/', '  ').toUpperCase()]) {
+          const [first] = listed(typed, batch, tree)
+          expect(first.pk, `${held.path} held, ${typed}`).toBe(wanted.pk)
+        }
+      }
+      expect(listed('resistors passives', batch, tree)[0].pk).toBe('2')
+      expect(listed('resistances', batch, tree)[0].pk).toBe('5')
+    }
+  })
+
   it('a typed name leads, whichever others the batch holds', () => {
     for (const held of all) {
       for (const wanted of all) {

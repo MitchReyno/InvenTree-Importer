@@ -4,6 +4,7 @@ import {
   type CatalogueRecordDto,
   type CategoryReferenceDto,
 } from '@invimport/contracts'
+import { normalizeReferenceText } from '#/capture/reference-rank'
 import { categoryChoices } from './catalogue-drafts'
 
 type CatalogueCategory = Extract<CatalogueRecordDto, { kind: 'category' }>
@@ -14,6 +15,8 @@ export type CategoryOption = {
   value: string
   /** Its own name, without the path and marks `label` adds. */
   name: string
+  /** Its place in InvenTree's tree, when known. */
+  path?: string
   label: string
   /** Its InvenTree ID, which a typed ID matches; a draft has none. */
   pk?: string
@@ -101,6 +104,7 @@ export function heldCategories(
         name: choice.label,
         label: optionLabel(name, parentOnly),
         ...(observation ? { pk: observation.pk } : {}),
+        ...(observation?.path ? { path: observation.path } : {}),
         disabled: parentOnly,
       },
     ]
@@ -148,6 +152,7 @@ export function unreadCategories(
       {
         value: `inventree:${record.pk}`,
         name: record.name,
+        path: record.path,
         label: optionLabel(`${placed(record.name, record.path)} · #${record.pk}`, parentOnly),
         pk: record.pk,
         disabled: parentOnly,
@@ -157,33 +162,39 @@ export function unreadCategories(
   })
 }
 
+const UNMATCHED = 5
+
 /**
- * How well an option answers the typed text, 0 the best: its ID or whole name, the start of its
- * name, every word in its name, every word in its path, or none of these.
+ * How closely an option answers the typed text: a tier, 0 the best, then how much longer than the
+ * text it is. The tiers are its ID, whole name or whole path; the start of its name; every word in
+ * its name; every word in its path, one of them in its name; every word in its path, so the words
+ * may name only its parents.
  */
-function matchTier({ name, label, pk }: CategoryOption, typed: string) {
-  const text = typed.trim().toLowerCase()
-  const own = name.toLowerCase()
-  const words = text.split(/\s+/)
-  if (pk === text || own === text) {
-    return 0
+function closeness({ name, path, pk }: CategoryOption, typed: string): [number, number] {
+  const text = normalizeReferenceText(typed)
+  const own = normalizeReferenceText(name)
+  const place = normalizeReferenceText(path ?? name)
+  const words = text.split(/[\s/]+/).filter(Boolean)
+  if (pk === text || own === text || place === text) {
+    return [0, 0]
   }
   if (own.startsWith(text)) {
-    return 1
+    return [1, own.length]
   }
   if (words.every((word) => own.includes(word))) {
-    return 2
+    return [2, own.length]
   }
-  return words.every((word) => label.toLowerCase().includes(word)) ? 3 : UNMATCHED
+  if (words.every((word) => place.includes(word))) {
+    return [words.some((word) => own.includes(word)) ? 3 : 4, place.length]
+  }
+  return [UNMATCHED, 0]
 }
-
-const UNMATCHED = 4
 
 /**
  * The options for the typed text, in groups: the batch's `own` and InvenTree's `found`. A held
  * category InvenTree matched stays listed though its own text doesn't match, since InvenTree also
- * matches descriptions and near spellings. The group with the best match leads, and each lists its
- * best first, so Enter never takes a weaker match than one the operator named.
+ * matches descriptions and near spellings. Each group lists its closest first and the group with
+ * the closest leads, so Enter takes the closest of all; the batch's own lead when two are equal.
  */
 export function matchingGroups(
   own: readonly CategoryOption[],
@@ -197,23 +208,23 @@ export function matchingGroups(
   }
   const matched = new Set(records.map(({ pk }) => pk))
 
-  const tier = (option: CategoryOption) => matchTier(option, typed)
-
-  const ranked = (options: readonly CategoryOption[]) =>
-    [...options].sort((left, right) => tier(left) - tier(right))
-
-  const held = {
-    options: ranked(
-      own.filter(
-        (option) => tier(option) < UNMATCHED || (option.pk !== undefined && matched.has(option.pk)),
-      ),
-    ),
+  const compare = (left: CategoryOption | undefined, right: CategoryOption | undefined) => {
+    const [a, b] = [left, right].map((option) =>
+      option ? closeness(option, typed) : [UNMATCHED + 1, 0],
+    )
+    return a[0] - b[0] || a[1] - b[1]
   }
-  inventree.options = ranked(found)
 
+  const listed = own.filter(
+    (option) =>
+      closeness(option, typed)[0] < UNMATCHED ||
+      (option.pk !== undefined && matched.has(option.pk)),
+  )
+  const held = { options: listed.sort(compare) }
+  inventree.options.sort(compare)
   // Enter skips an option that can't be chosen.
-  const best = ({ options }: { options: CategoryOption[] }) =>
-    Math.min(...options.filter(({ disabled }) => !disabled).map(tier), UNMATCHED + 1)
-
-  return best(inventree) < best(held) ? [inventree, held] : [held, inventree]
+  const [ownBest, foundBest] = [held, inventree].map(({ options }) =>
+    options.find(({ disabled }) => !disabled),
+  )
+  return compare(foundBest, ownBest) < 0 ? [inventree, held] : [held, inventree]
 }

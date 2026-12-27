@@ -47,3 +47,15 @@ The two rounds share one rule, now stated and tested in one function (`matchingG
 Two smaller findings were fixed with it. A category read back as holding only subcategories no longer becomes a Part's choice, and one category with a blank path no longer makes the whole search unavailable.
 
 **Impact of those fixes.** Only `CategoryPicker` uses the two functions. With nothing typed the order is unchanged. The strength is worked out over options that can be chosen, since Enter skips the others. A blank path falls back to the name in the list, and is kept as no path when read, which every reader already allows.
+
+**Code review, round 3**, at `6e5b71778`: one blocking finding of round 2's class. A typed full path tied with the paths under it, and a tie went to the batch, so `Passives/Resistors` and Enter chose a held `Passives/Resistors/SMD`.
+
+Two rounds of ordering faults called for a changed design, not another case. Options are now in one order of closeness across both groups: a tier, then length. Only options equally close fall back to the batch's own first. The tests type every name and every path of a small tree against a batch holding each of the others.
+
+Fixed with it: accents and spaces fold as the shared ranking folds them, and a category named with digits only, such as `0805`, is found by its name. That second fix is in the shared ranking, so the location and supplier pickers also find a number within a name, after an exact ID.
+
+**Impact of those fixes.** `rankReferences` has one caller, `useReferenceMatches`, used by `CategoryPicker` and `SearchableReferencePicker`. A number never matched a name before, so results are only added after the exact ID. Nothing reads `label` to match any more, so the marks in it can't match.
+
+## Open items
+
+- \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.

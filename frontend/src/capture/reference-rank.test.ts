@@ -52,6 +52,27 @@ test('a numeric query never fuzzy-substitutes another record', () => {
   expect(order('6')).toEqual([])
 })
 
+test('a number finds its ID first, then the names it is written in', () => {
+  const numbered = [
+    { pk: '3', name: 'SMD 0805', secondary: ['LEDs'] },
+    { pk: '2', name: '0805', secondary: ['Resistors'] },
+    { pk: '805', name: 'Relays', secondary: ['0805'] },
+  ]
+
+  const found = (query: string) =>
+    rankReferences(numbered, query).map(({ record, tier }) => [record.pk, tier])
+
+  expect(found('0805')).toEqual([
+    ['2', 'exact_name'],
+    ['3', 'prefix'],
+  ])
+  expect(found('805')).toEqual([
+    ['805', 'exact_id'],
+    ['2', 'prefix'],
+    ['3', 'prefix'],
+  ])
+})
+
 test('unrelated and very short queries do not produce noisy suggestions', () => {
   expect(order('Oscilloscope')).toEqual([])
   expect(order('zq')).toEqual([])
