@@ -37,12 +37,15 @@ on:
         description: The Packages and tooling job's result
         value: ${{ jobs.intake-packages.result }}
 
+# Time limits here only stop a hang: 20 minutes for a step that runs tests, so the job still uploads
+# its reports, and 30 for a job with one. How fast tests should be is the Test speed job's to judge.
 jobs:
   backend:
     name: Backend
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.backend && !inputs.draft }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -55,12 +58,14 @@ jobs:
       - name: Install Python project
         run: uv sync --locked
       - name: Test Python (includes shared workflow sync)
+        timeout-minutes: 20
         run: uv run pytest
 
   workflow-sync:
     name: Shared workflow sync
     if: ${{ inputs.workflow-sync && !inputs.backend }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -70,6 +75,7 @@ jobs:
       - name: Install Python project
         run: uv sync --project backend --locked
       - name: Check skills, agents and workspace commands only
+        timeout-minutes: 20
         run: uv run --directory backend pytest tests/test_project_workflow_sync.py
 
   frontend-other:
@@ -77,6 +83,7 @@ jobs:
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Sequence and property tests run the pinned ci counts.
     env:
       TEST_PROFILE: ci
@@ -98,25 +105,29 @@ jobs:
       # level's kind is switched on also measures coverage into coverage/, which the Coverage job
       # gathers. Component tests run in Frontend component.
       - name: Test
+        timeout-minutes: 20
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
         run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --except component
-      - name: Test speed report
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a job left none.
+      - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: >-
-          node tooling/test-budgets/report.cjs
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend
           --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
           --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-frontend
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
       # then reports the level as missing.
@@ -133,6 +144,7 @@ jobs:
       - name: Build
         run: pnpm --filter @invimport/frontend build
       - name: Request targets in the browser
+        timeout-minutes: 20
         run: pnpm --filter @invimport/frontend check:request-targets
 
   frontend-component:
@@ -140,6 +152,7 @@ jobs:
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       TEST_PROFILE: ci
     steps:
@@ -155,25 +168,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/test-reports"
           node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
       - name: Test
+        timeout-minutes: 20
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
         run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --only component
-      - name: Test speed report
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a job left none.
+      - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: >-
-          node tooling/test-budgets/report.cjs
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend-component
           --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
           --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-frontend-component
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       - name: Keep the coverage reports
         if: ${{ !cancelled() }}
@@ -194,6 +211,7 @@ jobs:
     needs: [frontend-other, frontend-component]
     if: ${{ always() && inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Require both frontend jobs
         if: ${{ always() }}
@@ -211,8 +229,7 @@ jobs:
     # A draft skips this suite, including its deep contract run. Marking ready runs it.
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
-    # A test that leaves a child process behind would otherwise hold the job for hours.
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Sequence and property tests run the pinned ci counts.
     env:
       TEST_PROFILE: ci
@@ -242,6 +259,7 @@ jobs:
       # cases only. The test kit keeps one file on the built-in runner, which reports through
       # TEST_JUNIT.
       - name: Test each package's unit level
+        timeout-minutes: 20
         env:
           UNIT_COVERAGE: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage', github.workspace) || '' }}
         run: >-
@@ -250,39 +268,47 @@ jobs:
           "media-decoder test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/media-decoder-unit.json TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/media-decoder/unit/tests} pnpm --filter @invimport/media-decoder test:unit"
           "test-kit test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/test-kit-unit.json TEST_JUNIT=$RUNNER_TEMP/test-reports/test-kit.xml TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/test-kit/unit/tests} pnpm --filter @invimport/test-kit test:unit"
       - name: Test contracts' other level
+        timeout-minutes: 20
         run: pnpm --filter @invimport/contracts test:other
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/contracts-other.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/contracts/other/tests', github.workspace) || '' }}
       - name: Test the test kit's other level
+        timeout-minutes: 20
         run: pnpm --filter @invimport/test-kit test:other
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/test-kit-other.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/test-kit/other/tests', github.workspace) || '' }}
       - name: Test media decoder's other level
+        timeout-minutes: 20
         run: pnpm --filter @invimport/media-decoder test:other
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/media-decoder-other.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/media-decoder/other/tests', github.workspace) || '' }}
       - name: Test contracts at depth
+        timeout-minutes: 20
         run: pnpm --filter @invimport/contracts test:deep
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/contracts-deep.json
       - name: Install the qualified OpenSpec CLI
         run: npm install --global @fission-ai/openspec@1.16.0
       - name: Test tooling and development supervisor policies
+        timeout-minutes: 20
         run: pnpm test:tooling
       - name: Test the OpenSpec sync overlap check
+        timeout-minutes: 20
         run: pnpm test:openspec
       - name: Test guest egress policy
+        timeout-minutes: 20
         run: pnpm test:deployment
-      # Every test file runs once, under the runner that owns it; the speed report reads the list.
+      # Every test file runs once, under the runner that owns it; the timings step reads the list.
       - name: Test file collection
         run: node tooling/test-placement/node-collection.cjs --write "$RUNNER_TEMP/test-reports/node-collection.json"
-      - name: Test speed report
+      # Fails when a file of these packages is in no report, so this one is not best effort.
+      - name: Every collected file ran, and the test timings
         if: ${{ !cancelled() }}
         run: >-
-          node tooling/test-budgets/report.cjs
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-packages
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-unit.json"
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-other.json"
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-deep.json"
@@ -296,15 +322,15 @@ jobs:
           --package media-decoder
           --package test-kit
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: test-speed-intake-packages
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
       # then reports the level as missing.
@@ -325,7 +351,7 @@ jobs:
     # A draft skips the journeys. Marking the pull request ready runs them, via ready_for_review.
     if: ${{ inputs.e2e && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
@@ -344,6 +370,7 @@ jobs:
       - name: Install the pinned Chromium headless shell
         run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
       - name: Journeys and fixture teardown
+        timeout-minutes: 20
         run: exec node e2e/scripts/ci.cjs
       - name: Keep the failure traces
         if: ${{ !cancelled() }}

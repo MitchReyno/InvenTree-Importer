@@ -360,4 +360,4 @@ test('random sequences of polls, approvals, lost answers, cancels and closing ke
   } finally {
     executed.report()
   }
-}, 120_000)
+})
