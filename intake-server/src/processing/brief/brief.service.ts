@@ -38,6 +38,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { effectiveJobStates, staleOpenQuestion } from '#/processing/jobs/job-state.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import { factsProposal, identityProposal, type IdentityProposal } from './brief-proposals.ts'
+import { briefValues, type BriefValuesEntry } from './brief-values.service.ts'
 import {
   readingCorrections,
   reexamineReasons as captureReexamineReasons,
@@ -140,6 +141,8 @@ export interface BriefFacts {
   identities: StoredProposal<IdentityProposal>[]
   /** Research's lot's current facts record, read now rather than pinned. */
   facts?: StoredProposal<ExamineFactsV1Dto>
+  /** Research's lot's facts in force, the operator's included. */
+  values?: BriefValuesEntry
   /** The Match state of the brief's lot, or of every lot for Examine. */
   matches: MatchLotDto[]
   /** The target context whose catalogue observations a proposal can cite. */
@@ -315,6 +318,10 @@ export async function readBriefFacts(
       ? await currentLotFacts(client, snapshot.id, scope.lotId)
       : undefined
   const [facts] = factsId ? await readBriefProposals(client, [factsId], factsProposal) : []
+  const values =
+    scope.stage === 'research' && scope.lotId
+      ? await briefValues(client, config, snapshot, scope.lotId)
+      : undefined
   const matches = await readMatchLots(client, snapshot.id, scope.lotId)
   return {
     matches,
@@ -328,6 +335,7 @@ export async function readBriefFacts(
     targetContextId: config.targetContextId,
     identities,
     ...(facts ? { facts } : {}),
+    ...(values ? { values } : {}),
   }
 }
 
@@ -717,6 +725,7 @@ export function projectBrief(
             },
           ]
         : []),
+      ...(facts.values ? [facts.values] : []),
     ],
     vocabulary:
       scope.stage === 'research'

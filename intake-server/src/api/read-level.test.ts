@@ -279,4 +279,21 @@ describe('read-level', () => {
     const dated = { at: new Date(0) }
     assert.strictEqual(forReadLevel(at('0'), dated).at, dated.at)
   })
+
+  test('a build before level 18 reads neither the values a proposal used nor a brief’s', () => {
+    const reliance = { fields: ['quantity'], sources: [{ kind: 'note' }] }
+    const entries = [{ kind: 'facts' }]
+    const value = {
+      relies_on: { ...reliance, values: [{ field: 'quantity' }] },
+      // The same name, on another shape an older build reads.
+      conflict: { values: ['500', '480'] },
+      entries: [...entries, { kind: 'values', lot_id: 'lot', values: [] }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('17'), value) as unknown, {
+      relies_on: reliance,
+      conflict: value.conflict,
+      entries,
+    })
+  })
 })

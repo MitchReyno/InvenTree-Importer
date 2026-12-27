@@ -10,6 +10,9 @@ type Observation = Entry<'observation'>['observation']
 /** The operator's facts the brief carries apart from corrections, which sit with their reading. */
 export type BriefFact = Entry<'answer' | 'note' | 'setting_note' | 'lot_edit'>
 
+/** One of a lot's facts in force, with who gave it. */
+export type BriefValue = Entry<'values'>['values'][number]
+
 /** An observation as the session was given it, with each correction to it, in the brief's order. */
 export type BriefObservationRow = {
   observation: Observation
@@ -24,6 +27,8 @@ export type BriefView = {
   identities: Entry<'identity'>[]
   /** The lot's current facts record from Examine, in Research's brief. */
   lotFacts: Entry<'facts'>[]
+  /** The lot's facts as they stood, the operator's included, in Research's brief. */
+  values: BriefValue[]
   observations: BriefObservationRow[]
   /** Corrections to observations the brief doesn't list, such as an Examine lead's. */
   corrections: Entry<'correction'>[]
@@ -68,6 +73,7 @@ export function briefView(brief: SessionBriefDto): BriefView {
     stepGuidance: ofKind(entries, 'step_guidance')[0] ?? null,
     identities: ofKind(entries, 'identity'),
     lotFacts: ofKind(entries, 'facts'),
+    values: ofKind(entries, 'values').flatMap((entry) => entry.values),
     observations,
     corrections: corrections.filter((entry) => !listed.has(entry.observation_id)),
     facts,

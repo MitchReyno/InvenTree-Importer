@@ -110,6 +110,7 @@ import {
 } from './stock-details.service.ts'
 import {
   applyObservationEdit,
+  type LaterNotice,
   currentLotItemCount,
   followItemCountEstimate,
   markLotEdited,
@@ -573,12 +574,14 @@ async function requireLocationProposal(c: PoolClient, change: ConfirmLocationCha
   }
 }
 
+/** Applies the edit, and gives the notices to send once the values it changed are told. */
 async function applyLockedCaptureEdit(
   c: PoolClient,
   b: Batch,
   subjects: Subject[],
   input: CaptureEditDto,
-) {
+): Promise<LaterNotice[]> {
+  const later: LaterNotice[] = []
   const id = b.id
   const change = input.change
   if (b.archived && !(change.kind === 'batch' && change.archived === false)) {
@@ -830,7 +833,7 @@ async function applyLockedCaptureEdit(
     case 'observation_same_item': {
       const lotId = await observationLot(c, id, change.observation_id)
       const before = lotId ? await currentLotItemCount(c, id, lotId) : null
-      await applyObservationEdit(c, id, change, nextRevision)
+      const marked = await applyObservationEdit(c, id, change, nextRevision)
       if (lotId && before !== null) {
         // A quantity equal to the counts was taken from them, so it follows them; any other
         // quantity is the operator's own and stays.
@@ -838,10 +841,16 @@ async function applyLockedCaptureEdit(
         const quantity = await effectiveLotQuantity(c, id, lotId)
         if (after && after !== before) {
           if (quantity.mode === 'set' && Number(quantity.value) === before) {
-            await select(lotId, 'quantity', { mode: 'set', value: String(after) })
+            const [from, to] = [String(before), String(after)]
+            await select(lotId, 'quantity', { mode: 'set', value: to })
+            const lot = { id: lotId, retired: retired.has(lotId) }
+            later.push(() => quantityFollowedCount(c, id, lot, { from, to }, nextRevision))
           }
           await followItemCountEstimate(c, lotId, before, after)
         }
+      }
+      if (marked) {
+        later.push(marked)
       }
       break
     }
@@ -856,6 +865,34 @@ async function applyLockedCaptureEdit(
   b.revision = nextRevision
   await setBatchRevision(c, id, b.revision)
   await retainRevision(c, b, input, false)
+  return later
+}
+
+/**
+ * A same-item mark moved the operator's quantity with the lot's count, so what relied on it is
+ * stale and told, as after a quantity edit.
+ */
+async function quantityFollowedCount(
+  client: PoolClient,
+  batchId: string,
+  lot: { id: string; retired: boolean },
+  { from, to }: { from: string; to: string },
+  revision: string,
+) {
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
+  await fieldsSuperseded(client, {
+    batchId,
+    subjectId: lot.id,
+    fields: ['quantity'],
+    reason: 'operator_correction',
+    message: "This lot's quantity followed its count when the operator marked the same item.",
+    key: `same-item-quantity:${revision}:${lot.id}`,
+    changes: [{ kind: 'field', subject_id: lot.id, field: 'quantity', from, to }],
+    // No later step looks at a retired lot's outputs.
+    changed: lot.retired ? [] : ['quantity'],
+    context: { origin: { by: 'operator' }, briefRevision: revision },
+  })
 }
 
 /**
@@ -1112,6 +1149,11 @@ export interface LockedCaptureEdit {
    * later edit checks against.
    */
   applyInOrder(inputs: readonly CaptureEditDto[]): Promise<CaptureSnapshotDto>
+  /**
+   * Sends what the edit left until the values it changed are told, once: the first notice to make an
+   * output stale is the one that says why, and only a value's says what the value is now.
+   */
+  tellLater(): Promise<void>
   publish(): Promise<void>
   readPublished(): Promise<CaptureSnapshotDto>
 }
@@ -1148,6 +1190,7 @@ export async function lockCaptureForEdit(
   const initialSnapshot = await snapshot(client, config, batchId)
   let phase: 'locked' | 'applied' | 'published' = 'locked'
   const publicationId = randomUUID()
+  const later: LaterNotice[] = []
 
   const applyInOrder = async (inputs: readonly CaptureEditDto[]) => {
     if (phase !== 'locked') {
@@ -1165,7 +1208,7 @@ export async function lockCaptureForEdit(
       if (input.expected_revision !== retained.revision) {
         fail('revision_conflict', 412)
       }
-      await applyLockedCaptureEdit(client, retained, subjects, input)
+      later.push(...(await applyLockedCaptureEdit(client, retained, subjects, input)))
     }
     await insertEditPublication(client, publicationId, batchId)
     phase = 'applied'
@@ -1179,8 +1222,14 @@ export async function lockCaptureForEdit(
     apply: (input) => applyInOrder([input]),
     applyInOrder,
 
+    async tellLater() {
+      for (const tell of later.splice(0)) {
+        await tell()
+      }
+    },
+
     async publish() {
-      if (phase !== 'applied') {
+      if (phase !== 'applied' || later.length) {
         fail('capture_edit_publication_order')
       }
       await appendEvent(client, retained.stream_id, 'capture_changed', {
@@ -1547,6 +1596,7 @@ async function tellValues(
   await valueNotices(client, config, {
     capture: after,
     lotIds: changedLots(before, after),
+    origin: { by: 'operator' },
     answered,
   })
 }
@@ -1591,6 +1641,8 @@ async function tellChangedLots(
       message: `The operator changed this lot's ${fields.join(' and ')} in Review.`,
       key: `review:${after.revision}:${lot.id}`,
       changes,
+      // No later step looks at a retired lot's outputs.
+      changed: lot.retired ? [] : changedValues(changes),
       context: { origin: { by: 'operator' }, briefRevision: after.revision },
     })
   }
@@ -1646,6 +1698,10 @@ function lotCorrections(
   }
   return changes
 }
+
+/** The values an output may rely on by reference that a correction names. */
+const changedValues = (changes: ReturnType<typeof lotCorrections>) =>
+  changes.some((change) => change.field === 'quantity') ? (['quantity'] as const) : []
 
 /** Work another module does inside an operator's edit, before it publishes. */
 export interface CaptureHooks {
@@ -1706,6 +1762,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     }
     const applied = await locked.apply(input)
     await tellValues(c, config, locked.snapshot, applied, answered)
+    await locked.tellLater()
     // A different Part chosen for a draft Part, by the Part editor or a record edit such as
     // its MPN, corrects the identity of every lot linked to it.
     for (const part of applied.parts) {
@@ -1726,6 +1783,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
           message: `The operator corrected this lot's ${fields.join(' and ')}.`,
           key: `correction:${key}`,
           changes,
+          changed: changedValues(changes),
           context: { origin: { by: 'operator' }, briefRevision: applied.revision },
         })
       }

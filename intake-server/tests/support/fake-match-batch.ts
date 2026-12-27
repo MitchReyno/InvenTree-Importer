@@ -177,6 +177,8 @@ export function fakeMatchBatch() {
   }
   const claim = fakeLotClaim({
     routes: [
+      // `selectReliedValues`: no output names a value of the lot's
+      { match: "jsonb_to_recordset(p.relies_on->'values')", reply: () => [] },
       { match: "has_table_privilege('processing_match', 'SELECT')", reply: () => [state.role] },
       // `selectBinding` and `updateMatchBinding`
       {

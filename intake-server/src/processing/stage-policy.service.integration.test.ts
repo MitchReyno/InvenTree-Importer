@@ -158,8 +158,11 @@ describe('the VM stage profile', () => {
       assert.include(told, 'kind: "problem"', stage)
       assert.include(told, 'kind: "suggestion"', stage)
       assert.match(told, new RegExp(`${read}[^\n]*open_flags[^\n]*withdraw`), stage)
-      // Only Examine is told of overrides, and no stage of what it can't receive yet.
-      assert.notMatch(pack, /relies_on\.values/, stage)
+      // Only Examine is told of overrides, and only Research of the values its outputs use.
+      const values = [
+        ...pack.matchAll(/\n(- [^\n]*(?:values entry|relies_on\.values|value change)[^\n]*)/g),
+      ]
+      assert.lengthOf(values, stage === 'research' ? 3 : 0, stage)
       const overrides = /\n(- An inbox item with an override change[^\n]*)/.exec(pack)?.[1]
       if (stage === 'examine') {
         assert.match(overrides ?? '', /Theirs stands: don't publish that field again unless/)

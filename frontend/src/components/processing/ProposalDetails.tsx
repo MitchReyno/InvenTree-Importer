@@ -6,6 +6,7 @@ import type {
   MediaKinds,
   RecordSourceEntryDto,
 } from '@invimport/contracts'
+import { VALUE_FIELD_WORDS } from '@invimport/contracts'
 import { KeyValue, Small, UndeterminedValue, ValueChip, type KeyValueRow } from '#/components/ui'
 import { ObservationSource } from '#/components/operator/ObservationSource'
 import { knownObservation, sourcesCount } from '#/operator/value-evidence'
@@ -191,12 +192,16 @@ export function ProposalDetails({
     researchFields(proposal, details.proposal_id, media, details.category_check) ??
     []
   const rows = fields.map((field) => typedRow(field, naming))
+  const { values } = proposal.relies_on
 
   return (
     <>
       <p>{proposal.summary}</p>
       <DetailLabel>{CURRENTNESS[currentness.state]}</DetailLabel>
       {rows.length > 0 && <KeyValue rows={rows} />}
+      {values && (
+        <p>Used the lot’s {values.map(({ field }) => VALUE_FIELD_WORDS[field]).join(', ')}.</p>
+      )}
       <p>Relies on {proposal.relies_on.fields.join(', ')}, from:</p>
       {sourceList(proposal.relies_on.sources, naming)}
       <ProcessingSources proposal={proposal} />

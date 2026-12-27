@@ -181,7 +181,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 5.5 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
 
-- [ ] 5.6 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
+- [x] 5.6 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
 
 ## 6. Notices settle before they wake
 
@@ -207,7 +207,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.3 GREEN: the predicate, its uses and the constant.
 
-- [ ] 6.4 Verify the named files, `pnpm test` and the impact analysis before commit.
+- [x] 6.4 Verify the named files, `pnpm test` and the impact analysis before commit.
 
 ## 7. Examine's pack teaches overrides
 
@@ -233,7 +233,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 7.3 GREEN: the migration and the synthetic lead's handling.
 
-- [ ] 7.4 Verify `pnpm test` and the impact analysis before commit.
+- [x] 7.4 Verify `pnpm test` and the impact analysis before commit.
 
 ## 8. Sequence test of overrides and waking
 
@@ -271,17 +271,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED integration cases, each with a valid control: every refusal of D4 (this task adds `relies_on.values` to `ProcessingReliance`: one to four unique `{ lot_id, field, ref }` over `ReliedValueField`, with schema refusals for an empty or fifth entry, an identity field, a bad reference and an extra key), and `relies_on.values` on an output outside `/7` refused as for Examine and Images; a publish accepted with a current reference; the operator, an answer and an Examine publish each staling only the outputs naming the changed value, with one `value` item per lineage and none to the asker; the operator's value standing over a new Examine value; a confirmation keeping the reference; the brief entry sealed and current; preparation staling an output whose value changed through a path the test leaves uncalled; a count or same-item correction staling the facts record of a lot whose quantity the operator hasn't given, which tells no other session of the gap (NS-11), then the lead republishing the same values, leaving every reference, every Research output and every inbox as they were, and a republish with a new quantity then staling and telling once; `fieldsSuperseded` staling a proposal whose values name only packaging when the quantity changes, and skipping one whose values name the quantity; a Research output with a catalogue manufacturer naming the quantity in `values`, staled by a quantity edit after the operator's Match decision, telling the lead its manufacturer in that write; a same-item mark that moves a confirmed quantity staling and telling the outputs naming the quantity once, and staling through `fieldsSuperseded` an output relying on the coarse quantity that names only packaging. They fail because nothing reads values yet. A frontend unit case lists the `values` entry.
 
-- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:frontend`; `pnpm build`; `pnpm test:obligations`. Flows: `processing-stages` (`intake-server/tests/processing/stage-briefs.functional.test.ts`, extended: Research names a value and gets a `value` notice when it changes) and `approval-prepare` (`intake-server/src/review/manual.functional.test.ts`, extended with the backstop).
+- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:frontend`; `pnpm build`; `pnpm test:obligations`. Flows: `processing-stages` (`intake-server/tests/processing/stage-briefs.functional.test.ts`, extended: Research names a value and gets a `value` notice when it changes) and `approval-prepare` (the backstop, in `intake-server/src/review/prepare-selection.service.proposed-records.integration.test.ts`, which prepares over HTTP what a real session published; the manual flow's tests run no sessions).
 
 - Risks and decisions: none.
 
-- [ ] 9.1 Confirm the brief builder's Research sections, the readers of `relies_on` (`grep -rn "relies_on" intake-server/src contracts/src`) and preparation's first locked step; record them in notes.md.
+- [x] 9.1 Confirm the brief builder's Research sections, the readers of `relies_on` (`grep -rn "relies_on" intake-server/src contracts/src`) and preparation's first locked step; record them in notes.md.
 
-- [ ] 9.2 RED: add the cases above and run them failing. Build each notice and brief fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, with staleness set on the whole facts record; share a helper with task 5 only if both need the same setup.
+- [x] 9.2 RED: add the cases above and run them failing. Build each notice and brief fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, with staleness set on the whole facts record; share a helper with task 5 only if both need the same setup.
 
-- [ ] 9.3 GREEN: `relies_on.values` on `ProcessingReliance` (`contracts/src/processing.ts`), the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
+- [x] 9.3 GREEN: `relies_on.values` on `ProcessingReliance` (`contracts/src/processing.ts`), the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
 
-- [ ] 9.4 Verify the named files, `pnpm test`, `pnpm test:frontend`, `pnpm build`, `pnpm lint:frontend` and the impact analysis before commit.
+- [x] 9.4 Verify the named files, `pnpm test`, `pnpm test:frontend`, `pnpm build`, `pnpm lint:frontend` and the impact analysis before commit.
 
 ## 10. Research's pack teaches values
 
@@ -301,11 +301,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the PR states that existing batches must be removed first and names them.
 
-- [ ] 10.1 RED: move the expected digests and add the synthetic cases; run them failing.
+- [x] 10.1 RED: move the expected digests and add the synthetic cases; run them failing.
 
-- [ ] 10.2 GREEN: the migration and the synthetic turn.
+- [x] 10.2 GREEN: the migration and the synthetic turn.
 
-- [ ] 10.3 Verify `pnpm test` and the impact analysis before commit.
+- [x] 10.3 Verify `pnpm test` and the impact analysis before commit.
 
 ## 11. The sequence test covers value reliance
 
@@ -325,9 +325,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 11.1 Extend the generator and the invariants.
+- [x] 11.1 Extend the generator and the invariants.
 
-- [ ] 11.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+- [x] 11.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
 ## 12. Live VM check
 

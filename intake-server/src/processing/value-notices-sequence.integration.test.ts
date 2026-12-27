@@ -1,8 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Random orders of the values Examine and Research give and the operator replaces, through every
 // writer, with a lead's reads and publishes split around them, against design "Verification
-// strategy"'s override and wake invariants, checked after every step: what is due is told, and what
-// is told is true by a record of what was published and sent (`ValueRecord`).
+// strategy"'s override, reliance and wake invariants, checked after every step: what is due is told,
+// what is told is true by a record of what was published and sent (`ValueRecord`), and no current
+// output names a value that has changed.
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { runs } from '@invimport/test-kit'
@@ -10,17 +11,24 @@ import { check, fc } from '@invimport/test-kit/sequence'
 import {
   companiesAgree,
   lotFields,
+  lotItemCount,
   operatorFactValue,
   partNumber,
   RELIED_VALUE_FIELDS,
   valueOverride,
+  valueRef,
+  valueText,
   type BatchMatchDto,
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type FieldQuestionsDto,
   type LotField,
   type OperatorValue,
+  type ProcessingRelianceDto,
   type ProcessingSnapshotDto,
+  type RecordValue,
+  type ReliedField,
+  type SessionRevisionV2Dto,
   type ValueField,
 } from '@invimport/contracts'
 import { selectPendingLineages } from '#/agents/session/session-reads.repository.ts'
@@ -35,12 +43,16 @@ import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+import { checkedSelection } from '#/review/selection.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
+import { readValues, type ValueChange, type ValuesEntry } from '#test/support/relied-values.ts'
 import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
 import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -56,6 +68,15 @@ const LABELS = ['led 0603 red', '16 mhz crystal'] as const
 /** What the runs did, so a search whose events were all refused fails instead of passing. */
 const seen = new Map<string, number>()
 const saw = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1)
+/** What a long search must reach of Research's reliance on values. */
+const USES = [
+  'used values',
+  'used none',
+  'staled by a value',
+  'refused a changed value',
+  'kept on a value set again',
+  'followed a count it also saw',
+]
 const STEPS = 14
 /** A run forms its batch and takes about twenty steps, each reading the whole batch again. */
 const RUN_MS = 120_000
@@ -115,7 +136,11 @@ const event = fc.oneof(
     condition: fc.constantFrom('new', 'damaged'),
   }),
   step('identity', 3, { lot, mpn, maker }),
-  step('quantity', 4, { lot, value: fc.constantFrom('500', '480', 'clear', 'unknown', 'unset') }),
+  step('quantity', 5, {
+    lot,
+    /** `kept` sets what is in force again, and `counted` what the lot's observations count. */
+    value: fc.constantFrom('500', '480', 'clear', 'unknown', 'unset', 'kept', 'counted'),
+  }),
   step('stock', 4, {
     lot,
     field: fc.constantFrom('packaging', 'batch', 'condition'),
@@ -129,7 +154,12 @@ const event = fc.oneof(
   step('match', 4, { pick: fc.nat(5) }),
   step('research', 4, { lot, mpn, maker, choice: fc.boolean(), merge: fc.boolean() }),
   step('merge', 1, {}),
-  step('correct', 2, { lot, what: fc.constantFrom('count', 'reading', 'region') }),
+  step('correct', 2, {
+    lot,
+    what: fc.constantFrom('count', 'reading', 'region'),
+    /** Which of the lot's observations. */
+    item: fc.nat(1),
+  }),
   step('same_item', 1, { lot }),
   step('confirm', 2, { lot }),
   step('bulk', 2, { value: fc.constantFrom('500', '480') }),
@@ -139,6 +169,19 @@ const event = fc.oneof(
   step('settings', 1, { low: fc.constantFrom('provisional', 'holding') }),
   step('idle', 4, { seconds: fc.constantFrom(0, 30, 61, 301), chat: fc.boolean() }),
   step('acknowledge', 1, {}),
+  step('brief', 3, { lot }),
+  step('uses', 6, {
+    lot,
+    named: fc.subarray([...RELIED_VALUE_FIELDS]),
+    /** Relies on the quantity by its coarse field too. */
+    coarse: fc.boolean(),
+    /** Reads the lot first, rather than using what it read earlier. */
+    fresh: fc.boolean(),
+    /** Cites the lot's first observation too, as it is now. */
+    cites: fc.boolean(),
+  }),
+  step('prepare', 2, { lot }),
+  step('long_value', 1, {}),
 )
 /** `merge_lots` leaves one lot, so it only ends a run (`closing`). */
 type Event = (typeof event extends fc.Arbitrary<infer T> ? T : never) | { kind: 'merge_lots' }
@@ -151,9 +194,17 @@ const reel: Event = {
   condition: 'new',
 }
 
+const uses = (
+  index: number,
+  named: ReliedField[],
+  coarse: boolean,
+  { fresh = true, cites = false } = {},
+): Event => ({ kind: 'uses', lot: index, named, coarse, fresh, cites })
+
 /**
  * How a run opens, in any order: a count replaced, a Part of another maker matched, an amendment
- * matched, and one item of a lot marked the same as another. Left to chance, few runs get to any.
+ * matched, one item of a lot marked the same as another, and Research writing from a lot's values.
+ * Left to chance, few runs get to any.
  */
 const opening = fc
   .shuffledSubarray<Event[]>(
@@ -183,9 +234,53 @@ const opening = fc
         { kind: 'start', lot: 0, mpn: 1, both: true, dale: false },
       ],
     ],
-    { minLength: 3, maxLength: 5 },
+    { minLength: 2, maxLength: 4 },
   )
   .map((scripts) => scripts.flat())
+
+/**
+ * Research identifies a lot, the operator decides it is a new Part, Research writes from the lot's
+ * values, one of those changes, it writes from what it read and then from a new read, and the
+ * operator sets the quantity to what it is.
+ */
+const writes = fc
+  .record({ lot, count: fc.boolean() })
+  .map((given): Event[] => [
+    { kind: 'research', lot: given.lot, mpn: 1, maker: 1, choice: false, merge: true },
+    { kind: 'match', pick: 2 },
+    uses(given.lot, ['quantity', 'packaging'], true),
+    uses(given.lot, ['packaging'], false),
+    given.count
+      ? { kind: 'quantity', lot: given.lot, value: '480' }
+      : { kind: 'stock', lot: given.lot, field: 'packaging', value: 'first' },
+    uses(given.lot, ['quantity', 'packaging'], true, { fresh: false }),
+    uses(given.lot, ['quantity', 'packaging'], true),
+    uses(given.lot, [], false),
+    { kind: 'quantity', lot: given.lot, value: 'kept' },
+  ])
+
+/**
+ * Two observations of one lot, each counted, the operator's quantity what they count, Research
+ * writing from it and from the first of them, and then the two marked as one item.
+ */
+const counted = fc.constantFrom<Event[]>([
+  { kind: 'move', from: 1 },
+  { kind: 'correct', lot: 0, what: 'count', item: 0 },
+  { kind: 'correct', lot: 0, what: 'count', item: 1 },
+  { kind: 'quantity', lot: 0, value: 'counted' },
+  { kind: 'read' },
+  { kind: 'identity', lot: 0, mpn: 1, maker: 1 },
+  { kind: 'match', pick: 2 },
+  uses(0, ['quantity'], true, { cites: true }),
+  uses(0, ['quantity'], false),
+  { kind: 'same_item', lot: 0 },
+])
+
+/** First, so nothing has taken Research's work yet, in most runs. */
+const writing = fc.option(
+  fc.oneof({ arbitrary: writes, weight: 2 }, { arbitrary: counted, weight: 1 }),
+  { nil: undefined, freq: 3 },
+)
 
 /** How some runs end: the lots merged, whose packaging differs, and the merged lot examined. */
 const closing = fc
@@ -247,7 +342,10 @@ async function readNow(batch: Batch) {
     const read = { capture: alone, processing: { ...processing, jobs } as never, match: own }
     fields.set(item.id, lotFields(read, item.id))
   }
-  return { capture, processing, match, fields }
+  const given = new Map(
+    [...facts].map(([id, row]) => [id, JSON.parse(row.value) as Record<string, unknown>]),
+  )
+  return { capture, processing, match, fields, facts: given }
 }
 
 type Now = Awaited<ReturnType<typeof readNow>>
@@ -268,11 +366,15 @@ function operatorValue(now: Now, item: Lot, field: ValueField): OperatorValue | 
       ? { via: 'edit', value: given }
       : { via: 'edit', value: { company_pk: (company as { pk: string }).pk } }
   }
-  const basis = now.match.lots.find((entry) => entry.lot_id === item.id)?.outcome?.basis
+  const decision = now.match.lots.find((entry) => entry.lot_id === item.id)
+  const basis = decision?.outcome?.basis
   const decided =
     basis?.kind === 'decision' &&
     (basis.decision === 'add_stock' || basis.decision === 'fill_gaps') &&
-    choice?.mode === 'set'
+    choice?.mode === 'set' &&
+    // A Part linked since is decided only once its search settles; until then the decision in
+    // force is about the Part before it.
+    decision?.target?.part_pk === choice.value.pk
       ? PARTS.find((part) => part.pk === choice.value.pk)
       : undefined
   if (decided?.rows.length !== 1) {
@@ -285,6 +387,236 @@ function operatorValue(now: Now, item: Lot, field: ValueField): OperatorValue | 
     ? { via: 'match', value: row.mpn }
     : { via: 'match', value: { company_pk: row.maker.pk } }
 }
+
+/** A lot's value in force: the operator's, or what its last facts record says, in record form. */
+function valueNow(now: Now, lotId: string, field: ReliedField): RecordValue | null {
+  const sent = operatorFactValue(now.capture, lotId, field)
+  if (sent && 'value' in sent) {
+    return sent.value
+  }
+  const fact = now.facts.get(lotId)?.[field] as { value?: unknown; determined?: false } | undefined
+  if (!fact) {
+    return null
+  }
+  if (fact.determined === false) {
+    return { unknown: true }
+  }
+  // Review's Keep records a "new" item as unopened.
+  return fact.value === 'new' ? 'unopened' : (fact.value as RecordValue)
+}
+
+const refNow = (now: Now, lotId: string, field: ReliedField) =>
+  valueRef(lotId, field, valueNow(now, lotId, field))
+
+/** The value in force as a notice words it. */
+function textNow(now: Now, lotId: string, field: ReliedField) {
+  const sent = operatorFactValue(now.capture, lotId, field)
+  const given = sent && 'value' in sent ? 'operator' : 'agent'
+  return valueText(field, valueNow(now, lotId, field), given)
+}
+
+type Cited = ProcessingRelianceDto['sources'][number]
+
+interface Relying {
+  id: string
+  lineage: string
+  lot: string
+  stale: boolean
+  /** A proposal it cites is stale. */
+  rested: boolean
+  fields: string[]
+  sources: Cited[]
+  values: { lot_id: string; field: ReliedField; ref: string }[]
+}
+
+/** Every `research/1`, with what it rests on and whether it is stale. */
+async function relyingOutputs(batch: Batch) {
+  const stale = (id: string) =>
+    `EXISTS (SELECT 1 FROM processing_proposal_stale s WHERE s.proposal_id=${id})`
+  const rows = await batch.fixture.db.pool.query<Relying>(
+    `SELECT p.id, processing_proposal_job(p.id) AS lineage, v.value->>'subject_id' AS lot,
+       ${stale('p.id')} AS stale,
+       EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') c
+               WHERE c->>'kind'='proposal' AND ${stale("(c->>'proposal_id')::uuid")}) AS rested,
+       p.relies_on->'fields' AS fields, p.relies_on->'sources' AS sources,
+       COALESCE(p.relies_on->'values', '[]') AS values
+     FROM processing_proposal p JOIN processing_attempt a ON a.id=p.attempt_id
+     JOIN processing_job j ON j.id=a.job_id AND j.batch_id=$1
+     CROSS JOIN LATERAL (SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS value) v
+     WHERE v.value->>'schema_version'='research/1'`,
+    [batch.batchId],
+  )
+  return rows.rows
+}
+
+/** Whether what an output rests on besides its values changed in this step. */
+function restMoved(output: Relying, step: Event | undefined, before: Now, now: Now) {
+  const partOf = ({ capture }: Now) => {
+    const item = capture.lots.find((entry) => entry.id === output.lot)
+    const part = capture.parts.find((entry) => entry.id === item?.part_subject_id)
+    return [item?.part_subject_id, part?.choice]
+  }
+  // The coarse quantity stales an output for any word on it, unless its values say which it used.
+  const named = output.values.some(({ field }) => field === 'quantity')
+  const coarse = output.fields.includes('quantity') && (!named || !step)
+  const moved = (source: Cited) => {
+    if (source.kind === 'evidence_observation') {
+      const item = now.capture.evidence_observations?.find(
+        ({ id }) => id === source.evidence_observation_id,
+      )
+      return item?.revision !== source.revision
+    }
+    const lot = now.capture.lots.find(
+      ({ id }) => source.kind === 'observation_set' && id === source.lot_id,
+    )
+    return source.kind === 'observation_set' && lot?.observation_set_version !== source.version
+  }
+  return (
+    coarse ||
+    output.rested ||
+    // Removed evidence stales what cites it, whatever Capture shows of it.
+    step?.kind === 'media' ||
+    !sameJson(partOf(before), partOf(now)) ||
+    output.sources.some(moved)
+  )
+}
+
+/** A `value` item, with the lineage told. */
+interface ToldItem {
+  key: string
+  lineage: string
+  item: SessionRevisionV2Dto
+  values: ValueChange[]
+  stale: string[]
+}
+
+/**
+ * What outputs rest on, after each step: each current one names every value as it is now, each made
+ * stale by a changed value has its session told that value, one that nothing touched stays current,
+ * and nobody in the batch is told anything else.
+ */
+class Reliances {
+  #before: Relying[] = []
+  readonly #told: Set<string>
+  readonly #record: ValueRecord
+
+  /** `told` holds the items not to look at: those the run sent itself, and each once seen. */
+  constructor(told: Set<string>, record: ValueRecord) {
+    this.#told = told
+    this.#record = record
+  }
+
+  async check(batch: Batch, step: Event | undefined, before: Now, now: Now) {
+    const outputs = await relyingOutputs(batch)
+    const live = now.capture.lots.filter((item) => !item.retired).map((item) => item.id)
+    for (const lotId of live) {
+      for (const field of RELIED_VALUE_FIELDS) {
+        const stands = textNow(now, lotId, field)
+        const what = JSON.stringify([step, lotId, field])
+        assert.strictEqual(stands, this.#record.inForce(lotId, field), `not what was sent: ${what}`)
+      }
+    }
+    const moved = ({ lot_id: lotId, field }: { lot_id: string; field: ReliedField }) =>
+      refNow(before, lotId, field) !== refNow(now, lotId, field)
+    const told = await this.#newItems(batch)
+    this.#checkTold(told, outputs, step, now, moved)
+
+    for (const output of outputs.filter((item) => live.includes(item.lot))) {
+      const what = JSON.stringify([step, output])
+      const was = this.#before.find((item) => item.id === output.id)
+      const changed = output.values.filter(moved)
+      if (!output.stale) {
+        for (const { lot_id: lotId, field, ref } of output.values) {
+          assert.strictEqual(ref, refNow(now, lotId, field), `current on a changed value: ${what}`)
+        }
+        if (step?.kind === 'quantity' && step.value === 'kept' && output.values.length) {
+          saw('kept on a value set again')
+        }
+        continue
+      }
+      if (was?.stale !== false) {
+        continue
+      }
+      if (!changed.length) {
+        assert.isTrue(restMoved(output, step, before, now), `stale for nothing: ${what}`)
+        continue
+      }
+      const item = told.find(({ stale }) => stale.includes(output.id))
+      assert.isDefined(item, `stale and untold: ${what}`)
+      assert.strictEqual(item!.lineage, output.lineage, what)
+      assert.includeMembers(
+        item!.values.map((change) => change.field),
+        changed.map((value) => value.field),
+        what,
+      )
+      saw('staled by a value')
+      if (step?.kind === 'same_item') {
+        const observed = output.sources.some(({ kind }) => kind === 'evidence_observation')
+        saw(`followed a count${observed ? ' it also saw' : ''}`)
+      }
+    }
+    this.#before = outputs
+  }
+
+  #checkTold(
+    told: readonly ToldItem[],
+    outputs: readonly Relying[],
+    step: Event | undefined,
+    now: Now,
+    moved: (value: ValueChange) => boolean,
+  ) {
+    for (const { item, values, stale, lineage } of told) {
+      const what = JSON.stringify([step, item])
+      const own = outputs.filter(
+        (output) => output.lineage === lineage && stale.includes(output.id),
+      )
+      for (const change of values) {
+        assert.strictEqual(change.ref, refNow(now, change.lot_id, change.field), what)
+        assert.strictEqual(change.to, this.#record.inForce(change.lot_id, change.field), what)
+        assert.isTrue(moved(change), `told of a value that didn't change: ${what}`)
+        const used = own.some(({ values: relied }) =>
+          relied.some((value) => value.lot_id === change.lot_id && value.field === change.field),
+        )
+        assert.isTrue(used, `told of a value none of its outputs used: ${what}`)
+        saw(`told value ${change.field}`)
+      }
+      const source = (item.source as { kind: string }).kind
+      assert.strictEqual(source, step?.kind === 'facts' ? 'session' : 'operator', what)
+      const items = told.filter((other) => other.lineage === lineage)
+      assert.strictEqual(
+        new Set(items.map(({ key }) => wholeKey(key))).size,
+        1,
+        `told twice in one write: ${what}`,
+      )
+    }
+  }
+
+  /** The value items any session of the batch was sent since the last check. */
+  async #newItems(batch: Batch): Promise<ToldItem[]> {
+    const rows = await batch.fixture.db.pool.query<{
+      key: string
+      lineage: string
+      item: SessionRevisionV2Dto
+    }>(
+      `SELECT i.idempotency_key AS key, i.session_lineage_id AS lineage, i.payload AS item
+       FROM agent_session_inbox i JOIN agent_session_lineage l ON l.id=i.session_lineage_id
+       WHERE l.batch_id=$1 AND i.idempotency_key LIKE 'value:%' ORDER BY i.seq`,
+      [batch.batchId],
+    )
+    const fresh = rows.rows.filter(({ key }) => !this.#told.has(wholeKey(key)))
+    fresh.forEach(({ key }) => this.#told.add(wholeKey(key)))
+    return fresh.map((row) => ({
+      ...row,
+      values: (row.item.changes ?? []).filter((change) => change.kind === 'value'),
+      stale: (row.item.changes ?? []).flatMap((change) =>
+        change.kind === 'proposal' ? [change.proposal_id] : [],
+      ),
+    }))
+  }
+}
+
+/** The key of the item a part belongs to, or the item's own. */
+const wholeKey = (key: string) => key.replace(/:part\d+$/, '')
 
 interface Expected {
   key: string
@@ -399,12 +731,17 @@ async function run(
   const { pool } = fixture.db
   const session = tools(batch)
   let lead = await running(fixture, batch.leadAttempt)
+  /** Value items the run sent itself, which no write of the server's explains. */
+  const synthetic = new Set<string>()
+  /** What each lot's Research last read of its values, which it writes from. */
+  const readings = new Map<string, ValuesEntry>()
   const responding = sessionResponses(batch, LABELS, () => lead)
   const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
   const refs = await catalogue(batch)
   const dale = { ...refs.company, observation_id: randomUUID(), pk: '63' }
   await observeMaker(batch, dale.observation_id, dale.pk, COMPANIES.get(dale.pk)!)
   const record = new ValueRecord(PARTS, COMPANIES)
+  const reliances = new Reliances(synthetic, record)
   const checked = new Set<string>()
   // Forming the batch published these.
   const formed = await pool.query<{ id: string; lineage: string; value: string }>(
@@ -550,12 +887,20 @@ async function run(
         return written(published.ok ? 'published' : String(published.error), step.lot)
       }
       case 'quantity': {
-        const set = step.value === '500' || step.value === '480'
-        const quantity = set ? { mode: 'set', value: step.value } : { mode: step.value }
-        return written(
-          await edit({ kind: 'lot', id: lotOf(fresh, step.lot).id, quantity }),
-          step.lot,
-        )
+        const item = lotOf(fresh, step.lot)
+        const held: Partial<Record<typeof step.value, unknown>> = {
+          500: '500',
+          480: '480',
+          kept: valueNow(before, item.id, 'quantity'),
+          counted: String(lotItemCount(fresh.evidence_observations ?? [], item.id) ?? ''),
+        }
+        const set = step.value in held
+        const value = held[step.value]
+        if (set && !(typeof value === 'string' && value)) {
+          return written(`nothing ${step.value}`)
+        }
+        const quantity = set ? { mode: 'set', value } : { mode: step.value }
+        return written(await edit({ kind: 'lot', id: item.id, quantity }), step.lot)
       }
       case 'stock': {
         const item = lotOf(fresh, step.lot)
@@ -704,16 +1049,120 @@ async function run(
           const item = lots.find((entry) => entry.id === asked.lot_id)
           const choice = parts.find((part) => part.id === item?.part_subject_id)?.choice
           const adds = /^(add_stock|fill_gaps)_/.test(option.id) && choice?.mode === 'set'
-          record.identified(asked.lot_id, adds ? { part: choice.value.pk } : undefined)
+          const was = fresh.lots.find((entry) => entry.id === asked.lot_id)
+          // A decision that adds to no Part leaves a lot on its own draft, as the operator named it.
+          const kept = was?.part_subject_id && was.part_subject_id === item?.part_subject_id
+          if (adds || !kept) {
+            record.identified(asked.lot_id, adds ? { part: choice.value.pk } : undefined)
+          }
         }
         const index = lotIds.indexOf(asked.lot_id)
         return written(answered.status, ...(index < 0 ? [] : [index]))
       }
+      case 'brief': {
+        const item = lotOf(fresh, step.lot)
+        const { research, state } = await researching(item)
+        if (!research) {
+          return written(`Research is ${state}`)
+        }
+        const entry = await readValues(batch, research.attempt_id, item.id)
+        if (!entry) {
+          return written('withheld')
+        }
+        for (const slot of entry.values) {
+          assert.strictEqual(slot.ref, refNow(before, item.id, slot.field), JSON.stringify(slot))
+          const text = valueText(slot.field, slot.value ?? null, slot.from?.kind)
+          assert.strictEqual(text, record.inForce(item.id, slot.field), JSON.stringify(slot))
+        }
+        readings.set(item.id, entry)
+        return written('read')
+      }
+      case 'uses': {
+        const item = lotOf(fresh, step.lot)
+        if (step.fresh) {
+          await act({ kind: 'brief', lot: step.lot }, before)
+        }
+        const { research, state } = await researching(item)
+        const given = readings.get(item.id)
+        if (!research || !given) {
+          return written(research ? 'nothing read' : `Research is ${state}`)
+        }
+        const { note: cited, reliesOn } = citations(
+          (await inputOf(fixture, research.attempt_id)).manifest,
+        )
+        const values = given.values
+          .filter(({ field }) => step.named.includes(field))
+          .map(({ field, ref }) => ({ lot_id: item.id, field, ref }))
+        const fields = step.coarse ? ['identity', 'quantity'] : ['identity']
+        const observation = step.cites ? firstObservation(fresh, item) : undefined
+        const observed = observation
+          ? [
+              {
+                kind: 'evidence_observation',
+                evidence_observation_id: observation.id,
+                revision: observation.revision,
+              },
+            ]
+          : []
+        const token = await caughtUp(research.attempt_id)
+        const published = await result(
+          session.propose(token, {
+            proposal: {
+              schema_version: 'research/1',
+              subject_id: item.id,
+              summary: 'Written from the lot’s values.',
+              sources: [cited],
+              relies_on: {
+                ...reliesOn,
+                sources: [...reliesOn.sources, ...observed],
+                fields,
+                ...(values.length ? { values } : {}),
+              },
+              notes: [{ record: 'stock', text: 'As the lot is packed.' }],
+            },
+          }),
+        )
+        const changed = values.some(({ field, ref }) => ref !== refNow(before, item.id, field))
+        const what = JSON.stringify([published, values])
+        assert.isFalse(published.ok && changed, `took a changed value: ${what}`)
+        assert.isFalse(published.ok && step.coarse && !values.length, `took no value: ${what}`)
+        if (/changed since you read it/.test(String(published.message))) {
+          assert.isTrue(changed, `refused a value still in force: ${what}`)
+          saw('refused a changed value')
+        }
+        if (published.ok) {
+          record.publish(String(published.id), {
+            lot: item.id,
+            lineage: research.job_id,
+            schema: 'research/1',
+            values: {},
+          })
+          saw(`used ${values.length ? 'values' : 'none'}`)
+        }
+        return written(published.ok ? 'published' : String(published.error), step.lot)
+      }
+      case 'prepare': {
+        const config = { ...fixture.config, origin: '', credentialRef: '' } as ManualConfig
+        const scope = {
+          expected_batch_revision: fresh.revision,
+          selected_lot_ids: [lotOf(fresh, step.lot).id],
+        }
+        const checkedNow = await transaction(pool, (client) =>
+          checkedSelection(client, config, batchId, scope),
+        ).then(
+          () => 200,
+          (error: unknown) => String(error),
+        )
+        return written(checkedNow, step.lot)
+      }
+      case 'long_value':
+        await longValue(fresh)
+        return written('sent')
       case 'research': {
         const item = lotOf(fresh, step.lot)
-        const research = (await batch.successors(item.id)).find((row) => row.stage === 'research')
-        if (!research || !['queued', 'running'].includes(research.attempt_state)) {
-          return written(`Research is ${research?.attempt_state ?? 'not queued'}`)
+        const { research, state } = await researching(item)
+        if (!research) {
+          return written(`Research is ${state}`)
         }
         const { manifest } = await inputOf(fixture, research.attempt_id)
         const cited = citations(manifest)
@@ -735,9 +1184,7 @@ async function run(
               manufacturer: MAKERS[step.maker],
               manufacturer_evidence: evidence,
             }
-        const token = await running(fixture, research.attempt_id)
-        const page = await result(session.read_inbox(token, { after_seq: '0' }))
-        await result(session.read_inbox(token, { after_seq: '0', read_token: page.read_token }))
+        const token = await caughtUp(research.attempt_id)
         const published = await result(
           session.propose(token, {
             proposal: {
@@ -774,7 +1221,8 @@ async function run(
         )
       case 'correct': {
         const item = lotOf(fresh, step.lot)
-        const observation = firstObservation(fresh, item)
+        const id = item.evidence_observation_ids?.[step.item]
+        const observation = fresh.evidence_observations?.find((entry) => entry.id === id)
         if (!observation || observation.region.kind !== 'pixels') {
           return written('nothing to correct')
         }
@@ -891,6 +1339,51 @@ async function run(
     }
   }
 
+  /** The lot's Research while it can still work, or why not. */
+  const researching = async (item: Lot) => {
+    const row = (await batch.successors(item.id)).find((job) => job.stage === 'research')
+    const works = row && ['queued', 'running'].includes(row.attempt_state)
+    return { research: works ? row : undefined, state: row?.attempt_state ?? 'not queued' }
+  }
+
+  /** A Research session that has read its inbox, as it must before it publishes. */
+  const caughtUp = async (attemptId: string) => {
+    const token = await running(fixture, attemptId)
+    const page = await result(session.read_inbox(token, { after_seq: '0' }))
+    await result(session.read_inbox(token, { after_seq: '0', read_token: page.read_token }))
+    return token
+  }
+
+  /**
+   * A value notice too long for one item, whose later parts hold no value, on the lead's lineage,
+   * the one whose wakes are checked. A write that stales over a hundred outputs sends one.
+   */
+  const longValue = async (capture: CaptureSnapshotDto) => {
+    const [item] = capture.lots
+    const ref = valueRef(item.id, 'quantity', '500')
+    const changes = [
+      { kind: 'value' as const, lot_id: item.id, field: 'quantity' as const, to: '500', ref },
+      ...Array.from({ length: 101 }, () => ({
+        kind: 'proposal' as const,
+        proposal_id: randomUUID(),
+        proposal_kind: 'research/1' as const,
+        state: 'stale' as const,
+        reason: 'operator_correction' as const,
+      })),
+    ]
+    const key = `value:${randomUUID()}:1:${batch.leadJob}`
+    synthetic.add(key)
+    await transaction(fixture.api.pool, (client) =>
+      notifyRevisionOnce(
+        client,
+        batch.leadJob,
+        key,
+        { fields: ['quantity'], reason: 'The quantity changed.', changes },
+        { origin: { by: 'operator' }, briefRevision: capture.revision },
+      ),
+    )
+  }
+
   /** Reads the lead's whole inbox: each read acknowledges the items up to its `after_seq`. */
   const acknowledge = async (token: string) => {
     let after = '0'
@@ -905,7 +1398,7 @@ async function run(
     }
   }
 
-  /** The lead's unread items: any but an override wakes it, and overrides do once settled. */
+  /** The lead's unread items: any but a value notice wakes it, and those do once settled. */
   const pending = async () => {
     const rows = await pool.query<{ key: string; age: number }>(
       `SELECT i.idempotency_key AS key, extract(epoch FROM now() - i.created_at)::float8 AS age
@@ -913,7 +1406,7 @@ async function run(
          (SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1), 0)`,
       [batch.leadJob],
     )
-    const quiet = rows.rows.filter((row) => row.key.startsWith('override:'))
+    const quiet = rows.rows.filter((row) => /^(override|value):/.test(row.key))
     const others = rows.rows.filter((row) => !quiet.includes(row)).map((row) => row.key)
     const ages = quiet.map((row) => row.age)
     const settled = ages.length > 0 && (Math.min(...ages) >= 60 || Math.max(...ages) >= 300)
@@ -1015,17 +1508,27 @@ async function run(
   }
 
   let now = await readNow(batch)
+  for (const { id, quantity } of now.capture.lots) {
+    // What the operator had counted before the run.
+    if (quantity.mode === 'set') {
+      record.sent(id, 'quantity', quantity.value)
+    }
+  }
   for (const [index, step] of events.entries()) {
     trace.push(JSON.stringify(step))
     const { outcome, lots } = await act(step, now)
     trace.push(`  ${outcome}`)
     saw(`${step.kind} ${outcome}`)
+    const before = now
     now = await checkTold(step, now, lots)
+    await reliances.check(batch, step, before, now)
     // After the step and before the next, so it lands between two calls of the lead's turn.
     const said = responses[index]
     if (said) {
       trace.push(`  ${JSON.stringify(said)} ${await responding.respond(said)}`)
-      now = await readNow(batch)
+      const answered = await readNow(batch)
+      await reliances.check(batch, undefined, now, answered)
+      now = answered
     }
   }
   await cancelled(batch, lotOf(now.capture, 0).id, edit)
@@ -1051,6 +1554,7 @@ describe('value-notices-sequence', () => {
         'intake/value-notices',
         'agents-and-operator',
         [
+          writing,
           opening,
           fc.array(event, { minLength: STEPS, maxLength: STEPS }),
           fc.array(fc.option(response, { nil: undefined, freq: 1 }), {
@@ -1059,7 +1563,7 @@ describe('value-notices-sequence', () => {
           }),
           closing,
         ],
-        async (opened, events, responses, closed) => {
+        async (written, opened, events, responses, closed) => {
           const batch = await formedBatch(t, { stageInputs: true, identify: true })
           const { fake, reader } = await fakeMatchReader(t, batch.fixture)
           await fake.seedMatch({
@@ -1081,7 +1585,7 @@ describe('value-notices-sequence', () => {
           const trace: string[] = []
           try {
             const said = responses as Response[]
-            const steps = [...opened, ...events, ...closed]
+            const steps = [...(written ?? []), ...opened, ...events, ...closed]
             await run(batch, reader, { events: steps, responses: said }, trace)
           } catch (error) {
             throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
@@ -1089,7 +1593,12 @@ describe('value-notices-sequence', () => {
         },
       )
       console.log(`value-notices-sequence: ${JSON.stringify(Object.fromEntries(seen))}`)
-      assert.isAbove(seen.get('told quantity') ?? 0, 0, JSON.stringify([...seen]))
+      // A short search, or a replay, can miss Research's part by chance.
+      const long = runs('intake/value-notices') > 4 && !process.env.SEQUENCE_REPLAY
+      const wanted = ['told quantity', ...(long ? USES : [])]
+      for (const what of wanted) {
+        assert.isAbove(seen.get(what) ?? 0, 0, `${what}: ${JSON.stringify([...seen])}`)
+      }
     },
   )
 })

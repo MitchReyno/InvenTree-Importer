@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { BatchMatchDto } from '@invimport/contracts'
+import { valueRef, type BatchMatchDto } from '@invimport/contracts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
@@ -375,8 +375,15 @@ describe('value notices for Research’s identity', () => {
 
     /** One lot's Research publishes, having read its inbox. */
     const publish = async (index: number, kind: string, values: (from: object) => object) => {
-      // An amendment may not rely on the count.
-      const counts = kind === 'research/1' ? ['quantity'] : []
+      // An amendment may not rely on the count, and an output that does says which value it used.
+      const packaging = { lot_id: lots[index].id, field: 'packaging' }
+      const relied =
+        kind === 'research/1'
+          ? {
+              fields: ['identity', 'quantity'],
+              values: [{ ...packaging, ref: valueRef(lots[index].id, 'packaging', null) }],
+            }
+          : {}
       const job = jobs[index]
       const { note, reliesOn } = citations((await inputOf(fixture, job.attempt_id)).manifest)
       const researcher = await running(fixture, job.attempt_id)
@@ -390,7 +397,7 @@ describe('value notices for Research’s identity', () => {
             subject_id: lots[index].id,
             summary: 'What Research found.',
             sources: [note],
-            relies_on: { ...reliesOn, fields: [...reliesOn.fields, ...counts] },
+            relies_on: { ...reliesOn, ...relied },
             ...values({ confidence: 'high', sources: [note] }),
           },
         }),

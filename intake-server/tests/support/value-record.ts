@@ -9,6 +9,7 @@ import {
   partNumber,
   type CaptureEditDto,
   type CaptureSnapshotDto,
+  type ReliedField,
 } from '@invimport/contracts'
 import type { Override } from './value-notices.ts'
 
@@ -200,6 +201,30 @@ export class ValueRecord {
     }
   }
 
+  /** What stands for a lot's fact, as a session is told it: the operator's, else Examine's last. */
+  inForce(lotId: string, field: ReliedField): string | null {
+    const sent = this.#operator(lotId, field)
+    if (sent) {
+      return sent.text
+    }
+    const latest = [...this.#published.values()].findLast(
+      (item) => item.lot === lotId && item.schema === 'examine-facts/1',
+    )
+    const gave = latest?.values[field] ?? null
+    if (field !== 'condition' || gave === null) {
+      return gave
+    }
+    // Review's Keep records a "new" item as unopened.
+    return CONDITIONS[gave === 'new' ? 'unopened' : gave] ?? gave
+  }
+
+  /** What the operator sent for a lot's fact, or the batch's packaging where they sent none. */
+  #operator(lotId: string, field: Field): Sent {
+    const facts = this.#facts.get(lotId)
+    const inherits = field === 'packaging' && !facts?.has('packaging') && this.#packagingDefault
+    return facts?.get(field) ?? (inherits ? { text: inherits, via: 'edit' } : undefined)
+  }
+
   /** A told override is what its session published for that lot, against what the operator sent. */
   check(lineage: string, change: Override) {
     const what = JSON.stringify(change)
@@ -219,12 +244,7 @@ export class ValueRecord {
       this.#checkIdentity(change, what)
       return
     }
-    const facts = this.#facts.get(change.lot_id)
-    const inherited: Sent =
-      change.field === 'packaging' && !facts?.has('packaging') && this.#packagingDefault
-        ? { text: this.#packagingDefault, via: 'edit' }
-        : undefined
-    const sent = facts?.get(change.field) ?? inherited
+    const sent = this.#operator(change.lot_id, change.field)
     assert.strictEqual(change.operator_value, sent?.text, `told what nobody sent: ${what}`)
     if (change.via === 'answer') {
       assert.strictEqual(sent?.via, 'answer', `told an edit as an answer: ${what}`)
