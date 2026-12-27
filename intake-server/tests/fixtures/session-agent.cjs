@@ -519,12 +519,7 @@ function threadReply(id) {
   const apiKey = args.some((arg) => arg.includes('model_provider="bench_openai"'))
   return {
     thread: { id },
-    // `invalid-model` names a model the session record refuses, so recording the start fails.
-    model: settings.reflectModel
-      ? process.env.OPENAI_API_KEY
-      : mode === 'invalid-model'
-        ? 'not a model'
-        : 'fake-codex-model',
+    model: settings.reflectModel ? process.env.OPENAI_API_KEY : 'fake-codex-model',
     approvalPolicy: 'never',
     // The sandbox it was started with, as the real app-server reports it.
     sandbox: {

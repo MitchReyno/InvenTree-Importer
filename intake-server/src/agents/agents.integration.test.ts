@@ -4,10 +4,11 @@ import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
+import { triggeredLeads } from '#test/support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
-import { startProcessing } from '#/processing/jobs/jobs.service.ts'
+import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 useSystemClock()
 
 describe('agents', () => {
@@ -54,17 +55,41 @@ describe('agents', () => {
           selection: first,
         }),
       )
-      const ids = new Set<string>()
-      for (let index = 0; index < 53; index++) {
-        const queued = receipt(
-          await startProcessing(fixture.api.pool, fixture.config, capture.batch.id, randomUUID(), {
-            schema_version: 'bench-intake-processing/1',
-            expected_capture_revision: capture.batch.revision,
-            subject_ids: [capture.packetA.id],
-            stages: ['research'],
-          }),
+      const [lead] = await triggeredLeads(fixture, [capture.batch.id])
+      const { revision } = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
+        revision: string
+      }
+      const ids = new Set([lead.attempt])
+      let attempt = lead.attempt
+      for (let index = 1; index < 53; index++) {
+        // A session whose conversation can't resume, which Start fresh replaces.
+        await fixture.db.pool.query("UPDATE processing_attempt SET state='running' WHERE id=$1", [
+          attempt,
+        ])
+        await fixture.db.pool.query(
+          "UPDATE agent_session SET session_state='resume_unavailable' WHERE attempt_id=$1",
+          [attempt],
         )
-        ids.add(queued.attempt_ids[0])
+        const job = await fixture.db.pool.query<{ revision: string }>(
+          'SELECT revision::text FROM processing_job WHERE id=$1',
+          [lead.job],
+        )
+        const replaced = receipt(
+          await replaceSession(
+            fixture.api.pool,
+            fixture.config,
+            capture.batch.id,
+            lead.job,
+            randomUUID(),
+            {
+              expected_capture_revision: revision,
+              expected_revision: job.rows[0].revision,
+              attempt_id: attempt,
+            },
+          ),
+        )
+        attempt = replaced.attempt_ids[0]
+        ids.add(attempt)
       }
       // Fifty-three attempts of one job would have spanned two attempt pages; they are one row.
       const newest = await listAgentSessions(fixture.api.pool, fixture.config)

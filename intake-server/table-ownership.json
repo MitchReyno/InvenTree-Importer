@@ -1,8 +1,6 @@
 {
   "owners": {
-    "access": {
-      "tables": ["access_login", "access_session", "operator_identity"]
-    },
+    "access": { "tables": ["access_login", "access_session", "operator_identity"] },
     "agents": {
       "tables": [
         "agent_attempt_credential",
@@ -327,14 +325,14 @@
       "consumers": [
         {
           "file": "src/agents/instructions.repository.ts",
-          "function": "selectInstructionDestinations",
-          "fingerprint": "5892886acb64a4a1",
+          "function": "selectMissingInstructions",
+          "fingerprint": "31599142e320b82a",
           "count": 1
         },
         {
           "file": "src/agents/instructions.repository.ts",
-          "function": "selectMissingInstructions",
-          "fingerprint": "d29a54b2ce9efacb",
+          "function": "selectInstructionDestinations",
+          "fingerprint": "5892886acb64a4a1",
           "count": 1
         }
       ]
@@ -350,43 +348,14 @@
       "consumers": [
         {
           "file": "src/agents/instructions.repository.ts",
+          "function": "selectMissingInstructions",
+          "fingerprint": "31599142e320b82a",
+          "count": 1
+        },
+        {
+          "file": "src/agents/instructions.repository.ts",
           "function": "insertRetiredWithdrawals",
           "fingerprint": "55b996f8a185b57a",
-          "count": 1
-        },
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "selectMissingInstructions",
-          "fingerprint": "d29a54b2ce9efacb",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "agents",
-        "file": "src/agents/instructions.repository.ts",
-        "name": "stageLineageSql",
-        "fingerprint": "3aaadb67e129384b"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "insertGroupWithdrawals",
-          "fingerprint": "204f4fa5149be0ea",
-          "count": 1
-        },
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "selectIsStageLineage",
-          "fingerprint": "4daf9e904f8eb4b3",
-          "count": 1
-        },
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "selectMissingInstructions",
-          "fingerprint": "d29a54b2ce9efacb",
           "count": 1
         }
       ]
@@ -484,7 +453,7 @@
         {
           "file": "src/agents/session/slots.repository.ts",
           "function": "selectQueuedAhead",
-          "fingerprint": "42d95c482b16f166",
+          "fingerprint": "9c6176abdeed30c0",
           "count": 1
         }
       ]
@@ -851,12 +820,6 @@
         },
         {
           "file": "src/capture/evidence-observations.repository.ts",
-          "function": "selectLeadObservations",
-          "fingerprint": "af79ce9d887da698",
-          "count": 1
-        },
-        {
-          "file": "src/capture/evidence-observations.repository.ts",
           "function": "onRemovedEvidence",
           "fingerprint": "c2dbfa5f4126b283",
           "count": 1
@@ -1092,7 +1055,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "856a7b96c7c302c7",
+          "fingerprint": "5ab08b49c768d033",
           "count": 1
         },
         {
@@ -1150,7 +1113,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "856a7b96c7c302c7",
+          "fingerprint": "5ab08b49c768d033",
           "count": 1
         }
       ]
@@ -1208,7 +1171,7 @@
         {
           "file": "src/agents/session/slots.repository.ts",
           "function": "selectQueuedAhead",
-          "fingerprint": "42d95c482b16f166",
+          "fingerprint": "9c6176abdeed30c0",
           "count": 1
         }
       ]
@@ -1225,7 +1188,7 @@
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
-          "fingerprint": "e4c837c5c5edc18f",
+          "fingerprint": "d24c2efb7f00caf4",
           "count": 1
         }
       ]
@@ -1235,7 +1198,7 @@
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "matchHolds",
-        "fingerprint": "49533d2f1a1626a1"
+        "fingerprint": "504b9fbbf5a15c03"
       },
       "constants": ["processingJobs"],
       "consumers": [
@@ -1282,14 +1245,14 @@
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "unseenSealed",
-        "fingerprint": "ed9c33cb9834cf23"
+        "fingerprint": "281a418645bc013a"
       },
       "constants": ["processingJobs"],
       "consumers": [
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
-          "fingerprint": "e4c837c5c5edc18f",
+          "fingerprint": "d24c2efb7f00caf4",
           "count": 1
         }
       ]
@@ -1438,7 +1401,7 @@
     },
     {
       "file": "src/agents/instructions.repository.ts",
-      "fingerprint": "204f4fa5149be0ea",
+      "fingerprint": "7411129e9011d6a8",
       "count": 1,
       "access": "write",
       "tables": {
@@ -1448,11 +1411,11 @@
         "agent_session_inbox_withdrawal": "agents",
         "agent_session_lineage": "processing"
       },
-      "reason": "Withdraws, in the ungroup transaction, one group's instruction items that sit above each stage lineage's cursor in the batch and have no release record, finding the lineages through their batch."
+      "reason": "Withdraws, in the ungroup transaction, one group's instruction items that sit above each lineage's cursor in the batch and have no release record, finding the lineages through their batch."
     },
     {
       "file": "src/agents/instructions.repository.ts",
-      "fingerprint": "d29a54b2ce9efacb",
+      "fingerprint": "31599142e320b82a",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1776,7 +1739,7 @@
     },
     {
       "file": "src/agents/session/slots.repository.ts",
-      "fingerprint": "42d95c482b16f166",
+      "fingerprint": "9c6176abdeed30c0",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1975,14 +1938,6 @@
         "processing_lot_group": "processing"
       },
       "reason": "Reads whether a lineage has a session, or is a job that is unclaimed or served by a lot group, so an inbox item is accepted only for a lineage that can read it."
-    },
-    {
-      "file": "src/capture/evidence-observations.repository.ts",
-      "fingerprint": "af79ce9d887da698",
-      "count": 1,
-      "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
-      "reason": "Reads the batch's observations whose evidence version is not removed, so the lead session's view drops observations on deleted evidence in one snapshot."
     },
     {
       "file": "src/capture/settings.repository.ts",
@@ -2495,7 +2450,7 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "856a7b96c7c302c7",
+      "fingerprint": "5ab08b49c768d033",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2504,7 +2459,6 @@
         "capture_lot_retirement": "capture",
         "processing_attempt": "processing",
         "processing_identity_basis": "processing",
-        "processing_input": "processing",
         "processing_proposal": "processing",
         "processing_proposal_stale": "processing"
       },
@@ -2524,18 +2478,11 @@
     },
     {
       "file": "src/processing/lot-groups.repository.ts",
-      "fingerprint": "192fbcd72167ceab",
+      "fingerprint": "9c32c9a2aa13d1c9",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_session_lineage": "processing",
-        "capture_batch": "capture",
-        "processing_attempt": "processing",
-        "processing_input": "processing",
-        "processing_job": "processing",
-        "processing_lot_group": "processing"
-      },
-      "reason": "Reads a lineage's batch binding with its current attempt's input version, so a notice is bound to the session's own batch and shaped for its input at one snapshot."
+      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "reason": "Reads the batch, and its account and target, that a lineage belongs to, so a notice is bound to the session's own batch."
     },
     {
       "file": "src/processing/lot-groups.repository.ts",

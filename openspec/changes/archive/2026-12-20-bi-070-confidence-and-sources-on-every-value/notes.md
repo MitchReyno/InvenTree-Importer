@@ -442,7 +442,7 @@ Review round 2 (GPT-6.2 Sol on `9649cf577`): 0 blocking, 1 non-blocking (the PR 
 
 - [#1093](https://github.com/MitchReyno/InvenTree-Importer/issues/1093) (Bug, Low): a lot's `examine-identity/2` may also rely on another lot's observation set, so a regroup of that lot reworks it. Older than this change, which refuses the same on facts; `TODO(#1093)` at the identity branch of `refuseExamineReliance`.
 
-- [#1091](https://github.com/MitchReyno/InvenTree-Importer/issues/1091) (Testing, Low): under `/7` no proposal can rely on an observation in no lot, so the `joined` branch in `currentness.service.ts` is reached only by a `/6` proposal, and no test shows one can. Kept, with a `TODO(#1091)`, because `/6` still runs; the stale-edits test that reached it on `/7` now asserts the refusal.
+- [#1091](https://github.com/MitchReyno/InvenTree-Importer/issues/1091) (Testing, Low): under `/7` no proposal can rely on an observation in no lot, so the `joined` branch in `currentness.service.ts` is reached only by a `/6` proposal, and no test shows one can. Kept, with a TODO naming it, because `/6` still runs; the stale-edits test that reached it on `/7` now asserts the refusal.
 
 - [#1085](https://github.com/MitchReyno/InvenTree-Importer/issues/1085) (Testing, Low): "Mode changed by a new decision" and "Unchanged lot passes the gate" have no test of their THEN; found by task 3.2, older than this change.
 

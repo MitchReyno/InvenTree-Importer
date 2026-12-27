@@ -1,19 +1,17 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { validate, type ProcessingReceiptDto, type ManualPreviewDto } from '@invimport/contracts'
+import { validate, type ManualPreviewDto } from '@invimport/contracts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { devConfig } from '#/config.ts'
 import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 import { headerWork } from '#/header/work.service.ts'
 import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { CredentialHolder } from '#/inventory/credential.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
-import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 
 useSystemClock()
 
@@ -23,29 +21,14 @@ describe('header-work', () => {
     try {
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       const capture = await fixture.seedCapture()
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: '0',
-          selection: { provider: 'codex', authentication: 'subscription', model: 'synthetic-only' },
-        }),
-      )
-      const request = {
-        schema_version: 'bench-intake-processing/1' as const,
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['research' as const],
-      }
-      const queued = await startProcessing(
-        fixture.api.pool,
-        fixture.config,
-        capture.batch.id,
-        randomUUID(),
-        request,
-      )
-      validate('ProcessingReceipt', queued)
-      const attemptId = (queued as ProcessingReceiptDto).attempt_ids[0]
+      const { attempt: attemptId } = await lotSession(fixture, capture, capture.packetA, {
+        state: 'queued',
+        profile: {
+          id: 'native-agent/3',
+          agent: { provider: 'codex', authentication: 'subscription', model: 'synthetic-only' },
+          settingsRevision: '1',
+        },
+      })
       await fixture.db.pool.query('UPDATE processing_attempt SET state=$2 WHERE id=$1', [
         attemptId,
         'cancelled',
@@ -177,12 +160,7 @@ describe('header-work', () => {
       const first = await fixture.seedCapture()
       const second = await fixture.seedCapture()
       for (const capture of [first, second]) {
-        await startProcessing(fixture.api.pool, fixture.config, capture.batch.id, randomUUID(), {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: capture.batch.revision,
-          subject_ids: [capture.packetA.id],
-          stages: ['research'],
-        })
+        await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
       }
       const config = {
         ...devConfig({
@@ -213,18 +191,13 @@ describe('header-work', () => {
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       const first = await fixture.seedCapture()
       const second = await fixture.seedCapture()
-      await startProcessing(fixture.api.pool, fixture.config, first.batch.id, randomUUID(), {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: first.batch.revision,
-        subject_ids: [first.packetA.id],
-        stages: ['research'],
-      })
-      await startProcessing(fixture.api.pool, fixture.config, second.batch.id, randomUUID(), {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: second.batch.revision,
-        subject_ids: [second.packetA.id, second.packetB.id],
-        stages: ['research'],
-      })
+      for (const [capture, lot] of [
+        [first, first.packetA],
+        [second, second.packetA],
+        [second, second.packetB],
+      ] as const) {
+        await lotSession(fixture, capture, lot, { state: 'queued' })
+      }
       const config = {
         ...devConfig({
           INTAKE_ORIGIN: 'http://127.0.0.1:4333',

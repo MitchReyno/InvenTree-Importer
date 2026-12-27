@@ -703,6 +703,10 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Before round 1.** Read each removed branch in the claim, Start, replacement, Start fresh, currentness and publication code against what `/7` did there: apart from the departure above, `/7` keeps its path. Searched for every reader of the media lock an identity used to take: photo removal locks the batch, as publishing does, so a removed photo is still refused. Compared the write contract before and after, which gave the client level. Searched for leftover versions, profiles and `inventory`: refusal tests and the exceptions in the table are left. The changed database tests found eight that relied on the old pipeline without naming it; each now tests the rule `/7` has.
 
+- **First CI run of the full tiers**, on the draft's first commit: 31 tests failed, none on a product fault. Most were fixtures that started a lot Match had not cleared, or tests of what only an earlier session did, which are gone. Two show rules that now hold everywhere. A chat that arrives between the claim and the opening puts the turn back unsent, so those tests wait for the opening. A Codex turn reports its start only once its opening is sent, so nothing can fail between the two; the effort test now covers a turn refused before its opening. A Part has no Research job, so the header's stage counts are tested without one. The table-ownership map was also out of date.
+
+- **#516** goes with the Inventory stage; its TODO is removed.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

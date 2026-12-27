@@ -1,11 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { transaction } from '#/db/database.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { retainOriginalSource } from '#/execution/authority.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 
@@ -16,38 +16,30 @@ describe('drizzle-domain', () => {
   const NEXT_REVISION = '9007199254740994'
   const REOPENED_REVISION = '9007199254740995'
 
-  test('a restarted job increments its revision exactly above the safe integer range', async () => {
-    const fixture = await processingFixture()
-    try {
-      const capture = await fixture.seedCapture()
-      const start = async () => {
-        const response = await fixture.http(
-          `/batches/${capture.batch.id}/processing`,
-          {
-            schema_version: 'bench-intake-processing/1',
-            expected_capture_revision: capture.batch.revision,
-            subject_ids: [capture.packetA.id],
-            stages: ['research'],
-          },
-          randomUUID(),
-        )
-        assert.strictEqual(response.status, 202)
-        const snapshot = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.strictEqual(snapshot.status, 200)
-        return (snapshot.value as ProcessingSnapshotDto).jobs[0]
-      }
-      const first = await start()
-      await fixture.db.pool.query('UPDATE processing_job SET revision=$2 WHERE id=$1', [
-        first.id,
-        EXACT_REVISION,
-      ])
-      const second = await start()
-      assert.strictEqual(second.id, first.id)
-      assert.strictEqual(second.revision, NEXT_REVISION)
-      assert.notStrictEqual(second.attempt_id, first.attempt_id)
-    } finally {
-      await fixture.dispose()
-    }
+  test('a restarted job increments its revision exactly above the safe integer range', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const lot = await batch.lot('led 0603 red')
+    const first = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+    const capture = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
+    await fixture.db.pool.query('UPDATE processing_job SET revision=$2 WHERE id=$1', [
+      first.job_id,
+      EXACT_REVISION,
+    ])
+
+    // Through the service, as the fixture's request also runs the claim, which writes the job again.
+    await startProcessing(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: capture.revision,
+      subject_ids: [lot.id],
+      stages: ['research'],
+    })
+
+    const job = await fixture.db.pool.query<{ revision: string }>(
+      'SELECT revision::text FROM processing_job WHERE id=$1',
+      [first.job_id],
+    )
+    assert.deepEqual(job.rows, [{ revision: NEXT_REVISION }])
   })
 
   test('source conflict preserves its original binding; omitted title and explicit false keep exact capture history and JSON selections', async () => {

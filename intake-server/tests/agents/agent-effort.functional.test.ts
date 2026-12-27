@@ -136,12 +136,12 @@ describe('agent-effort', () => {
     assert.strictEqual(run.sentEffort, 'ultra')
   })
 
-  test('a Codex turn that fails between its start and turn/start records no effort', async (t) => {
-    // The CLI names a model the session record refuses, so recording the start fails.
+  test('a Codex turn refused before its turn/start records no effort', async (t) => {
+    // The CLI reports settings the session may not run with.
     const run = await runSealedTurn(
       t,
       { provider: 'codex', authentication: 'api_key', model: 'gpt-6.2-sol', effort: 'high' },
-      'invalid-model',
+      'code-mode',
     )
     assert.strictEqual(run.outcome, 'failed')
     assert.ok(!run.events.some((event) => event.event === 'turn-start'))

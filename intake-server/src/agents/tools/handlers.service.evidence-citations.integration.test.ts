@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
-import { validate } from '@invimport/contracts'
+import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession, leadSession, seedPhoto } from '#test/support/sessions.ts'
@@ -23,6 +23,41 @@ import { SESSION_IMAGE_BUDGET_BYTES } from '#/agents/tools/session-tool-context.
 useSystemClock()
 
 describe('session-evidence-citations', () => {
+  /** A lot the lead forms from one item it reads on the photo's 32×24 preview. */
+  async function formedLot(
+    fixture: Awaited<ReturnType<typeof processingFixture>>,
+    tools: ReturnType<typeof sessionTools>,
+    token: string,
+    batch: CaptureSnapshotDto,
+    versionId: string,
+  ) {
+    const recorded = await tools.record_observation(token, {
+      base_revision: batch.revision,
+      evidence_version_id: versionId,
+      page: 1,
+      region: {
+        kind: 'pixels',
+        x: 0,
+        y: 0,
+        width: 16,
+        height: 12,
+        source_width: 32,
+        source_height: 24,
+      },
+      readings: { markings: ['10K'], confidence: 'high' },
+    })
+    assert.ok(recorded.result.ok, JSON.stringify(recorded.result))
+    const formed = await tools.propose_lot(token, {
+      base_revision: recorded.result.revision,
+      label: 'Resistor 10K',
+      observation_ids: [recorded.result.id],
+    })
+    assert.ok(formed.result.ok, JSON.stringify(formed.result))
+    const { id } = formed.result
+    const read = (await fixture.http(`/batches/${batch.id}`)).value as CaptureSnapshotDto
+    return read.lots.find((lot) => lot.id === id)!
+  }
+
   for (const mode of ['manifest', 'notice', 'lead'] as const) {
     test(`${mode}: fetched source cites original bytes and needs a released view`, async () => {
       const fixture = await processingFixture()
@@ -99,17 +134,32 @@ describe('session-evidence-citations', () => {
           version_id: photo.version,
           sha256: sha256Hex(original),
         }
-        // The lead publishes a lot's facts; a lot's own session publishes its Research.
+        // The lead publishes a lot's facts, which rest on the observations that formed it; a lot's
+        // own session publishes its Research.
+        const lot =
+          mode === 'lead'
+            ? await formedLot(fixture, tools, token, capture.batch, photo.version)
+            : capture.packetA
         const proposal = (cited = source) => ({
           proposal: {
-            subject_id: capture.packetA.id,
+            subject_id: lot.id,
             summary: 'A resistor from the picture',
             sources: [cited],
             ...(mode === 'lead'
               ? {
                   schema_version: 'examine-facts/1',
                   condition: { value: 'Opened packet', confidence: 'medium' },
-                  relies_on: { fields: ['quantity'], sources: [cited] },
+                  relies_on: {
+                    fields: ['quantity'],
+                    sources: [
+                      cited,
+                      {
+                        kind: 'observation_set',
+                        lot_id: lot.id,
+                        version: lot.observation_set_version,
+                      },
+                    ],
+                  },
                 }
               : {
                   schema_version: 'research/1',

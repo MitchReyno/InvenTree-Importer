@@ -20,6 +20,7 @@ describe('session-worker', () => {
     id: string
     stage: string
     subject_id: string | null
+    revision: string
     state: string
     attempt_id: string
     input_sha256: string
@@ -101,6 +102,16 @@ describe('session-worker', () => {
       // Match has cleared the lot, so its Research is queued.
       const { fixture, batchId, lot } = await formedBatch(t)
       const led = await lot('led 0603 red')
+      // The lot's Images session asks the same question, and only the first to ask waits on it.
+      const { jobs } = (await fixture.http(`/batches/${batchId}/processing`)).value as {
+        jobs: Job[]
+      }
+      const images = jobs.find((item) => item.stage === 'images' && item.subject_id === led.id)!
+      const cancelled = await fixture.http(
+        `/batches/${batchId}/processing/${images.id}/cancellation`,
+        { expected_revision: images.revision, attempt_id: images.attempt_id },
+      )
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
       own(() => rm(root, { recursive: true, force: true }))
       const stateRoot = join(root, 'state')

@@ -10,7 +10,7 @@ import {
   type SessionStateDto,
 } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession, lotSession } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { processingMediaFixture } from '#test/support/processing-media.ts'
 import { transaction } from '#/db/database.ts'
@@ -43,15 +43,20 @@ describe('agent-session-rows', () => {
     day_end: '2026-11-25T00:00:00.000+11:00',
   }
 
-  /** A job and its attempts, oldest first; the last is the job's current attempt. */
+  /**
+   * A job and its attempts, oldest first; the last is the job's current attempt. With no lot it is
+   * the batch's Examine lead, which waits for no Match outcome.
+   */
   async function sessionChain(
     f: Fixture,
     capture: Capture,
-    lot: { id: string },
+    lot: { id: string } | null,
     steps: Step[],
     stage: 'research' | 'images' = 'research',
   ) {
-    const first = await lotSession(f, capture, lot, { state: 'queued', stage })
+    const first = lot
+      ? await lotSession(f, capture, lot, { state: 'queued', stage })
+      : await leadSession(f, capture, { state: 'queued' })
     const attempts = [first.attempt]
     for (let number = 2; number <= steps.length; number++) {
       const attemptId = randomUUID()
@@ -601,7 +606,7 @@ describe('agent-session-rows', () => {
     const f = await processingFixture({ profileId: 'synthetic-session/1' })
     try {
       const capture = await f.seedCapture()
-      const allowed = await sessionChain(f, capture, capture.packetA, [failedStep])
+      const allowed = await sessionChain(f, capture, null, [failedStep])
       const running = await sessionChain(
         f,
         capture,
@@ -712,7 +717,7 @@ describe('agent-session-rows', () => {
     try {
       const capture = await f.seedCapture()
       // Interrupted, so an accepted replacement supersedes it.
-      const session = await sessionChain(f, capture, capture.packetA, [
+      const session = await sessionChain(f, capture, null, [
         { path: ['running', 'interrupted'], session: 'resume_unavailable' },
       ])
       const native = { ...f.config, profileId: 'native-agent/3' as const }
@@ -793,7 +798,7 @@ describe('agent-session-rows', () => {
     const f = await processingFixture({ profileId: 'synthetic-session/1' })
     try {
       const capture = await f.seedCapture()
-      const session = await sessionChain(f, capture, capture.packetA, [failedStep])
+      const session = await sessionChain(f, capture, null, [failedStep])
       let result = (await eligibility(f, [session.job])).get(session.job)
       assert.deepEqual(result, { allowed: true })
       // Photo notes are sealed into the lot's media manifest, which the input embeds, so the input
@@ -857,115 +862,6 @@ describe('agent-session-rows', () => {
       allowed: false,
       reason: 'identity_waiting',
     })
-  })
-
-  test('a session whose sealed input the app would refuse is ineligible while every read still works', async () => {
-    const { mediaEditor } = await import('#test/support/media-removal.ts')
-    const { seedPhoto } = await import('#test/support/sessions.ts')
-    const { grantMedia } = await import('#/media/grants.ts')
-    const f = await processingFixture({ profileId: 'synthetic-session/1' })
-    try {
-      await grantMedia(f.db.pool, f.api.name, 'api')
-      const capture = await f.seedCapture()
-      const healthy = await sessionChain(f, capture, capture.packetA, [failedStep])
-      const media = mediaEditor(f.api.pool, f.config, capture.batch.id)
-      // A bare batch: no note anywhere, so its lot's only evidence is one photo.
-      const created = await f.http('/batches', { title: 'Bare', note: '' })
-      assert.strictEqual(created.status, 201)
-      const bare = created.value as Capture['batch']
-      const added = await f.http(`/batches/${bare.id}/edits`, {
-        expected_revision: bare.revision,
-        change: { kind: 'add_lot', label: 'Bare lot', note: '', part_subject_id: null },
-      })
-      assert.strictEqual(added.status, 200)
-      const bareBatch = added.value as Capture['batch']
-      const bareLot = bareBatch.lots[0]
-      const photo = await seedPhoto(f, bare.id, { width: 10, height: 10 }, 'Only photo')
-      const bareMedia = mediaEditor(f.api.pool, f.config, bare.id)
-      await bareMedia.applied({
-        kind: 'link',
-        evidence_id: photo.evidence,
-        subject_id: bareLot.id,
-        linked: true,
-      })
-      const bareCapture = { batch: bareBatch, packetA: bareLot } as Capture
-      const evidenceless = await sessionChain(f, bareCapture, bareLot, [failedStep])
-      await bareMedia.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
-
-      // A lot of a Part whose photo is selected as a Part attachment.
-      await capture.edit({ kind: 'add_part', label: 'Shared Part' })
-      const part = capture.batch.parts.find((item) => item.label === 'Shared Part')!
-      await capture.edit({
-        kind: 'add_lot',
-        label: 'Part lot',
-        note: 'Belongs to the shared Part.',
-        part_subject_id: part.id,
-      })
-      const partLot = capture.batch.lots.find((item) => item.label === 'Part lot')!
-      const datasheet = await seedPhoto(f, capture.batch.id, { width: 10, height: 10 }, 'Datasheet')
-      await media.applied({
-        kind: 'link',
-        evidence_id: datasheet.evidence,
-        subject_id: partLot.id,
-        linked: true,
-      })
-      const attached = await sessionChain(f, capture, partLot, [failedStep])
-      await media.applied({
-        kind: 'select_attachment',
-        subject_id: part.id,
-        mode: 'selected',
-        version_id: datasheet.version,
-        destination: 'part_attachment',
-      })
-
-      const rows = new Map((await list(f)).sessions.map((row) => [row.job_id, row]))
-      assert.deepEqual(rows.get(evidenceless.job)!.start_fresh, {
-        allowed: false,
-        reason: 'retained_evidence_required',
-      })
-      assert.deepEqual(rows.get(attached.job)!.start_fresh, {
-        allowed: false,
-        reason: 'unsupported_processing_input',
-      })
-      assert.deepEqual(rows.get(healthy.job)!.start_fresh, { allowed: true })
-
-      const noAnswers = undefined as never
-      const repository = processingService(f.api.pool, f.config, noAnswers)
-      const snapshot = await repository.read(bare.id)
-      assert.deepEqual(snapshot.jobs.find((job) => job.id === evidenceless.job)!.start_fresh, {
-        allowed: false,
-        reason: 'retained_evidence_required',
-      })
-      const partSnapshot = await repository.read(capture.batch.id)
-      assert.deepEqual(partSnapshot.jobs.find((job) => job.id === healthy.job)!.start_fresh, {
-        allowed: true,
-      })
-      const history = await readSessionHistory(f.api.pool, f.config, bare.id, evidenceless.job)
-      assert.deepEqual(history.session.start_fresh, {
-        allowed: false,
-        reason: 'retained_evidence_required',
-      })
-
-      // The command refuses the same way.
-      const current = await f.http(`/batches/${bare.id}`)
-      await expect(
-        replaceSession(f.api.pool, f.config, bare.id, evidenceless.job, randomUUID(), {
-          expected_capture_revision: (current.value as Capture['batch']).revision,
-          expected_revision: '1',
-          attempt_id: evidenceless.current,
-        }),
-      ).rejects.toMatchObject({ code: 'retained_evidence_required' })
-      const partCapture = await f.http(`/batches/${capture.batch.id}`)
-      await expect(
-        replaceSession(f.api.pool, f.config, capture.batch.id, attached.job, randomUUID(), {
-          expected_capture_revision: (partCapture.value as Capture['batch']).revision,
-          expected_revision: '1',
-          attempt_id: attached.current,
-        }),
-      ).rejects.toMatchObject({ code: 'unsupported_processing_input' })
-    } finally {
-      await f.dispose()
-    }
   })
 
   test('opt-in include_display resolves batch titles, subject labels and live-lot eligibility in bulk while preserving legacy responses', async () => {

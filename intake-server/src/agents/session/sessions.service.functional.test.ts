@@ -158,6 +158,11 @@ describe('sessions', () => {
     }
   }
 
+  /** Whether the CLI has the turn's opening. A chat sent earlier puts the turn back unsent. */
+  async function opened(h: Awaited<ReturnType<typeof sessionHarness>>) {
+    return (await h.events()).some((event) => event.event === 'opening')
+  }
+
   // These only test the output limits: the CLI makes the images up. Each case is over the 256 KiB
   // line and 2 MiB total of a session whose results carry no images.
   for (const [provider, guest, mode, shown] of [
@@ -319,7 +324,7 @@ describe('sessions', () => {
             new AbortController().signal,
           )
           const deadline = Date.now() + 20000
-          while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+          while (!(await opened(h)) && Date.now() < deadline) {
             await delay(50)
           }
           const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
@@ -688,7 +693,7 @@ describe('sessions', () => {
             new AbortController().signal,
           )
           const deadline = Date.now() + 20000
-          while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+          while (!(await opened(h)) && Date.now() < deadline) {
             await delay(50)
           }
           const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
@@ -741,7 +746,7 @@ describe('sessions', () => {
           new AbortController().signal,
         )
         const deadline = Date.now() + 20000
-        while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+        while (!(await opened(h)) && Date.now() < deadline) {
           await delay(50)
         }
         await h.chat('chat-1', 'The reel is 1k ohm.')
@@ -964,7 +969,7 @@ describe('sessions', () => {
         ),
       )
       const deadline = Date.now() + 20000
-      while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+      while (!(await opened(h)) && Date.now() < deadline) {
         await delay(50)
       }
       const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')

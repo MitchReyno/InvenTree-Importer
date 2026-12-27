@@ -246,22 +246,6 @@ describe('stage-outputs-asks', () => {
     assert.strictEqual(sameFigure.existing_question?.question.question_id, overlapping.id)
   })
 
-  test('an earlier session’s ask is never checked for repeats', async (t) => {
-    const batch = await formedBatch(t)
-    const session = tools(batch)
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const question = syntheticQuestion(research.lot.id)
-    const first = await result(
-      session.ask(await running(batch.fixture, research.attemptId), question),
-    )
-    const second = await result(
-      session.ask(await running(batch.fixture, images.attemptId), question),
-    )
-    assert.strictEqual(second.ok, true, JSON.stringify(second))
-    assert.notStrictEqual(second.id, first.id)
-  })
-
   test('an ask may replace only its own open question, and its conflict must be storable', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch

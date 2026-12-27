@@ -20,6 +20,7 @@ import {
   seedPhoto,
 } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
+import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { sealed } from '#/processing/model.ts'
@@ -1515,7 +1516,7 @@ describe('session-history', () => {
     })
   })
 
-  test('a message to a fresh session after an unended one is in the fresh session’s pinned history', async (t) => {
+  test('a message to a fresh session after a failed one is only in the fresh session’s pinned history', async (t) => {
     const { formedBatch } = await import('#test/support/lot-pipeline.ts')
     const { fixture, batchId, lot, successors } = await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -1525,7 +1526,6 @@ describe('session-history', () => {
       'UPDATE agent_session SET turn_count=1, finished_at=now() WHERE attempt_id=$1',
       [old.attempt],
     )
-    // A failed attempt isn't live, so Start fresh supersedes nothing and its membership stays open.
     await setState(fixture, old.attempt, 'failed', 'failed')
     const job = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM processing_job WHERE id=$1',
@@ -1533,19 +1533,20 @@ describe('session-history', () => {
     )
     const current = ((await fixture.http(`/batches/${batchId}`)).value as { revision: string })
       .revision
-    await replaceSession(fixture.api.pool, fixture.config, batchId, old.job, randomUUID(), {
-      expected_capture_revision: current,
-      expected_revision: job.rows[0].revision,
-      attempt_id: old.attempt,
-    })
-    const fresh = (await readHistory(fixture, batchId, old.job)).session.current_attempt_id
-    assert.notStrictEqual(fresh, old.attempt)
-    const kept = await fixture.db.pool.query<{ ended_at: Date | null }>(
-      'SELECT ended_at FROM processing_attempt_lot WHERE attempt_id=$1',
-      [old.attempt],
+    const receipt = await replaceSession(
+      fixture.api.pool,
+      fixture.config,
+      batchId,
+      old.job,
+      randomUUID(),
+      {
+        expected_capture_revision: current,
+        expected_revision: job.rows[0].revision,
+        attempt_id: old.attempt,
+      },
     )
-    assert.strictEqual(kept.rows[0]?.ended_at ?? null, null)
-
+    const [fresh] = await receiptAttempts(fixture, receipt)
+    assert.notStrictEqual(fresh, old.attempt)
     const sent = await fixture.http(`/batches/${batchId}/processing/${old.job}/inbox`, {
       idempotency_key: randomUUID(),
       text: 'Count the reel again.',

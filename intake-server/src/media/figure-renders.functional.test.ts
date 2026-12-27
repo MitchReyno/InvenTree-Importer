@@ -35,6 +35,7 @@ import { grantProcessing } from '#/processing/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 
 useSystemClock()
@@ -151,13 +152,14 @@ describe('figure-renders', () => {
           [photo, 1],
           [document, 2],
         ] as const) {
-          accepted(
+          const fetched = accepted(
             await tools.fetch_evidence(token, {
               evidence_id: item.evidence,
               version_id: item.version,
               page,
             }),
           )
+          await recordPhotoRelease(fixture.runner.pool, session.attempt, String(fetched.view_seq))
         }
         const lot = capture.packetA.id
         const photoRegion = { x: 120, y: 80, width: 300, height: 200 }
@@ -405,7 +407,15 @@ describe('figure-renders', () => {
           change: { kind: 'add_lot', label: 'Packet A', note: '', part_subject_id: null },
         })) as CaptureSnapshotDto
         const packetA = batch.lots[0]!
-        const owner = { db, identity, config: binding }
+        const config = {
+          origin: 'http://127.0.0.1:1',
+          ...binding,
+          channelSecret: `synthetic-channel-${randomUUID()}`,
+          profileId: 'synthetic-session/1',
+          credentialRef: 'figure_fixture',
+          apiKey: 'synthetic-unused-no-target-transport',
+        } as Parameters<typeof sessionTools>[0]['config']
+        const owner = { db, identity, config }
         const fixtureLike = owner as unknown as Parameters<typeof seedPages>[0]
         const photo = await seedPages(fixtureLike, store, batch.id, {
           label: 'IMG_3020',
@@ -421,26 +431,20 @@ describe('figure-renders', () => {
         )
         const tools = sessionTools({
           pool: runnerDb.pool,
-          config: {
-            origin: 'http://127.0.0.1:1',
-            ...binding,
-            channelSecret: `synthetic-channel-${randomUUID()}`,
-            profileId: 'synthetic-session/1',
-            credentialRef: 'figure_fixture',
-            apiKey: 'synthetic-unused-no-target-transport',
-          } as Parameters<typeof sessionTools>[0]['config'],
+          config,
           store,
           statusIntervalMs: 0,
           imageBudget: new Map(),
           cropCacheDir: join(root, 'crops'),
           figurePreviewWaitMs: 120000,
         })
-        accepted(
+        const fetched = accepted(
           await tools.fetch_evidence(token, {
             evidence_id: photo.evidence,
             version_id: photo.version,
           }),
         )
+        await recordPhotoRelease(runnerDb.pool, session.attempt, String(fetched.view_seq))
 
         mediaChild = child('src/dev/media-main.ts', {
           INTAKE_APP_STATE: root,

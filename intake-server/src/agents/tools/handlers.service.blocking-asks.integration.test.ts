@@ -157,15 +157,4 @@ describe('questions that block approval', () => {
     assert.strictEqual(retired.error, 'validation_failed', JSON.stringify(retired))
     assert.deepEqual(await sessionIssues(batch, lot.id), [])
   })
-
-  test('an earlier session cannot ask one', async (t) => {
-    const batch = await formedBatch(t)
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const lot = await batch.lot('led 0603 red')
-    const refused = await result(
-      tools(batch).ask(lead, question(lot.id, { blocks_approval: true })),
-    )
-    assert.strictEqual(refused.error, 'validation_failed', JSON.stringify(refused))
-    await asked(batch, lead, question(lot.id))
-  })
 })
