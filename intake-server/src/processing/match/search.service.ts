@@ -36,7 +36,7 @@ import {
   contributionApprovals,
   type ContributionApproval,
 } from './local-reads.service.ts'
-import { verdictOf, type MatchResult } from './outcome.ts'
+import { verdictOf, type MatchResult, type PartIdentity } from './outcome.ts'
 import type { MatchRequest } from './state.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -91,6 +91,16 @@ interface Hit {
   part: MatchPart
   matched: { key: MatchKeyDto; reason: MatchReasonDto }[]
   exact: boolean
+  /** The manufacturer Part that matched, one whose maker agrees first. */
+  maker?: { row: MatchManufacturerPart; agrees: boolean }
+}
+
+function partIdentity(partPk: string, row: MatchManufacturerPart | undefined): PartIdentity {
+  return {
+    part_pk: partPk,
+    ...(row?.MPN?.trim() ? { mpn: row.MPN.trim() } : {}),
+    ...(row ? { manufacturer: { pk: row.manufacturer, name: row.manufacturer_name } } : {}),
+  }
 }
 
 function budgeted(deadline: number, now: number) {
@@ -167,6 +177,16 @@ function mpnSpellings(mpn: string) {
   )
 }
 
+/** Whether a manufacturer Part's maker is the one a key names. */
+function makerAgrees(
+  key: Extract<MatchKeyDto, { kind: 'mpn' | 'type' }>,
+  row: MatchManufacturerPart,
+) {
+  return key.kind === 'mpn' && key.manufacturer_pk
+    ? row.manufacturer === key.manufacturer_pk
+    : key.manufacturer !== undefined && companiesAgree(row.manufacturer_name, key.manufacturer)
+}
+
 /** The Parts InvenTree holds under one strong key, and how each matched. */
 async function searchKey(
   reader: MatchReader,
@@ -207,11 +227,7 @@ async function searchKey(
         if (!row.MPN || mpnKey(row.MPN) !== mpnKey(mpn)) {
           continue
         }
-        const agrees =
-          key.kind === 'mpn' && key.manufacturer_pk
-            ? row.manufacturer === key.manufacturer_pk
-            : key.manufacturer !== undefined &&
-              companiesAgree(row.manufacturer_name, key.manufacturer)
+        const agrees = makerAgrees(key, row)
         const reason =
           key.kind === 'type'
             ? 'type_and_manufacturer'
@@ -219,6 +235,10 @@ async function searchKey(
               ? 'mpn_and_manufacturer'
               : 'mpn_only'
         add(hits, row.part_detail, key, reason, agrees)
+        const hit = hits.get(row.part_detail.pk)!
+        if (!hit.maker || (agrees && !hit.maker.agrees)) {
+          hit.maker = { row, agrees }
+        }
       }
       // A Part named by its type or MPN, with no manufacturer Part, is a possible match.
       const named = await everyRow((page) =>
@@ -412,7 +432,7 @@ async function candidate(
   supplierPk: string | undefined,
   deadline: number,
   scope: CandidateScope,
-): Promise<MatchPartCandidateDto | undefined> {
+): Promise<{ candidate: MatchPartCandidateDto; identity: PartIdentity } | undefined> {
   // A Part the list named but its own read can't find is gone: never offered to add stock to.
   const part = await single(withinBudget(reader.part(hit.part.pk), deadline))
   if (!part) {
@@ -420,25 +440,28 @@ async function candidate(
   }
   const gaps = detailed(scope, part.pk)
     ? await partGaps(reader, part, supplierPk, deadline)
-    : { missing: [], parameters_known: false }
+    : { missing: [], parameters_known: false, maker: undefined }
   const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline)
   const locations = detailed(scope, part.pk)
     ? { stock_locations: await stockLocations(reader, part.pk, deadline) }
     : {}
   return {
-    kind: 'part',
-    part: {
-      pk: part.pk,
-      name: part.name,
-      ...(part.IPN ? { ipn: part.IPN } : {}),
-      has_image: part.has_image,
+    candidate: {
+      kind: 'part',
+      part: {
+        pk: part.pk,
+        name: part.name,
+        ...(part.IPN ? { ipn: part.IPN } : {}),
+        has_image: part.has_image,
+      },
+      verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
+      matched_by: hit.matched,
+      missing: gaps.missing,
+      parameters_known: gaps.parameters_known,
+      stock,
+      ...locations,
     },
-    verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
-    matched_by: hit.matched,
-    missing: gaps.missing,
-    parameters_known: gaps.parameters_known,
-    stock,
-    ...locations,
+    identity: partIdentity(part.pk, hit.maker?.row ?? gaps.maker),
   }
 }
 
@@ -486,7 +509,7 @@ async function partGaps(
   }
   const parameters = await missingParameters(reader, part, deadline)
   missing.push(...parameters.missing)
-  return { missing, parameters_known: parameters.known }
+  return { missing, parameters_known: parameters.known, maker: manufacturer.rows[0] }
 }
 
 /** The Part's stock with the lot's batch codes, read in full, up to `stockLimit` items. */
@@ -629,7 +652,7 @@ export async function remoteCandidates(
   request: MatchRequest,
   deadline: number,
   scope: CandidateScope = QUESTION_SCOPE,
-): Promise<MatchCandidateDto[] | 'unavailable'> {
+): Promise<{ candidates: MatchCandidateDto[]; identities: PartIdentity[] } | 'unavailable'> {
   try {
     const hits = new Map<string, Hit>()
     for (const key of searchedKeys(request.keys)) {
@@ -644,6 +667,7 @@ export async function remoteCandidates(
     // The cap applies to Parts that still exist: one gone since it was listed makes room for
     // the next, so a live match is never dropped behind gone ones.
     const candidates: MatchCandidateDto[] = []
+    const identities: PartIdentity[] = []
     const limit = partCap(scope)
     for (const hit of ranked) {
       if (candidates.length >= limit) {
@@ -651,7 +675,8 @@ export async function remoteCandidates(
       }
       const found = await candidate(reader, hit, request.keys, supplierPk, deadline, scope)
       if (found) {
-        candidates.push(found)
+        candidates.push(found.candidate)
+        identities.push(found.identity)
       }
     }
     const lots = await transaction(pool, (client) => competingLots(client, config, request))
@@ -679,10 +704,45 @@ export async function remoteCandidates(
         requireValidatedCandidate(found)
       }
     }
-    return candidates
+    return { candidates, identities }
   } catch (error) {
     if (error instanceof Unavailable) {
       return 'unavailable'
+    }
+    throw error
+  }
+}
+
+/** Of a Part's manufacturer Parts, the one the lot's keys name, by MPN and maker or by MPN. */
+function namedMaker(listed: readonly MatchManufacturerPart[], keys: readonly MatchKeyDto[]) {
+  const named = keys.flatMap((key) =>
+    key.kind === 'mpn'
+      ? listed
+          .filter((row) => row.MPN && mpnKey(row.MPN) === mpnKey(key.mpn))
+          .map((row) => ({ row, agrees: makerAgrees(key, row) }))
+      : [],
+  )
+  return (named.find(({ agrees }) => agrees) ?? named[0])?.row ?? listed[0]
+}
+
+/** The chosen Part's identity, or nothing when it can't be read: the choice stands without it. */
+async function chosenIdentity(
+  reader: MatchReader,
+  partPk: string,
+  keys: readonly MatchKeyDto[],
+  deadline: number,
+) {
+  try {
+    const read = await rows(
+      reader.list(
+        { kind: 'list_manufacturer_parts', part: partPk, limit: SEARCH_PAGE, offset: 0 },
+        budgeted(deadline, clock.now()),
+      ),
+    )
+    return [partIdentity(partPk, namedMaker(read.rows, keys))]
+  } catch (error) {
+    if (error instanceof Unavailable) {
+      return []
     }
     throw error
   }
@@ -727,6 +787,12 @@ export function matchSearch(
         return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
       }
       base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
+      base.part_identities = await chosenIdentity(
+        reader!,
+        part.value.pk,
+        request.keys,
+        clock.now() + budgetMs,
+      )
       if (request.reason === 'operator_choice') {
         return {
           ...base,
@@ -752,7 +818,7 @@ export function matchSearch(
         verdict: 'none',
       }
     }
-    const candidates = await remoteCandidates(
+    const found = await remoteCandidates(
       pool,
       config,
       reader,
@@ -760,7 +826,7 @@ export function matchSearch(
       clock.now() + budgetMs,
       undefined,
     )
-    if (candidates === 'unavailable') {
+    if (found === 'unavailable') {
       return {
         ...base,
         searched: 'unavailable',
@@ -768,10 +834,15 @@ export function matchSearch(
         verdict: 'none',
       }
     }
+    const { candidates, identities } = found
+    const chosen = (base.part_identities ?? []).filter(
+      (item) => !identities.some((listed) => listed.part_pk === item.part_pk),
+    )
     return {
       ...base,
       searched: 'remote',
       candidates,
+      part_identities: [...identities, ...chosen],
       verdict: verdictOf(candidates, undefined),
     }
   }

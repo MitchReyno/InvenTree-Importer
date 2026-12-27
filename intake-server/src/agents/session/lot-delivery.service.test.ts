@@ -133,10 +133,11 @@ async function world() {
               row.created_at,
             ]),
       },
-      // `selectWithdrawnOnly`
+      // `selectWithdrawnOnly`, whose first two values are `wakingInboxItem`'s periods. No item here
+      // is a value notice, so every one not withdrawn may wake the session.
       {
-        match: 'bool_and(w.item_id IS NOT NULL)',
-        reply: ([lineage]) => {
+        match: 'bool_or(w.item_id IS NOT NULL)',
+        reply: ([, , lineage]) => {
           const [cursor] = fake.find('agent_session_cursor', { session_lineage_id: lineage })
           const after = items().filter(
             ({ seq, session_lineage_id }) =>

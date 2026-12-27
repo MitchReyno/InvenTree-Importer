@@ -1,8 +1,6 @@
 {
   "owners": {
-    "access": {
-      "tables": ["access_login", "access_session", "operator_identity"]
-    },
+    "access": { "tables": ["access_login", "access_session", "operator_identity"] },
     "agents": {
       "tables": [
         "agent_attempt_credential",
@@ -424,14 +422,14 @@
       "consumers": [
         {
           "file": "src/agents/session/group/group-lanes.repository.ts",
-          "function": "selectLaneItems",
-          "fingerprint": "b810f3c50ca090e5",
+          "function": "selectLanePendingCount",
+          "fingerprint": "5a10912bfaa5573e",
           "count": 1
         },
         {
           "file": "src/agents/session/group/group-lanes.repository.ts",
-          "function": "selectLanePendingCount",
-          "fingerprint": "b982af28db5fb69c",
+          "function": "selectLaneItems",
+          "fingerprint": "b810f3c50ca090e5",
           "count": 1
         }
       ]
@@ -535,7 +533,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingLineages",
-          "fingerprint": "0ff55691e6f5e13c",
+          "fingerprint": "5634dfd9ae28773f",
           "count": 1
         },
         {
@@ -546,14 +544,14 @@
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectPendingCount",
-          "fingerprint": "16949ba109ef817d",
+          "function": "selectDeliverableAfter",
+          "fingerprint": "3139e5d27a49476e",
           "count": 1
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectDeliverableAfter",
-          "fingerprint": "3139e5d27a49476e",
+          "function": "selectPendingCount",
+          "fingerprint": "5b0b9ba8f1198b93",
           "count": 1
         }
       ]
@@ -577,6 +575,47 @@
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingMatchItems",
           "fingerprint": "ed6b79345bc9080c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "agents",
+        "file": "src/agents/tools/inbox.repository.ts",
+        "name": "wakingInboxItem",
+        "fingerprint": "0329075be62e6a4c"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/agents/session/group/group-lanes.repository.ts",
+          "function": "selectWithdrawnOnly",
+          "fingerprint": "4bc2ce7010f5fba6",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/group/group-lanes.repository.ts",
+          "function": "selectLanePendingCount",
+          "fingerprint": "5a10912bfaa5573e",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectPendingGroups",
+          "fingerprint": "4eb806962a065215",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectPendingLineages",
+          "fingerprint": "5634dfd9ae28773f",
+          "count": 1
+        },
+        {
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectPendingCount",
+          "fingerprint": "5b0b9ba8f1198b93",
           "count": 1
         }
       ]
@@ -673,7 +712,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingLineages",
-          "fingerprint": "0ff55691e6f5e13c",
+          "fingerprint": "5634dfd9ae28773f",
           "count": 1
         }
       ]
@@ -1539,7 +1578,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "0ff55691e6f5e13c",
+      "fingerprint": "5634dfd9ae28773f",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1552,7 +1591,7 @@
         "processing_lot_group": "processing"
       },
       "constants": ["captureBatches", "commands", "processingAttempts"],
-      "reason": "Reads the idle sessions with inbox items past their cursor, scoped through the attempt's command and limited to each job's latest attempt on a live batch, so only a resumable lineage is re-queued."
+      "reason": "Reads the idle sessions with inbox items past their cursor that may wake them now, scoped through the attempt's command and limited to each job's latest attempt on a live batch, so only a resumable lineage is re-queued."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -1732,7 +1771,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "82cc8fbbfe2aa4f2",
+      "fingerprint": "4eb806962a065215",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1749,7 +1788,7 @@
         "processing_group_control_cursor": "agents",
         "processing_lot_group": "processing"
       },
-      "reason": "Reads the idle lot-group sessions with an undelivered item on the group's lineage or an active lot's, scoped through the attempt's command and skipping archived or paused batches, so the wake sweep checks each group once."
+      "reason": "Reads the idle lot-group sessions with an undelivered item that may wake them now on the group's lineage or an active lot's, scoped through the attempt's command and skipping archived or paused batches, so the wake sweep checks each group once."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",

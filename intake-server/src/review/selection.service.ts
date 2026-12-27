@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
 import {
   lockedCapture,
@@ -50,6 +51,11 @@ export async function checkedSelection(
   if (capture.snapshot.revision !== input.expected_batch_revision) {
     fail('revision_conflict', 412)
   }
+  // An override exposed by staleness, or that its writer missed, is told before the plan is read.
+  await valueNotices(client, config, {
+    capture: capture.snapshot,
+    lotIds: input.selected_lot_ids,
+  })
   const material = await materializeWithMedia(
     client,
     config,

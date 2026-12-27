@@ -728,6 +728,10 @@ describe('stage-outputs-revisions', () => {
 
   test('a quantity answered in words leaves the lead’s facts current while the operator’s quantity stands', async (t) => {
     const { told } = await answeredInWords(t, '9')
-    assert.deepEqual(told, [])
+    // It hears only that its own quantity was replaced, and nothing goes stale.
+    assert.deepEqual(
+      told.flatMap((item) => item.changes.map((change) => change.kind)),
+      ['override'],
+    )
   })
 })

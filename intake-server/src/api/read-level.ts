@@ -45,11 +45,12 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
  * The read level that added each later value of a field an older build already reads. Such a build
  * refuses a value it doesn't know, so the field is taken out with it. Every read that can hold the
  * value has the field optional. The header requires its `blocked_code`, but lists only claimed jobs,
- * and these two codes belong to unclaimed ones.
+ * and these two codes belong to unclaimed ones. A list holding such a value goes out whole.
  */
 const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+  waits_for: { notices_settling: 4 },
 }
 
 /**
@@ -82,9 +83,11 @@ function levelOf(holder: object, key: string, value: unknown) {
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0
 
-  return typeof value === 'string' && values && Object.hasOwn(values, value)
-    ? Math.max(added, values[value])
-    : added
+  const held: unknown[] = Array.isArray(value) ? value : [value]
+  const later = held.map((item) =>
+    typeof item === 'string' && values && Object.hasOwn(values, item) ? values[item] : 0,
+  )
+  return Math.max(added, ...later)
 }
 
 /** The read level a request declares; 0 for a build from before read levels. */

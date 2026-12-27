@@ -1,0 +1,936 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+// Random orders of the values Examine and Research give and the operator replaces, through every
+// writer, with a lead's reads and publishes split around them, against design "Verification
+// strategy"'s override and wake invariants, checked after every step.
+import { randomUUID } from 'node:crypto'
+import { assert, describe, test } from 'vitest'
+import { runs } from '@invimport/test-kit'
+import { check, fc } from '@invimport/test-kit/sequence'
+import {
+  companiesAgree,
+  lotFields,
+  operatorFactValue,
+  partNumber,
+  RELIED_VALUE_FIELDS,
+  valueOverride,
+  type BatchMatchDto,
+  type CaptureSnapshotDto,
+  type FieldQuestionsDto,
+  type LotField,
+  type OperatorValue,
+  type ProcessingSnapshotDto,
+  type ValueField,
+} from '@invimport/contracts'
+import { selectPendingLineages } from '#/agents/session/session-reads.repository.ts'
+import {
+  queueSessionResume,
+  runSessionTurn,
+  type SessionDriver,
+} from '#/agents/session/session-runner.service.ts'
+import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
+import { saveAgentSettings, readAgentSettings } from '#/agents/settings.service.ts'
+import { transaction } from '#/db/database.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { recordsReader } from '#/records/reader.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { catalogue } from '#test/support/field-figures.ts'
+import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { fakeMatchReader } from '#test/support/match-reader.ts'
+import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
+import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running } from '#test/support/stage-sessions.ts'
+import { ageNotices, overrideItems } from '#test/support/value-notices.ts'
+
+useSystemClock()
+
+type Batch = Awaited<ReturnType<typeof formedBatch>>
+type Lot = CaptureSnapshotDto['lots'][number]
+
+const LABELS = ['led 0603 red', '16 mhz crystal'] as const
+/** What the runs did, so a search whose events were all refused fails instead of passing. */
+const seen = new Map<string, number>()
+const saw = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1)
+const STEPS = 14
+/** A run forms its batch and takes about twenty steps, each reading the whole batch again. */
+const RUN_MS = 120_000
+
+/** The Parts InvenTree holds: one per MPN, one with no maker listed. */
+const PARTS = [
+  { pk: '415', mpn: 'LTST-C191KRKT', maker: { pk: '61', name: 'Lite-On' } },
+  { pk: '416', mpn: 'ABM3-16.000MHZ', maker: { pk: '62', name: 'Abracon' } },
+  { pk: '417', mpn: '1N914', maker: undefined },
+] as const
+const MPNS = PARTS.map((part) => part.mpn)
+const MAKERS = ['Lite-On', 'Vishay'] as const
+
+const lot = fc.nat(1)
+const mpn = fc.nat(MPNS.length - 1)
+const maker = fc.nat(MAKERS.length - 1)
+const step = <K extends string, T extends object>(
+  kind: K,
+  weight: number,
+  values: { [P in keyof T]: fc.Arbitrary<T[P]> },
+) => ({
+  weight,
+  arbitrary: fc.record(values).map((value) => ({ kind, ...(value as T) })),
+})
+
+/**
+ * What the sessions and the operator do. A publish uses the lead's last `read`, so an operator
+ * event after a read and before a publish lands between two tool calls of one turn.
+ */
+const event = fc.oneof(
+  step('read', 4, {}),
+  step('facts', 5, {
+    lot,
+    quantity: fc.constantFrom('500', '480', 'undetermined'),
+    packaging: fc.constantFrom('bag', 'reel'),
+    condition: fc.constantFrom('new', 'damaged'),
+  }),
+  step('identity', 3, { lot, mpn, maker }),
+  step('quantity', 4, { lot, value: fc.constantFrom('500', '480', 'clear', 'unknown', 'unset') }),
+  step('stock', 4, {
+    lot,
+    field: fc.constantFrom('packaging', 'batch', 'condition'),
+    value: fc.constantFrom('first', 'second', 'clear', 'unknown', 'inherit'),
+  }),
+  step('default', 2, { value: fc.constantFrom('reel', 'bag', 'unset') }),
+  step('start', 2, { lot, mpn }),
+  step('answer_field', 2, {}),
+  step('answer_question', 2, { lot, value: fc.constantFrom('480', '500') }),
+  step('match', 4, { pick: fc.nat(5) }),
+  step('research', 4, { lot, mpn, maker, choice: fc.boolean(), merge: fc.boolean() }),
+  step('merge', 1, {}),
+  step('correct', 2, { lot, what: fc.constantFrom('count', 'reading', 'region') }),
+  step('same_item', 1, { lot }),
+  step('confirm', 2, { lot }),
+  step('bulk', 2, { value: fc.constantFrom('500', '480') }),
+  step('turn', 2, { lot, value: fc.constantFrom('500', '480', '470'), reads: fc.boolean() }),
+  step('move', 1, { from: lot }),
+  step('media', 1, { change: fc.constantFrom('remove', 'restore') }),
+  step('settings', 1, { low: fc.constantFrom('provisional', 'holding') }),
+  step('idle', 4, { seconds: fc.constantFrom(0, 30, 61, 301), chat: fc.boolean() }),
+  step('acknowledge', 1, {}),
+)
+type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
+
+const reel: Event = {
+  kind: 'facts',
+  lot: 0,
+  quantity: '500',
+  packaging: 'bag',
+  condition: 'new',
+}
+
+/**
+ * How a run opens, in any order: a count replaced, a Part of another maker matched, an amendment
+ * matched, and one item of a lot marked the same as another. Left to chance, few runs get to any.
+ */
+const opening = fc
+  .shuffledSubarray<Event[]>(
+    [
+      [{ kind: 'read' }, reel, { kind: 'quantity', lot: 0, value: '480' }],
+      [
+        { kind: 'read' },
+        { kind: 'identity', lot: 1, mpn: 0, maker: 1 },
+        { kind: 'match', pick: 0 },
+      ],
+      [
+        { kind: 'research', lot: 0, mpn: 1, maker: 1, choice: false, merge: true },
+        { kind: 'match', pick: 0 },
+      ],
+      [
+        { kind: 'move', from: 1 },
+        { kind: 'same_item', lot: 0 },
+      ],
+    ],
+    { minLength: 3, maxLength: 4 },
+  )
+  .map((scripts) => scripts.flat())
+
+/** The batch as a browser reads it, with each lot's fields as the model places them now. */
+async function readNow(batch: Batch) {
+  const { fixture, batchId } = batch
+  const read = async (path: string) => (await fixture.http(`/batches/${batchId}${path}`)).value
+  const capture = (await read('')) as CaptureSnapshotDto
+  const processing = (await read('/processing')) as ProcessingSnapshotDto
+  const match = (await read('/match')) as BatchMatchDto
+  const rows = await fixture.db.pool.query<{ id: string; lot: string; value: string }>(
+    `SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id' AS lot,
+       convert_from(p.value_bytes,'UTF8') AS value
+     FROM processing_proposal p JOIN processing_attempt a ON a.id=p.attempt_id
+     JOIN processing_job j ON j.id=a.job_id AND j.batch_id=$1
+     JOIN processing_message m ON m.id=p.message_id
+     WHERE convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1'
+     ORDER BY a.number, m.sequence`,
+    [batchId],
+  )
+  // The facts in force are the lot's last record, current or stale.
+  const facts = new Map(rows.rows.map((row) => [row.lot, row]))
+  const fields = new Map<string, LotField[]>()
+  for (const item of capture.lots) {
+    const latest = facts.get(item.id)
+    const jobs = processing.jobs.map((job) =>
+      job.subject_id === null
+        ? {
+            ...job,
+            state: 'ready' as const,
+            proposals: job.proposals
+              .filter(({ value }) => value.schema_version !== 'examine-facts/1')
+              .concat(
+                latest
+                  ? ([
+                      { id: latest.id, message_id: latest.id, value: JSON.parse(latest.value) },
+                    ] as never)
+                  : [],
+              ),
+          }
+        : job,
+    )
+    fields.set(
+      item.id,
+      lotFields({ capture, processing: { ...processing, jobs } as never, match }, item.id),
+    )
+  }
+  return { capture, processing, match, fields }
+}
+
+type Now = Awaited<ReturnType<typeof readNow>>
+
+/** The operator's value for a field, from Capture and the Part InvenTree lists for a decision. */
+function operatorValue(now: Now, item: Lot, field: ValueField): OperatorValue | undefined {
+  if (field !== 'mpn' && field !== 'manufacturer') {
+    return operatorFactValue(now.capture, item.id, field)
+  }
+  const choice = now.capture.parts.find((part) => part.id === item.part_subject_id)?.choice
+  if (choice?.mode === 'create' && choice.spec.manufacturer) {
+    const { company, mpn: given } = choice.spec.manufacturer
+    return field === 'mpn'
+      ? { via: 'edit', value: given }
+      : { via: 'edit', value: { company_pk: (company as { pk: string }).pk } }
+  }
+  const basis = now.match.lots.find((entry) => entry.lot_id === item.id)?.outcome?.basis
+  const decided =
+    basis?.kind === 'decision' &&
+    (basis.decision === 'add_stock' || basis.decision === 'fill_gaps') &&
+    choice?.mode === 'set'
+      ? PARTS.find((part) => part.pk === choice.value.pk)
+      : undefined
+  if (!decided?.maker) {
+    // The Part with no maker is named by its MPN, and lists none.
+    return undefined
+  }
+  return field === 'mpn'
+    ? { via: 'match', value: decided.mpn }
+    : { via: 'match', value: { company_pk: decided.maker.pk } }
+}
+
+interface Expected {
+  key: string
+  proposalId: string
+  lot: string
+  field: ValueField
+  pair: string
+  agent: string
+}
+
+/** Every override of a lot: the agent's values as `given` had them against the operator's `now`. */
+function overridesIn(given: Now, now: Now, item: Lot): Expected[] {
+  return [...RELIED_VALUE_FIELDS, 'mpn' as const, 'manufacturer' as const].flatMap((field) => {
+    const agent = given.fields.get(item.id)?.find((entry) => entry.key === field)
+    const operator = operatorValue(now, item, field)
+    if (!agent || !operator || !('value' in operator)) {
+      return []
+    }
+    // The Part's own maker resolves an agent's name for it, as a company the batch observed does.
+    const listed = PARTS.flatMap((part) => (part.maker ? [part.maker] : [])).filter(
+      (entry) =>
+        typeof operator.value === 'object' &&
+        'company_pk' in operator.value &&
+        entry.pk === operator.value.company_pk,
+    )
+    if (operator.via === 'match' && agent.determined) {
+      const same =
+        field === 'mpn'
+          ? partNumber(agent.text) === partNumber(operator.value as string)
+          : listed.some((entry) => companiesAgree(entry.name, agent.text))
+      if (same) {
+        return []
+      }
+    }
+    const override = valueOverride({
+      field,
+      agent,
+      operator,
+      observations: now.capture.observations,
+    })
+    return override
+      ? [
+          {
+            key: `${item.id}:${field}:${override.pair}`,
+            proposalId: agent.proposal_id,
+            lot: item.label,
+            field,
+            pair: override.pair,
+            agent: agent.text,
+          },
+        ]
+      : []
+  })
+}
+
+/** Each lineage's told overrides, checking that none repeats and each names two values. */
+async function toldByLineage(batch: Batch) {
+  const lineages = await batch.fixture.db.pool.query<{ id: string }>(
+    'SELECT id FROM processing_job WHERE batch_id=$1',
+    [batch.batchId],
+  )
+  const told = new Map<string, Set<string>>()
+  for (const { id } of lineages.rows) {
+    const keys = new Set<string>()
+    for (const { overrides, item } of await overrideItems(batch, id)) {
+      assert.deepEqual((item.source as { kind: string }).kind, 'operator')
+      for (const change of overrides) {
+        const key = `${change.lot_id}:${change.field}:${change.pair}`
+        assert.isFalse(keys.has(key), `told twice on ${id}: ${JSON.stringify(change)}`)
+        assert.notStrictEqual(change.agent_value, change.operator_value, JSON.stringify(change))
+        assert.isString(change.agent_value)
+        assert.isString(change.operator_value)
+        keys.add(key)
+      }
+    }
+    told.set(id, keys)
+  }
+  return told
+}
+
+/** Whether a session still works, or will, for the lineage that gave the proposal. */
+async function originator(batch: Batch, proposalId: string) {
+  const rows = await batch.fixture.db.pool.query<{ lineage: string; live: boolean }>(
+    `SELECT j.id AS lineage,
+       (j.state='unclaimed' OR a.state NOT IN ('cancelled','superseded')) AS live
+     FROM processing_job j LEFT JOIN processing_attempt a ON a.id=j.current_attempt_id
+     WHERE j.id=processing_proposal_job($1)`,
+    [proposalId],
+  )
+  return rows.rows[0]
+}
+
+/** Whether a wake would queue the lead now, rolled back so its turn can go on. */
+async function wouldQueue(batch: Batch) {
+  const undone = new Error('rolled_back')
+  let queued = false
+  await transaction(batch.fixture.runner.pool, async (client) => {
+    queued = (await queueSessionResume(client, batch.leadJob)) !== undefined
+    throw undone
+  }).catch((error: unknown) => {
+    if (error !== undone) {
+      throw error
+    }
+  })
+  return queued
+}
+
+async function run(
+  batch: Batch,
+  reader: Awaited<ReturnType<typeof fakeMatchReader>>['reader'],
+  { events, responses }: { events: Event[]; responses: Response[] },
+  trace: string[],
+) {
+  const { fixture, batchId } = batch
+  const { pool } = fixture.db
+  const session = tools(batch)
+  let lead = await running(fixture, batch.leadAttempt)
+  const responding = sessionResponses(batch, LABELS, () => lead)
+  const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
+  const refs = await catalogue(batch)
+  await grantMedia(pool, fixture.api.name, 'api')
+  // By ID, as a merged amendment renames its lot.
+  const opened = await snapshotOf(fixture, batchId)
+  const lotIds = LABELS.map((label) => opened.lots.find((item) => item.label === label)!.id)
+  const lotOf = (snapshot: CaptureSnapshotDto, index: number) =>
+    snapshot.lots.find((item) => item.id === lotIds[index])!
+  const firstObservation = (snapshot: CaptureSnapshotDto, item: Lot) =>
+    snapshot.evidence_observations?.find((entry) => entry.id === item.evidence_observation_ids?.[0])
+  const readBrief = async () => {
+    const brief = await result(session.read_batch(lead, {}))
+    assert.strictEqual(brief.ok, true, JSON.stringify(brief))
+    return snapshotOf(fixture, batchId)
+  }
+  let read = await readBrief()
+  const reliance = (index: number) => {
+    const item = lotOf(read, index)
+    const observation = firstObservation(read, item)
+    if (!observation || item.observation_set_version === undefined) {
+      return undefined
+    }
+    const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
+    return {
+      lot: item,
+      observation,
+      reading,
+      sources: [
+        note,
+        { kind: 'observation_set', lot_id: item.id, version: item.observation_set_version },
+        { ...reading, revision: observation.revision },
+      ],
+    }
+  }
+  const edit = async (change: object) =>
+    (
+      await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
+        change,
+      })
+    ).status
+
+  /** Runs one event: the lots a writer judged, or none for one that writes no value. */
+  const act = async (step: Event, before: Now): Promise<{ outcome: string; lots: number[] }> => {
+    const written = (outcome: string | number, ...lots: number[]) => ({
+      outcome: String(outcome),
+      lots: outcome === 200 || outcome === 'published' ? lots : [],
+    })
+    const fresh = before.capture
+    switch (step.kind) {
+      case 'read':
+        read = await readBrief()
+        return written('read')
+      case 'facts': {
+        const relied = reliance(step.lot)
+        if (!relied) {
+          return written('no observation')
+        }
+        const from = { confidence: 'high', sources: [relied.reading] }
+        const published = await result(
+          session.propose(lead, {
+            proposal: {
+              schema_version: 'examine-facts/1',
+              subject_id: relied.lot.id,
+              summary: 'The lot as counted.',
+              sources: [note],
+              relies_on: { fields: ['quantity'], sources: relied.sources },
+              quantity:
+                step.quantity === 'undetermined'
+                  ? {
+                      determined: false,
+                      why: 'The label is torn across the count.',
+                      question: { prompt: 'How many parts are on the reel?', free_text: true },
+                    }
+                  : { value: step.quantity, basis: 'Printed on the reel.', ...from },
+              packaging: { value: { kind: step.packaging, seal: 'opened' }, ...from },
+              condition: { value: step.condition, ...from },
+            },
+          }),
+        )
+        return written(published.ok ? 'published' : String(published.error), step.lot)
+      }
+      case 'identity': {
+        const relied = reliance(step.lot)
+        if (!relied) {
+          return written('no observation')
+        }
+        const published = await result(
+          session.propose(lead, {
+            proposal: {
+              schema_version: 'examine-identity/2',
+              subject_id: relied.lot.id,
+              summary: 'What the lot is.',
+              sources: [note],
+              relies_on: { fields: ['identity'], sources: relied.sources },
+              markings: [{ observation_id: relied.observation.id, text: [relied.lot.label] }],
+              candidates: [
+                {
+                  mpn: MPNS[step.mpn],
+                  manufacturer: MAKERS[step.maker],
+                  confidence: 'high',
+                  sources: [relied.reading],
+                },
+              ],
+            },
+          }),
+        )
+        return written(published.ok ? 'published' : String(published.error), step.lot)
+      }
+      case 'quantity': {
+        const set = step.value === '500' || step.value === '480'
+        const quantity = set ? { mode: 'set', value: step.value } : { mode: step.value }
+        return written(
+          await edit({ kind: 'lot', id: lotOf(fresh, step.lot).id, quantity }),
+          step.lot,
+        )
+      }
+      case 'stock': {
+        const item = lotOf(fresh, step.lot)
+        const values = {
+          packaging: [
+            { kind: 'bag', seal: 'opened' },
+            { kind: 'reel', seal: 'sealed' },
+          ],
+          batch: ['2318', '2401'],
+          condition: ['unopened', 'damaged'],
+        }[step.field as 'packaging' | 'batch' | 'condition']
+        const picked = step.value === 'first' ? values[0] : values[1]
+        const selection = ['first', 'second'].includes(step.value)
+          ? { mode: 'set', value: picked }
+          : { mode: step.value }
+        const held = fresh.stock?.lots.find((entry) => entry.lot_id === item.id) as
+          Record<string, unknown> | undefined
+        const base = { [step.field]: held?.[step.field] ?? { mode: 'inherit' } }
+        const stock = { [step.field]: selection, base }
+        return written(await edit({ kind: 'lot', id: item.id, stock }), step.lot)
+      }
+      case 'default': {
+        const packaging =
+          step.value === 'unset'
+            ? { mode: 'unset' }
+            : { mode: 'set', value: { kind: step.value, seal: 'opened' } }
+        const base = { packaging: fresh.stock?.defaults.packaging ?? { mode: 'unset' } }
+        return written(await edit({ kind: 'defaults', stock: { packaging, base } }), 0, 1)
+      }
+      case 'start': {
+        const item = lotOf(fresh, step.lot)
+        if (item.part_subject_id) {
+          return written('has a Part')
+        }
+        const status = await edit({
+          kind: 'start_part',
+          label: item.label,
+          lot_ids: [item.id],
+          spec: {
+            name: item.label,
+            category: refs.category,
+            parameters: [],
+            manufacturer: { company: refs.company, mpn: MPNS[step.mpn] },
+            supplier: null,
+            tags: [],
+          },
+        })
+        return written(status, step.lot)
+      }
+      case 'answer_field': {
+        const { questions } = (await fixture.http(`/batches/${batchId}/field-questions`))
+          .value as FieldQuestionsDto
+        const asked = questions.find((question) => question.field === 'quantity')
+        if (!asked) {
+          return written('nothing asked')
+        }
+        const answered = await fixture.http(`/batches/${batchId}/field-answers`, {
+          lot_id: asked.lot_id,
+          field: asked.field,
+          basis: asked.basis,
+          expected_capture_revision: fresh.revision,
+          answer: { kind: 'number', value: '42' },
+        })
+        const index = lotIds.indexOf(asked.lot_id)
+        return written(answered.status, index)
+      }
+      case 'answer_question': {
+        const item = lotOf(fresh, step.lot)
+        const asked = await result(
+          session.ask(lead, { ...syntheticQuestion(item.id), conflict: randomUUID() }),
+        )
+        if (!asked.ok || asked.existing_question) {
+          return written(asked.ok ? 'already asked' : String(asked.error))
+        }
+        const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
+          schema_version: 'bench-intake-answer/2',
+          expected_question_revision: '1',
+          expected_capture_revision: fresh.revision,
+          attempt_id: batch.leadAttempt,
+          input_sha256: (await inputOf(fixture, batch.leadAttempt)).digest,
+          steps: [
+            { step_id: 'left', value: { kind: 'number', value: step.value, basis: 'counted' } },
+            { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
+          ],
+        })
+        return written(answered.status, step.lot)
+      }
+      case 'match': {
+        for (const settled of await settleMatch(fixture, reader)) {
+          saw(`settled ${settled}`)
+        }
+        const { questions } = (await fixture.http(`/batches/${batchId}/match`))
+          .value as BatchMatchDto
+        const asked = questions.find((question) => question.state === 'open')
+        if (!asked) {
+          return written('nothing asked')
+        }
+        const answer = asked.steps[0].answer
+        const options = answer.kind === 'choice' ? answer.options : []
+        const option = options[step.pick % options.length]
+        const answered = await fixture.http(
+          `/batches/${batchId}/match/questions/${asked.id}/answers`,
+          {
+            expected_question_revision: asked.revision,
+            steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: option.id } }],
+          },
+        )
+        saw(`match option ${option.id.replace(/_\d+$/, '')} ${answered.status}`)
+        const index = lotIds.indexOf(asked.lot_id)
+        return written(answered.status, ...(index < 0 ? [] : [index]))
+      }
+      case 'research': {
+        const item = lotOf(fresh, step.lot)
+        const research = (await batch.successors(item.id)).find((row) => row.stage === 'research')
+        if (!research || !['queued', 'running'].includes(research.attempt_state)) {
+          return written(`Research is ${research?.attempt_state ?? 'not queued'}`)
+        }
+        const { manifest } = await inputOf(fixture, research.attempt_id)
+        const cited = citations(manifest)
+        const evidence = { confidence: 'high', sources: [cited.note] }
+        const values = step.choice
+          ? {
+              schema_version: 'research/1',
+              manufacturer: {
+                company: { choice: 'existing', reference: refs.company, ...evidence },
+                mpn: MPNS[step.mpn],
+                ...evidence,
+              },
+            }
+          : {
+              schema_version: 'research-identity/1',
+              resolution: 'resolved',
+              mpn: MPNS[step.mpn],
+              mpn_evidence: evidence,
+              manufacturer: MAKERS[step.maker],
+              manufacturer_evidence: evidence,
+            }
+        const token = await running(fixture, research.attempt_id)
+        const page = await result(session.read_inbox(token, { after_seq: '0' }))
+        await result(session.read_inbox(token, { after_seq: '0', read_token: page.read_token }))
+        const published = await result(
+          session.propose(token, {
+            proposal: {
+              subject_id: item.id,
+              summary: 'What Research found.',
+              sources: [cited.note],
+              relies_on: cited.reliesOn,
+              ...values,
+            },
+          }),
+        )
+        saw(`research ${step.choice ? 'choice' : 'amendment'} ${published.ok}`)
+        if (published.ok && step.merge) {
+          const merged = await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+          trace.push(`  ${merged.join()}`)
+        }
+        return written(published.ok ? 'published' : String(published.error), step.lot)
+      }
+      case 'merge':
+        return written(
+          (await applyPendingIdentityWork(fixture.writer.pool, fixture.config)).join() || 'none',
+        )
+      case 'correct': {
+        const item = lotOf(fresh, step.lot)
+        const observation = firstObservation(fresh, item)
+        if (!observation || observation.region.kind !== 'pixels') {
+          return written('nothing to correct')
+        }
+        const width = observation.region.width > 2 ? observation.region.width - 1 : 2
+        const marking = observation.readings.markings[0] === 'one' ? 'other' : 'one'
+        const status = await edit({
+          kind: 'observation',
+          observation_id: observation.id,
+          evidence_version_id: observation.evidence_version_id,
+          page: observation.page,
+          region: step.what === 'region' ? { ...observation.region, width } : observation.region,
+          ...(step.what === 'reading' ? { readings: { markings: [marking] } } : {}),
+          ...(step.what === 'count' ? { visible_count: (observation.visible_count ?? 0) + 1 } : {}),
+        })
+        return written(status, step.lot)
+      }
+      case 'same_item': {
+        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids ?? []
+        if (!first || !second) {
+          return written('one observation')
+        }
+        const marked = fresh.evidence_observations?.find((item) => item.id === second)?.same_item_as
+        const status = await edit({
+          kind: 'observation_same_item',
+          observation_id: second,
+          same_as: marked ? null : first,
+        })
+        return written(status, step.lot)
+      }
+      case 'confirm': {
+        const { records } = await recordsReader(
+          fixture.api.pool,
+          fixture.config,
+          fixture.config,
+          false,
+        ).withProcessing(batchId)
+        const record = records.records.find(
+          (item) => item.key === `stock_item:${lotOf(fresh, step.lot).id}`,
+        )
+        const value = record?.proposed_values?.find((item) => item.confirm)
+        return value?.confirm
+          ? written(await edit(value.confirm), step.lot)
+          : written('nothing to confirm')
+      }
+      case 'bulk': {
+        const review = operatorReviewService(pool, fixture.config)
+        return review
+          .bulkEdit(batchId, randomUUID(), {
+            expected_revision: fresh.revision,
+            preview: false,
+            lot_ids: lotIds,
+            change: { quantity: { mode: 'set', value: step.value } },
+          })
+          .then(
+            () => written(200, 0, 1),
+            () => written('refused'),
+          )
+      }
+      case 'turn':
+        return written(await turn(step), step.lot)
+      case 'move': {
+        const observation = firstObservation(fresh, lotOf(fresh, step.from))
+        if (!observation) {
+          return written('nothing to move')
+        }
+        const status = await edit({
+          kind: 'observation_move',
+          observation_id: observation.id,
+          lot_id: lotOf(fresh, 1 - step.from).id,
+        })
+        return written(status, 0, 1)
+      }
+      case 'media': {
+        const rows = await pool.query<{ revision: string; evidence_id: string }>(
+          `SELECT b.revision::text, v.evidence_id FROM media_batch b
+           JOIN capture_evidence_observation o ON o.batch_id=b.batch_id
+           JOIN media_version v ON v.id=o.evidence_version_id
+           WHERE b.batch_id=$1 ORDER BY o.id LIMIT 1`,
+          [batchId],
+        )
+        const [{ revision, evidence_id: evidenceId }] = rows.rows
+        const change = { kind: step.change as 'remove' | 'restore', evidence_ids: [evidenceId] }
+        return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+          expected_revision: revision,
+          change,
+        }).then(
+          () => written(`${step.change}d`),
+          () => written('refused'),
+        )
+      }
+      case 'settings': {
+        const saved = await readAgentSettings(fixture.api.pool, fixture.config)
+        await saveAgentSettings(fixture.api.pool, fixture.config, {
+          ...singleProvider({
+            expected_revision: saved.revision,
+            selection: {
+              provider: 'claude',
+              authentication: 'api_key',
+              model: 'claude-sonnet-5-5',
+            },
+          }),
+          low_confidence: step.low as 'provisional' | 'holding',
+        })
+        return written('saved')
+      }
+      case 'idle':
+        return written(await idle(step.seconds, step.chat))
+      case 'acknowledge':
+        await acknowledge(lead)
+        return written('acknowledged')
+    }
+  }
+
+  /** Reads the lead's whole inbox: each read acknowledges the items up to its `after_seq`. */
+  const acknowledge = async (token: string) => {
+    let after = '0'
+    for (;;) {
+      const page = await result(session.read_inbox(token, { after_seq: after }))
+      assert.isTrue(page.ok, JSON.stringify(page))
+      const last = page.items?.at(-1)
+      if (!last) {
+        return
+      }
+      after = last.seq
+    }
+  }
+
+  /** The lead's unread items: any but an override wakes it, and overrides do once settled. */
+  const pending = async () => {
+    const rows = await pool.query<{ key: string; age: number }>(
+      `SELECT i.idempotency_key AS key, extract(epoch FROM now() - i.created_at)::float8 AS age
+       FROM agent_session_inbox i WHERE i.session_lineage_id=$1 AND i.seq > COALESCE(
+         (SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1), 0)`,
+      [batch.leadJob],
+    )
+    const quiet = rows.rows.filter((row) => row.key.startsWith('override:'))
+    const others = rows.rows.filter((row) => !quiet.includes(row)).map((row) => row.key)
+    const ages = quiet.map((row) => row.age)
+    const settled = ages.length > 0 && (Math.min(...ages) >= 60 || Math.max(...ages) >= 300)
+    return { others, ages, wakes: others.length > 0 || settled }
+  }
+
+  /**
+   * The lead finishes with what its inbox holds, its notices aged: only settled notices, or any
+   * other item, wake it. Then its turn goes on.
+   */
+  const idle = async (seconds: number, chat: boolean) => {
+    if (chat) {
+      const sent = await fixture.http(`/batches/${batchId}/processing/${batch.leadJob}/inbox`, {
+        idempotency_key: randomUUID(),
+        text: 'Go on.',
+        attempt_id: batch.leadAttempt,
+      })
+      assert.strictEqual(Math.floor(sent.status / 100), 2, JSON.stringify(sent.value))
+    }
+    await ageNotices(batch, batch.leadJob, seconds)
+    await pool.query("UPDATE agent_session SET session_state='finished' WHERE attempt_id=$1", [
+      batch.leadAttempt,
+    ])
+    const { others, ages, wakes } = await pending()
+    const swept = (await selectPendingLineages(fixture.runner.pool, fixture.config, 20)).some(
+      (row) => row.lineageId === batch.leadJob,
+    )
+    const queued = await wouldQueue(batch)
+    const what = JSON.stringify({ others, ages })
+    assert.strictEqual(swept, wakes, `the sweep of an idle lead with ${what}`)
+    assert.strictEqual(queued, wakes, `the wake of an idle lead with ${what}`)
+    await pool.query("UPDATE agent_session SET session_state='running' WHERE attempt_id=$1", [
+      batch.leadAttempt,
+    ])
+    return wakes ? 'woken' : ages.length ? 'settling' : 'nothing pending'
+  }
+
+  /**
+   * A turn of the lead's in which the operator sets a quantity, which it reads or never sees. It
+   * settles through the runner, which queues it again only for what may wake it.
+   */
+  const turn = async (step: Extract<Event, { kind: 'turn' }>) => {
+    await pool.query("UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1", [
+      batch.leadAttempt,
+    ])
+    let status = 0
+    const driver: SessionDriver = async ({ capability, onStarted }) => {
+      await onStarted({ providerSessionId: `synthetic-${batchId}`, actualModel: 'synthetic' })
+      await acknowledge(capability)
+      status = await edit({
+        kind: 'lot',
+        id: lotIds[step.lot],
+        quantity: { mode: 'set', value: step.value },
+      })
+      if (step.reads) {
+        await acknowledge(capability)
+      }
+    }
+    const deps = { ...batch.deps, drivers: { 'synthetic-session/1': driver } }
+    const settled = await runSessionTurn(deps, batch.leadAttempt, new AbortController().signal)
+    const left = await pending()
+    trace.push(`  ${settled} with ${JSON.stringify(left)}`)
+    assert.strictEqual(settled === 'queued', left.wakes, 'the turn settled as if it owed another')
+    saw(`turn left ${left.ages.length ? 'overrides' : 'none'}, ${settled}`)
+    lead = await running(fixture, batch.leadAttempt)
+    return status
+  }
+
+  /** What the writer judged is told: before its own stale rows, and after them. */
+  const checkTold = async (step: Event, before: Now, lots: readonly number[]) => {
+    const now = await readNow(batch)
+    const told = await toldByLineage(batch)
+    const due = lots.flatMap((index) => {
+      const item = lotOf(now.capture, index)
+      // A decision unpins the research/1 choice it replaces before it is judged.
+      const hidden = step.kind === 'start' ? overridesIn(before, now, item) : []
+      return [...overridesIn(now, now, item), ...hidden]
+    })
+    for (const expected of due) {
+      const { lineage, live } = await originator(batch, expected.proposalId)
+      if (live) {
+        assert.isTrue(
+          told.get(lineage)?.has(expected.key),
+          `untold after ${step.kind}: ${JSON.stringify(expected)}`,
+        )
+        saw(`told ${expected.field}`)
+      }
+    }
+    return now
+  }
+
+  let now = await readNow(batch)
+  for (const [index, step] of events.entries()) {
+    trace.push(JSON.stringify(step))
+    const { outcome, lots } = await act(step, now)
+    trace.push(`  ${outcome}`)
+    saw(`${step.kind} ${outcome}`)
+    now = await checkTold(step, now, lots)
+    // After the step and before the next, so it lands between two calls of the lead's turn.
+    const said = responses[index]
+    if (said) {
+      trace.push(`  ${JSON.stringify(said)} ${await responding.respond(said)}`)
+      now = await readNow(batch)
+    }
+  }
+  await cancelled(batch, lotOf(now.capture, 0).id, edit)
+}
+
+/** A cancelled lead is told nothing more, whatever the operator replaces. */
+async function cancelled(batch: Batch, lotId: string, edit: (change: object) => Promise<number>) {
+  await batch.fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
+    batch.leadAttempt,
+  ])
+  const before = (await overrideItems(batch, batch.leadJob)).length
+  const status = await edit({ kind: 'lot', id: lotId, quantity: { mode: 'set', value: '7' } })
+  assert.strictEqual(status, 200)
+  assert.lengthOf(await overrideItems(batch, batch.leadJob), before)
+}
+
+describe('value-notices-sequence', () => {
+  test(
+    'random orders of agents’ values and the operator’s tell each override once and wake when settled',
+    { timeout: runs('intake/value-notices') * RUN_MS + 60_000 },
+    async (t) => {
+      await check(
+        'intake/value-notices',
+        'agents-and-operator',
+        [
+          opening,
+          fc.array(event, { minLength: STEPS, maxLength: STEPS }),
+          fc.array(fc.option(response, { nil: undefined, freq: 1 }), {
+            minLength: STEPS,
+            maxLength: STEPS,
+          }),
+        ],
+        async (opened, events, responses) => {
+          const batch = await formedBatch(t, { stageInputs: true, identify: true })
+          const { fake, reader } = await fakeMatchReader(t, batch.fixture)
+          await fake.seedMatch({
+            parts: PARTS.map((part) => ({
+              pk: Number(part.pk),
+              name: part.maker ? `Part ${part.pk}` : part.mpn,
+              ipn: `IPN-${part.pk}`,
+            })),
+            manufacturerParts: PARTS.flatMap((part) =>
+              part.maker
+                ? [
+                    {
+                      pk: Number(part.pk) * 10,
+                      part: Number(part.pk),
+                      mpn: part.mpn,
+                      manufacturer: Number(part.maker.pk),
+                      manufacturer_name: part.maker.name,
+                    },
+                  ]
+                : [],
+            ),
+          })
+          const trace: string[] = []
+          try {
+            const said = responses as Response[]
+            await run(batch, reader, { events: [...opened, ...events], responses: said }, trace)
+          } catch (error) {
+            throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
+          }
+        },
+      )
+      console.log(`value-notices-sequence: ${JSON.stringify(Object.fromEntries(seen))}`)
+      assert.isAbove(seen.get('told quantity') ?? 0, 0, JSON.stringify([...seen]))
+    },
+  )
+})

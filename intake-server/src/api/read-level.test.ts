@@ -91,6 +91,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
+  test('a list holding a value an older level doesn’t know goes out whole', () => {
+    const value = {
+      settling: { action: 'queued', waits_for: ['match', 'notices_settling'] },
+      waiting: { action: 'queued', waits_for: ['match'] },
+    }
+    assert.deepEqual(forReadLevel(at('4'), value), value)
+    assert.deepEqual(forReadLevel(at('3'), value) as unknown, {
+      settling: { action: 'queued' },
+      waiting: value.waiting,
+    })
+  })
+
   test('a value an older level doesn’t know takes its field out, and only there', () => {
     const value = {
       jobs: [

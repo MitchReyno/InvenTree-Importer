@@ -62,23 +62,26 @@ interface ModelQuestion {
   open: boolean
 }
 
-/** Runs responses on the batch's labelled lots, the lead's as `lead`, and checks what blocks each. */
-export function sessionResponses(batch: Batch, labels: readonly string[], lead: string) {
+/** Runs responses on the batch's labelled lots, the lead's as `lead` gives it, and checks what blocks each. */
+export function sessionResponses(batch: Batch, labels: readonly string[], lead: () => string) {
   const { fixture, batchId } = batch
   const session = tools(batch)
   const flags = new Map<string, ModelFlag>()
   const questions = new Map<string, ModelQuestion>()
   let asks = 0
 
+  let lotIds: string[] | undefined
   const lots = async () => {
     const snapshot = await snapshotOf(fixture, batchId)
-    return labels.map((label) => snapshot.lots.find((item) => item.label === label)!)
+    // By ID once found, as a merged amendment renames its lot.
+    lotIds ??= labels.map((label) => snapshot.lots.find((item) => item.label === label)!.id)
+    return lotIds.map((id) => snapshot.lots.find((item) => item.id === id)!)
   }
 
   /** The session to respond as, or undefined while the lot has no Images session to run. */
   const responder = async (who: 'lead' | 'images', lotId: string) => {
     if (who === 'lead') {
-      return { token: lead, lineage: batch.leadJob, attemptId: batch.leadAttempt }
+      return { token: lead(), lineage: batch.leadJob, attemptId: batch.leadAttempt }
     }
     const images = (await batch.successors(lotId)).find((row) => row.stage === 'images')
     return images && ['queued', 'running'].includes(images.attempt_state)

@@ -13,12 +13,18 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { inboxRefusal } from '#/agents/tools/inbox.service.ts'
-import { lotGroupOf } from '#/processing/lot-groups.service.ts'
+import { lotGroupOf, type LotGroup } from '#/processing/lot-groups.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.service.ts'
 import { groupMembers, type GroupMember } from './group/group-members.service.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group/group-turn.service.ts'
-import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.service.ts'
+import {
+  deliveryLineages,
+  noticesSettling,
+  resumeOwed,
+  resumeWithdrawn,
+  type PreparedGroupDelivery,
+} from './lot-delivery.service.ts'
 import { attemptInput } from '#/processing/reads.service.ts'
 import {
   selectContinuationFacts,
@@ -86,6 +92,8 @@ export interface ContinuationGates {
    * left it, without a turn (`resumeWithdrawn`).
    */
   idles: boolean
+  /** It is idle, or its claim would idle it, with only value notices that are still settling. */
+  settling: boolean
 }
 
 type Action = SessionContinuationDto['action']
@@ -298,6 +306,13 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     const queued = withWaits({ ...continuation, action: 'queued' }, gates.claim)
     return facts.group ? queuedGroup(queued, facts.group, gates) : queued
   }
+  if (gates.settling) {
+    const queued = withWaits({ ...continuation, action: 'queued' }, [
+      ...gates.claim,
+      'notices_settling',
+    ])
+    return facts.group ? queuedGroup(queued, facts.group, gates) : queued
+  }
   const idle = idles ? { ...continuation, action: 'message' as const } : continuation
   if (facts.group) {
     return throughPeer(idle, facts.group, gates)
@@ -441,7 +456,7 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
       lookAtPin,
     )
     if (gate.kind === 'cancel') {
-      return { lots: [], claim: 'settles', wakes: false, idles: false }
+      return { lots: [], claim: 'settles', wakes: false, idles: false, settling: false }
     }
     const waits: SessionContinuationWait[] = [
       ...(scanned ? [] : ['match' as const]),
@@ -450,12 +465,7 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
     return {
       lots: [{ jobId: fact.view.jobId, lotId: null, reads: await reads(fact.view.jobId), waits }],
       claim: [...new Set(waits)],
-      wakes: readsWakeGate(action)
-        ? await resumeOwed(client, attemptId, fact.view.jobId, undefined)
-        : false,
-      idles: readsIdleGate(action, waits)
-        ? await resumeWithdrawn(client, await resumeFacts(client, fact), undefined)
-        : false,
+      ...(await readIdleGates(client, fact, action, waits, fact.view.jobId, undefined)),
     }
   }
   const work = await memberWork(client, attemptId)
@@ -488,7 +498,7 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
     (claim) => claim.outcome !== 'retired' && claim.outcome !== 'released',
   )
   if (!remaining.length) {
-    return { lots, claim: 'settles', wakes: false, idles: false }
+    return { lots, claim: 'settles', wakes: false, idles: false, settling: false }
   }
   const runs = scanned && claims.some((claim) => claim.outcome === 'runnable')
   const waits = runs
@@ -500,19 +510,32 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
   return {
     lots,
     claim: [...new Set(waits)],
-    wakes: readsWakeGate(action)
-      ? await resumeOwed(client, attemptId, group.lineageId, group, {
-          work,
-          lineages: deliveredLineages,
-        })
-      : false,
-    idles: readsIdleGate(action, waits)
-      ? await resumeWithdrawn(client, await resumeFacts(client, fact), group, {
-          work,
-          lineages: deliveredLineages,
-        })
-      : false,
+    ...(await readIdleGates(client, fact, action, waits, group.lineageId, group, {
+      work,
+      lineages: deliveredLineages,
+    })),
   }
+}
+
+/** Whether an idle session is woken with no new message, or a queued one goes back to idle. */
+async function readIdleGates(
+  client: PoolClient,
+  fact: ViewFacts,
+  action: 'message' | 'queued',
+  waits: readonly SessionContinuationWait[],
+  lineageId: string,
+  group: LotGroup | undefined,
+  prepared?: PreparedGroupDelivery,
+) {
+  const { attemptId } = fact.view
+  const wakes =
+    readsWakeGate(action) && (await resumeOwed(client, attemptId, lineageId, group, prepared))
+  const idles =
+    readsIdleGate(action, waits) &&
+    (await resumeWithdrawn(client, await resumeFacts(client, fact), group, prepared))
+  const parked = action === 'message' ? !wakes : idles
+  const settling = parked && (await noticesSettling(client, attemptId, lineageId, group, prepared))
+  return { wakes, idles, settling }
 }
 
 /** What `resumeWithdrawn` reads of the session row, as the claim reads it. */

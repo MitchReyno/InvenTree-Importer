@@ -80,6 +80,7 @@ import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
+import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
 import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
 import { readCaptureContexts, retainCaptureContext } from './context.service.ts'
@@ -1371,7 +1372,10 @@ export async function lockCaptureForOperatorCommand(
       await setBatchRevision(client, batchId, nextRevision)
       // Notices take job locks, so they come before the revision takes the stream head.
       if (tell) {
-        await tellChangedLots(client, batchId, initial, await snapshot(client, config, batchId))
+        const applied = await snapshot(client, config, batchId)
+        await tellValues(client, config, initial, applied)
+        await tellChangedLots(client, batchId, initial, applied)
+        await tellValues(client, config, initial, applied)
       }
       await retainRevision(client, retained, command, publish)
       return snapshot(client, config, batchId)
@@ -1469,6 +1473,27 @@ async function tellPartChoice(
       context: { origin: { by: 'operator' }, briefRevision: after.revision },
     })
   }
+}
+
+/** What an edit sent from a field's question answers: Review sends only the identity's as edits. */
+const IDENTITY_FIELDS: AnsweredFields = ['mpn', 'manufacturer']
+
+/** Tells the sessions whose values the operator replaced on the lots a write changed. */
+async function tellValues(
+  client: PoolClient,
+  config: CaptureBinding,
+  before: CaptureSnapshotDto,
+  after: CaptureSnapshotDto,
+  answered: AnsweredFields = [],
+) {
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { valueNotices } = await import('#/processing/value-notices.service.ts')
+  const { changedLots } = await import('#/processing/value-notices.ts')
+  await valueNotices(client, config, {
+    capture: after,
+    lotIds: changedLots(before, after),
+    answered,
+  })
 }
 
 /**
@@ -1606,13 +1631,17 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     )
   }
 
-  /** An applied edit's effects: Part choices and corrections told, the hook run, then published. */
+  /**
+   * An applied edit's effects: Part choices and corrections told, the hook run, then published. The
+   * sessions whose values it replaced are told before those stale what they published, and after.
+   */
   async function applyEdit(
     c: PoolClient,
     id: string,
     key: string,
     locked: LockedCaptureEdit,
     input: CaptureEditDto,
+    answered: AnsweredFields = [],
   ) {
     if (input.field_basis) {
       if (!hooks?.checkFieldBasis) {
@@ -1621,6 +1650,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
       await hooks.checkFieldBasis(c, locked.snapshot, input.field_basis)
     }
     const applied = await locked.apply(input)
+    await tellValues(c, config, locked.snapshot, applied, answered)
     // A different Part chosen for a draft Part, by the Part editor or a record edit such as
     // its MPN, corrects the identity of every lot linked to it.
     for (const part of applied.parts) {
@@ -1646,6 +1676,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
       }
     }
     await hooks?.afterEdit(c, applied, input.change)
+    await tellValues(c, config, locked.snapshot, applied, answered)
     await locked.publish()
     return locked.readPublished()
   }
@@ -1714,7 +1745,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     async edit(id: string, key: string, input: CaptureEditDto) {
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
-        return applyEdit(c, id, key, locked, input)
+        return applyEdit(c, id, key, locked, input, input.field_basis ? IDENTITY_FIELDS : [])
       })
     },
     /** A field question's answer, sent as the capture edit Review's Confirm sends for it. */
@@ -1725,10 +1756,8 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         const change =
           (await hooks?.fieldAnswerChange?.(c, locked.snapshot, input)) ??
           fail('field_answers_unavailable', 409)
-        return applyEdit(c, id, key, locked, {
-          expected_revision: input.expected_capture_revision,
-          change,
-        })
+        const edit = { expected_revision: input.expected_capture_revision, change }
+        return applyEdit(c, id, key, locked, edit, [input.field])
       })
     },
     async observe(id: string, key: string, observation: CaptureObservationDto) {

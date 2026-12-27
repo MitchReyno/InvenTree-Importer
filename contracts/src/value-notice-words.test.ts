@@ -1,0 +1,89 @@
+import { assert, describe, test } from 'vitest'
+import { overrideReason, overrideText, RESPONSE_GUIDANCE } from './value-notice-words.ts'
+
+const COMPANY = {
+  id: '5e1f0c2a-7b3d-4e8f-9a10-000000000001',
+  target_context_id: 'a'.repeat(64),
+  model: 'company' as const,
+  pk: '12',
+  label: 'Vishay',
+  observed_at: '2026-12-01T00:00:00.000Z',
+}
+
+describe('overrideText', () => {
+  const words = (
+    field: Parameters<typeof overrideText>[0],
+    value: Parameters<typeof overrideText>[1],
+  ) => overrideText(field, value, 'operator', [COMPANY])
+
+  test('each field’s value is its display text', () => {
+    assert.strictEqual(words('quantity', '480'), '480')
+    assert.strictEqual(words('packaging', { kind: 'reel', seal: 'sealed' }), 'reel, sealed')
+    assert.strictEqual(words('condition', 'attention'), 'Needs attention')
+    assert.strictEqual(words('manufacturer', { company_pk: '12' }), 'Vishay')
+    assert.strictEqual(words('manufacturer', { company_pk: '99' }), 'company 99')
+    assert.strictEqual(words('manufacturer', { name: 'New Maker' }), 'New Maker')
+  })
+
+  test('a state is worded for who gave it, never left blank', () => {
+    assert.strictEqual(words('date_code', { cleared: true }), 'cleared')
+    assert.strictEqual(words('date_code', { unknown: true }), 'marked unknown')
+    assert.strictEqual(overrideText('quantity', { unknown: true }, 'agent', []), 'not determined')
+  })
+
+  test('long text is cut by code point to what a revision’s value takes', () => {
+    const text = words('packaging', { kind: '🎞'.repeat(600) })
+    assert.lengthOf([...text], 512)
+    assert.match(text, /…$/)
+  })
+})
+
+describe('overrideReason', () => {
+  const quantity = { lot: 'Reel A', field: 'quantity' as const, agent: '500', operator: '480' }
+
+  test('one override says both values, whose stands and how to respond', () => {
+    assert.strictEqual(
+      overrideReason([quantity]),
+      `The operator set this lot's quantity to 480; you gave 500. Their value stands. Check anything else of yours that rested on 500, and publish the field again only with new evidence that conflicts. ${RESPONSE_GUIDANCE}`,
+    )
+  })
+
+  test('a cleared, unknown or undetermined value reads as a sentence', () => {
+    assert.include(
+      overrideReason([{ ...quantity, field: 'date_code', operator: 'cleared' }]),
+      "The operator cleared this lot's date code; you gave 500.",
+    )
+    assert.include(
+      overrideReason([{ ...quantity, operator: 'marked unknown' }]),
+      "The operator marked this lot's quantity as unknown; you gave 500.",
+    )
+    const undetermined = overrideReason([{ ...quantity, agent: 'not determined' }])
+    assert.include(undetermined, 'quantity to 480; you could not determine it. Their value stands.')
+    assert.include(undetermined, 'rested on it being undetermined')
+  })
+
+  test('several overrides are listed by lot', () => {
+    const reason = overrideReason([
+      quantity,
+      { lot: 'Reel B', field: 'packaging', agent: 'bag', operator: 'reel' },
+    ])
+    assert.include(
+      reason,
+      'The operator replaced 2 of your values: Reel A quantity 500 to 480; Reel B packaging bag to reel. Their values stand.',
+    )
+    assert.isTrue(reason.endsWith(RESPONSE_GUIDANCE))
+  })
+
+  test('more than fit are counted, and the guidance is always whole', () => {
+    const many = Array.from({ length: 132 }, (_, index) => ({
+      lot: `Lot ${index} ${'x'.repeat(200)}`,
+      field: 'packaging' as const,
+      agent: 'a'.repeat(512),
+      operator: 'b'.repeat(512),
+    }))
+    const reason = overrideReason(many)
+    assert.isAtMost([...reason].length, 2048)
+    assert.match(reason, /; and \d+ more\. Their values stand\./)
+    assert.isTrue(reason.endsWith(RESPONSE_GUIDANCE))
+  })
+})

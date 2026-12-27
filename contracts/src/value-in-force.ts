@@ -149,6 +149,14 @@ export function valueOverride(
   return { agent: given, operator: operator.value, pair: overridePair(given, operator.value) }
 }
 
+/**
+ * The operator's quantity for the lot. One left unset is not given: the editors offer it as
+ * "Not selected", beside "Explicitly clear", though the field model counts it as given.
+ */
+function givenQuantity(capture: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][number]) {
+  return lot.quantity.mode === 'unset' ? undefined : given(heldQuantity(capture, lot))
+}
+
 /** A held selection in the record's form. */
 function given(held: ReturnType<typeof heldSelection>): RecordValue | undefined {
   return held && 'value' in held ? (held.value as RecordValue) : held
@@ -171,7 +179,7 @@ export function operatorFactValue(
   const own = lotStockSelections(capture.stock, lotId)
   const defaults = stockDefaults(capture.stock)
   const values = {
-    quantity: () => given(heldQuantity(capture, lot)),
+    quantity: () => givenQuantity(capture, lot),
     packaging: () => given(heldSelection(own.packaging, defaults.packaging)),
     date_code: () => given(heldSelection(own.batch, defaults.batch)),
     condition: () => given(heldSelection(own.condition, undefined)),

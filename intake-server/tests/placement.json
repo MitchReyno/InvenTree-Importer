@@ -609,6 +609,12 @@
     "why": "cases save step instructions with saveAgentSettings and assert openingText (agents), and assert what createSessionAttempt, queueLotWork, claimLotGroups, startProcessing and replaceSession seal and group (processing)"
   },
   {
+    "file": "tests/processing/value-notices-sequence.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "capture", "media"],
+    "why": "the seeded sequence publishes values through the session tools and reads the wake sweep and queueSessionResume (agents), replaces them through capture edits, answers and Match decisions (capture, processing), removes and restores evidence with editMedia (media), and checks after every step that valueNotices told each override once to the session that gave it (processing)"
+  },
+  {
     "file": "tests/records/record-edits.integration.test.ts",
     "reason": "cross-area",
     "areas": ["capture", "records"],

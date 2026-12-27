@@ -62,6 +62,7 @@ A `/7` session publishes its stage's typed output, offered as `propose` with the
 - **Flags** (`tools/flag-tool.service.ts`, every `/7` session): a suggestion or a problem about a lot the session works on. `read_lot` and the lead's `read_batch` list the lineage's open ones in `open_flags`, on the first page, so a later session can withdraw them. Each pack's "Telling the operator" says when to flag, ask or withdraw. See [what a session can hold approval on](../processing/ARCHITECTURE.md#what-a-session-can-hold-approval-on).
 - **Revisions** (`processing/currentness.service.ts`): every revision a `/7` session gets is `bench-intake-revision/2`: its fields and reason, each change with its value before and after (a field, a reading, an observation joining or leaving a lot, removed evidence, a proposal published or gone stale, a Match outcome; a revision too long for the inbox's bound names what changed without the values, `values_in_brief`, with the answer it came from, which later briefs still hold; one with more changes than an item holds arrives in ordered `part`s), who made it (the operator, a session or Match) and the brief revision it shows at.
   Sessions of earlier inputs keep the earlier shape, and the history shows both by their fields and reason. An operator's reading correction stales the `/7` proposals relying on the observation and what was built on them, and tells the batch's `/7` lead, which it wakes, the lot's sessions, the sessions pinned to them and those proposals' sessions, each in one revision. A corrected count or same-item mark leaves Examine's identity and Research's amendments current, stales the other proposals relying on the observation (a `research/1` with a match note included), and tells only the lead and the sessions whose work it staled.
+- **Notices that settle** (`wakingInboxItem`, `tools/inbox.repository.ts`): items keyed `override:` or `value:` wake an idle session only once the newest is a minute old or the oldest five minutes old (`tools/notice-periods.ts`), so a run of edits wakes it once. Only decisions to wake read this. Counts and deliveries take every item, so a running turn gets them at once.
 
 ## Image tools (`bench-intake-input/7`)
 
@@ -104,7 +105,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 - **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. A URL written as words in a note is not checked.
 - **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
-- **Texts** (migrations `0086`, `0090` and `0096`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
+- **Texts** (migrations `0086`, `0090`, `0096` and `0097`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
   A migration that changes `/4`'s texts adds the matching host rows.
 
 ## Lot groups (`bench-intake-input/7`)

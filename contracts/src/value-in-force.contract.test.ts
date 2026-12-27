@@ -179,8 +179,13 @@ describe('operatorFactValue', () => {
     )
   })
 
-  test('a lot quantity left unset is given, as `quantityGiven` reads it, and is no value', () => {
-    assert.deepEqual(operatorFactValue(capture({ quantity: { mode: 'unset' } }), LOT, 'quantity'), {
+  test('a lot quantity left unset is not given; one cleared is', () => {
+    assert.strictEqual(
+      operatorFactValue(capture({ quantity: { mode: 'unset' } }), LOT, 'quantity'),
+      undefined,
+    )
+    // The control: Review's own "Cleared".
+    assert.deepEqual(operatorFactValue(capture({ quantity: { mode: 'clear' } }), LOT, 'quantity'), {
       via: 'edit',
       value: { cleared: true },
     })

@@ -76,6 +76,7 @@ import {
   acknowledgeSessionInbox,
   lockInboxBatch,
   pendingSessionInbox,
+  wakingSessionInbox,
   releaseInboxItems,
   deliverablePayload,
 } from '#/agents/tools/inbox.service.ts'
@@ -1501,7 +1502,7 @@ export async function runSessionTurn(
       if (next === 'finished') {
         const pending = current.group
           ? await groupPendingInbox(client, current.group)
-          : await pendingSessionInbox(client, current.jobId, attemptId)
+          : await wakingSessionInbox(client, current.jobId, attemptId)
         if (pending > 0) {
           next = 'queued'
         } else if (await openQuestionsOf(client, attemptId, current.jobId)) {

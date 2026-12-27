@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gt, not, sql } from 'drizzle-orm'
-import { deliverableInboxItem } from '#/agents/tools/inbox.repository.ts'
+import { deliverableInboxItem, wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
 import type { PoolClient } from 'pg'
 import { agentSessionInbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -35,12 +35,13 @@ function laneConditions(lane: LaneFilter) {
   )
 }
 
-export function selectLanePendingCount(client: PoolClient, lane: LaneFilter) {
+/** `waking` counts only the items that may wake an idle session now. */
+export function selectLanePendingCount(client: PoolClient, lane: LaneFilter, waking: boolean) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ total: count() })
       .from(agentSessionInbox)
-      .where(laneConditions(lane)),
+      .where(and(laneConditions(lane), waking ? wakingInboxItem() : undefined)),
   )
 }
 
@@ -55,17 +56,22 @@ export function selectLaneItems(client: PoolClient, lane: LaneFilter, limit: num
   )
 }
 
-/** Counts only items for session `reader`: another session's message says nothing about its wake. */
+/**
+ * Whether an item for session `reader` was withdrawn and no other may wake it: another session's
+ * message says nothing about its wake, and a value notice still settling wakes it later.
+ */
 export function selectWithdrawnOnly(client: PoolClient, lineageId: string, reader: string) {
-  return client.query<{ withdrawn: boolean }>(
-    `SELECT count(*) > 0 AND bool_and(w.item_id IS NOT NULL) AS withdrawn
+  return executeDatabaseQuery(
+    queryDatabase(client).execute<{ withdrawn: boolean | null }>(
+      sql`SELECT bool_or(w.item_id IS NOT NULL)
+            AND bool_and(w.item_id IS NOT NULL OR NOT ${wakingInboxItem(sql.raw('i'))}) AS withdrawn
        FROM public.agent_session_inbox i
        LEFT JOIN public.agent_session_inbox_withdrawal w ON w.item_id=i.id
-      WHERE i.session_lineage_id=$1
+      WHERE i.session_lineage_id=${lineageId}::uuid
         AND i.seq > coalesce((SELECT c.acked_seq FROM public.agent_session_cursor c
-                               WHERE c.session_lineage_id=$1),0)
-        AND public.inbox_item_reads(i.id, i.expected_attempt_id, $2)`,
-    [lineageId, reader],
+                               WHERE c.session_lineage_id=${lineageId}::uuid),0)
+        AND public.inbox_item_reads(i.id, i.expected_attempt_id, ${reader}::uuid)`,
+    ),
   )
 }
 

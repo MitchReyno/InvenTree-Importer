@@ -36,6 +36,7 @@ import {
   selectLineageLive,
   selectCursor,
   selectPendingCount,
+  selectToldOverrides,
   upsertCursor,
 } from './inbox.repository.ts'
 import { selectRemovedObservations } from './evidence-reads.repository.ts'
@@ -179,6 +180,34 @@ export async function appendSessionInbox(
   return { item_id: id, seq: seq.toString() }
 }
 
+/**
+ * Whether a revision keyed so is already on the lineage, whole or in parts: a long one is stored
+ * under its parts' keys alone (`notifyRevision`).
+ */
+export async function revisionSent(client: PoolClient, lineageId: string, idempotencyKey: string) {
+  for (const key of [idempotencyKey, `${idempotencyKey}:part1`]) {
+    if ((await selectItemByKey(client, lineageId, key)).length) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Whether the lineage has a session to tell, or a lot job one will claim. */
+export async function lineageLive(client: PoolClient, lineageId: string) {
+  return Boolean((await selectLineageLive(client, lineageId)).rowCount)
+}
+
+/** The overrides already told on a lineage for these lots, as `<lot>:<field>:<pair>`. */
+export async function toldOverrides(
+  client: PoolClient,
+  lineageId: string,
+  lotIds: readonly string[],
+) {
+  const rows = await selectToldOverrides(client, lineageId, lotIds)
+  return new Set(rows.rows.map((row) => `${row.lot_id}:${row.field}:${row.pair}`))
+}
+
 export function submitSessionInbox(pool: Pool, submission: InboxSubmission) {
   return transaction(pool, (client) => appendSessionInbox(client, submission))
 }
@@ -259,6 +288,13 @@ export async function ackedSeq(client: PoolClient, lineageId: string) {
 export async function pendingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
   const acked = await ackedSeq(client, lineageId)
   const rows = await selectPendingCount(client, lineageId, reader, acked)
+  return Number(rows[0]?.pending ?? 0)
+}
+
+/** Those of its pending items that may wake the session now (`wakingInboxItem`). */
+export async function wakingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectPendingCount(client, lineageId, reader, acked, true)
   return Number(rows[0]?.pending ?? 0)
 }
 
