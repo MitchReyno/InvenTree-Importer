@@ -1193,6 +1193,10 @@ Each copy runs one probe. No new event class was found.
 - **Nothing blocking.**
 - **Fixed:** the requirement said losing a VM worker never counts. It now says a named cause makes it count, with a scenario.
 
+### Full CI run (at `2a1c4be81`)
+
+- **One functional test failed, not from this change:** the web process in `access/start.functional.test.ts` exited at startup. It passes locally on the same commit. Filed as [#1491](https://github.com/MitchReyno/InvenTree-Importer/issues/1491) (Low, pre-existing), since the helper drops the reason.
+
 ### Impact and adversarial pass
 
 - **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.
