@@ -1887,3 +1887,13 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 **Guards.** 30 were removed one at a time. Five removals failed no test. Three were of guards that nothing needed, which are gone, and two gained a test: a filled checkbox read back, and a later check of a placed item.
 
 **Seed search.** 300 seeds of the answers sequence past its default 36 (37 to 336) pass. The default ones reach every outcome. The first run of the other PostgreSQL files then found one fault in the round's own fixtures: a deleted location clears the Parts that default to it, and `/3`'s fake had no table for that. Every effects fake makes the table now.
+
+**Coordinator's pass before round 2**, on `6ab30d501`, reading the fixes against InvenTree's source:
+
+| Tried                                                                                             | Result                                                                                                                    |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| The date filter hiding the item the send made: `created_after` is `gt` from midnight in its zone  | At UTC-12 that midnight is noon UTC on the day before the send at the latest, so the item is after                        |
+| The page's timed read never stopping                                                              | An effect that waits is one whose answer is held back by time alone, so the server ends it                                |
+| The page saying where an item is after a check found it moved to another Part, changed or deleted | Says nothing of its location                                                                                              |
+| The Part's own page and preview for such a lot                                                    | The preview still says "No location": pre-existing, [#1449](https://github.com/MitchReyno/InvenTree-Importer/issues/1449) |
+| `TimeoutOverflowWarning` in the page tests                                                        | In runs before this change too. It counts down to a fixed date in test data                                               |
