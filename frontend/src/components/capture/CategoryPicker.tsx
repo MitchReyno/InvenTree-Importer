@@ -96,7 +96,7 @@ export function CategoryPicker({
   const held = heldCategories(batch, { forPart, value, exclude, records })
   const fixedOptions = [...(clearable ? NOT_CHOSEN : []), ...fixed].map((choice) => ({
     ...choice,
-    name: choice.label,
+    known: [{ name: choice.label }],
     disabled: false,
   }))
   const own: CategoryOption[] = [...fixedOptions, ...held]

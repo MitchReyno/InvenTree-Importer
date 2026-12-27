@@ -13,10 +13,11 @@ type CatalogueCategory = Extract<CatalogueRecordDto, { kind: 'category' }>
 export type CategoryOption = {
   /** The batch's value for it, or `inventree:<pk>` for one not read yet. */
   value: string
-  /** Its own name, without the path and marks `label` adds. */
-  name: string
-  /** Its place in InvenTree's tree, when known. */
-  path?: string
+  /**
+   * Each name it goes by, with its path when known: as the batch read it and as InvenTree has it
+   * now, which differ once it is moved or renamed, or was read before paths were kept.
+   */
+  known: readonly { name: string; path?: string }[]
   label: string
   /** Its InvenTree ID, which a typed ID matches; a draft has none. */
   pk?: string
@@ -89,6 +90,10 @@ export function heldCategories(
     }
   }
   const changed = forPart ? changedKinds(batch, records) : new Set<string>()
+  const drafts = new Map(
+    (batch.catalogue_drafts ?? []).map((draft) => [`draft:${draft.draft_id}`, draft.value]),
+  )
+  const current = new Map(records.map((record) => [record.pk, record]))
   const options = choices.flatMap((choice) => {
     const pk = heldPk(batch, choice.reference)
     const replaced = pk !== null && changed.has(pk) && choice.value !== value
@@ -101,10 +106,14 @@ export function heldCategories(
     return [
       {
         value: choice.value,
-        name: choice.label,
+        known: [
+          observation
+            ? { name: observation.label, path: observation.path }
+            : { name: draftName(drafts.get(choice.value)) ?? choice.label },
+          ...inventreeNames(current.get(pk ?? '')),
+        ],
         label: optionLabel(name, parentOnly),
         ...(observation ? { pk: observation.pk } : {}),
-        ...(observation?.path ? { path: observation.path } : {}),
         disabled: parentOnly,
       },
     ]
@@ -119,6 +128,15 @@ export function heldCategories(
       ? { ...option, label: `${option.label} · #${option.pk}` }
       : option,
   )
+}
+
+function inventreeNames(record: CatalogueRecordDto | undefined) {
+  return record?.kind === 'category' ? [{ name: record.name, path: record.path }] : []
+}
+
+/** A draft's name alone; its label adds that it is new. */
+function draftName(value: object | undefined) {
+  return value && 'name' in value && typeof value.name === 'string' ? value.name : undefined
 }
 
 /** The ID of a category read in the batch's own target; one from an earlier target is not held. */
@@ -151,8 +169,7 @@ export function unreadCategories(
     return [
       {
         value: `inventree:${record.pk}`,
-        name: record.name,
-        path: record.path,
+        known: inventreeNames(record),
         label: optionLabel(`${placed(record.name, record.path)} · #${record.pk}`, parentOnly),
         pk: record.pk,
         disabled: parentOnly,
@@ -164,18 +181,28 @@ export function unreadCategories(
 
 const UNMATCHED = 5
 
+type Closeness = [tier: number, length: number]
+
+const byCloseness = (left: Closeness, right: Closeness) => left[0] - right[0] || left[1] - right[1]
+
 /**
  * How closely an option answers the typed text: a tier, 0 the best, then how much longer than the
  * text it is. The tiers are its ID, whole name or whole path; the start of its name; every word in
  * its name; every word in its path, one of them in its name; every word in its path, so the words
  * may name only its parents.
  */
-function closeness({ name, path, pk }: CategoryOption, typed: string): [number, number] {
+function closeness({ known, pk }: CategoryOption, typed: string): Closeness {
   const text = normalizeReferenceText(typed)
+  return pk === text
+    ? [0, 0]
+    : known.map((named) => nameCloseness(named, text)).sort(byCloseness)[0]
+}
+
+function nameCloseness({ name, path }: CategoryOption['known'][number], text: string): Closeness {
   const own = normalizeReferenceText(name)
   const place = normalizeReferenceText(path ?? name)
   const words = text.split(/[\s/]+/).filter(Boolean)
-  if (pk === text || own === text || place === text) {
+  if (own === text || place === text) {
     return [0, 0]
   }
   if (own.startsWith(text)) {
@@ -209,10 +236,10 @@ export function matchingGroups(
   const matched = new Set(records.map(({ pk }) => pk))
 
   const compare = (left: CategoryOption | undefined, right: CategoryOption | undefined) => {
-    const [a, b] = [left, right].map((option) =>
+    const [a, b] = [left, right].map((option): Closeness =>
       option ? closeness(option, typed) : [UNMATCHED + 1, 0],
     )
-    return a[0] - b[0] || a[1] - b[1]
+    return byCloseness(a, b)
   }
 
   const listed = own.filter(
@@ -222,7 +249,7 @@ export function matchingGroups(
   )
   const held = { options: listed.sort(compare) }
   inventree.options.sort(compare)
-  // Enter skips an option that can't be chosen.
+  // One that can't be chosen brings its group no further forward; Enter on it does nothing.
   const [ownBest, foundBest] = [held, inventree].map(({ options }) =>
     options.find(({ disabled }) => !disabled),
   )

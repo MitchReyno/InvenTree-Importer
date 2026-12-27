@@ -180,7 +180,12 @@ describe('matchingGroups', () => {
     ).flatMap(({ options }) => options)
   }
 
-  it('a typed path leads the categories under it, held or not', () => {
+  it('a draft typed by its name leads a longer name in InvenTree', () => {
+    const [first] = listed('sensors', holding(), [record('7', 'Sensors ICs')])
+    expect(first.value).toBe(`draft:${DRAFT}`)
+  })
+
+  it('a typed name or path leads, however the batch read the others', () => {
     const tree = [
       record('1', 'Passives'),
       record('2', 'Passives/Resistors'),
@@ -189,14 +194,24 @@ describe('matchingGroups', () => {
       record('5', 'Résistances'),
       record('6', 'Resistors passives'),
     ]
+    // As read now, before paths were kept, before it moved, and before it was renamed.
+    const reads = [
+      (held: (typeof tree)[number]) => read(1, held.pk, held.name, { path: held.path }),
+      (held: (typeof tree)[number]) => read(1, held.pk, held.name),
+      (held: (typeof tree)[number]) => read(1, held.pk, held.name, { path: `Old/${held.name}` }),
+      (held: (typeof tree)[number]) => read(1, held.pk, 'Earlier name', { path: 'Earlier name' }),
+    ]
     for (const held of tree) {
-      const batch = holding(read(1, held.pk, held.name, { path: held.path }))
-      for (const wanted of tree) {
-        for (const typed of [wanted.path, wanted.path.toUpperCase()]) {
-          const [first] = listed(typed, batch, tree)
-          expect(first.pk, `${held.path} held, ${typed}`).toBe(wanted.pk)
+      for (const [how, readAs] of reads.entries()) {
+        const batch = holding(readAs(held))
+        for (const wanted of tree) {
+          for (const typed of [wanted.path, wanted.path.toUpperCase(), wanted.name]) {
+            const [first] = listed(typed, batch, tree)
+            expect(first.pk, `${held.path} held as ${how}, ${typed}`).toBe(wanted.pk)
+          }
         }
       }
+      const batch = holding(reads[0](held))
       expect(listed('smd passives', batch, tree)[0].pk).toBe('3')
       expect(listed('resistances', batch, tree)[0].pk).toBe('5')
     }
@@ -206,7 +221,7 @@ describe('matchingGroups', () => {
     for (const held of all) {
       for (const wanted of all) {
         const batch = holding(read(1, held.pk, held.name, { path: held.path }))
-        expect(listed(wanted.name, batch)[0].name, `${held.name}, ${wanted.name}`).toBe(wanted.name)
+        expect(listed(wanted.name, batch)[0].pk, `${held.name}, ${wanted.name}`).toBe(wanted.pk)
       }
     }
   })
@@ -215,13 +230,16 @@ describe('matchingGroups', () => {
     const leds = read(1, '81', 'LEDs', { path: 'Diodes/LEDs' })
     const records = [record('82', 'Diodes'), record('81', 'Diodes/LEDs')]
     for (const typed of ['Diodes', 'diod']) {
-      expect(listed(typed, holding(leds), records).map(({ name }) => name)).toEqual([
+      expect(listed(typed, holding(leds), records).map(({ known }) => known[0].name)).toEqual([
         'Diodes',
         'LEDs',
       ])
     }
     const both = holding(leds, read(2, '82', 'Diodes', { path: 'Diodes' }))
-    expect(listed('diodes', both, records).map(({ name }) => name)).toEqual(['Diodes', 'LEDs'])
+    expect(listed('diodes', both, records).map(({ known }) => known[0].name)).toEqual([
+      'Diodes',
+      'LEDs',
+    ])
   })
 
   it('a name that can’t be chosen doesn’t bring its weaker neighbours forward', () => {
@@ -231,18 +249,18 @@ describe('matchingGroups', () => {
     )
     const records = [record('81', 'Diodes', true), record('83', 'Zener diodes')]
     const first = listed('diodes', batch, records).find(({ disabled }) => !disabled)
-    expect(first?.name).toBe('Zener diodes')
+    expect(first?.known[0].name).toBe('Zener diodes')
   })
 
   it('a whole ID, or every word, matches; the batch’s own lead when nothing is typed', () => {
     const batch = holding(read(1, '81', 'Memory', { path: 'ICs/Memory' }))
 
-    const names = (typed: string) => listed(typed, batch, []).map(({ name }) => name)
+    const names = (typed: string) => listed(typed, batch, []).map(({ known }) => known[0].name)
 
     expect(names('mem ics')).toEqual(['Memory'])
     expect(names('mem modules')).toEqual([])
     expect(names(' 81 ')).toEqual(['Memory'])
     expect(names('8')).toEqual([])
-    expect(listed('', batch)[0].name).toBe('Memory')
+    expect(listed('', batch)[0].known[0].name).toBe('Memory')
   })
 })

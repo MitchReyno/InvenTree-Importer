@@ -56,6 +56,12 @@ Fixed with it: accents and spaces fold as the shared ranking folds them, and a c
 
 **Impact of those fixes.** `rankReferences` has one caller, `useReferenceMatches`, used by `CategoryPicker` and `SearchableReferencePicker`. A number never matched a name before, so results are only added after the exact ID. Nothing reads `label` to match any more, so the marks in it can't match.
 
+**Code review, round 4**, at `ecc59cc53`: two blocking findings with one cause. The order was right, but a held option was matched on the batch's own text only. A draft's name carried "(new)", and a category read without a path, or since moved or renamed, didn't answer to the path InvenTree has now.
+
+Each option now carries every name and path it is known by, from the draft, the batch's read and InvenTree's answer, and the closest counts. The test types each name and path of the tree with every other category held in four ways: as now, without a path, moved and renamed.
+
+**Impact of that fix.** `known` replaces `name` and `path` and is read by `closeness` alone. What is shown and what is stored are unchanged.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
