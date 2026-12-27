@@ -139,3 +139,5 @@ Accepted:
 - A note whose item is deleted between that read and the send is confirmed on nothing (#1339).
 - InvenTree answers the same 404 for a deleted note and for one the token may not view. If the writer loses its stock role while a note's result is unknown, a check would call the note deleted. The designation check requires that role.
 - Three or more line breaks in a row become one paragraph break, as design V4 decides.
+
+**Round 2 (PR-C, `918ad7d33`, Opus).** Nothing blocking; every fix confirmed, and both regressions fail without the item read. Since then, only wording in this file and the fixtures guide changed.
