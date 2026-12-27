@@ -289,7 +289,8 @@ export async function manualFixture(
       if (options.media) {
         await grantMedia(db.pool, name, 'api')
       }
-      if (options.processing) {
+      // Preparing a `/5` plan reads who gave each value, as every deployment's API role may.
+      if (options.processing || options.fifth) {
         await grantProcessing(db.pool, name, 'api')
       }
     }

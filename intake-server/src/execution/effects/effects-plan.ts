@@ -273,6 +273,8 @@ export interface EffectsPlan extends Omit<
   existingPartChanges?: ExistingPartChange[]
   /** `/5` only: each datasheet, with the whole document it was cut from after it. */
   manufacturerDatasheets?: ManufacturerDatasheet[]
+  /** `/5` only: what the round's provenance files rest on, which the preparation keeps. */
+  recordFiles?: { basisDigest: string }
 }
 
 export function partSpecDigest(spec: CapturePartSpecDto) {
@@ -437,7 +439,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
     ...(stage ? ['partImages', 'gapsFills'] : []),
-    ...(detailed ? ['catalogue', 'existingPartChanges', 'manufacturerDatasheets'] : []),
+    ...(detailed
+      ? ['catalogue', 'existingPartChanges', 'manufacturerDatasheets', 'recordFiles']
+      : []),
     'version',
     'deploymentId',
     'targetId',
@@ -774,6 +778,10 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     })
     expectedEffects.push(...existingPartEffects(changes, catalogue))
     if (detailed) {
+      const { basisDigest } = record(value.recordFiles, ['basisDigest'])
+      if (typeof basisDigest !== 'string' || !/^[a-f0-9]{64}$/.test(basisDigest)) {
+        throw new Error('invalid_effects_plan')
+      }
       const datasheets = decodeManufacturerDatasheets(value.manufacturerDatasheets, {
         versions,
         parts: value.parts as PartBinding[],

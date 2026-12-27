@@ -66,7 +66,12 @@ export interface RecordBasis {
   names: Record<string, string>
 }
 
-export function encodeRecordBasis(basis: RecordBasis) {
+export interface EncodedRecordBasis {
+  bytes: Buffer
+  digest: Buffer
+}
+
+export function encodeRecordBasis(basis: RecordBasis): EncodedRecordBasis {
   const bytes = Buffer.from(canonical(basis))
   return { bytes, digest: sha256(bytes) }
 }

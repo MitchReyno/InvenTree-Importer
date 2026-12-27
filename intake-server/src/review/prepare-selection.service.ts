@@ -20,6 +20,7 @@ import { SERVER_UPLOAD_LIMIT, uploadsOverServerLimit } from '#/execution/effects
 import { transaction } from '#/db/database.ts'
 import {
   insertPreparation,
+  insertPreparationBasis,
   insertPreparationLot,
   insertPreparationReview,
   insertPrepareCommand,
@@ -55,6 +56,8 @@ import {
   catalogueNotes,
   observeCatalogueClashes,
 } from './catalogue-reads.service.ts'
+import { planWithBasis } from './record-basis.service.ts'
+import type { EncodedRecordBasis } from '#/execution/record-files/basis.ts'
 import { draftName } from './catalogue-material.ts'
 import { redactRuns } from './run-access.service.ts'
 import { blockedPreparation } from './preparation/preparation-issues.service.ts'
@@ -707,6 +710,7 @@ export async function prepareSelection(
       )
     }
     let plan: ExecutablePlan | null = null
+    let basis: EncodedRecordBasis | null = null
     if (!issues.length) {
       requireReviews(material, reviews)
       plan = isEffectsBinding(binding)
@@ -724,6 +728,11 @@ export async function prepareSelection(
             stage,
           )
         : preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
+      if (isEffectsPlan(plan)) {
+        const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
+        plan = named.plan
+        basis = named.basis
+      }
       const capacity = planCapacityIssue(plan)
       if (capacity) {
         issues.push(capacity)
@@ -806,6 +815,9 @@ export async function prepareSelection(
           Buffer.from(canonical(preview)),
           await matchValidationDigest(client, batchId, retained.commandId),
         )
+        if (basis) {
+          await insertPreparationBasis(client, preparationId, basis)
+        }
         if (plan.version !== 'bench-stock-plan/1') {
           await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
         }
