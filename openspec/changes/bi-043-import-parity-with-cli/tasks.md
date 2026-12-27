@@ -563,7 +563,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Outcome: Ready to add says the files will be attached and what they hold. Added says how many were, why any wasn't, and tries them again.
 
-- Scope and approach: one line and one disclosure in each place, from PR-G's counts (D7 "Pages"). Files that wait for the runner's check say why, in a waiting round's words. No row in the tree or among a lot's steps, and no change to the strip.
+- Scope and approach: one line and one disclosure in each place, from PR-G's counts (D7 "Pages"). Files that wait for the runner's check say why, in a waiting round's words. Only the round whose files are next has a reason; the others say they are queued (D7). No row in the tree or among a lot's steps, and no change to the strip.
 
 - Prerequisites: task 7.
 

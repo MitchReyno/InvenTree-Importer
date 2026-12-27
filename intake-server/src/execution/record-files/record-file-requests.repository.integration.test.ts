@@ -44,16 +44,24 @@ describe('record-file-requests.repository', () => {
     )
     assert.isNull((await latest()).waitCode)
     assert.deepInclude(await latest(), { id: first, state: 'sending', dispatchSequence: 4n })
-    await expect(by(runner, (client) => setOpenRequestStop(client, runId, true))).rejects.toThrow()
+    await expect(
+      by(runner, (client) =>
+        setOpenRequestStop(client, runId, { stopRequested: true, dispatchSequence: 9n }),
+      ),
+    ).rejects.toThrow()
     await expect(
       by(api, (client) => endOpenRequest(client, first, { state: 'ended', endCode: 'done' })),
     ).rejects.toThrow()
     const { actor } = f.fixture.identity
-    await by(api, (client) => setOpenRequestStop(client, runId, false, actor))
+    await by(api, (client) =>
+      setOpenRequestStop(client, runId, { stopRequested: false, actorId: actor }),
+    )
     await expect(
       f.fixture.db.pool.query('UPDATE executor_record_file_request SET actor_id = NULL'),
     ).rejects.toThrow('immutable_record_file_request')
-    await by(api, (client) => setOpenRequestStop(client, runId, true))
+    await by(api, (client) =>
+      setOpenRequestStop(client, runId, { stopRequested: true, dispatchSequence: 9n }),
+    )
     await by(runner, (client) =>
       moveRequest(client, first, 'sending', { state: 'queued', dispatchSequence: 4n }),
     )
@@ -63,7 +71,9 @@ describe('record-file-requests.repository', () => {
       endOpenRequest(client, first, { state: 'ended', endCode: 'stopped' }),
     )
     // Nothing is open, so none of these changes it.
-    await by(api, (client) => setOpenRequestStop(client, runId, true))
+    await by(api, (client) =>
+      setOpenRequestStop(client, runId, { stopRequested: true, dispatchSequence: 9n }),
+    )
     await by(runner, (client) =>
       moveRequest(client, first, 'queued', { state: 'sending', dispatchSequence: 5n }),
     )

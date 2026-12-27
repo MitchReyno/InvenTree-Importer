@@ -24,9 +24,9 @@ The runner's loop sends them (`review/runner/record-files-pass.service.ts`), in 
 `executor_record_file_request` is what makes them due. The runner adds one when a dispatch of the round ends that no request covers, and **Try again** adds one by hand. A request is `queued`, then `sending`, then `ended` with a reason, and an ended one never changes.
 
 - **A waiting dispatch comes first.** The child is told to stop, finishes the request that is out and exits, and the request goes back to `queued`.
-- **Stop, or cancelling the run,** ends the request. Stopped files wait for **Try again**, or for a step of the round to be resumed. A cancelled round's wait for **Try again** alone.
+- **Stop, or cancelling the run,** ends the request, and covers the round's dispatches up to the latest one. Stopped files wait for **Try again**, or for a step of the round to be resumed afterwards. A cancelled round's wait for **Try again** alone.
 - **Try again before a stopped request has ended** takes the stop back and makes the request the operator's. The runner ends its own request for a cancelled round, so without an actor it would end this one too.
-- **The runner makes a dispatch's writer check first** (`requireDesignatedWriter`): the server runs a supported version, and the token is still the designated writer's. While it doesn't pass, nothing is sent and the request stays `queued` with the reason in `wait_code`, which the run returns as `record_files.waiting_on`. The runner tries again after two seconds, doubling to a minute.
+- **The runner makes a dispatch's writer check first** (`requireDesignatedWriter`): the server runs a supported version, and the token is still the designated writer's. While it doesn't pass, nothing is sent and the request stays `queued` with the reason in `wait_code`, which the run returns as `record_files.waiting_on`. The runner tries again after two seconds, doubling to a minute, or at once when a dispatch passes the check. Only the round whose files are next has the reason.
 - **A lost database** changes nothing, and is tried again in the same way. It can't be recorded there.
 - **A runner that died** leaves its request `sending`. The next pass ends it as `interrupted`.
 - **Each change to a request moves the run's revision.** An answer or Resume opened just as the runner takes up or ends one can be refused with 412, and works when pressed again on the page as it is then.
@@ -37,8 +37,9 @@ Nothing about a file changes the round: `executeRun`, its source, its claims and
 
 For each file the child reads the record, sends the file, reads the attachment back and compares the downloaded bytes. Each request has an intent and a result in `executor_record_file_intent` and `executor_record_file_result`, and each upload a witness.
 
+- **The record is read first, and anything but a 200 ends the pass or the file.** Keep that order: InvenTree 1.7.8 answers an empty attachment list, not a 403, for a record type the writer may not view.
 - **A file that may be in InvenTree is looked for before it is sent again.** The child lists the record's newest 100 attachments and downloads those with the file's name. Only bytes that match count. A record with over 100 newer attachments could get the same file twice.
-- **A download that answers 404, or an attachment at another server's address,** says nothing about the file, so the pass ends and nothing is sent. The media server may be answering 404 for every file. An attachment whose stored file is really gone stays `not_known` until someone deletes it in InvenTree.
+- **A download that answers 404, or an attachment at another server's address,** says nothing about the file, since the media server may be answering 404 for every one. Before a send, the pass ends and nothing is sent. After one, the pass goes on to the next file. An attachment whose stored file is really gone stays `not_known` until someone deletes it in InvenTree.
 - **A 400 leaves the file `refused`, and it may still be stored,** because InvenTree saves an attachment twice. The next attempt looks for it.
 - **A deleted record** ends its file as `record_deleted`.
 - **No answer, or one that says nothing of the file,** ends the pass, so a server that is down isn't asked once for every file. Files are tried in the order they were last tried, those never tried first, so one that always fails is behind the others the next time.

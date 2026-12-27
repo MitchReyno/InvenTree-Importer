@@ -70,6 +70,9 @@ export async function recordFilesRead(
     attached: files.length - unattached.length,
     unattached,
     can_attach: state === 'ended' && owed && here,
-    can_stop: open ? !request.stopRequested : state === 'queued',
+    // A stop doesn't cover a step resumed since, whose files can be stopped as well.
+    can_stop: open
+      ? !request.stopRequested || request.dispatchSequence < dispatch!.sequence
+      : state === 'queued',
   }
 }

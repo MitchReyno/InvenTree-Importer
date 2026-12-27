@@ -22,7 +22,7 @@ describe('record-files-pass-sequence', () => {
   const FAULTS = [...WAITS, 'refused', 'refused', 'refused', 'child_lost', null] as const
   type Wait = (typeof WAITS)[number]
   type Gap = 'between' | 'writer check' | 'start' | 'child ended'
-  type Event = (typeof EVENTS)[number]
+  type Event = (typeof EVENTS)[number] | 'settle_revoked'
   /** Orders that chance seldom reaches, one of which starts each seed; the rest is by chance. */
   const OPENINGS: (readonly [Gap, Event])[][] = [
     [
@@ -45,6 +45,20 @@ describe('record-files-pass-sequence', () => {
       ['between', 'resume'],
       ['between', 'try_again'],
     ],
+    [
+      ['between', 'stop'],
+      ['between', 'resume'],
+    ],
+    [
+      ['child ended', 'resume'],
+      ['child ended', 'cancel'],
+      ['child ended', 'settle_revoked'],
+      ['child ended', 'try_again'],
+    ],
+    [
+      ['child ended', 'resume'],
+      ['child ended', 'stop'],
+    ],
     [],
   ]
   const REACHED = [
@@ -54,11 +68,12 @@ describe('record-files-pass-sequence', () => {
     'failed',
     'interrupted',
     'put back',
+    'resumed after a stop',
     'said why it waits',
     'stopped',
     'writer waited for',
   ]
-  const DEFAULT_SEEDS = 30
+  const DEFAULT_SEEDS = 32
   const SEEDS = Number(process.env.FILE_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
   const FIRST_SEED = Number(process.env.FILE_SEQUENCE_FIRST_SEED ?? 1)
   const PASSES = 6
@@ -74,6 +89,14 @@ describe('record-files-pass-sequence', () => {
     /** What the operator last asked of the files, or null when only the runner has. */
     word: 'cancel' | 'stop' | 'ask' | null
     cancelled: boolean
+    /** A stop or cancellation nothing has followed that would send files again. */
+    held: boolean
+    /** Whether a child was started all the same. */
+    startedHeld: boolean
+    /** The latest dispatch whose files are to be sent and no child has been started for. */
+    due: number | null
+    /** The latest dispatch a child was started for. */
+    started: number
     /** The pass's turn, which a dispatch takes. */
     turn: AbortController
     /** How many ended requests have been checked. */
@@ -99,6 +122,9 @@ describe('record-files-pass-sequence', () => {
       return
     }
     world.word = 'ask'
+    world.held = false
+    const latest = world.round.dispatches().length
+    world.due = latest > world.started ? latest : world.due
     if (world.cancelled) {
       world.reached.add('asked after a cancellation')
     }
@@ -110,25 +136,44 @@ describe('record-files-pass-sequence', () => {
       case 'cancel':
         // As the cancel command does for a round that isn't complete.
         await cancelRun(round.client, RUN.runId, RUN.actorId)
-        await stopFiles(round.client, RUN.runId)
+        await stopFiles(round.client, RUN.runId, BigInt(round.dispatches().length))
         world.word = 'cancel'
         world.cancelled = true
+        world.held = true
+        world.due = null
         return
       case 'stop': {
         const offered = (await snapshot(world)).record_files!.can_stop
         await stopRecordFiles(round.pool, round.config, await command(world))
-        world.word = offered ? 'stop' : world.word
+        if (offered) {
+          world.word = 'stop'
+          world.held = true
+          world.due = null
+        }
         return
       }
       case 'try_again':
         return ask(world)
-      case 'resume':
-        // The dispatch of a resumed step, whose end makes the files due once more.
-        round.queueNext()
+      case 'resume': {
+        // The dispatch of a resumed step, whose end makes the files due once more, but for a
+        // cancelled round only when the operator has asked since.
+        const { sequence } = round.queueNext()
+        if (!world.cancelled || world.due !== null) {
+          if (world.held) {
+            world.reached.add('resumed after a stop')
+          }
+          world.held = false
+          world.due = Number(sequence)
+        }
         world.word = open(world) ? world.word : null
         return
+      }
       case 'take_turn':
         world.turn.abort()
+        return
+      case 'settle_revoked':
+        // As the runner's loop does for a cancelled dispatch, whatever is being sent.
+        runDispatches(world)
     }
   }
 
@@ -151,7 +196,9 @@ describe('record-files-pass-sequence', () => {
   /** One pass, whose gaps take events; `random` is null once they stop. */
   async function pass(world: World, random: Random | null) {
     const { round } = world
-    const fault = world.opening.length ? null : (random?.pick(FAULTS) ?? null)
+    // Files are left for what follows a child's end only if this one's are refused.
+    const opening = world.opening[0]?.[0] === 'child ended' ? 'refused' : null
+    const fault = world.opening.length ? opening : (random?.pick(FAULTS) ?? null)
     world.log.push(`pass: ${fault ?? 'no fault'}`)
     round.faults.instead = ([method]) =>
       fault === 'refused' && method === 'sendRecordFile' ? { status: 400, body: {} } : undefined
@@ -167,6 +214,9 @@ describe('record-files-pass-sequence', () => {
         }
       },
       start: async (input) => {
+        world.startedHeld ||= world.held
+        world.started = round.dispatches().length
+        world.due = null
         await perhaps(world, random, 'start')
         if (fault === 'child_lost') {
           return { completed: Promise.reject(new Error('lost')), stop: async () => undefined }
@@ -186,7 +236,7 @@ describe('record-files-pass-sequence', () => {
         return true
       },
     )
-    checkEnds(world)
+    await checkEnds(world)
     return due
   }
 
@@ -201,9 +251,13 @@ describe('record-files-pass-sequence', () => {
     }
   }
 
-  /** A request ends as stopped or cancelled only when that was the operator's last word. */
-  function checkEnds(world: World) {
+  /**
+   * A request ends as stopped or cancelled only when that was the operator's last word, and covers
+   * no dispatch whose files are still to be sent.
+   */
+  async function checkEnds(world: World) {
     const requests = world.round.requests()
+    assert.isFalse(world.startedHeld, 'nothing is sent after a stop until it is asked for')
     assert.isAtMost(requests.filter((row) => row.state !== 'ended').length, 1)
     assert.isFalse(
       requests.some((row) => row.state === 'sending'),
@@ -211,14 +265,19 @@ describe('record-files-pass-sequence', () => {
     )
     const ended = requests.filter((row) => row.state === 'ended')
     assert.isTrue(ended.every((row) => row.wait_code === null))
-    for (const { end_code: end } of ended.slice(world.checked)) {
+    const { record_files: files } = await snapshot(world)
+    for (const { end_code: end, dispatch_sequence: covers } of ended.slice(world.checked)) {
       world.log.push(`  ended ${String(end)}`)
       world.reached.add(String(end))
       if (end === 'stopped' || end === 'cancelled') {
         assert.notStrictEqual(world.word, 'ask', `an accepted Try again ended as ${end}`)
       }
+      if (world.due !== null && files!.attached < files!.total) {
+        assert.isBelow(Number(covers), world.due, `${String(end)} covers files never sent`)
+      }
       // What was asked has been answered; what follows is the runner's own.
       world.word = null
+      world.due = world.cancelled ? null : world.due
     }
     world.checked = ended.length
     if (requests.some((row) => row.state === 'queued' && row.actor_id === null)) {
@@ -250,6 +309,10 @@ describe('record-files-pass-sequence', () => {
       reached,
       word: null,
       cancelled: false,
+      held: false,
+      startedHeld: false,
+      due: null,
+      started: 0,
       turn: new AbortController(),
       checked: 0,
     }

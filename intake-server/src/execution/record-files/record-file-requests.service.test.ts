@@ -35,14 +35,15 @@ describe('record-file-requests.service', () => {
     const stopped = async () => (await latestRequest(client, RUN.runId))!.stopRequested
     const id = await requestFiles(client, RUN.runId, null, 1n)
 
-    await stopFiles(client, RUN.runId)
+    await stopFiles(client, RUN.runId, 2n)
     assert.isTrue(await stopped())
+    assert.deepInclude(await latestRequest(client, RUN.runId), { dispatchSequence: 2n })
     await continueFiles(client, RUN.runId, RUN.actorId)
     assert.isFalse(await stopped())
     assert.strictEqual(tables.executor_record_file_request![0]!.actor_id, RUN.actorId)
 
     await endRequest(client, id, 'done')
-    await stopFiles(client, RUN.runId)
+    await stopFiles(client, RUN.runId, 3n)
     assert.isFalse(await stopped())
   })
 })

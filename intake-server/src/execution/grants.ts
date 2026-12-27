@@ -239,7 +239,7 @@ function recordFileGrants(purpose: 'approval' | 'apply' | 'delivery'): GrantStat
       on: 'table',
       privileges: ['UPDATE'],
       objects: request,
-      columns: ['stop_requested', 'actor_id'],
+      columns: ['stop_requested', 'dispatch_sequence', 'actor_id'],
       ifRelation,
     },
   ]

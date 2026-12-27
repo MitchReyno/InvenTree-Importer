@@ -2790,16 +2790,16 @@ One finding blocks. All are Introduced by this change, and all are fixed here.
 
 **Trying to break the fixes:**
 
-| Tried                                                                    | Result                                                                                              |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| The round is cancelled, or a dispatch is queued, during the writer check | The round is decided again under its lock before it is taken up, so it ends as `cancelled` or waits |
-| **Stop** while InvenTree is down                                         | It ends at once, since a request with nothing to send is ended before the writer is checked         |
-| A round with no files left, while InvenTree is down                      | The same                                                                                            |
-| InvenTree comes back just after a failed look                            | **Try again** can wait up to a minute. Accepted, and in D7                                          |
-| An actor set, then removed, by a direct statement                        | The trigger refuses it                                                                              |
-| The database lost between the two decisions                              | The pass fails and the request is as it was                                                         |
-| An attachment whose stored file is really gone                           | It stays not known until someone deletes it. Accepted, and in `record-files.md`                     |
-| A file that is over, or one just made, in the new order                  | The first is skipped, the second goes first                                                         |
+| Tried                                                                    | Result                                                                                                                     |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| The round is cancelled, or a dispatch is queued, during the writer check | The round is decided again under its lock before it is taken up, so it ends as `cancelled` or waits                        |
+| **Stop** while InvenTree is down                                         | It ends at the next pass, which can be a minute away: a request with nothing to send is ended before the writer is checked |
+| A round with no files left, while InvenTree is down                      | The same                                                                                                                   |
+| InvenTree comes back just after a failed look                            | **Try again** can wait up to a minute. Accepted, and in D7                                                                 |
+| An actor set, then removed, by a direct statement                        | The trigger refuses it                                                                                                     |
+| The database lost between the two decisions                              | The pass fails and the request is as it was                                                                                |
+| An attachment whose stored file is really gone                           | It stays not known until someone deletes it. Accepted, and in `record-files.md`                                            |
+| A file that is over, or one just made, in the new order                  | The first is skipped, the second goes first                                                                                |
 
 ### Merge of datasheets and main (2026-12-27)
 
@@ -2835,7 +2835,7 @@ This replaces the first review's answer to G3 in one respect: a failed writer ch
 | The reason isn't written                                                       | The sequence test fails                                                                                 |
 | **Stop** while the runner waits to look again                                  | The run says `stopping` for up to a minute. Accepted, and in D7                                         |
 
-**Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 moves the `/5` fake to 1.7, and this change's task 8 proves `/5` there. Two things to check for files: 1.7 answers a list the writer may not view with an empty one, which would read as "not attached" and send the file again, and the note effect BI-085 adds needs its record and giver, which the types require.
+**Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 moves the `/5` fake to 1.7, and this change's task 8 proves `/5` there. The second review's section below settles the two questions this left: lists the writer may not view, and BI-085's note step.
 
 ### Coordinator's pass before the second review of provenance files (2026-12-27)
 
@@ -2848,5 +2848,45 @@ On `64332c94f`, reading the fixes, the merge of `main` and the version wait:
 | The writer check fails, passes, then fails for the same reason   | The reason is cleared as the request is taken up, so it is written again, once              |
 | A step kind or a sent value with no giver                        | Doesn't compile, or the givers' test fails                                                  |
 | A server that stores files at another address                    | **Limit:** the file stays "not known", since only its own server's downloads settle it      |
-| InvenTree 1.7 listing nothing because the writer may not view it | **Open:** it reads as "not attached". Settle it with BI-085 before this writes to 1.7       |
-| The stock notes step BI-085 adds                                 | It needs a target and a giver. The types ask for both                                       |
+| InvenTree 1.7 listing nothing because the writer may not view it | Settled in the next section: the record's own read answers 403, and comes first             |
+| The stock notes step BI-085 adds                                 | It needs a target and a giver, which the types ask for. The next section says which         |
+
+### Second review of provenance files, on `cbc7e40bd` (2026-12-27)
+
+Nothing blocking. Five small findings, all `Introduced` by this change:
+
+| Finding                                                                       | Done                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1. A stop pressed before a step was resumed also stopped that step's files | **Stop** and a cancellation record the dispatch they cover, and ending the request moves it no further. **Stop** is offered again for a step resumed since                                                                                                                                                           |
+| R2-2. With no media served, each **Try again** uploaded one more file         | After a send, a 404 download or another server's address goes on to the next file. A look before a send still stops. The test sends one round's six files, one or more of every kind, in one try and none twice. A ten-lot round's 37 did the same once, but applying it takes six seconds, too long for a unit test |
+| R2-3. The wait's reason could outlast its cause, and one round alone shows it | A dispatch that passes the check ends the files' wait. What is left, a minute at most and no reason on later rounds, is a limit in D7 and task 17                                                                                                                                                                    |
+| R2-4. These notes said **Stop** while InvenTree is down ends at once          | Corrected above                                                                                                                                                                                                                                                                                                      |
+| R2-5. Read level 13 has no line                                               | Waits for the merge of prepare again, which brings it                                                                                                                                                                                                                                                                |
+
+**Searched for siblings.**
+
+| Searched                          | Matches                                                             | Applies                                                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stopFiles`, `setOpenRequestStop` | **Stop**, the cancel command, **Try again**                         | The first two say which dispatch they cover, through one helper. The API's role may now write that column                                                                    |
+| `endRequest`, `putBackRequest`    | `endUnsent`, `finishRound`                                          | A stop can now move a request's dispatch while its files are being sent, so `finishRound` says which dispatch was sent, and ends as `stopped` if the stop covers a later one |
+| `can_stop`, `stopRequested`       | `record-files-read.service.ts`, `record-files.service.ts`, the pass | Only the read changed. The command follows it                                                                                                                                |
+| `holdsFile`                       | `find`, `confirm`                                                   | Each decides for itself what an unserved download means                                                                                                                      |
+| `requireDesignatedWriter`         | The dispatch attempt, the files' pass                               | Both now go through `recordFilesPasses` in the runner                                                                                                                        |
+
+**Tests.** The pass sequence had accepted R2-1, since `resume` kept the operator's stop as the last word. It now tracks which dispatch's files are due, and fails if a request's end covers files never sent. Two orders that chance seldom reaches are openings. Its fake run now moves its revision when a request changes, as migration 0102's trigger does. Undoing the stop's part of `endUnsent`, or the dispatch `finishRound` gives, fails it. A stop as the last file is sent has a test of its own.
+
+**Trying to break the fixes:**
+
+| Tried                                                                         | Result                                                                                                              |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Stop** twice, with a step resumed between                                   | The second covers the resumed step as well                                                                          |
+| A step resumed, then **Stop**, as the last file is sent                       | The request ends as `stopped`, and the resumed step's files aren't sent                                             |
+| The same with a cancellation, then **Try again**                              | What was sent covers only its own dispatch                                                                          |
+| A runner killed while sending, after a stop was taken back and a step resumed | The request keeps the later dispatch, so all its files wait for **Try again**, as after any killed runner. Accepted |
+| A dispatch passes the check just as the database fails for files              | One early look, then the wait starts again                                                                          |
+| A record the writer may not view, whose file may be in InvenTree              | The record's 403 stops the pass: no list is asked for, and nothing is sent                                          |
+
+**From BI-085's owner.** Neither needs a change here.
+
+- **InvenTree 1.7.8 answers an empty list for a record type the writer may not view,** with 200. The record's own read answers 403. A file's record is read first, so an empty list follows only a 200. Their recordings have the list for a Part and the 403 for a stock item. The other models are read from neither, so task 8 checks one of each.
+- **The `stock_note` step** comes once for each stock line with notes, after its tags and before its photos. Its target is the stock item. The operator gave its content, and the app its title, always "Import notes".

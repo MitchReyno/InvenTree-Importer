@@ -181,12 +181,13 @@ async function sendAll(
   }
 
   /**
-   * Whether an attachment holds the file's bytes; null when that couldn't be learnt. A 404 isn't an
-   * answer: InvenTree has just named the attachment, and its files can be served by something else.
+   * Whether an attachment holds the file's bytes; null when nothing was learnt. `unserved` isn't an
+   * answer either: InvenTree has just named the attachment, but its files may be served by something
+   * else, which says 404, or from an address the app may not fetch.
    */
   async function holdsFile(file: JournalledFile, { pk, path }: FoundAttachment) {
     if (!sameOrigin(path, profile.origin)) {
-      return null
+      return 'unserved'
     }
     const reply = await request(
       file,
@@ -195,6 +196,9 @@ async function sendAll(
       () => transport.readPartAttachmentFile(plan, { pk, partPk: file.recordPk, path }),
       MEDIA_SOURCE_MAX_BYTES,
     )
+    if (reply?.status === 404) {
+      return 'unserved'
+    }
     return reply?.status === 200
       ? { holds: sha256(reply.bytes).equals(file.fileDigest), intentId: reply.intentId }
       : null
@@ -216,7 +220,7 @@ async function sendAll(
     }
     for (const attachment of listed) {
       const held = await holdsFile(file, attachment)
-      if (!held) {
+      if (!held || held === 'unserved') {
         return 'stop'
       }
       if (held.holds) {
@@ -250,6 +254,10 @@ async function sendAll(
     const held = await holdsFile(file, attachment)
     if (!held) {
       return 'stop'
+    }
+    if (held === 'unserved') {
+      // InvenTree took this file and will take the others, so one try sends them all.
+      return 'next'
     }
     await check(file, held.intentId, pk, held.holds)
     return 'next'

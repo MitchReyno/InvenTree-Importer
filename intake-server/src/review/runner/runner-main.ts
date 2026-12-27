@@ -74,6 +74,11 @@ async function main() {
   const waits = dispatchWaits()
   const lifecycle = runnerLifecycle()
   const turns = writerTurns()
+  const recordFiles = recordFilesPasses(turns, lifecycle, {
+    pool: db.pool,
+    config,
+    stopping: lifecycle.stopping,
+  })
   DBOS.registerWorkflow(
     async (payload: unknown) => {
       requireHandlerVersion(DBOS.applicationVersion, build)
@@ -89,7 +94,7 @@ async function main() {
               config,
               workflowId,
               payload,
-              undefined,
+              recordFiles.checkForDispatch,
               lifecycle.stopping,
             ),
           ),
@@ -119,11 +124,6 @@ async function main() {
     failed: 'manual_revoked_dispatch_settle_failed',
     recovered: 'manual_revoked_dispatch_settle_recovered',
   })
-  const recordFiles = recordFilesPasses(turns, lifecycle, {
-    pool: db.pool,
-    config,
-    stopping: lifecycle.stopping,
-  })
   writeMarker('stdout', runnerReadyLine(config.profile))
   try {
     while (!lifecycle.stopping()) {
@@ -135,7 +135,7 @@ async function main() {
       } catch (error) {
         revocationPasses.failed({ error })
       }
-      recordFiles()
+      recordFiles.next()
       await sleep(500)
     }
   } finally {

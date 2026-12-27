@@ -59,6 +59,7 @@ describe('grants', () => {
     assert.deepEqual(files('approval', 'INSERT'), ['executor_record_file_request'])
     assert.deepEqual(files('approval', 'UPDATE'), [
       'executor_record_file_request.stop_requested',
+      'executor_record_file_request.dispatch_sequence',
       'executor_record_file_request.actor_id',
     ])
     assert.notInclude(files('apply', 'INSERT'), 'executor_record_file_request')

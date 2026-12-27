@@ -68,7 +68,7 @@ describe('record-files-read.service', () => {
     assert.deepInclude(await read(round), { state: 'queued', can_stop: true })
     await takeUpRequest(round.client, id, 1n)
     assert.deepInclude(await read(round), { state: 'sending', can_stop: true })
-    await stopFiles(round.client, RUN.runId)
+    await stopFiles(round.client, RUN.runId, 1n)
     assert.deepInclude(await read(round), { state: 'stopping', can_stop: false })
     await endRequest(round.client, id, 'stopped')
     assert.deepInclude(await read(round), { state: 'ended', ended: 'stopped', can_attach: true })

@@ -53,6 +53,14 @@ export interface RecordFilesPass {
   start?: (input: Parameters<typeof startRecordFiles>[0]) => Promise<FilesChild>
 }
 
+/** The runner's passes, and the check they share with its dispatches. */
+export interface RecordFilesPasses {
+  /** Starts the next pass, if one may start now. */
+  next(): void
+  /** The writer check a dispatch makes. Once it passes, files waiting on it needn't wait longer. */
+  checkForDispatch(): Promise<void>
+}
+
 /**
  * Starts one pass in the background whenever the turn is free, so the runner's loop never waits for
  * files. A verify-only runner never writes, so it sends none. After a pass that failed it waits, as
@@ -62,7 +70,7 @@ export function recordFilesPasses(
   turns: WriterTurns,
   lifecycle: Pick<RunnerLifecycle, 'track'>,
   pass: RecordFilesPass,
-) {
+): RecordFilesPasses {
   const passes = failureRun({
     failed: 'manual_record_files_pass_failed',
     recovered: 'manual_record_files_pass_recovered',
@@ -71,7 +79,7 @@ export function recordFilesPasses(
   let failures = 0
   let retryAt = -Infinity
 
-  return () => {
+  const next = () => {
     const started =
       pass.config.verifyOnly || pass.stopping() || clock.now() < retryAt
         ? null
@@ -92,7 +100,18 @@ export function recordFilesPasses(
       )
     }
   }
+
+  const checkForDispatch = async () => {
+    await requireWriter(pass)
+    failures = 0
+    retryAt = -Infinity
+  }
+
+  return { next, checkForDispatch }
 }
+
+const requireWriter = ({ pool, config, checkWriter }: RecordFilesPass) =>
+  checkWriter?.() ?? requireDesignatedWriter(pool, config.deploymentId, config.profile)
 
 interface TakenRound {
   round: RecordFileRound
@@ -154,9 +173,9 @@ function recordWait({ pool, config }: RecordFilesPass, runId: string, reason: st
 }
 
 /** Whether this runner may write; rejects when that can't be told for now. */
-async function writerAccepted({ pool, config, checkWriter }: RecordFilesPass, runId: string) {
+async function writerAccepted(pass: RecordFilesPass, runId: string) {
   try {
-    await (checkWriter?.() ?? requireDesignatedWriter(pool, config.deploymentId, config.profile))
+    await requireWriter(pass)
     return true
   } catch (error) {
     if (waitReason(error)) {
@@ -214,13 +233,13 @@ async function openRequest(client: PoolClient, round: RecordFileRound) {
 }
 
 async function endUnsent(client: PoolClient, round: RecordFileRound, end: RecordFileEnd) {
-  const sequence = BigInt(round.dispatch_sequence)
-  // One cut short says nothing about a dispatch that has ended since.
+  // One cut short, or stopped earlier, says nothing about a dispatch that has ended since.
+  const covers = end === 'interrupted' || end === 'stopped' ? undefined : round.dispatch_sequence
   await endRequest(
     client,
     await openRequest(client, round),
     end,
-    end === 'interrupted' ? undefined : sequence,
+    covers === undefined ? undefined : BigInt(covers),
   )
   await publishManualRun(client, round.run_id)
 }
@@ -370,12 +389,15 @@ function progressOf(pool: Pool, runId: string) {
 async function finishRound(pool: Pool, { round, requestId }: TakenRound, end: SendingEnd) {
   await transaction(pool, async (client) => {
     await lockRunDispatchDecision(client, round.run_id)
-    if (end !== 'gave_way') {
-      await endRequest(client, requestId, end)
-    } else if ((await latestRequest(client, round.run_id))?.stopRequested) {
+    // What was sent is as of this dispatch. A stop may have covered a later one meanwhile.
+    const sent = BigInt(round.dispatch_sequence)
+    const request = await latestRequest(client, round.run_id)
+    if (request?.stopRequested && (end === 'gave_way' || request.dispatchSequence > sent)) {
       await endRequest(client, requestId, 'stopped')
+    } else if (end === 'gave_way') {
+      await putBackRequest(client, requestId, sent)
     } else {
-      await putBackRequest(client, requestId, BigInt(round.dispatch_sequence))
+      await endRequest(client, requestId, end, sent)
     }
     await publishManualRun(client, round.run_id)
   })

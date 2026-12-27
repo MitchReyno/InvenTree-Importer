@@ -3,6 +3,7 @@ import {
   insertStartDispatch,
   lockRunDispatchDecision,
   selectCommandDispatch,
+  selectLatestDispatchState,
 } from './dispatches.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
@@ -95,7 +96,10 @@ export async function runCommand(
             return accepted
           }
           await cancelRun(client, runId, config.actorId)
-          await stopFiles(client, runId)
+          const [latest] = await selectLatestDispatchState(client, runId)
+          if (latest) {
+            await stopFiles(client, runId, latest.sequence)
+          }
           await publishManualRun(client, runId)
           return accepted
         }

@@ -316,7 +316,7 @@ function absent(prefixes: string, given: Tables) {
 
 /**
  * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
- * 0053 and 0065; a result names its run through its intent, in the table given.
+ * 0053, 0065 and the record files'; a result names its run through its intent, in the table given.
  */
 const PROJECTED: Record<string, string | null> = {
   executor_intent: null,
@@ -337,6 +337,7 @@ const PROJECTED: Record<string, string | null> = {
   executor_supported_recovery: null,
   executor_supported_conflict: null,
   executor_run_retirement: null,
+  executor_record_file_request: null,
 }
 
 /**

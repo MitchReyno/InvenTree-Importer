@@ -73,7 +73,7 @@ export function stopRecordFiles(pool: Pool, config: ManualConfig, command: Recor
       if (!request || request.state === 'ended') {
         await requestFiles(client, runId, config.actorId, latest!.sequence)
       }
-      await stopFiles(client, runId)
+      await stopFiles(client, runId, latest!.sequence)
     }
   })
 }

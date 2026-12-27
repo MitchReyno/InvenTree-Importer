@@ -10,7 +10,7 @@ import { RUN } from '#test/support/fake-executor.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { onCreate } from '#test/support/fake-inventory.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
-import { attachRecordFiles } from '#/review/record-files.service.ts'
+import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
 import { manualRunSnapshot } from '#/review/runs.service.ts'
 import {
   recordFilesPasses,
@@ -26,6 +26,14 @@ const going = () => new AbortController().signal
 type Round = Awaited<ReturnType<typeof recordFilesRound>>
 const send = ({ pass }: Round, changes: Partial<Round['pass']> = {}, stop = going()) =>
   sendNextRecordFiles({ ...pass, ...changes }, stop)
+const latestDispatch = (round: Round) => BigInt(round.dispatches().length)
+/** The operator's **Stop** or **Try again**, as its button sends it. */
+async function press(round: Round, act: typeof stopRecordFiles | typeof attachRecordFiles) {
+  const { revision } = await manualRunSnapshot(round.client, round.config, RUN.runId)
+  const key = `${act.name} ${revision}`
+  const input = { expected_run_revision: revision }
+  await act(round.pool, round.config, { runId: RUN.runId, key, input })
+}
 const ends = ({ requests }: Round) => requests().map((row) => row.end_code ?? row.state)
 
 /** A child that runs until it is told to stop, then ends as `ended`. */
@@ -107,7 +115,7 @@ describe('record-files-pass.service', () => {
     test('for a request stopped before it was taken up', async () => {
       const round = await recordFilesRound()
       await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
-      await stopFiles(round.client, RUN.runId)
+      await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
       await send(round)
 
@@ -234,7 +242,7 @@ describe('record-files-pass.service', () => {
       const round = await recordFilesRound()
       const checkWriter = failing(new Error('server_version_unsupported'))
       await expect(send(round, { checkWriter })).rejects.toThrow()
-      await stopFiles(round.client, RUN.runId)
+      await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
       await send(round, { checkWriter })
 
@@ -245,7 +253,7 @@ describe('record-files-pass.service', () => {
   test('a stop is taken up while InvenTree is down', async () => {
     const round = await recordFilesRound()
     await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
-    await stopFiles(round.client, RUN.runId)
+    await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
     await send(round, {
       checkWriter: async () => {
@@ -355,7 +363,7 @@ describe('record-files-pass.service', () => {
       const round = await recordFilesRound()
       const child = heldChild()
       const start = async () => {
-        await stopFiles(round.client, RUN.runId)
+        await stopFiles(round.client, RUN.runId, latestDispatch(round))
         return child.start()
       }
 
@@ -370,12 +378,83 @@ describe('record-files-pass.service', () => {
     const round = await recordFilesRound()
     await requestFiles(round.client, RUN.runId, null, 1n)
     round.queueNext().state = 'finished'
-    await stopFiles(round.client, RUN.runId)
+    await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
     await send(round)
 
     assert.deepEqual(ends(round), ['stopped'])
     assert.isFalse(await send(round))
+  })
+
+  describe('a step resumed after a stop still gets its files', () => {
+    test('when the files hadn’t been taken up', async () => {
+      const round = await recordFilesRound()
+      await press(round, stopRecordFiles)
+      round.queueNext().state = 'finished'
+
+      await send(round)
+      assert.deepEqual(ends(round), ['stopped'])
+      await send(round)
+
+      assert.deepEqual(ends(round), ['stopped', 'done'])
+      assert.isFalse(await send(round))
+    })
+
+    test('unless the operator stops those as well', async () => {
+      const round = await recordFilesRound()
+      await press(round, stopRecordFiles)
+      const next = round.queueNext()
+      const read = async () =>
+        (await manualRunSnapshot(round.client, round.config, RUN.runId)).record_files!
+      assert.deepInclude(await read(), { state: 'waiting', can_stop: true })
+      await press(round, stopRecordFiles)
+      assert.isFalse((await read()).can_stop)
+      next.state = 'finished'
+
+      await send(round)
+
+      assert.deepEqual(ends(round), ['stopped'])
+      assert.isFalse(await send(round))
+      assert.lengthOf(round.started, 0)
+    })
+
+    /** Sends the round's files, with `land` once the last is sent and before its request ends. */
+    async function sendWith(round: Round, land: () => Promise<unknown>) {
+      const start: NonNullable<Round['pass']['start']> = async (input) => {
+        const child = await round.pass.start!(input)
+        await child.completed
+        await land()
+        return child
+      }
+      await send(round, { start })
+    }
+
+    test('unless it was stopped as the last file was sent', async () => {
+      const round = await recordFilesRound()
+      await sendWith(round, async () => {
+        round.queueNext()
+        await press(round, stopRecordFiles)
+      })
+      round.dispatches()[1]!.state = 'finished'
+
+      assert.isFalse(await send(round))
+      assert.deepEqual(ends(round), ['stopped'])
+    })
+
+    test('and what was sent before it says nothing of it, with the stop taken back since', async () => {
+      const round = await recordFilesRound()
+      await sendWith(round, async () => {
+        const next = round.queueNext()
+        await cancelRun(round.client, RUN.runId, RUN.actorId)
+        await stopFiles(round.client, RUN.runId, latestDispatch(round))
+        // The runner settles a revoked dispatch whatever is being sent.
+        next.state = 'finished'
+        await press(round, attachRecordFiles)
+      })
+
+      assert.deepEqual(ends(round), ['done'])
+      assert.deepInclude(round.requests()[0], { dispatch_sequence: 1n })
+    })
   })
 
   for (const before of ['sending', 'queued', 'unasked'] as const) {
@@ -384,7 +463,7 @@ describe('record-files-pass.service', () => {
       const cancelAndAsk = async () => {
         // As the cancel command does for a round that isn't complete.
         await cancelRun(round.client, RUN.runId, RUN.actorId)
-        await stopFiles(round.client, RUN.runId)
+        await stopFiles(round.client, RUN.runId, latestDispatch(round))
         const { revision } = await manualRunSnapshot(round.client, round.config, RUN.runId)
         await attachRecordFiles(round.pool, round.config, {
           runId: RUN.runId,
@@ -432,7 +511,7 @@ describe('record-files-pass.service', () => {
     /** Runs one tick and waits for whatever it started. */
     async function tick(round: Round, changes: Partial<Round['pass']> = {}) {
       const lifecycle = runnerLifecycle()
-      recordFilesPasses(writerTurns(), lifecycle, { ...round.pass, ...changes })()
+      recordFilesPasses(writerTurns(), lifecycle, { ...round.pass, ...changes }).next()
       await lifecycle.settled()
     }
 
@@ -461,7 +540,7 @@ describe('record-files-pass.service', () => {
       })
       const checksAfter = async (ms: number) => {
         clock.advance(ms)
-        pass()
+        pass.next()
         await lifecycle.settled()
         return checks
       }
@@ -481,6 +560,37 @@ describe('record-files-pass.service', () => {
         assert.strictEqual(await checksAfter(2_000), 5)
       })
       assert.deepEqual(ends(round), ['queued'])
+    })
+
+    test('look again at once when a dispatch passes the same check, and not when it fails', async () => {
+      const round = await recordFilesRound()
+      const clock = manualClock()
+      const lifecycle = runnerLifecycle()
+      let down = true
+      const passes = recordFilesPasses(writerTurns(), lifecycle, {
+        ...round.pass,
+        checkWriter: async () => {
+          if (down) {
+            throw new Error('server_version_unreadable')
+          }
+        },
+      })
+      const next = async () => {
+        passes.next()
+        await lifecycle.settled()
+        return ends(round)
+      }
+
+      await withClock(clock.clock, async () => {
+        assert.deepEqual(await next(), ['queued'])
+        await expect(passes.checkForDispatch()).rejects.toThrow('server_version_unreadable')
+        down = false
+        assert.deepEqual(await next(), ['queued'], 'it still waits')
+
+        await passes.checkForDispatch()
+
+        assert.deepEqual(await next(), ['done'])
+      })
     })
 
     test('report a pass that fails, and leave the runner going', async (t) => {

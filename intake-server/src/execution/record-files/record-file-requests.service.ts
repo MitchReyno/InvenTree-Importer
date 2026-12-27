@@ -33,9 +33,16 @@ export async function requestFiles(
   return id
 }
 
-/** Asks the round's open request to stop, if it has one; the runner ends it. */
-export async function stopFiles(client: PoolClient, runId: string): Promise<void> {
-  await setOpenRequestStop(client, runId, true)
+/**
+ * Asks the round's open request to stop, if it has one; the runner ends it. The stop covers the
+ * round's dispatches up to its latest, so a step resumed afterwards still gets its files.
+ */
+export async function stopFiles(
+  client: PoolClient,
+  runId: string,
+  dispatchSequence: bigint,
+): Promise<void> {
+  await setOpenRequestStop(client, runId, { stopRequested: true, dispatchSequence })
 }
 
 /**
@@ -47,7 +54,7 @@ export async function continueFiles(
   runId: string,
   actorId: string,
 ): Promise<void> {
-  await setOpenRequestStop(client, runId, false, actorId)
+  await setOpenRequestStop(client, runId, { stopRequested: false, actorId })
 }
 
 /** Records why a queued request can't be sent for now; false when that was known already. */
@@ -73,7 +80,7 @@ export async function putBackRequest(client: PoolClient, id: string, dispatchSeq
   await moveRequest(client, id, 'sending', { state: 'queued', dispatchSequence })
 }
 
-/** Ends a request, for good. `dispatchSequence` is the dispatch it was decided as of, if a later one. */
+/** Ends a request, for good. `dispatchSequence` is the dispatch it covers, if not the one it has. */
 export async function endRequest(
   client: PoolClient,
   id: string,
