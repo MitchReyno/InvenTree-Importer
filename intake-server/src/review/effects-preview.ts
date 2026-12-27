@@ -1,10 +1,25 @@
 import type {
   ManualEffectDto,
   ManualPartAttachmentDto,
+  ManualPreviewDto,
   SupportedEffectPreviewDto,
 } from '@invimport/contracts'
 import type { EffectsPlan, EffectKind, EffectOperation } from '#/execution/effects/effects-plan.ts'
+import { RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
+import { recordFileCounts } from '#/execution/record-files/targets.ts'
 import { evidencePreview } from './media/media-preview.ts'
+
+/** How many records of each kind a plan's provenance files can go on, for a plan with them. */
+export function recordFileCountsPreview(plan: EffectsPlan): ManualPreviewDto['record_file_counts'] {
+  if (!plan.recordFiles) {
+    return undefined
+  }
+  const counts = recordFileCounts(plan)
+  return RECORD_FILE_MODELS.flatMap((model) => {
+    const count = counts[model]
+    return count ? [{ model, count: String(count) }] : []
+  })
+}
 
 const labels: Record<EffectKind, string> = {
   create_part: 'Create one shared Part',
@@ -27,6 +42,7 @@ const labels: Record<EffectKind, string> = {
   manufacturer_datasheet: 'Attach the datasheet to the manufacturer part',
   link_stock_barcode: 'Link the stock item to its intake barcode',
   stock_tags: 'Set the stock item’s tags',
+  stock_note: 'Add the stock item’s notes',
   stock_attachment: 'Attach selected photo to the stock item',
 }
 

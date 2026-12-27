@@ -16,12 +16,14 @@ import {
   datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
+  templateCreationAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertPreparation,
+  insertPreparationBasis,
   insertPreparationLot,
   insertPreparationReview,
   insertPrepareCommand,
@@ -30,7 +32,11 @@ import {
 } from './preparation/preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
-import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
+import {
+  partAttachmentsPreview,
+  recordFileCountsPreview,
+  supportedEffectsPreview,
+} from './effects-preview.ts'
 import {
   selectedPartTransfers,
   observePartTransfers,
@@ -49,6 +55,7 @@ import {
   priorDraftIssues,
   partCategoryPk,
   repeatedDraftIssues,
+  staffTemplateIssues,
 } from './catalogue-bindings.service.ts'
 import {
   catalogueDetailReads,
@@ -57,6 +64,8 @@ import {
   catalogueNotes,
   observeCatalogueClashes,
 } from './catalogue-reads.service.ts'
+import { planWithBasis } from './record-basis.service.ts'
+import type { EncodedRecordBasis } from '#/execution/record-files/basis.ts'
 import { draftName } from './catalogue-material.ts'
 import { madePartIssue, madeRecordIssue } from './made-record-issues.ts'
 import { redactRuns } from './run-access.service.ts'
@@ -628,6 +637,9 @@ export async function prepareSelection(
     retained.catalogue,
     deadline,
   )
+  if (!templateCreationAdmitted(retained.binding.capability)) {
+    readIssues.push(...staffTemplateIssues(retained.material, retained.catalogue, readIssues))
+  }
   readIssues.push(...(await observePreparation(pool, read, retained, deadline)))
   readIssues.push(
     ...(await observePartTransfers(
@@ -748,6 +760,7 @@ export async function prepareSelection(
       )
     }
     let plan: ExecutablePlan | null = null
+    let basis: EncodedRecordBasis | null = null
     if (!issues.length) {
       requireReviews(material, reviews)
       plan = isEffectsBinding(binding)
@@ -765,6 +778,11 @@ export async function prepareSelection(
             stage,
           )
         : preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
+      if (isEffectsPlan(plan)) {
+        const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
+        plan = named.plan
+        basis = named.basis
+      }
       const capacity = planCapacityIssue(plan)
       if (capacity) {
         issues.push(capacity)
@@ -788,6 +806,7 @@ export async function prepareSelection(
           evidenceLabels.set(evidence.id, evidence.label)
         }
       }
+      const fileCounts = isEffectsPlan(plan) ? recordFileCountsPreview(plan) : undefined
       const preview: ManualPreviewDto = {
         id: preparationId,
         batch_id: batchId,
@@ -823,6 +842,7 @@ export async function prepareSelection(
               supported_effects: supportedEffectsPreview(plan),
               part_attachments: partAttachmentsPreview(plan, material.effects),
               ...(notes.length ? { catalogue_notes: notes } : {}),
+              ...(fileCounts ? { record_file_counts: fileCounts } : {}),
             }
           : {}),
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),
@@ -847,6 +867,9 @@ export async function prepareSelection(
           Buffer.from(canonical(preview)),
           await matchValidationDigest(client, batchId, retained.commandId),
         )
+        if (basis) {
+          await insertPreparationBasis(client, preparationId, basis)
+        }
         if (plan.version !== 'bench-stock-plan/1') {
           await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
         }

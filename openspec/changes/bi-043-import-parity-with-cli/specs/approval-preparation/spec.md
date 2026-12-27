@@ -105,13 +105,13 @@ A lot tagged `NOS` without both a packaging kind and a seal state SHALL be block
 
 ### Requirement: Stock text InvenTree would refuse
 
-A lot whose stock batch, packaging or notes InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
+A lot whose stock batch or packaging InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
 
 #### Scenario: A comparison typed without a space
 
-- **GIVEN** a lot whose stock notes are `If<Imax`
+- **GIVEN** a lot whose stock batch is `If<Imax`
 - **WHEN** it is prepared
-- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock notes.
+- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock batch.
 
 ### Requirement: Catalogue records created before the Parts that use them
 
@@ -293,31 +293,55 @@ An existing Part SHALL get a datasheet only as a gaps fill, unchanged from "Data
 - **WHEN** it is prepared
 - **THEN** one fill attaches the extract commented `Datasheet`, and no `Datasheet (full document)` is planned for the Part.
 
-### Requirement: Provenance and archive in the plan
+### Requirement: Provenance in the plan
 
-Preparation SHALL seal, by digest, a provenance basis for each Part, manufacturer part, supplier part, stock item and company the plan creates or changes. The basis names the values written, their sources (proposals, evidence versions, web pages with their read time, operator edits with their revisions), and the lots that use the record.
+Preparation SHALL store, and the plan SHALL name by digest, a provenance basis for the Parts, manufacturer parts, supplier parts, stock items and companies the plan can create or change: each value, who gave it, the sources known for it, the files and the lots. Approval SHALL refuse the preparation when a file the basis names was removed since. The basis SHALL add no effect to the plan, and the preview SHALL say how many records can get a file.
 
 #### Scenario: Removed evidence left out
 
 - **GIVEN** a batch with one removed photo
 - **WHEN** it is prepared
-- **THEN** neither the archive nor any provenance basis names the removed photo.
+- **THEN** the provenance basis doesn't name the removed photo.
 
-### Requirement: Import archive in the plan
+#### Scenario: Evidence removed before approval
 
-Preparation SHALL build the batch's archive from its present retained evidence as one deterministic zip, retain it as an artifact and plan it as an attachment on the batch's supplier company. When the batch has no supplier company, or the archive exceeds the attachment bound, preparation SHALL plan no archive and say why.
+- **GIVEN** a prepared batch, and a photo cited by one of its values
+- **WHEN** the photo is removed and the preparation is then approved
+- **THEN** approval refuses it because evidence was removed, and the batch can be prepared again.
 
-#### Scenario: Same evidence, same archive
+#### Scenario: New proposal before approval
 
-- **GIVEN** a batch prepared twice with no evidence change between
-- **WHEN** both archives are built
-- **THEN** they have the same bytes and digest.
+- **GIVEN** a prepared batch, and a new proposal that holds the same value as one the operator confirmed
+- **WHEN** the preparation is approved
+- **THEN** it is accepted, and the basis doesn't name the new proposal.
 
-#### Scenario: No supplier
+#### Scenario: Files don't count as effects
 
-- **GIVEN** a batch with no supplier company
-- **WHEN** it is prepared
-- **THEN** the preview says the archive has nowhere to attach, and the other effects are planned.
+- **GIVEN** ten lots, each with a new Part, manufacturer part, supplier part and stock item
+- **WHEN** they are prepared
+- **THEN** the preview says 40 records can get a provenance file, and the plan has the effects it would have without them.
+
+### Requirement: Provenance names only known sources
+
+A provenance basis SHALL credit a value to an agent's output only when the approval accepted that output's value. A value the operator set or confirmed SHALL be given by the operator. Current proposals that hold the same value MAY be listed as agreeing with it, and never as its source. A source with no stored origin SHALL be left out. A basis SHALL hold no token, token path, local path, server address, operator ID, or URL query that may be a credential.
+
+#### Scenario: Confirmed value that a proposal also holds
+
+- **GIVEN** a manufacturer part number the operator confirmed, and a current Research proposal with the same number and two web pages
+- **WHEN** the basis is made
+- **THEN** it says the operator gave the value, and lists the proposal and its pages as agreeing with it.
+
+#### Scenario: Value typed by the operator
+
+- **GIVEN** a quantity the operator typed that no current proposal holds
+- **WHEN** the basis is made
+- **THEN** it says the operator gave the value and names no source.
+
+#### Scenario: Signed web address
+
+- **GIVEN** a cited web page whose address has a query with a signature
+- **WHEN** the basis is made
+- **THEN** it holds the address without the query, and says the query was left out.
 
 ### Requirement: Claims released by an earlier run
 

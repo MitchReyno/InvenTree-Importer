@@ -6,7 +6,12 @@ import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { datasheetPlan, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { originalVersion } from '#test/support/media-inputs.ts'
-import { partAttachmentsPreview, supportedEffectsPreview } from './effects-preview.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import {
+  partAttachmentsPreview,
+  recordFileCountsPreview,
+  supportedEffectsPreview,
+} from './effects-preview.ts'
 import { evidenceVersion } from './media/media-plan.ts'
 
 const pdf = originalVersion(1, 'application/pdf')
@@ -33,6 +38,19 @@ function preview(transfer: Partial<Transfer>, effects: Partial<ManualEffectDto>[
 }
 
 describe('effects-preview', () => {
+  test('a plan with provenance files counts the records they can go on', () => {
+    const { plan } = newRecordsPlan({ version: 5 })
+
+    assert.isUndefined(recordFileCountsPreview(newRecordsPlan({ version: 4 }).plan))
+    assert.deepEqual(recordFileCountsPreview(plan), [
+      { model: 'part', count: '1' },
+      { model: 'manufacturerpart', count: '1' },
+      { model: 'supplierpart', count: '1' },
+      { model: 'stockitem', count: '2' },
+      { model: 'company', count: '1' },
+    ])
+  })
+
   test('an effect is shown with its operation, its dependencies and a plain label', () => {
     const effect = {
       operationKey: 'op',

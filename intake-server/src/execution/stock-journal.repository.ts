@@ -260,7 +260,12 @@ export function selectSentCreates(
      SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
        LEFT JOIN executor_supported_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create' AND ${sentFilter}`,
+     WHERE a.deployment_id=$1 AND i.kind='create' AND ${sentFilter}
+     UNION ALL
+     SELECT i.id,i.request_digest,a.plan_digest FROM executor_record_file_intent i
+       LEFT JOIN executor_record_file_result x ON x.intent_id=i.id
+       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
+     WHERE a.deployment_id=$1 AND i.kind='upload' AND ${sentFilter}`,
     [deploymentId],
   )
 }
@@ -272,33 +277,43 @@ export function selectWitnessFamilies(pool: Pick<Pool, 'query'>) {
   )
 }
 
-/** The create intent a witness names, read across every create journal `families` reports. */
-export function selectWitnessedCreate(
+/** The create intents these witnesses name, read across every create journal `families` reports. */
+export function selectWitnessedCreates(
   pool: Pick<Pool, 'query'>,
   families: { rows: { supported: unknown; media: unknown }[] },
-  intentId: string,
+  intentIds: readonly string[],
 ) {
   const stockWitness = `
-      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      SELECT i.id,i.request_digest,a.deployment_id,a.plan_digest
       FROM executor_intent i JOIN executor_run r ON r.id=i.run_id
       JOIN executor_approval a ON a.id=r.approval_id
-      WHERE i.id=$1 AND i.kind='create_stock'`
+      WHERE i.id=ANY($1::uuid[]) AND i.kind='create_stock'`
   const mediaWitness = `${stockWitness}
       UNION ALL
-      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      SELECT i.id,i.request_digest,a.deployment_id,a.plan_digest
       FROM executor_attachment_intent i JOIN executor_run r ON r.id=i.run_id
       JOIN executor_approval a ON a.id=r.approval_id
-      WHERE i.id=$1 AND i.kind='create_attachment'`
+      WHERE i.id=ANY($1::uuid[]) AND i.kind='create_attachment'`
   const effectsWitness = `${mediaWitness}
       UNION ALL
-      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      SELECT i.id,i.request_digest,a.deployment_id,a.plan_digest
       FROM executor_supported_intent i JOIN executor_run r ON r.id=i.run_id
       JOIN executor_approval a ON a.id=r.approval_id
-      WHERE i.id=$1 AND i.kind='create'`
+      WHERE i.id=ANY($1::uuid[]) AND i.kind='create'
+      UNION ALL
+      SELECT i.id,i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_record_file_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=ANY($1::uuid[]) AND i.kind='upload'`
   const query = families.rows[0].supported
     ? effectsWitness
     : families.rows[0].media
       ? mediaWitness
       : stockWitness
-  return pool.query(query, [intentId])
+  return pool.query<{
+    id: string
+    request_digest: Buffer
+    deployment_id: string
+    plan_digest: Buffer
+  }>(query, [intentIds])
 }

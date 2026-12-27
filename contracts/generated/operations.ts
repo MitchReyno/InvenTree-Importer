@@ -685,6 +685,24 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/runs/{id}/attach-record-files",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "ManualRunCommand"
+    }
+  ],
+  [
+    "POST /api/v1/runs/{id}/stop-record-files",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "ManualRunCommand"
+    }
+  ],
+  [
     "GET /api/v1/batches/{id}/operator-review",
     {
       "timeoutMs": 45000,

@@ -6340,6 +6340,208 @@
         }
       ]
     },
+    "/api/v1/runs/{id}/attach-record-files": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 45000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualRunCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ManualAccepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/runs/{id}/stop-record-files": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 45000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualRunCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ManualAccepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
+    },
     "/api/v1/batches/{id}/operator-review": {
       "get": {
         "x-intake-client": {
@@ -23043,6 +23245,10 @@
             "type": "string"
           },
           {
+            "const": "stock_note",
+            "type": "string"
+          },
+          {
             "const": "stock_attachment",
             "type": "string"
           }
@@ -24195,7 +24401,7 @@
             "type": "string"
           },
           "supported_effects": {
-            "maxItems": 410,
+            "maxItems": 420,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectPreview"
@@ -24235,6 +24441,49 @@
                       "type": "string"
                     }
                   }
+                }
+              }
+            }
+          },
+          "record_file_counts": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "model",
+                "count"
+              ],
+              "properties": {
+                "model": {
+                  "anyOf": [
+                    {
+                      "const": "part",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturerpart",
+                      "type": "string"
+                    },
+                    {
+                      "const": "supplierpart",
+                      "type": "string"
+                    },
+                    {
+                      "const": "stockitem",
+                      "type": "string"
+                    },
+                    {
+                      "const": "company",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "count": {
+                  "pattern": "^[1-9][0-9]{0,2}$",
+                  "type": "string"
                 }
               }
             }
@@ -25246,8 +25495,192 @@
               "$ref": "#/components/schemas/PartOutput"
             }
           },
+          "record_files": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "ended",
+              "total",
+              "attached",
+              "unattached",
+              "can_attach",
+              "can_stop"
+            ],
+            "properties": {
+              "state": {
+                "anyOf": [
+                  {
+                    "const": "waiting",
+                    "type": "string"
+                  },
+                  {
+                    "const": "queued",
+                    "type": "string"
+                  },
+                  {
+                    "const": "sending",
+                    "type": "string"
+                  },
+                  {
+                    "const": "stopping",
+                    "type": "string"
+                  },
+                  {
+                    "const": "ended",
+                    "type": "string"
+                  }
+                ]
+              },
+              "ended": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "const": "done",
+                        "type": "string"
+                      },
+                      {
+                        "const": "failed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "stopped",
+                        "type": "string"
+                      },
+                      {
+                        "const": "cancelled",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_settled",
+                        "type": "string"
+                      },
+                      {
+                        "const": "unavailable",
+                        "type": "string"
+                      },
+                      {
+                        "const": "interrupted",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "waiting_on": {
+                "anyOf": [
+                  {
+                    "const": "server_version_unsupported",
+                    "type": "string"
+                  },
+                  {
+                    "const": "server_version_unreadable",
+                    "type": "string"
+                  },
+                  {
+                    "const": "writer_identity_changed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "writer_identity_unreadable",
+                    "type": "string"
+                  }
+                ]
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "attached": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unattached": {
+                "maxItems": 420,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "model",
+                    "pk",
+                    "reason"
+                  ],
+                  "properties": {
+                    "model": {
+                      "anyOf": [
+                        {
+                          "const": "part",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturerpart",
+                          "type": "string"
+                        },
+                        {
+                          "const": "supplierpart",
+                          "type": "string"
+                        },
+                        {
+                          "const": "stockitem",
+                          "type": "string"
+                        },
+                        {
+                          "const": "company",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "pk": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "const": "not_sent",
+                          "type": "string"
+                        },
+                        {
+                          "const": "refused",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_allowed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_known",
+                          "type": "string"
+                        },
+                        {
+                          "const": "changed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "record_deleted",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "can_attach": {
+                "type": "boolean"
+              },
+              "can_stop": {
+                "type": "boolean"
+              }
+            }
+          },
           "supported_effects": {
-            "maxItems": 410,
+            "maxItems": 420,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectResult"

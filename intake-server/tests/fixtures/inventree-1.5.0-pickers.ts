@@ -145,14 +145,22 @@ async function companiesHeld(client: Client): Promise<CompanyRow[]> {
   return [...EXISTING_SUPPLIERS.map(unseededCompany), ...rows]
 }
 
+/** As 1.5.0 answers a company; `/5`'s has 1.7.8's fields. */
+const LISTED_IN_1_5 = without((recorded('company_list_by_name').results as Json[])[0]!, [
+  'parts_supplied',
+  'parts_manufactured',
+])
+
 function companyRow(row: CompanyRow): Json {
-  return { ...COMPANY_LISTED, ...companyFields(row) }
+  return { ...LISTED_IN_1_5, ...companyFields(row) }
 }
 
 /** `supplier_list*.json`. `/5` gives the companies it holds. */
 export async function supplierList(turn: Turn, companies?: CompanyRow[]): Promise<Answer> {
   const held = companies ?? (await companiesHeld(turn.client))
-  const rows = held.filter((row) => row.is_supplier).map(companyRow)
+  const answered = (row: CompanyRow) =>
+    companies ? { ...COMPANY_LISTED, ...companyFields(row) } : companyRow(row)
+  const rows = held.filter((row) => row.is_supplier).map(answered)
   return pageOf(turn, found(rows, COMPANY_SEARCHED, turn.query.get('search')).sort(byName))
 }
 

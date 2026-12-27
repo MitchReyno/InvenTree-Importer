@@ -111,7 +111,13 @@ const over = (states: readonly SupportedState[]) =>
   )
 
 /** Steps that wait for the stock, so losing it alone loses them. */
-const OF_STOCK = ['create_stock', 'link_stock_barcode', 'stock_tags', 'stock_attachment']
+const OF_STOCK = [
+  'create_stock',
+  'link_stock_barcode',
+  'stock_tags',
+  'stock_note',
+  'stock_attachment',
+]
 const EXISTING_PART = [
   'part_image',
   'datasheet_fill',

@@ -30,6 +30,7 @@ const SINCE: Record<
   create_stock: { existing: 'stage', created: 'stage' },
   link_stock_barcode: { existing: 'fourth', created: 'fourth' },
   stock_tags: { existing: 'fifth', created: 'fifth' },
+  stock_note: { existing: 'fifth', created: 'fifth' },
   stock_attachment: { existing: 'fourth', created: 'fourth' },
   part_image: { existing: 'stage', created: 'stage' },
   datasheet_fill: { existing: 'stage' },
@@ -108,10 +109,12 @@ async function draftRecords(
   })
   if (version === 'fifth') {
     const tags = { mode: 'set', value: ['surplus'] }
+    const notes = { mode: 'set', value: 'Bent lead' }
+    const inherit = { mode: 'inherit' }
     await edit(fixture, batchId, {
       kind: 'lot',
       id: lotId,
-      stock: { tags, base: { tags: { mode: 'inherit' } } },
+      stock: { tags, notes, base: { tags: inherit, notes: inherit } },
     })
   }
 }

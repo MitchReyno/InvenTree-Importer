@@ -26,6 +26,7 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 import { locationCreated, locationRead } from './inventree-1.5.0-pickers.ts'
+import { initializeNotes } from './inventree-1.7.8-notes.ts'
 import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 
 // Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
@@ -55,6 +56,7 @@ export const FIFTH_TABLES: MatchTables = {
  */
 export async function initializeFifthFake(pool: Pool) {
   await initializeStockDetails(pool)
+  await initializeNotes(pool)
   await initializeCatalogueFake(pool)
   // A Part someone locked, seeded or made by a run.
   await pool.query('CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY)')

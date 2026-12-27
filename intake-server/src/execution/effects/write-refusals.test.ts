@@ -16,6 +16,7 @@ const CREATES = [
   'parameter_fill',
   'add_manufacturer_part',
   'add_supplier_part',
+  'stock_note',
 ]
 const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment', 'manufacturer_datasheet']
 const UPDATES = ['part_image', 'link_stock_barcode', 'stock_tags', 'parameter_change']

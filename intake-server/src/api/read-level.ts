@@ -18,6 +18,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * why a page extract failed, and where a fetched file came from, to the media snapshot, and the
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
  * lot to the operator review and the records read, and what can be prepared again to the run reads;
+ * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
+ * the preparation and run reads;
  * level 15 added the lot values a proposal used, and those in a Research brief, to the Processing read
  * and the session history.
  * Each name is unique to its field across every response, and the field is optional.
@@ -56,6 +58,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   claimed_by: 13,
   may_prepare_again: 13,
   prepared_again: 13,
+  record_file_counts: 14,
+  record_files: 14,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

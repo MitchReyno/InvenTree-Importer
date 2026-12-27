@@ -27,6 +27,7 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * datasheet a record can fetch;
  * level 13 reads what the last round did with a lot and with each change to an existing Part, what
  * can be prepared again, and that stock wasn't sent because it may be an earlier round's;
+ * level 14 reads how many provenance files a preparation can attach, and what became of a round's;
  * level 15 reads the lot values a proposal used, and those a Research session's brief gave it.
  */
 export const READ_LEVEL = 15

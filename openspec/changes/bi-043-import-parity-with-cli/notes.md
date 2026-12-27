@@ -68,7 +68,7 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 
 - Case-only twins: open decision for task 10 (design "Risks and open decisions").
 - Media downloads on the local stack: open here until BI-042 PR-C merges, which adds the local media proxy to BI-042's plan (`bi-042-write-to-real-inventree` task 7, built in BI-042 PR-F; qualification through it in task 8, BI-042 PR-G). This change's task 8 waits for BI-042 PR-F.
-- Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
+- Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, no import archive until BI-005, and descriptions until BI-015.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** stock notes count against the 240 KiB snapshot cap like capture notes, so long notes on many lots can make an edit refuse with `capture_capacity`. Not new behaviour, but more text now lands in the snapshot.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** task 7's provenance basis needs the derived attribution recorded above, or stored attribution added then.
 
@@ -2851,3 +2851,530 @@ On `b23438b42`. Nothing blocking. All three are Introduced, and all are fixed.
 On `4b0e7f2c9`. Three cases of the `/5` fake's own test failed. The branch had made the fake store a repeated file name under another name and refuse a repeated Part name with a 400, both read from InvenTree's source, and its test still expected a 501. The test now expects what the fake cites. No code outside the test changed. The fake's test wasn't among the files run locally, though the branch changed the fake.
 
 **For the merge into provenance files.** That branch stores a repeated name with Django's random suffix, and this one counts (`_copy001`). Keep one.
+
+## PR-G: provenance and the import archive, design (2026-12-27)
+
+Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten. D7 was approved the same day. The maintainer then left the archive out ("Import archive left out" below).
+
+### What the old D7 and D8 got wrong
+
+| They said                                             | Now                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Each file is an effect of the plan                    | `snapshot` makes a run `recovery_required` for any unknown effect, so a lost JSON upload would hold the source, the lot and every later round. It would also be the only effect whose loss has a harmless second try                                                  |
+| The bytes are made again on recovery and compared     | A later answer or a new app version changes them. The run would then hold a file it could never send                                                                                                                                                                  |
+| The file is sent once its record is confirmed         | The record's other steps come later, so the file couldn't say what became of them                                                                                                                                                                                     |
+| The basis holds each value "with its sources"         | Sources are stored only for agent values the approval accepted. For a value the operator confirmed, `originsFor` compares values, which shows agreement and not origin                                                                                                |
+| Named `provenance-<batch>-<kind>-<pk>-<digest8>.json` | InvenTree's file field sets no length (`common/models.py`), so Django's 100 characters apply to the whole path. With eight characters of the batch ID, this name's path is 95 for a manufacturer part with a seven-digit ID, and 103 with the suffix for a taken name |
+| The archive holds the approval bytes                  | An archive made at preparation comes before its approval                                                                                                                                                                                                              |
+| The archive is planned "on the batch's supplier"      | A selection can have several, and several approvals would each add one                                                                                                                                                                                                |
+
+### Sources
+
+- **The CLI:** `provenance.py` (`compile_records`, `import_header`), `inventree/ledger.py`, `inventree/archive.py`, `inventree/stockimport.py` and `execution/stock_finalization.py`, all in `backend/src/invimport`.
+  - One file for each record the run created or changed, compiled after the last write, named from its bytes. Earlier files stay. A failed one is reported and fails nothing.
+  - The archive goes on every purchase order used, and on the supplier only for lines with no order. It zips the whole import folder and checks no size.
+- **InvenTree 1.5.0** (upstream source, read only):
+  - attachments on companies (`company/models.py:79`), manufacturer parts (`:490`), supplier parts (`:605`), Parts (`part/models.py:468`) and stock items (`stock/models.py:427`). No such class was found on locations, categories or templates;
+  - the name's characters and folder (`common/models.py:1920`), the 250-character comment (`:2150`), and a second save with no transaction (`:2005-2047`), so a 400 can follow a kept file;
+  - the size limit, 10 MB unless set (`common/validators.py:81-95`);
+  - the list's filters by model and ID, and its order by `upload_date` (`common/api.py:754-761`, and `AttachmentList`). The date has no time, so files of one day have no order among themselves;
+  - `change` on the target's model (`common/serializers.py:849`). `part` covers both company parts and `purchase_order` covers companies (`users/ruleset.py`), and `WRITE_ROLES` already asks for both.
+- **Django's rule for a taken or long name,** from the source of 5.2.16, which InvenTree 1.5.0 pins (`src/backend/requirements.txt:477`): `db/models/fields/files.py:267` and `:99`, and `core/files/storage/base.py:67-115`.
+- **Not found:** no real CLI import folder is in the checkout, so no archive of one was measured.
+
+### Measured
+
+Throwaway scripts, outside the repository.
+
+**Plan.** Ten lots through `buildRealServerPlan` on `/5`: each a new Part with a manufacturer, a supplier, two stock photos and a datasheet cut from a book, so four datasheet files. A 20-lot batch is two such plans. Limits: 300 effects and 262,144 bytes.
+
+| Ten lots                              | Effects | Bytes   | Effects, a file each | Bytes, a file each |
+| ------------------------------------- | ------- | ------- | -------------------- | ------------------ |
+| Nine parameters, 200-character notes  | 160     | 172,349 | 190                  | 185,772            |
+| Fifteen parameters                    | 220     | 209,069 | 250                  | 222,492            |
+| Nine parameters, 8192-character notes | 160     | 252,269 | 190                  | 265,692 (over)     |
+
+"A file each" is the old design: 40 more steps, of which the stock items' ten wouldn't count as catalogue effects. Task 10's costliest case has 230 effects without datasheets. With them it is 270, and 310 with a file for each Part, both company parts and each new manufacturer, which is over.
+
+**Files.** 40 for these ten lots, and at most 60, with a new manufacturer and supplier for every lot.
+
+| Document                                        | Bytes     |
+| ----------------------------------------------- | --------- |
+| Stock item, 8 values                            | 5,783     |
+| Part, 12 values with 3 sources each             | 11,281    |
+| Part, 24 values with 8 sources each             | 64,837    |
+| 64 values, 8 sources each, 2,000-character URLs | 1,013,997 |
+
+The last can't be reached in practice, so a file is capped at 256 KiB by leaving sources out and saying so.
+
+**Archive.** The local development store holds 13 JPEG files (median 4.0 MiB, largest 4.4) and 17 PNG files (mean 9.6 MiB, largest 27.4, 8 over 10 MiB). Only sizes and types were read. Zipping 64 random files of 4 MiB, already in memory, took 0.35 s and 257 MiB more memory.
+
+### Open questions
+
+1. **The archive:** leave it to BI-005 (recommended), or build it here? Left to BI-005.
+2. **Which records:** all five kinds, as the CLI (recommended), or only Parts, stock items and companies, at half the files? For the maintainer.
+3. **What a confirmed value came from** isn't stored. Is "the operator gave it, and these proposals agree" enough for now? Recommended, with the rest as its own change.
+4. **#1353** gets likelier, since a crash while files are sent is a wider window. Fix it in PR-G, or leave it? Recommended: fix it there if it stays small.
+5. **Every health check reads every witness.** 40 more a round makes that slower. No issue was found for it by searching "witness". Should one be filed?
+
+### Impact check and adversarial pass on the design
+
+Readers of `snapshot` and `supportedStates` were listed by search in `intake-server/src`, tests left out. None would read the files' journal. The two that must are the witness lookups in `stock-journal.repository.ts`.
+
+| Tried                                                              | Result                                                                                                                                                 |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A round's file witnesses, then a new round                         | Without the two readers, every later write stops with `restore_history_missing`. Now in D7 and tested first (7.5)                                      |
+| A stock item made days after the Part's file                       | A first draft gave the Part, both company parts and the company a second file each. Only a record's own steps do now, as in the CLI                    |
+| A file refused with a 403 for all 40 records                       | The first stops the rest until asked                                                                                                                   |
+| The record deleted between the last step and its file              | InvenTree would keep the file for a record that isn't there, so the record is read first                                                               |
+| A round cancelled after its writes                                 | No file is sent until the operator asks                                                                                                                |
+| A second round for a lot task 15 released                          | Its stock item gets its own file. The Part the first round made isn't written to, so it gets none                                                      |
+| "Apply attachment confirmation", which never sends an upload again | It contradicted **Try again**. The new requirement says it doesn't apply to these files                                                                |
+| A plan before `/5`                                                 | It has no `recordFiles`, so nothing is written, shown or offered                                                                                       |
+| A new agent proposal between preparing and approving               | A first draft worked the basis out again at approval, so a proposal that merely agreed made the preparation stale. Approval now checks the stored one  |
+| An approval while files are being sent                             | Allowed. The settle is committed before the source is released. D11 and D12 said an active dispatch holds the source, and D7 now says which dispatches |
+
+### Answers, and what changed when building (2026-12-27)
+
+The coordinator approved D7 and D9. The archive (D8) was with the maintainer, and nothing in PR-G depends on it.
+
+- **Questions 2 to 5:** all five kinds. "The operator gave it, and these agree" is enough, with the origin itself a deferred limit. #1353 is fixed here if it stays small. The health check is measured in 7.8.
+- **Files left the round's dispatch.** The first design sent them at its end. There is one worker, so the round approved next would have waited for about 160 requests. The runner now sends them between dispatches, and stops them for the next one (D7 "Files give way"). This also means a crash among them can't leave a round asking for a check, so #1353 gets no likelier.
+- **A web page's read time is left out.** Records doesn't carry it to a value's sources, and it was only the agent's word.
+- **Task numbers.** Task 15's change adds a task 16 and PR-O, so this one's pages are task 17 and PR-P, and the archive was task 18 and PR-Q until it was left out.
+
+### Import archive left out (2026-12-27)
+
+The maintainer left it out of this change and gave it to purchase orders (BI-005). D8 has the reasons.
+
+- **Removed:** task 18, PR-Q, "Import archive in the plan", "Apply the import archive", and the archive in "Target effect capability gating". That requirement's company scenario now uses a provenance upload, which `inventree-effects/1` doesn't admit either.
+- **Moved to BI-005's README:** how it would be built.
+- **Still named here:** the CLI's behaviour in the proposal and D8, and the measurements above.
+
+### Building PR-G: the runner and its commands (2026-12-27)
+
+What 7.6 changed from the plan, and what trying to break it found. All of it is in unmerged code, so nothing here is filed.
+
+| Tried                                                                      | Result                                                                                                                                                                       |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stop** before the runner has asked for the files                         | It was accepted and did nothing. It now makes the request the runner ends as `stopped`                                                                                       |
+| Files give way, a step is resumed, then **Stop**                           | The request still named the dispatch before, so the runner asked again once the new one ended. An ended request now covers the round's latest dispatch, except one cut short |
+| **Try again** after **Stop**, with the last request still out              | It takes the stop back, instead of answering that they are being sent and then ending                                                                                        |
+| A round whose stored plan can't be read                                    | It ends as `unavailable`. Otherwise the runner would try it for ever, before every later round                                                                               |
+| The runner's connections lost while files are sent                         | The request stays `sending`, and the next pass ends it as `interrupted`. The round's state doesn't change                                                                    |
+| Another dispatch queued while files are sent, and the check for it failing | Files stop in both cases, so an unreadable queue never holds a round back                                                                                                    |
+| The deployment's own record changed                                        | The run's read already refuses this (Pre-existing, `checkDeployment`), so **Try again** only compares the deployment's ID                                                    |
+| A stop sent to a child that has just exited                                | `child.send` would emit an error nothing handles. It is now sent only over an open channel                                                                                   |
+
+- **A Stop pressed just as the runner takes the request up** can answer 412, as cancelling a run does. The page reads again and it can be pressed again.
+- **One runner for each deployment is assumed,** as the writer claim already does. Two would end each other's requests as `interrupted`.
+- **A queued dispatch that can never be delivered** holds files back. One with a delivery conflict isn't counted.
+- **#1353** is fixed in the inspection it names: `/2` and later runs only, since earlier plans have no steps that can be ruled out.
+- **Impact.** Readers of a run's snapshot (`manual.service.ts`, `run-commands.service.ts`, `imports.service.ts`) take the new optional field unchanged. Older pages lose `record_files` and `record_file_counts` through read level 13. `endRequest`'s callers are the pass and the test helper. The two new joined statements are listed in `table-ownership.json`.
+
+### Building PR-G: sequences and measurements (2026-12-27)
+
+**Sequence test.** 7.7 asked for the answers and fifth-effects tests to be extended. A test of its own does it instead (`record-files-apply.service.sequence.integration.test.ts`), since those two check one create and one tags update and a third subject would have made each seed slower for all three. Its two rounds of one source have effect faults, file faults, crashes, stops, **Try again**, a Review edit, a deleted item and the second round's approval, each between any two requests. Before every upload it compares the file with the journal and with what InvenTree holds. After every step it checks kept bytes, repeated uploads, duplicates in InvenTree, and that sending files left twelve tables of effects, sources and claims as they were.
+
+- Twelve default seeds must reach all eleven outcomes. Forty more passed (25 to 64), after one was traced to the test leaving its planned fault set while it settled the rounds.
+- With the look before a repeat upload taken out it fails at seed 5. With a second file for a resumed step taken out it fails at seed 1.
+- A download that serves other bytes than were stored isn't injected. The app would then send the file again, and InvenTree isn't known to do that.
+
+**Measured** on a laptop running other sessions (load 11 to 20), against the fake and the test database. Compare the numbers with each other, not with a server's.
+
+| Measured                                   | Result                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Ten new-Part lots' files                   | 40 files, 160 requests, 12.1 s. The round's own 60 steps took 210 requests and 84 s |
+| The health check, 100 witnesses            | 271 to 504 ms before, 16 to 21 ms after                                             |
+| The health check, 2,000 witnesses          | 7.5 to 13.1 s before, 169 to 240 ms after                                           |
+| The health check, 10,000 witnesses         | 29.7 to 46.9 s before, 748 to 926 ms after                                          |
+| The next round's wait while files are sent | 130 to 398 ms over five tries, from its approval to the files' child ending         |
+
+- **The health check was fixed here** (Pre-existing: BI-042's rounds paid it too). It ran two statements for each witness, before every request. Ten-lot rounds with files leave about 100 witnesses each, so 2,000 is about twenty rounds, when each file would have waited over half a minute for its checks, and the next round for at least one of them. It now reads witnesses 200 at a time, with one statement for each 200. It still checks each one whole.
+- **What is left grows with the count:** at 10,000 a request waits just under a second. Stopping that needs a rule for not reading old witnesses again, which weakens the check, so it isn't done here.
+- **The wait was measured with the child in this process,** so a real child's exit isn't in it. `supervisor.functional.test.ts` covers the real one in CI and wasn't run locally.
+
+**Trying to break the batched health check.** An intent kept twice, or one missing while another is kept twice, is still refused, since both the rows and the different IDs are counted. A changed witness is refused in the first batch and in the last. A witness file that can't be read refuses as it did. Its other callers, the cutover's two checks, pass a client inside their own transaction, and still run one statement at a time. The sequence, fourth-effects, fifth-effects and activation tests pass with it.
+
+**7.4's proposal cases have no test of their own.** A basis holds when it was made, so one built again at approval would have another digest and be refused. `preparations.repository.integration.test.ts` approves a preparation, which shows that approval only reads the kept one. A proposal that agrees later, or an output replaced since, therefore can't reach it.
+
+**7.1's baseline** was run for preparation, approval and fifth effects. The attachment, stock-journal and sequence files were first run after the code.
+
+**Docs.** `execution/record-files.md` is new. The intake-server README has nothing about effects, so its architecture guide links to it instead.
+
+### Coordinator's pass before the first review of provenance files (2026-12-27)
+
+On `2f8a3c094`, reading the pass, the child, the documents, the basis, the commands, the migration and the health check:
+
+| Tried                                                                  | Result                                                                                                    |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The run is cancelled while its files are sent                          | The cancel asks the open request to stop, so the child ends after the request it has out                  |
+| **Stop**, then **Try again** before the child has ended                | The stop is taken back. The child still ends, and the request goes back to `queued` and is taken up again |
+| A dispatch of the same round ends between taking a request and its end | The request keeps the older dispatch's number, so the round is due again                                  |
+| A round whose basis or run can't be read                               | It ends as `unavailable` or `interrupted`, so later rounds aren't held up                                 |
+| The same round always gives way                                        | Only to a waiting dispatch, which then runs, so it makes progress between dispatches                      |
+| The runner is told to stop                                             | The pass is tracked, so the runner waits for the child and the claim is released                          |
+| Two witnesses for one intent, or one missing, in a batch of 200        | Fewer rows than intents, or a repeated one, is refused as before                                          |
+| A download address on another host in a listed attachment              | Not requested, and it counts as not the file                                                              |
+| A credential in a web address's path rather than its query             | Kept. **Limit:** only the user, the query and the fragment are cleaned                                    |
+| Hidden or reordering characters, and markup, in a batch name           | Removed from the file and its comment                                                                     |
+
+### First review of provenance files, on `e515058e3` (2026-12-27)
+
+One finding blocks. All are Introduced by this change, and all are fixed here.
+
+| Finding                                                                                                              | What was done                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1. Stock notes and tags always read as not recorded, because the basis asked Records for names it never uses        | The names are right. One typed table, `review/record-basis-givers.ts`, now says who gives each value each kind of step sends, so a new kind doesn't compile without an entry. Its test compares the table with what each step really sends, and each name with a real projection. The basis tests use real Records too                                                           |
+| G2. A new Part with no tags said the operator gave its tags. Locations, photos and new companies were never credited | Empty tags are left out, and a value Records doesn't have credits nobody. Locations, photos, documents and a new company's details say the operator gave them, since only the operator can choose them and each choice keeps its actor. Which stage suggested one is a limit in D7. A value Records doesn't compare with proposals has no `agrees_with`, instead of an empty one |
+| G3. A short outage ended files as `unavailable`                                                                      | The writer is checked before the request is taken up, and an outage changes nothing. Checking first, not putting it back afterwards, means an outage doesn't move the run's revision twice a second. The runner's passes now wait two seconds after a failure, doubling to a minute, as dispatches do                                                                            |
+| G4. A listed file whose download answered 404 was sent again                                                         | A 404 counts as no answer, before a send and after a 201 alike, so the file stays not known and the pass stops. A media server that is set up wrongly answers 404 for every file, so calling it `changed` would be a guess, and would send the file again at the next try                                                                                                        |
+| G5. A long opaque name in a query, `hmac=` and `access=` were kept                                                   | The whole query is left out for these. The path stays a limit: datasheet addresses often have long opaque parts in it                                                                                                                                                                                                                                                            |
+| G6. The supervisor's functional test could race                                                                      | The dispatch is queued before the child is started, so the pass's first look finds it. Not run locally                                                                                                                                                                                                                                                                           |
+| G7. No index for a round's latest dispatch                                                                           | `manual_dispatch_run` in this change's migration                                                                                                                                                                                                                                                                                                                                 |
+| G8. **Try again** just after a cancellation was accepted, then ended as `cancelled`                                  | Taking a stop back makes the request the operator's. **Try again** before the runner has asked at all had the same fault, and now makes a request with an actor                                                                                                                                                                                                                  |
+| G9. One record that always fails held up the rest                                                                    | Files are tried in the order they were last tried, those never tried first. It still stops at the first that gets no answer                                                                                                                                                                                                                                                      |
+| An accepted estimate read as an ordinary value                                                                       | `estimate: true`                                                                                                                                                                                                                                                                                                                                                                 |
+| `stopped` for a write that was sent                                                                                  | `may_have_been_sent: true`, and the sequence test checks these files too                                                                                                                                                                                                                                                                                                         |
+| A basis too large for its values said nothing was recorded                                                           | `given_by: left_out`                                                                                                                                                                                                                                                                                                                                                             |
+| The child was started after a stop                                                                                   | Both the turn and the runner's own stop are checked first                                                                                                                                                                                                                                                                                                                        |
+| A 412 when a round's request changes under an open page                                                              | Said in `record-files.md`. The revision has to move, since the round's own read does                                                                                                                                                                                                                                                                                             |
+
+**Found while fixing:**
+
+- **A basis over 256 KiB was stored but never read.** The table takes 1 MiB, and the decoder kept the shared JSON limit, so ten lots with long sources would have prepared and then been refused at approval. Introduced, fixed.
+- **An attachment listed at another server's address was sent again,** as in G4. It now counts as no answer.
+- **`record-files.md` said a cancelled round's files are sent once a step is resumed.** They wait for **Try again**, as D7 says.
+- **The sequence test's Try again broke a constraint and so acted as a crash.** It has moved to the new sequence below.
+- **The sequence test couldn't see a second copy of a file.** It compared names, and InvenTree gives a second copy another name. It now compares the bytes, and fails when a 404 download is taken as an answer.
+
+**Searched for siblings,** in `intake-server/src` without tests:
+
+| Search                                                                     | Matches and what was decided                                                                                                                                                  |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `strictJson(` in `execution` and `review`, against each table's size limit | Only the basis is kept larger than the decoder's limit                                                                                                                        |
+| `404` in `execution`                                                       | The effects' own checks read a download's 404 as missing or changed. None sends anything again without the operator, so they stay. The files' child was the only one that did |
+| `sameOrigin(`                                                              | The files' child only                                                                                                                                                         |
+| `waitReason(`, `requireDesignatedWriter(`                                  | Dispatches already wait. The files' pass was the only other caller                                                                                                            |
+| `request_actor`, `setOpenRequestStop`, `stopFiles(`                        | Stop, cancel and taking a stop back. Both ways to ask while a cancelled round's request is open or not yet made are fixed                                                     |
+| `.aborted` in `review/runner`                                              | The two in the files' pass                                                                                                                                                    |
+| `=== 'stop'` in `execution`                                                | The effects stop at a create that isn't known, which D11 needs, so their order stays                                                                                          |
+| `searchParams`                                                             | Two readers of database addresses, which aren't shown                                                                                                                         |
+| Reads of `manual_dispatch` by run                                          | The other reads by run can use the new index too                                                                                                                              |
+
+**Sequences.** `record-files-pass.service.sequence.test.ts` is new: cancel, Stop, **Try again**, a resumed step and a taken turn land between passes and in each gap of one, with an unreadable writer, a refused file and a lost child. No accepted **Try again** may end as stopped or cancelled. It fails with each half of G8 undone, and it found that **Try again** during a waiting dispatch was accepted after the first version of that fix and then lost. The apply sequence now has a second record in its first round, a 404 download, and a record whose files always fail. It checks the order files are tried in, and fails without that order.
+
+**Trying to break the fixes:**
+
+| Tried                                                                    | Result                                                                                                                     |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| The round is cancelled, or a dispatch is queued, during the writer check | The round is decided again under its lock before it is taken up, so it ends as `cancelled` or waits                        |
+| **Stop** while InvenTree is down                                         | It ends at the next pass, which can be a minute away: a request with nothing to send is ended before the writer is checked |
+| A round with no files left, while InvenTree is down                      | The same                                                                                                                   |
+| InvenTree comes back just after a failed look                            | **Try again** can wait up to a minute. Accepted, and in D7                                                                 |
+| An actor set, then removed, by a direct statement                        | The trigger refuses it                                                                                                     |
+| The database lost between the two decisions                              | The pass fails and the request is as it was                                                                                |
+| An attachment whose stored file is really gone                           | It stays not known until someone deletes it. Accepted, and in `record-files.md`                                            |
+| A file that is over, or one just made, in the new order                  | The first is skipped, the second goes first                                                                                |
+
+### Merge of datasheets and main (2026-12-27)
+
+The datasheets head with main was merged, then main's squash of the datasheets PR as already merged.
+
+| Conflict                    | Resolved                                                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts/src/manual.ts`   | Both: this change's provenance schemas, and main's shared list of Part files                                                                       |
+| `records/reader.service.ts` | `recordsIn` stays split out for the basis. Main's datasheets and large files are passed inside it, so the basis reads the same Records as the page |
+| `review/manual.service.ts`  | Imports only                                                                                                                                       |
+| `notes.md`                  | Main's datasheets notes come first                                                                                                                 |
+
+- **Read level 14** is this change's. Prepare again takes 13 and merges first, so 13 reads as 12 here.
+- **Main's new step values need no giver:** every step it sends is still in the table, which its test compares.
+- **The migration kept its number.** No test of this change has a name main moved, apart from the fifth fake's, which Git followed.
+
+**The server's version is checked before files too.** Main put that check in `requireDesignatedWriter`, which the files' pass already called, so an unsupported server got no files after the merge alone. What was missing was the reason: the run said `queued` and nothing else, for as long as the server stayed unsupported. The request now keeps the reason (`wait_code`), and the run returns it as `record_files.waiting_on`. No page shows files yet; task 17 shows the reason in a waiting round's words.
+
+This replaces the first review's answer to G3 in one respect: a failed writer check now records its reason, so the run's revision moves once for each reason. It still doesn't move at each look.
+
+| Searched                                          | Matches                                                                            | Applies                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `requireDesignatedWriter`                         | The dispatch attempt and its test entry (`executeManualDispatch`), the files' pass | All make the check, and a test sends the pass through the real function                            |
+| `isWriterWait`, `WriterWait`                      | `dispatch-wait.ts`, `run-state.ts`, `runner.service.ts`                            | One list of reasons, now also used by the files' pass and read                                     |
+| `moveRequest`, `endRequest`, `setOpenRequestStop` | `record-file-requests.service.ts`                                                  | The first two clear the reason. A stop leaves it, and the read then says `stopping` with no reason |
+
+| Tried                                                                          | Result                                                                                                  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| **Stop**, a cancellation or the round's next dispatch during the failing check | The round is decided again under its lock before the reason is recorded, so it ends, or records nothing |
+| The reason changes from one check to another                                   | The new one replaces it, and the revision moves once more                                               |
+| The database lost during the check                                             | Nothing is recorded                                                                                     |
+| The API's role writes a reason                                                 | Refused by its grants                                                                                   |
+| The reason isn't written                                                       | The sequence test fails                                                                                 |
+| **Stop** while the runner waits to look again                                  | The run says `stopping` for up to a minute. Accepted, and in D7                                         |
+
+**Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 has since moved the `/5` fake to 1.7.8. "Merge of stock notes and InvenTree 1.7.8" below says what its recordings confirm, and this change's task 8 proves `/5` there. The second review's section below settles the two questions this left: lists the writer may not view, and BI-085's note step.
+
+### Coordinator's pass before the second review of provenance files (2026-12-27)
+
+On `64332c94f`, reading the fixes, the merge of `main` and the version wait:
+
+| Tried                                                            | Result                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **Try again** after a cancel, before the child ends              | The stop goes and the request becomes the operator's, which the trigger allows one way only |
+| A file that always stops the pass, with others never tried       | The never-tried ones go first, then the one tried longest ago                               |
+| The writer check fails, passes, then fails for the same reason   | The reason is cleared as the request is taken up, so it is written again, once              |
+| A step kind or a sent value with no giver                        | Doesn't compile, or the givers' test fails                                                  |
+| A server that stores files at another address                    | **Limit:** the file stays "not known", since only its own server's downloads settle it      |
+| InvenTree 1.7 listing nothing because the writer may not view it | Settled in the next section: the record's own read answers 403, and comes first             |
+| The stock notes step BI-085 adds                                 | It needs a target and a giver, which the types ask for. The next section says which         |
+
+### Second review of provenance files, on `cbc7e40bd` (2026-12-27)
+
+Nothing blocking. Five small findings, all `Introduced` by this change:
+
+| Finding                                                                       | Done                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1. A stop pressed before a step was resumed also stopped that step's files | **Stop** and a cancellation record the dispatch they cover, and ending the request moves it no further. **Stop** is offered again for a step resumed since                                                                                                                                                           |
+| R2-2. With no media served, each **Try again** uploaded one more file         | After a send, a 404 download or another server's address goes on to the next file. A look before a send still stops. The test sends one round's six files, one or more of every kind, in one try and none twice. A ten-lot round's 37 did the same once, but applying it takes six seconds, too long for a unit test |
+| R2-3. The wait's reason could outlast its cause, and one round alone shows it | A dispatch that passes the check ends the files' wait. What is left, a minute at most and no reason on later rounds, is a limit in D7 and task 17                                                                                                                                                                    |
+| R2-4. These notes said **Stop** while InvenTree is down ends at once          | Corrected above                                                                                                                                                                                                                                                                                                      |
+| R2-5. Read level 13 has no line                                               | Waits for the merge of prepare again, which brings it                                                                                                                                                                                                                                                                |
+
+**Searched for siblings.**
+
+| Searched                          | Matches                                                             | Applies                                                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stopFiles`, `setOpenRequestStop` | **Stop**, the cancel command, **Try again**                         | The first two say which dispatch they cover, through one helper. The API's role may now write that column                                                                    |
+| `endRequest`, `putBackRequest`    | `endUnsent`, `finishRound`                                          | A stop can now move a request's dispatch while its files are being sent, so `finishRound` says which dispatch was sent, and ends as `stopped` if the stop covers a later one |
+| `can_stop`, `stopRequested`       | `record-files-read.service.ts`, `record-files.service.ts`, the pass | Only the read changed. The command follows it                                                                                                                                |
+| `holdsFile`                       | `find`, `confirm`                                                   | Each decides for itself what an unserved download means                                                                                                                      |
+| `requireDesignatedWriter`         | The dispatch attempt, the files' pass                               | Both now go through `recordFilesPasses` in the runner                                                                                                                        |
+
+**Tests.** The pass sequence had accepted R2-1, since `resume` kept the operator's stop as the last word. It now tracks which dispatch's files are due, and fails if a request's end covers files never sent. Two orders that chance seldom reaches are openings. Its fake run now moves its revision when a request changes, as the migration's trigger does. Undoing the stop's part of `endUnsent`, or the dispatch `finishRound` gives, fails it. A stop as the last file is sent has a test of its own.
+
+**Trying to break the fixes:**
+
+| Tried                                                                         | Result                                                                                                              |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Stop** twice, with a step resumed between                                   | The second covers the resumed step as well                                                                          |
+| A step resumed, then **Stop**, as the last file is sent                       | The request ends as `stopped`, and the resumed step's files aren't sent                                             |
+| The same with a cancellation, then **Try again**                              | What was sent covers only its own dispatch                                                                          |
+| A runner killed while sending, after a stop was taken back and a step resumed | The request keeps the later dispatch, so all its files wait for **Try again**, as after any killed runner. Accepted |
+| A dispatch passes the check just as the database fails for files              | One early look, then the wait starts again                                                                          |
+| A record the writer may not view, whose file may be in InvenTree              | The record's 403 stops the pass: no list is asked for, and nothing is sent                                          |
+
+**From BI-085's owner.** Neither needs a change here.
+
+- **InvenTree 1.7.8 answers an empty list for a record type the writer may not view,** with 200. The record's own read answers 403. A file's record is read first, so an empty list follows only a 200. Their recordings have the list for a Part and the 403 for a stock item. The other models are read from neither, so task 8 checks one of each.
+- **The `stock_note` step** comes once for each stock line with notes, after its tags and before its photos. Its target is the stock item. The operator gave its content, and the app its title, always "Import notes".
+
+### Confirmation of round 2's fixes for provenance files (2026-12-27)
+
+On `fcb44c9bb`. Nothing blocking, and four of the five findings are fixed. Level 13 waits for released claims to merge. One new nitpick, Introduced: D7's row for `stop_requested` left out a request whose runner was killed, which ends as `interrupted`. Added. Task 8 now names the check of empty lists on 1.7.
+
+**Impact check.** Documents only. No code reads them.
+
+### Test speed of the provenance files' unit tests (2026-12-27)
+
+Five of this change's unit files were over their speed budget (Introduced). With coverage on, as CI measures, each took more than twice as long as without it.
+
+**Where the time went.** Most of it was applying the round: about 130 ms for two stock lines and 550 ms for every record, repeated by each test, against 15 ms to send the files. The first check of each contract costs another 350 to 500 ms, once in each file. Imports aren't counted.
+
+| File                                                | Before | After | What changed                                                                                                  |
+| --------------------------------------------------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------- |
+| `record-files-pass.service.sequence.test.ts`        | 15.1 s | 1.4 s | 8 seeds of 3 passes in a pull request, and 80 in Deep, whose later seeds make 6; fewer reads of the whole run |
+| `record-files-apply.service.test.ts`                | 9.1 s  | 1.0 s | Each round applied once; one record of each kind, where every record was made; later tries in their own file  |
+| `record-files-apply.service.retries.test.ts`, split |        | 0.8 s | The cases of a later try                                                                                      |
+| `record-files-pass.service.test.ts`                 | 5.9 s  | 1.6 s | Each round applied once                                                                                       |
+| `record-basis.test.ts`                              | 4.6 s  | 1.6 s | Fewer, longer lines reach the table's limit, and short sources where their length isn't what is tested        |
+| `record-files.service.test.ts`                      | 2.4 s  | 1.2 s | Each round applied once                                                                                       |
+
+These are the best of several runs on one machine, with coverage. CI took 1.6 to 2.5 times as long before the change.
+
+- **`appliedFilesRun` applies each round once in a test file** and gives every test copies of the rows, records and files it left. New rows are numbered after those copied.
+- **It refuses a round that didn't settle.** That found a fault in `runs.service.test.ts` (Introduced): it installed no clock, so its round was half applied and the test didn't notice. It installs one now.
+- **The basis size test is stricter:** it names the three sources kept, where it accepted any number under eight.
+
+**Faults put back, at a pull request's eight seeds.** Each was made in the code alone, and the sequence test run on it:
+
+| Fault                                                             | Caught                                                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| A stop also ends the files of a step resumed since                | Seed 5                                                                              |
+| What was sent covers a later dispatch                             | Seed 6                                                                              |
+| A stop always covers the first dispatch                           | Seed 4; it took 29 seeds before                                                     |
+| The reason files wait isn't kept                                  | Seed 1                                                                              |
+| **Try again** leaves the stop, or leaves the request the runner's | Seed 1, each                                                                        |
+| A stop as the last file is sent is ignored                        | Not by this test, as before; by its own case in `record-files-pass.service.test.ts` |
+
+**Impact check.** Tests and their support only, and one count in the test kit's table.
+
+| Searched                                       | Matches                                                   | Applies                                         |
+| ---------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------- |
+| `recordFilesRound(`, its old `instead`         | Six test files; four gave the first stock create's answer | All four now give `firstStock`                  |
+| `recordFilesRun(`                              | Three test files                                          | The two quick ones still apply their own rounds |
+| `fakeExecutor`, `effectsRun`, `newRecordsPlan` | 97 unit files, through every support module               | All run: a run given no rows is made as before  |
+| `CI_COUNTS`                                    | The test kit's table and its test                         | Both have the new harness                       |
+
+| Tried                                                           | Result                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A test changes a row, record or file of a copied round          | Rows and records are copied for each test, and a file is replaced whole, so the next is unchanged |
+| A lost create, copied, whose recovery then makes the other line | The loss isn't repeated: only the round applied first was given it                                |
+| 550 lines, then 800, in the size test                           | It fails at each: too few to leave out who gave each value, and too many even then                |
+| Two passes for each seed                                        | "Cancelled" isn't reached, and the test says so. Three reach every outcome                        |
+
+### Merge of released claims (2026-12-27)
+
+`main` at `d5e044296`, which lets a later round prepare again what a settled round never made.
+
+| Conflict                                         | Resolved                                                                                                                   |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Migration number                                 | This change's file moves up by one and holds the only mention of its number. It shares no table or constraint with main's  |
+| Read levels, both lists and their test           | 13 is main's and 14 this change's. This settles R2-5. Main's two tests that took 13 as the latest level now compare values |
+| `records/reader.service.ts`                      | Main's rounds of each lot are read inside `recordsIn`, so the basis still reads the same Records as the page               |
+| `review/approve-preparation.service.ts`          | The plan names its basis, and its record bindings take main's one claims reader                                            |
+| `tests/fixtures/inventree-1.5.0-uploads.ts`      | Main's `_copy001` and its test. Ours is gone. It fits both name checks, which take `_` and seven letters or digits         |
+| `tests/support/fake-executor.ts`                 | Main's identity keys, which now hold the run, and this change's tables                                                     |
+| `tests/support/manual-dispatch.ts`               | Main's `startRun`, called by this change's `startedDispatch` with what it approves                                         |
+| `profile.ts`, `gaps.txt`, `ARCHITECTURE.md`      | Both. Five entries of `gaps.txt` go, since one side or the other gave each file its test                                   |
+| `tasks.md`, `changes-commit/spec.md`, `notes.md` | Both. Main's rows for tasks 15 and 16, and its notes first                                                                 |
+
+**One fault only the two together have (Introduced), fixed.** A category, template, link or location takes no attachment, so the files of the records that use it name it. Each file named only what its own round made. A round can now make a category, fail to make the Part, and leave the lot to the next round. That round's Part didn't name the category, and the first round had no file to name it in, so it was told of nowhere. The Part's file now names it with the run that made it (`createdEarlierFor`). The new case in `record-files-pass.service.released.integration.test.ts` failed before the fix.
+
+What was tried, each on PostgreSQL unless it says it was read:
+
+| Tried                                                                                  | Result                                                                                                                                                      |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stock refused in round 1, whose changed Part was made, and made in round 2             | The Part's file is round 1's and the stock's is round 2's. Each is sent once                                                                                |
+| The same, with round 1's files sent only after round 2                                 | The same files                                                                                                                                              |
+| A new Part made in round 1, whose stock is round 2's                                   | Round 2 sends no file to the Part, its manufacturer part or its maker, which it doesn't write to                                                            |
+| A round that made nothing                                                              | It ends as done with no files, before and after the next round                                                                                              |
+| Every kind of step lost and said not made, then all but the stock made, then the stock | A temporary probe over main's batches of every kind. Rounds sent 0, 4 and 1 files for an existing Part and 0, 5 and 1 for a new one, with every giver known |
+| Stock an earlier round may have made (`earlier_stock_found`)                           | No file for that item, from either round. The step is `stopped`, and a stock item without a create has no file to say so in                                 |
+| A Part or datasheet kept as found                                                      | Read. Its claim stays, so no later round has the step, and the file says `kept_as_found`, or isn't due                                                      |
+| `record_files` of round 1 once its lots are round 2's                                  | Unchanged, since it is worked out from the run's own plan, journal and requests                                                                             |
+| The health check, with round 1's file witnesses when round 2 applies                   | Accepted. Main adds reads but no witness and no table of intents, so the counts still match                                                                 |
+| Main's look for an earlier round's stock or upload, on a record with a provenance file | Read. The stock look compares the item's own fields, and the upload look compares its own file name                                                         |
+| The rounds Records now shows, in the basis                                             | No value's giver is read from them                                                                                                                          |
+
+| Searched                                                 | Matches                                                    | Applies                                                              |
+| -------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
+| `createdFor`, `created_with`                             | The document and the tests of both                         | The document now lists both kinds                                    |
+| `prior` in the plan's bindings                           | Parts, locations, companies, catalogue drafts and uploads  | Locations and three kinds of draft. The rest have files of their own |
+| `recordsIn`, `knownRecordBindings`, `startedDispatch`    | Records and the basis; prepare and approve; ten tests      | Each passes what main's change needs                                 |
+| The migration's number                                   | Design, tasks, these notes, `ARCHITECTURE.md`, `schema.ts` | Taken out of each                                                    |
+| `storedFileName`, our name for the fake's repeated names | The fake and its README                                    | The README names main's `storedFilename`                             |
+
+**One more fault put back.** A request that a dead runner left `sending` must not cover a dispatch that ended since. The pass sequence doesn't catch that at 8 seeds or at 300, and no other test did, so it has a case of its own in `record-files-pass.service.test.ts` now. The other faults are caught at the same seeds as before the merge.
+
+### Coordinator's pass on the merge of released claims (2026-12-27)
+
+Read on `28382ea88`: each resolved conflict against both parents, the `created_with` fix and the shared test rounds.
+
+| Tried                                                                    | Result                                                                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| A draft this round makes under a parent an earlier round made            | The parent is named, with the earlier run                                                                   |
+| An earlier round's company, manufacturer part or supplier part           | Left out of `created_with`. Each takes files of its own                                                     |
+| A Part an earlier round made, whose stock this round makes               | The stock's file names only its location. The Part's own file is the earlier round's                        |
+| One test changing rows that another starts from                          | Each run starts from copies of the rows and records, and bytes are never changed in place                   |
+| The PostgreSQL files not repeated after the fix, with the rest like them | All nine files on released claims and the fake's own file pass, 99 tests. So do 226 unit tests and the lint |
+
+**Reviewer's look at the merge**, on `167c3ce19`: nothing blocking. One nitpick, Introduced and fixed: D7 said `created_with` comes from the journal only, though an earlier round's record comes from the plan. It read each way two rounds can share a lot, a Part or a draft and found no untrue file, no second file for the same facts and no round held up by another's files.
+
+**CI on `167c3ce19`:** every required job passes, functional tests included. Test speed names one file, `record-basis.test.ts`, at 3.01 s against 2.78 s. Its own work takes about 0.3 s. The rest is building the contract check its fixtures use, once for the file, so it stays as it is.
+
+### Merge of stock notes and InvenTree 1.7.8 (2026-12-27)
+
+BI-085's #1495 at `b9478198b`, which saves a lot's notes by a `stock_note` step of its own and moves `/5` to InvenTree 1.7.8.
+
+| Conflict                                              | Resolved                                                                                                                                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Migration number                                      | This change’s file is `0106_record_files.sql`, after the numbers #1469 and the notes take. It shares no table or constraint with the notes’ one, which lists the kinds of step |
+| `src/execution/ARCHITECTURE.md`, fixtures `README.md` | Both. A taken file name keeps this change's text, since the fake now answers it, and a note InvenTree would change joins the refused ones                                      |
+| `tasks.md`                                            | This change's prerequisites, without the Markdown that notes no longer hold                                                                                                    |
+| `contracts/generated/openapi.json`                    | Merged without a conflict, but not as the generator writes it. Generated again                                                                                                 |
+
+**`stock_note` in the files.** Three tables typed by kind of step didn't compile until it had a place.
+
+| Asked                  | Answer                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Which file tells of it | The stock item's, as for tags and photos                                                                                                                                                                                 |
+| What it sent           | `title`, and `text` as the lot had it, from the line's `details.notes`. The step holds only the HTML's digest                                                                                                            |
+| Who gave the text      | The operator. Records always says so (`push('notes', …, OPERATOR)`), also when the operator confirmed notes an agent proposed, so no `agrees_with` is listed. A note that only marks the count approximate is theirs too |
+| Who gave the title     | The app                                                                                                                                                                                                                  |
+| What the create says   | No notes. `STOCK_DETAIL_FIELDS`, which the file's values are read from, lost `notes` in #1495, so the merge alone made this true. A test now holds it                                                                    |
+
+**What the files rely on in InvenTree 1.7.8.** The recordings are #1495's. No server was started for this.
+
+| Relied on                                                     | On 1.7.8                                                                                                                                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The five models' names                                        | Recorded: an upload to each answers 201 with the same `model_type`                                                                                                          |
+| A list filtered by model and ID                               | Recorded for a Part, a manufacturer part and a stock item. For a company, only a count, and for a supplier part, nothing                                                    |
+| The list ordered by `-upload_date`                            | **Not recorded.** The API schema offers it                                                                                                                                  |
+| Finding a file by name                                        | Nothing asks InvenTree to search. The app compares the end of each listed `attachment` path, which every recorded row has                                                   |
+| An empty list where the writer may not view the record        | Recorded for a Part's list. The record's own 403 is recorded for a stock item. **Not recorded** for the other models. An empty list is only read after the record's own 200 |
+| `_` and seven characters on a taken name                      | Recorded for a stock item, which had only been read in 1.5.0's source. `file-wire.test.ts` now uses the recorded name                                                       |
+| A path of at most 100 characters, and how a longer one is cut | **Not confirmed.** Read in Django 5.2.16, which 1.5.0 pins. This change's names fit without being cut                                                                       |
+| `Attachment.comment` of 250 characters                        | The API schema says 250. The refusal of a longer one is **not recorded**                                                                                                    |
+| A comment that reads as HTML is refused                       | **Not confirmed** on 1.7.8. The app leaves the characters out, so it sends none                                                                                             |
+| A download gives back the bytes sent                          | Recorded through the media proxy for a PNG. **Not recorded** for a JSON file                                                                                                |
+| A stored file that is gone answers 404                        | Recorded                                                                                                                                                                    |
+| A 400 can follow a kept file                                  | Read in 1.7.8's source by BI-085                                                                                                                                            |
+| A deleted record's 404 names its model                        | Recorded for a Part, a stock item and an attachment, and for a company that never was. **Not recorded** for a manufacturer part or a supplier part                          |
+
+Task 8 checks the ones a wrong answer would matter for. A wrong one can leave a file as not known or send it twice. It can't change a round.
+
+What was tried on PostgreSQL, unless it says it was read:
+
+| Tried                                                            | Result                                                                                                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| A note refused                                                   | The item's file says `refused` with the field, beside the create as `written`. The lot can't be prepared again, so no other round tells of it |
+| A note whose reply was lost                                      | No file for the round until the operator answers                                                                                              |
+| That note found, kept after someone rewrote it, or said not made | `written` with `named_by: operator`, `kept_as_found` with the note's ID, or `not_made` as the operator said                                   |
+| Stock refused, so its note goes in the next round                | Round 1 has only its Part's file, and round 2's stock file has the note                                                                       |
+| A run that died before its note, resumed later                   | The first file says `not_sent`. A second follows it and says `written`                                                                        |
+| The item deleted just before its note                            | No file, since the item is gone                                                                                                               |
+| A lost or refused note among the seeded events of two rounds     | Each file agrees with the notes InvenTree holds. The generator gives each seed its own note fault                                             |
+| A note over 2,000 characters                                     | Cut in the file, which says so under `cut`                                                                                                    |
+| A note deleted before it was checked, while its item stays       | `stopped` as `own_record_missing`, which may have been sent. The item still gets its file                                                     |
+
+No fault that only the two together have was found. One new case failed on its first run, since it expected the note's text before its title. The file lists values in the order they are sent.
+
+| Searched                                             | Matches                                                                                         | Applies                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `stock_tags` outside `execution/effects`             | Targets, sent values, givers, the preview, the preparation tree, transport and Capture's fields | The first three. #1495 did the rest        |
+| `notes` in `record-files` and `review/record-basis*` | The givers, their tests, the document's test and its fixed first note                           | Each but the fixed note, which still holds |
+| `1.5.0` and source lines cited in the same files     | The comment's length, the suffix, the list's order                                              | Each now names what 1.7.8 says             |
+
+**Impact check.** The new entries are read by `recordFileTargets`, `lotsOfStep`, `sentValues` and `recordBasis`. The first decides which steps are in the outcomes digest, so a note settled later makes its item due another file. No stored state, order or table changes here. Plans `/1` to `/4` hold no note.
+
+### Merge of notices about overrides, and the notes' squash (2026-12-27)
+
+`main` at `c9106c626` (#1469, BI-072) merged with no conflict. `a8468eb7d`, #1495 as squashed, is then joined with `-s ours`. Its tree is what merging `c9106c626` and `b9478198b` gives, and this branch's patch over it is the patch it had over `b9478198b`, so nothing of it is missing.
+
+**Who gives an overridden value.** #1469 changes when a session is told, not who Records credits. It touches neither Records nor what the basis reads. Preparing and approving now send the notices first, in the same transaction, and those write only to a session's inbox. `record-basis.service.integration.test.ts` publishes a lead's facts, has the operator edit them, sends the notices and reads the basis:
+
+| Value                                       | Credited to                                                                                           |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The agent's, not touched                    | The agent, with its proposal                                                                          |
+| Replaced by the operator                    | The operator, with no proposal named as agreeing                                                      |
+| Entered by the operator as the agent had it | The operator, with the proposal under `agrees_with`                                                   |
+| Quantity left unselected                    | Tried by hand: `not_recorded`. Such a lot can't be prepared (`quantity_required`), so no file says it |
+
+A second spelling of one part number or company is no override to #1469. The basis still credits it to the operator, who wrote what was sent.
+
+**Read levels.** #1469 lists a value under level 4 and adds no level, so 14 stays this change's.
+
+**Migration numbers.** For one commit this branch held two migrations numbered `0103`, which `migration-files.policy.test.ts` refused. `main` at `cc570dc5a` renames the notes' one to `0105_stock_notes.sql`, and merging it settles that. This change's stays `0106_record_files.sql`. The other change that merge brings, BI-087's plan, is documents only.
+
+**Impact check.** Files both sides change: the contracts index, the read levels and their test, `approve-preparation.service.ts`, the table owners, the test profile and the obligations. The checks for types, ownership and obligations pass on them. In `approve-preparation.service.ts` the notices come before the basis and the evidence check, and take job locks, which nothing of this change takes. The runner's pass for files calls none of it.
+
+### Coordinator's pass on the merges (2026-12-27)
+
+On `fce3fb582`, before its review:
+
+- **The change itself.** Five product files differ from the reviewed head besides what `main` brings: the note's target, its sent values, its givers, and two comments that now cite 1.7.8.
+- **Kinds.** Every product file that names `stock_tags` and not `stock_note` was listed. All but one page fixture are in `execution/effects`, where tags are the exception to a rule a note follows, such as a reply that confirms the write.
+- **An approximate lot with no note of its own.** Preparation writes the approximate sentence into `details.notes`, which is what the file shows. Records credits it to the approximate mark, so it isn't shown as text the operator typed.
+- **A plan with a note step and no text.** `sentValues` throws. The step is only planned from that text, so no plan the server makes reaches it.
+- **`main`.** It holds all of `cc570dc5a`, and no two new migrations share a number. That is checked again just before merging, as CI doesn't rerun when `main` moves.
+
+Nothing was found to change.

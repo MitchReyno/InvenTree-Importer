@@ -168,6 +168,42 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.strictEqual(reviewed.value.code, 'catalogue_draft_refused')
   })
 
+  test('a designated server’s new parameter blocks its lot until InvenTree has it', async (t) => {
+    const { capture, fake, ids, issues, useTemplate, prepared, sent } = await catalogueBatch(
+      t,
+      'fifth',
+      true,
+    )
+
+    const [blocked, ...others] = await issues()
+    assert.lengthOf(others, 0)
+    assert.deepEqual(
+      [blocked!.code, blocked!.lot_id, blocked!.catalogue?.draft_id],
+      ['template_needs_staff', capture.a.id, ids.grade],
+    )
+    assert.include(blocked!.message, 'the new parameter “Grade”')
+    // The other drafts stay allowed, so a lot that needs no new parameter can be added.
+    const other = await prepared([capture.b.id])
+    assert.include(
+      other.supported_effects!.map(({ kind }) => kind),
+      'create_category',
+    )
+
+    // Once InvenTree has it, preparation names it, and the lot can use it with its value as it was.
+    await fake.seedCatalogue({
+      templates: [{ pk: 5002, name: 'Grade', choices: 'Commercial, Military' }],
+    })
+    assert.deepEqual(
+      (await issues()).map(({ code, catalogue }) => [code, catalogue?.existing?.pk]),
+      [['catalogue_record_exists', '5002']],
+    )
+    await useTemplate('5002')
+    const kinds = (await prepared()).supported_effects!.map(({ kind }) => kind)
+    assert.include(kinds, 'parameter')
+    assert.notInclude(kinds, 'create_template')
+    assert.isEmpty(await sent('/api/parameter/template/'))
+  })
+
   test('a /4 deployment still can’t plan a draft', async (t) => {
     const { review } = await catalogueBatch(t, 'fourth')
     const reviewed = await review()

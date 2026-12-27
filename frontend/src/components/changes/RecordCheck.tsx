@@ -4,12 +4,13 @@ import { Button, Paragraph, Small } from '#/components/ui'
 type Check = NonNullable<EffectAnswersDto['check']>
 
 const listed = new Intl.ListFormat('en')
+const FIELD_NAMES: Record<string, string> = { data: 'value', content: 'text' }
 
 /** What the latest check of a record found when it isn't what was sent. */
 function found({ remote_pk: pk, found: result, fields }: Check, noun: string) {
   switch (result) {
     case 'differs': {
-      const names = fields.map((field) => (field === 'data' ? 'value' : field.replaceAll('_', ' ')))
+      const names = fields.map((field) => FIELD_NAMES[field] ?? field.replaceAll('_', ' '))
       const where = names.length ? ` in its ${listed.format(names)}` : ''
       return `The ${noun} #${pk} differs from what was sent${where}.`
     }

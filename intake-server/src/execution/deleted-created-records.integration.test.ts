@@ -214,8 +214,9 @@ describe('deleted-created-records', () => {
               [refused.certainty, refused.rejected, refused.remotePks],
               ['none', true, []],
             )
-            // The stock needs only the Part, so it is still made while that stands.
-            const stock = victim === 'create_part' ? 0 : 1
+            // The stock needs only the Part, so it is still made while that stands, with `/5`'s note.
+            const line = version === 5 ? 2 : 1
+            const stock = victim === 'create_part' ? 0 : line
             assert.lengthOf(await writes(f), CREATE_KINDS.indexOf(kind) + 1 + stock)
           } finally {
             await f.dispose()

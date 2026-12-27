@@ -13,7 +13,7 @@ Each effects send, and each stock attachment of the media plan, SHALL require a 
   - Part image and gaps fill effects: `owned-fake-effects/3` and later, and every `inventree-effects/` version;
   - the stock barcode link: `owned-fake-effects/4` and later, and every `inventree-effects/` version;
   - catalogue creation, stock tags and details, and existing-Part changes: `owned-fake-effects/5` and `inventree-effects/2`;
-  - attachments on manufacturer parts, supplier parts and companies (datasheets, provenance and the import archive), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
+  - attachments on manufacturer parts, supplier parts and companies (datasheets and provenance), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
 
 A missing capability, or a capability held by the wrong profile kind, MUST refuse the send before transport.
 
@@ -47,10 +47,10 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 - **WHEN** a category create or a stock tags update is attempted
 - **THEN** it is refused before transport.
 
-#### Scenario: Archive upload without the fifth version
+#### Scenario: Company attachment without the fifth version
 
 - **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
-- **WHEN** an attachment upload to a company is attempted
+- **WHEN** a provenance upload to a company is attempted
 - **THEN** it is refused before transport.
 
 ### Requirement: Target semantic read allowlist
@@ -60,7 +60,7 @@ The transport SHALL accept only named semantic reads. A read by primary key SHAL
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
 - on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations` and `list_supplier_companies` list reads;
-- the manufacturer part and supplier part list reads for one Part, the attachment list read for one manufacturer part, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
+- the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part or company, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
 - the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
