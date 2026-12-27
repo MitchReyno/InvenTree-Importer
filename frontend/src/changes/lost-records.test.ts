@@ -84,6 +84,26 @@ describe('what to look for in InvenTree', () => {
     })
   })
 
+  it('names a manufacturer part’s file by its own step, on that part', () => {
+    const file = (inputs: SupportedEffectResultDto['inputs'], run = made) =>
+      lostFor(onPart({ operation_key: 'k1', kind: 'manufacturer_datasheet', inputs }), run)
+
+    const look = 'a file whose name starts with “bench-k1” on the manufacturer part'
+
+    expect(file({ manufacturer_part: '88' })).toEqual({
+      noun: 'attachment',
+      look: `${look} #88`,
+      listPath: 'api/attachment/?model_type=manufacturerpart&model_id=88',
+    })
+    const added = { manufacturer_part_operation_key: MANUFACTURER_PART_KEY }
+    const run = catalogueRun({
+      ...madeBefore(PARAMETER_KEY),
+      [MANUFACTURER_PART_KEY]: { certainty: 'confirmed', remote_pks: ['8101'] },
+    })
+    expect(file(added, run)!.look).toBe(`${look} “DQ27C256-15 · SEEQ” #8101`)
+    expect(file(added)).toMatchObject({ look: `${look} “DQ27C256-15 · SEEQ”`, listPath: null })
+  })
+
   it('says a Part it can’t name or number is the one it is for', () => {
     const unknown = onPart({
       kind: 'manufacturer',

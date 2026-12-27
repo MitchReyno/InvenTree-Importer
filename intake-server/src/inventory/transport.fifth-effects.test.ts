@@ -217,6 +217,27 @@ describe('transport-fifth', () => {
     }
   })
 
+  test('a manufacturer part’s file goes to the attachments, only from the fifth version', async () => {
+    const type = 'multipart/form-data; boundary=bench-0a'
+    const body = Buffer.from('file')
+    for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
+      const { calls, transport } = recording(capability)
+      await transport.sendManufacturerDatasheet(binding, body, type)
+      assert.deepEqual(calls, ['POST /api/attachment/'])
+    }
+    const earlier = recording('owned-fake-effects/4')
+    await expect(earlier.transport.sendManufacturerDatasheet(binding, body, type)).rejects.toThrow(
+      /effects_capability_refused/,
+    )
+    const { calls, transport } = recording('owned-fake-effects/5')
+    await expect(
+      transport.sendManufacturerDatasheet(binding, body, 'application/json'),
+    ).rejects.toThrow(/manufacturer_datasheet_send_refused/)
+    // It is a file, so the JSON route never takes it.
+    await expect(transport.sendSupported(binding, 'manufacturer_datasheet', '{}')).rejects.toThrow()
+    assert.isEmpty([...earlier.calls, ...calls])
+  })
+
   test('a change before the fifth version, or to no row, is refused unsent', async () => {
     for (const capability of ['owned-fake-effects/4', 'inventree-effects/1'] as const) {
       const { calls, transport } = recording(capability)

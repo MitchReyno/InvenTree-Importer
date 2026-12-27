@@ -35,11 +35,15 @@ export const PAGE = { width: 640, height: 480 }
 export interface FakePhoto {
   n: number
   /** Null while its decode has no result. */
-  state?: 'ready' | 'malformed' | 'interrupted' | null
+  state?: 'ready' | 'malformed' | 'interrupted' | 'limit_exceeded' | null
+  /** Set for a PDF: how many pages were previewed. One over the limit has none. */
+  pdfPages?: number
   group?: string | null
   /** The lots linked to it. */
   lots?: readonly string[]
   removed?: boolean
+  /** Where it was fetched from; an upload has none. */
+  fetchedFrom?: string
 }
 
 export interface FakeCrop {
@@ -109,10 +113,19 @@ const NO_ITEM = {
 
 /** The page the decoder makes of a crop (`decode.ts` in `media-decoder`). */
 function cropSize(recipe: MediaDerivedRecipeDto) {
+  if (recipe.version === 'pdf-page-extract/1') {
+    return PAGE
+  }
   if (recipe.version === 'bench-intake-view/2') {
     return viewLayout(recipe, 'full')
   }
   return { width: recipe.output_width, height: recipe.output_height }
+}
+
+/** A crop of a PDF's page is a picture; its original and its extracts are PDFs. */
+function isPdf(photo: FakePhoto, kind: string, recipe: Buffer | null) {
+  const extract = recipe?.includes('pdf-page-extract/1') ?? false
+  return photo.pdfPages !== undefined && (kind === 'original' || extract)
 }
 
 /** The rows a run's inserts wrote to `table`, by column, in order. */
@@ -252,8 +265,14 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     { match: 'from "media_batch"', reply: () => [[revision]] },
     { match: /^select count\(.*from "media_evidence"/, reply: () => [[String(photos.length)]] },
     {
-      match: /^select "id", "label" from "media_evidence"/,
-      reply: () => photos.map(({ n }) => [photoIds(n).evidence, `Photo ${n}`]),
+      match: /^select "id", "label", "source_url", "fetched_at" from "media_evidence"/,
+      reply: () =>
+        photos.map(({ n, fetchedFrom }) => [
+          photoIds(n).evidence,
+          `Photo ${n}`,
+          fetchedFrom ?? null,
+          fetchedFrom ? AT : null,
+        ]),
     },
     {
       match: /^select "id" from "media_evidence"/,
@@ -270,7 +289,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
           photoIds(photo.n).evidence,
           kind,
           digest,
-          'image/png',
+          isPdf(photo, kind, recipe[0]) ? 'application/pdf' : 'image/png',
           ...recipe,
           '2048',
           state,
@@ -303,13 +322,15 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
       reply: () =>
         versions
           .filter(({ state }) => state === 'ready')
-          .map(({ id, photo, preview }, index) => [
-            preview ? testId('e', 90 + index) : photoIds(photo.n).preview,
-            id,
-            1,
-            (preview ?? PAGE).width,
-            (preview ?? PAGE).height,
-          ]),
+          .flatMap(({ id, photo, preview }, index) =>
+            Array.from({ length: preview ? 1 : (photo.pdfPages ?? 1) }, (_, page) => [
+              preview || page ? testId('e', 90 + index * 100 + page) : photoIds(photo.n).preview,
+              id,
+              page + 1,
+              (preview ?? PAGE).width,
+              (preview ?? PAGE).height,
+            ]),
+          ),
     },
     {
       match: 'from "media_group_history"',
@@ -375,6 +396,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
           photoIds(crop.of).evidence,
           ...recipeOf(crop),
           crop.state,
+          null,
           crop.state === 'ready' ? crop.id : null,
         ]),
     },

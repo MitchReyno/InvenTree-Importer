@@ -1,7 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import {
+  fullDocumentArtifactKey,
   partDestinationKey,
   partTransferEffects,
   partTransferKey,
@@ -67,6 +69,20 @@ describe('part-attachment-plan', () => {
       media_type: 'application/pdf',
       destination_key: 'existing:9',
     })
+  })
+
+  test('a comment is sent only where the plan gives one, and never changes which upload it is', () => {
+    const comments = [undefined, null, DATASHEET_COMMENT].map((comment) => {
+      const [effect] = partTransferEffects([{ ...transfer, comment }])
+      return effect!.input.comment
+    })
+    assert.deepEqual(comments, [undefined, undefined, DATASHEET_COMMENT])
+    // It never names the upload, so the same file under another comment is still the same one.
+    const commented = { ...transfer, comment: DATASHEET_COMMENT }
+    assert.strictEqual(partTransferKey(commented), partTransferKey(transfer))
+    const whole = fullDocumentArtifactKey(transfer.artifactKey)
+    assert.notStrictEqual(whole, transfer.artifactKey)
+    assert.strictEqual(whole, fullDocumentArtifactKey(transfer.artifactKey))
   })
 
   test('a created Part is named by its specification and an existing one by its PK', () => {

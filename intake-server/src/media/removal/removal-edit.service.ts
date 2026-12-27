@@ -14,6 +14,7 @@ import {
   insertMembership,
   selectLatestMemberships,
 } from '#/media/groups.repository.ts'
+import { isLeadEvidence } from '#/media/lead-evidence.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { clearRemovedImages } from '#/media/image-selections/image-selection-edit.service.ts'
 import { currentRemovals, retainRemoval, selectionsOfVersions } from './removal.service.ts'
@@ -100,8 +101,14 @@ export async function removeEvidence(
     batchId: change.batchId,
     evidenceIds: [...ids].sort(),
     lotIds: affectedLots(before, ids, lotIds),
+    leadEvidenceIds: leadEvidenceIds(before, ids),
     revision: change.revision,
   })
+}
+
+/** Of `ids`, the items that are the Examine lead's own. */
+function leadEvidenceIds({ evidence }: MediaSnapshotDto, ids: ReadonlySet<string>) {
+  return evidence.filter((item) => ids.has(item.id) && isLeadEvidence(item)).map(({ id }) => id)
 }
 
 /** The group an item was in, if it is still active; otherwise it returns ungrouped. */
@@ -124,7 +131,8 @@ async function restoreGrouping(client: PoolClient, binding: CaptureBinding, chan
 
 /**
  * Restores removed items as a new event. Stale proposals stay stale; the Examine lead receives
- * each restored original as new evidence. A cleared attachment selection or image stays cleared.
+ * each restored original that is its own or that it knows of, as new evidence. A cleared
+ * attachment selection or image stays cleared.
  */
 export async function restoreEvidence(
   client: PoolClient,
@@ -140,10 +148,11 @@ export async function restoreEvidence(
     await retainRemoval(client, binding, change.batchId, change.revision, evidenceId, false)
   }
   await restoreGrouping(client, binding, change)
-  const originals = await selectOriginalVersions(client, change.batchId, [...change.evidenceIds])
+  const restored = await mediaSnapshot(client, binding, change.batchId)
   await evidenceRestored(client, {
     batchId: change.batchId,
-    versions: originals,
+    versions: await selectOriginalVersions(client, change.batchId, [...change.evidenceIds]),
+    leadEvidenceIds: leadEvidenceIds(restored, new Set(change.evidenceIds)),
     revision: change.revision,
   })
 }

@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { EffectAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { namedList, waitingText } from '#/changes/catalogue-holds'
 import {
   catalogueNoun,
@@ -12,6 +13,7 @@ import {
   changeConflict,
   changeMade,
   changeUnknown,
+  isMakerFile,
   isPartChange,
 } from '#/changes/existing-part-results'
 import type { LostRecord } from '#/changes/lost-records'
@@ -72,6 +74,12 @@ function conflictReason(
   if (ownItemRelabelled) {
     return `the stock item this line created (#${effect.key_owner}) already carries another barcode`
   }
+  if (conflict === 'datasheet_present' && isMakerFile(effect)) {
+    // A whole document follows the run's own pages, so what stopped it may have come after them.
+    return effect.inputs.comment === FULL_DATASHEET_COMMENT
+      ? `${inspectionTarget(effect)} had a datasheet in InvenTree that this run didn’t add`
+      : `${inspectionTarget(effect)} had a datasheet in InvenTree before this run could add one`
+  }
   const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
   return `${changeConflict(effect) ?? CONFLICTS[conflict]}${owner}`
 }
@@ -83,6 +91,10 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   }
   if (effect.inputs.part) {
     return `Part ${effect.inputs.part}`
+  }
+  if (isMakerFile(effect)) {
+    const { manufacturer_part: pk } = effect.inputs
+    return pk ? `manufacturer part #${pk}` : 'the manufacturer part'
   }
   // The run names the item of a photo, note or tags step only while its create is confirmed.
   if (['stock_attachment', 'stock_tags', 'stock_note'].includes(effect.kind)) {
@@ -125,6 +137,9 @@ function deletedTarget(
     return held || added
       ? 'the Part, its manufacturer part, or a company either names,'
       : 'the Part, or the company it names,'
+  }
+  if (isMakerFile(effect) && effect.dependencies.length > 0) {
+    return `${inspectionTarget(effect)}, or another record it needs,`
   }
   const targets = followsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
   return targets[effect.kind] ?? inspectionTarget(effect)
@@ -239,9 +254,9 @@ interface Props {
   followsCatalogue?: boolean
   /** The runner is at work, so a create without a result may just be the one being sent. */
   sending?: boolean
-  /** The existing Part a change is on, linked when its place in InvenTree is known. */
+  /** The record a change or a file is on, linked when its place in InvenTree is known. */
   part?: { name: string; href?: string }
-  /** The manufacturer part of this round that a supplier part is of. */
+  /** What a supplier part, or a manufacturer part's file, needs from this round. */
   neededPart?: NeededPart
   /** The new record it needs whose own result isn't known. */
   awaited?: string

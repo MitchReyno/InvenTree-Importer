@@ -37,6 +37,7 @@ import {
 } from './fixtures/catalogue-round'
 import {
   BATCH_ID as PART_BATCH,
+  KEYS as PART_KEYS,
   DIFFERS,
   MADE,
   PART,
@@ -1582,11 +1583,11 @@ describe('Added for a round that creates catalogue records', () => {
 })
 
 describe('Added for a round that changes an existing Part', () => {
-  function show(results: Results, drafted = false) {
+  function show(results: Results, extras: Parameters<typeof partRun>[1] = {}) {
     render(
       <Added
         batch={partBatch}
-        workspace={workspace([partRun(results, { drafted })])}
+        workspace={workspace([partRun(results, extras)])}
         busy={false}
         command={vi.fn()}
         targetUrl="https://inventree.example.test/"
@@ -1717,21 +1718,105 @@ describe('Added for a round that changes an existing Part', () => {
 
   it('both company parts say their drafted manufacturer was never added, or is awaited', () => {
     const [maker, supplier] = [`${MAKER.split(' · ')[0]} · SEEQ`, SUPPLIER]
-    const refused = show({ maker: refusal('name') }, true)
+    const refused = show({ maker: refusal('name') }, { drafted: true })
     expect(reason(refused(maker))).toMatch(/never will be: its manufacturer was never added\.$/)
     expect(reason(refused(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
     cleanup()
 
-    const keeping = show({ maker: kept('7101') }, true)
+    const keeping = show({ maker: kept('7101') }, { drafted: true })
     expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
     // Its manufacturer part was never sent, so that is what to blame.
     expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
     cleanup()
 
-    const waiting = show({ maker: LOST }, true)
+    const waiting = show({ maker: LOST }, { drafted: true })
     for (const title of [maker, supplier]) {
       expect(reason(waiting(title))).toMatch(/known whether the manufacturer “SEEQ” was added\.$/)
     }
+  })
+
+  const PAGES = 'Attach “Datasheet” to the manufacturer part'
+  const BOOK = 'Attach “Datasheet (full document)” to the manufacturer part'
+  const ON = 'the manufacturer part “RC0603 · Yageo” it goes on'
+  const NEVER = 'Not sent, and never will be:'
+
+  it.each<[string, Results, string, string]>([
+    [
+      'was refused, or said never to have been made',
+      { manufacturerPart: refusal() },
+      `${NEVER} ${ON} was never added.`,
+      `${NEVER} ${ON} was never added.`,
+    ],
+    [
+      'was kept as it is',
+      { manufacturerPart: kept('8101') },
+      `${NEVER} ${ON} was kept as it is, not as this round planned it.`,
+      `${NEVER} ${ON} was kept as it is, not as this round planned it.`,
+    ],
+    [
+      'is lost',
+      { manufacturerPart: LOST },
+      'Not sent: it waits until it is known whether the manufacturer part “RC0603 · Yageo” was added.',
+      'Not sent: it waits until it is known whether the manufacturer part “RC0603 · Yageo” was added.',
+    ],
+    [
+      'was made, but another datasheet was there first',
+      { ...MADE, pages: { conflict: 'datasheet_present' }, book: {} },
+      'Not written: the manufacturer part had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
+      `${NEVER} the datasheet it goes beside was never added.`,
+    ],
+    [
+      'was made, and its pages said never to have been',
+      { ...MADE, pages: NOT_MADE, book: {} },
+      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it.',
+      `${NEVER} the datasheet it goes beside was never added.`,
+    ],
+    [
+      'was made, and its pages kept as they are',
+      { ...MADE, pages: kept('8301'), book: {} },
+      'You kept #8301 as it is. This round writes nothing more to it.',
+      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it.`,
+    ],
+    [
+      'was made, and its pages lost',
+      { ...MADE, pages: LOST, book: {} },
+      `It isn’t known whether InvenTree kept this. Look there for a file whose name starts with “bench-${PART_KEYS.pages}” on the manufacturer part “RC0603 · Yageo” #8101. ${lost}`,
+      'Not sent: it waits until it is known whether the file “Datasheet” was added.',
+    ],
+    [
+      'was made, and its pages found changed',
+      { ...MADE, pages: { ...MADE.pages, verification: 'missing_or_changed' }, book: {} },
+      'Historical effect confirmed',
+      'Not sent: it waits for the new file “Datasheet”. The latest inspection found it changed in InvenTree, or couldn’t read it. Nothing that needs it is sent until an inspection finds it as it was created.',
+    ],
+  ])(
+    'files say what became of them when their manufacturer part %s',
+    (_case, results, ...words) => {
+      const row = show(results, { files: true })
+      expect([PAGES, BOOK].map((title) => reason(row(title)))).toEqual(words)
+    },
+  )
+
+  it('a lost file names what it holds back, and links InvenTree’s list of that record’s files', () => {
+    const files = { files: true }
+    const row = show({ ...MADE, pages: LOST, book: {} }, files)(PAGES)
+    expect(
+      row.getByText('Not sent, because they need it: file “Datasheet (full document)”.'),
+    ).toBeVisible()
+    expect(row.getByRole('link', { name: /its ID in InvenTree/ })).toHaveAttribute(
+      'href',
+      'https://inventree.example.test/api/attachment/?model_type=manufacturerpart&model_id=8101',
+    )
+    cleanup()
+
+    expect(
+      show(
+        { manufacturerPart: LOST },
+        files,
+      )(MAKER).getByText(
+        'Not sent, because they need it: supplier part “603-RC0603 · Mouser”, file “Datasheet”, file “Datasheet (full document)”.',
+      ),
+    ).toBeVisible()
   })
 
   it('a change that is over leads to what was confirmed, and one that isn’t doesn’t', () => {

@@ -9,6 +9,7 @@ import {
   capabilityHeldBy,
   catalogueCreationAdmitted,
   effectsManifestDigestFor,
+  datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
   stockDetailsAdmitted,
@@ -97,17 +98,19 @@ describe('effects-capability', () => {
     }
   })
 
-  test('only the fifth version adds stock details and tags, a batch’s drafts and existing-Part changes', () => {
+  test('only the fifth version adds stock details, a batch’s drafts, existing-Part changes and datasheets', () => {
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2']) {
       assert.ok(stockDetailsAdmitted(capability))
       assert.ok(stageEffectsAdmitted(capability))
       assert.ok(catalogueCreationAdmitted(capability))
       assert.ok(existingPartChangesAdmitted(capability))
+      assert.ok(datasheetPlacementAdmitted(capability))
     }
     for (const capability of [undefined, 'owned-fake-effects/4', 'inventree-effects/1']) {
       assert.ok(!stockDetailsAdmitted(capability))
       assert.ok(!catalogueCreationAdmitted(capability))
       assert.ok(!existingPartChangesAdmitted(capability))
+      assert.ok(!datasheetPlacementAdmitted(capability))
     }
   })
 
@@ -124,6 +127,7 @@ describe('effects-capability', () => {
       categoryTemplateCompanyCreation: true as const,
       catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts' as const,
       existingPartChange: 'parameter_expected_value_or_absent_company_part' as const,
+      manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none' as const,
     }
     assert.deepEqual(FIFTH_EFFECTS_MANIFEST, {
       ...FOURTH_EFFECTS_MANIFEST,

@@ -141,3 +141,11 @@ Accepted:
 - Three or more line breaks in a row become one paragraph break, as design V4 decides.
 
 **Round 2 (PR-C, `918ad7d33`, Opus).** Nothing blocking; every fix confirmed, and both regressions fail without the item read. Since then, only wording in this file and the fixtures guide changed.
+
+**After round 2 (PR-C).** CI's full PostgreSQL tier failed on one count in `deleted-created-records.integration.test.ts`: a `/5` line now also makes its note. Only the test changed.
+
+Merging main brought BI-043's datasheets, which add a step kind of their own at the same places. Both kinds are kept:
+
+- The note's migration is now `0102`, after main's `0100` and `0101`. Its list of kinds holds both, since each migration replaces the whole list.
+- A datasheet has its own step function. A note still takes the plain create path, so it is left out of `OWN_STEPS`.
+- The plan limit stays 420: main's 410 plus one note for each of the ten lines. Datasheets count among the 300 catalogue effects.

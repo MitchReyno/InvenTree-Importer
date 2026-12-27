@@ -67,6 +67,7 @@ export * from './scalars.ts'
 export * from './capture.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
+export * from './datasheet-advice.ts'
 export { stockFactConfirm, type StockFact } from './records-stock.ts'
 export {
   citedEntry,

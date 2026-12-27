@@ -11,10 +11,14 @@ import type { SupportedState } from './effects-state.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
+import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
 import { makesRecord } from './record-models.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
-/** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
+/**
+ * A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from
+ * its expected Part, stock item or manufacturer part, which `part` names or `partOperationKey` makes.
+ */
 export function fileExpectation(
   plan: EffectsPlan,
   operation: { operationKey: string; kind: string },
@@ -60,7 +64,25 @@ export function fileExpectation(
       ? { part: fill.part, partOperationKey: null, blobDigest: fill.version.blobDigest }
       : undefined
   }
+  const datasheet = datasheetStep(plan, operation)
+  if (datasheet) {
+    const { manufacturerPart, version } = datasheet
+    return {
+      part: 'pk' in manufacturerPart ? manufacturerPart.pk : null,
+      partOperationKey: 'pk' in manufacturerPart ? null : manufacturerPart.operationKey,
+      blobDigest: version.blobDigest,
+    }
+  }
   return undefined
+}
+
+/** The manufacturer part's datasheet a step uploads, if it is one. */
+export function datasheetStep(plan: EffectsPlan, step: { operationKey: string; kind: string }) {
+  return step.kind === 'manufacturer_datasheet'
+    ? plan.manufacturerDatasheets?.find(
+        (item) => manufacturerDatasheetKey(item) === step.operationKey,
+      )
+    : undefined
 }
 
 const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
@@ -73,6 +95,7 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
   create_template: 'ParameterTemplate',
   create_category_link: 'PartCategoryParameterTemplate',
   create_manufacturer: 'Company',
+  manufacturer_datasheet: 'Attachment',
 }
 
 /** The one record a create made that later effects need, or null for any other effect. */
@@ -92,7 +115,7 @@ function madeBy(states: readonly SupportedState[], key: string | null | undefine
 }
 
 /**
- * The Part or stock item an effect is written to: the one the plan names, or the one an earlier
+ * The record an effect is written to: the one the plan names, or the one an earlier
  * create of this run made. Null while that isn't known, and for a create that is written to none.
  * A link is left out: its own item read settles it as `link_item_missing`.
  */
@@ -129,25 +152,52 @@ export function writtenTo(
   if (change) {
     return part(change.part, null)
   }
+  const datasheet = datasheetStep(plan, state)
+  if (datasheet) {
+    const { manufacturerPart } = datasheet
+    return 'pk' in manufacturerPart
+      ? { model: 'ManufacturerPart', pk: manufacturerPart.pk }
+      : madeBy(states, manufacturerPart.operationKey)
+  }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
 }
 
 /**
- * The record an effect's body names besides the one it is written to: a supplier Part's
- * manufacturer Part, a stock line's location, or a new location's parent.
+ * The Part a datasheet's manufacturer part is on. InvenTree deletes a manufacturer part with its
+ * Part, and says so only of the Part (`company/models.py:525`).
+ */
+function ownerOfTarget(
+  plan: EffectsPlan,
+  state: SupportedState,
+  states: readonly SupportedState[],
+) {
+  const datasheet = datasheetStep(plan, state)
+  if (!datasheet) {
+    return null
+  }
+  const { part: pk, partSubjectId } = datasheet
+  return pk === null
+    ? madeBy(states, logicalEffectKey(partSubjectId, 'create_part'))
+    : { model: 'Part' as const, pk }
+}
+
+/**
+ * The record an effect needs besides the one it is written to: a supplier Part's manufacturer
+ * Part, the pages a whole document goes beside, a stock line's location, or a new location's parent.
  */
 function alsoNamed(
   plan: EffectsPlan,
   state: SupportedState,
   states: readonly SupportedState[],
 ): TargetRecord | null {
-  if (state.kind === 'supplier') {
+  if (state.kind === 'supplier' || state.kind === 'manufacturer_datasheet') {
+    const made = state.kind === 'supplier' ? 'manufacturer' : state.kind
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    const manufacturer = states.find(
-      (item) => item.kind === 'manufacturer' && effect?.dependencies.includes(item.operationKey),
+    const needed = states.find(
+      (item) => item.kind === made && effect?.dependencies.includes(item.operationKey),
     )
-    return madeBy(states, manufacturer?.operationKey)
+    return madeBy(states, needed?.operationKey)
   }
   if (state.kind === 'create_location') {
     const location = plan.locations?.find(
@@ -258,7 +308,10 @@ export function withDeletedTargets(
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      return deleted.has(parent) ? { ...state, parentDeleted: true } : state
+      // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
+      // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
+      const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
+      return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [parent, alsoNamed(plan, state, states), ...catalogueNeeds(plan, state, states)]
     return waiting(state) && needs.some((record) => deleted.has(record))
@@ -328,19 +381,23 @@ export function resumable(
   )
 }
 
-/** The manufacturer part a new supplier part is of, when this run adds that too. */
-function neededManufacturerPart(effect: EffectOperation, states: readonly SupportedState[]) {
+/**
+ * The steps of this run an effect can't go without: the manufacturer part a new supplier part is
+ * of, or a datasheet goes on, and the datasheet a whole document goes beside.
+ */
+function neededSteps(effect: EffectOperation, states: readonly SupportedState[]) {
+  const needed = states.filter((item) => effect.dependencies.includes(item.operationKey))
+  if (effect.kind === 'manufacturer_datasheet') {
+    return needed
+  }
   return effect.kind === 'add_supplier_part'
-    ? states.find(
-        (item) =>
-          item.kind === 'add_manufacturer_part' && effect.dependencies.includes(item.operationKey),
-      )
-    : undefined
+    ? needed.filter((item) => item.kind === 'add_manufacturer_part')
+    : []
 }
 
 /**
- * A link needs its line's create, tags, notes and stock attachments their line's create and link, and a
- * `/5` effect every catalogue create it names, and a manufacturer part it is of. Until
+ * A link needs its line's create, tags, notes and stock attachments their line's create and link,
+ * and a `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
  * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
  * still offered beside the Part.
@@ -355,12 +412,11 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
     if (!effect || neverSent(state)) {
       return false
     }
-    const manufacturerPart = neededManufacturerPart(effect, states)
     const needs = isStockStepKind(state.kind)
       ? effect.dependencies
       : [
           ...neededCatalogueCreates(plan, effect),
-          ...(manufacturerPart ? [manufacturerPart.operationKey] : []),
+          ...neededSteps(effect, states).map(({ operationKey }) => operationKey),
         ]
     return needs.some(
       (key) =>

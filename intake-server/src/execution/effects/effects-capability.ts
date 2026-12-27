@@ -84,7 +84,8 @@ export const DESIGNATED_EFFECTS_MANIFEST = Object.freeze({
  * them back, its notes added as a record of their own, the
  * batch's catalogue drafts created before the Parts that use them, and changes to an existing Part:
  * a populated parameter replaced while it still holds the reviewed value, and a manufacturer or
- * supplier part of a company it has none of.
+ * supplier part of a company it has none of. A datasheet goes on the Part this plan creates and on
+ * the lot's manufacturer part, when that has none.
  */
 export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   ...FOURTH_EFFECTS_MANIFEST,
@@ -100,6 +101,7 @@ export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   categoryTemplateCompanyCreation: true,
   catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts',
   existingPartChange: 'parameter_expected_value_or_absent_company_part',
+  manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none',
 })
 
 /** The same `/5` scope on a designated InvenTree server. */
@@ -134,6 +136,8 @@ export type CapabilityKind =
    * A populated parameter's new value, and a manufacturer or supplier part, on an existing Part.
    */
   | 'existing_part_change'
+  /** A datasheet on a manufacturer part, and the comment that says so on a new Part's. */
+  | 'manufacturer_datasheet'
 
 export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
 
@@ -170,6 +174,7 @@ const FIFTH_KINDS: readonly CapabilityKind[] = [
   'stock_note',
   'catalogue_create',
   'existing_part_change',
+  'manufacturer_datasheet',
 ]
 
 /**
@@ -245,6 +250,11 @@ export function templateCreationAdmitted(capability: string | undefined) {
  */
 export function existingPartChangesAdmitted(capability: string | undefined) {
   return capabilityAdmits(capability, 'existing_part_change')
+}
+
+/** Whether datasheets go where the importer puts them, which the fifth version adds. */
+export function datasheetPlacementAdmitted(capability: string | undefined) {
+  return capabilityAdmits(capability, 'manufacturer_datasheet')
 }
 
 /** `/1`–`/3` have one capability per plan version; later ones a manifest per capability. */

@@ -1,8 +1,6 @@
 {
   "owners": {
-    "access": {
-      "tables": ["access_login", "access_session", "operator_identity"]
-    },
+    "access": { "tables": ["access_login", "access_session", "operator_identity"] },
     "agents": {
       "tables": [
         "agent_attempt_credential",
@@ -831,6 +829,23 @@
     {
       "producer": {
         "owner": "media",
+        "file": "src/media/lead-evidence.repository.ts",
+        "name": "leadEvidenceSql",
+        "fingerprint": "d75e7f48247c4213"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "readyUnobservedOriginals",
+          "fingerprint": "92afad097e41c26d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "media",
         "file": "src/media/removal/removals.repository.ts",
         "name": "versionRemovedSql",
         "fingerprint": "58c7148a9e08d06d"
@@ -947,14 +962,14 @@
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "readyUnobservedOriginals",
-          "fingerprint": "2f58949470940352",
+          "function": "selectObservationsOnRemovedMedia",
+          "fingerprint": "5d3816f00e04385d",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "selectObservationsOnRemovedMedia",
-          "fingerprint": "5d3816f00e04385d",
+          "function": "readyUnobservedOriginals",
+          "fingerprint": "92afad097e41c26d",
           "count": 1
         },
         {
@@ -1019,6 +1034,35 @@
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectAttemptedJobs",
           "fingerprint": "08cb8285c2717cfa",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/attempts/attempt-state.repository.ts",
+        "name": "leadHasVersionSql",
+        "fingerprint": "5c48c342691dd1a5"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectUncoveredVersions",
+          "fingerprint": "b41d1f45666fb52c",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectExamineCandidates",
+          "fingerprint": "c8044766308c25de",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectEvidenceLeadKnows",
+          "fingerprint": "de44635a485ad833",
           "count": 1
         }
       ]
@@ -1108,20 +1152,20 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "readyUnobservedOriginals",
-        "fingerprint": "9c6763343a4789e8"
+        "fingerprint": "726834aba3c36991"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectUncoveredVersions",
-          "fingerprint": "96a0cb2e2268be7a",
+          "fingerprint": "b41d1f45666fb52c",
           "count": 1
         },
         {
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectExamineCandidates",
-          "fingerprint": "9f6c6909114d5df4",
+          "fingerprint": "c8044766308c25de",
           "count": 1
         },
         {
@@ -2358,34 +2402,31 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "9f6c6909114d5df4",
+      "fingerprint": "c8044766308c25de",
       "count": 1,
       "access": "read",
       "tables": {
-        "agent_session_inbox": "agents",
         "agent_settings": "agents",
         "capture_batch": "capture",
         "media_batch": "media",
-        "media_command_pin": "media",
         "media_decode_command": "media",
         "media_decode_result": "media",
         "media_version": "media",
-        "processing_attempt": "processing",
         "processing_job": "processing"
       },
-      "reason": "Reads the account's unarchived batches with quiet, ready originals the lead has not observed, been told of or pinned, with a capture, media and settings signature, in one snapshot."
+      "reason": "Reads the account's unarchived batches with quiet, ready originals that are the lead's, that it has not observed and does not have, with a capture, media and settings signature, in one snapshot."
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "96a0cb2e2268be7a",
+      "fingerprint": "de44635a485ad833",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session_inbox": "agents",
-        "media_command_pin": "media",
-        "processing_attempt": "processing"
+        "media_version": "media",
+        "processing_job": "processing"
       },
-      "reason": "Reads the batch's ready unobserved originals the lead job has neither an evidence notice for nor pinned in any attempt, so each gets one notice."
+      "reason": "Reads which of the given files the lead job has or was told were deleted, so a removal and a restore tell it of the same ones."
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
@@ -2777,6 +2818,21 @@
         "processing_lot_work": "processing"
       },
       "reason": "Reads the lot's Research and Images jobs whose sealed input names another outcome and whose session has no match item for this one, so each is told the new outcome once."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "f56a107365bcb923",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_match": "processing/match",
+        "processing_message": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
     },
     {
       "file": "src/processing/proposals.repository.ts",

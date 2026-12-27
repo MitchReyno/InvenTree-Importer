@@ -185,7 +185,7 @@ A change to an existing Part's populated parameter, and a new manufacturer part 
 
 ### Requirement: Datasheets on the Part and its manufacturer part
 
-A confirmed datasheet SHALL be planned as an attachment commented `Datasheet` on a new Part, and on the lot's manufacturer part when it is new, or when a complete attachment list shows it has no attachment whose comment starts with `Datasheet`. On those records, a confirmed page range SHALL be planned as the extract commented `Datasheet`, with the whole document beside it commented `Datasheet (full document)`. A URL-only datasheet SHALL block as a fill does.
+A confirmed datasheet SHALL be planned as an attachment commented `Datasheet` on a new Part, and on the lot's manufacturer part when it is new, or when a complete attachment list shows it has no attachment whose comment starts with `Datasheet`. On those records, a confirmed page range SHALL be planned as the extract commented `Datasheet`, with the whole document beside it commented `Datasheet (full document)`.
 
 #### Scenario: New Part with a page range
 
@@ -197,7 +197,69 @@ A confirmed datasheet SHALL be planned as an attachment commented `Datasheet` on
 
 - **GIVEN** Research found a datasheet URL and no PDF is retained
 - **WHEN** the lot is prepared
-- **THEN** preparation is blocked until a file is retained, as for a URL-only fill, and the record offers Fetch PDF beside adding a file in Capture.
+- **THEN** preparation is blocked, as for a URL-only fill, and the record offers Fetch PDF beside adding a file in Capture.
+
+### Requirement: A datasheet nobody can get doesn't hold a lot
+
+A datasheet Research found SHALL block a new Part, as it blocks a fill, only while the Part's attachment is not chosen. Choosing no attachment for the Part SHALL let the lot go on without the datasheet, and Records SHALL then ask for no file. Approval SHALL be refused when that choice was taken back after preparation. A lot's own attachment SHALL NOT count.
+
+#### Scenario: Dead link
+
+- **GIVEN** a new Part whose datasheet is an address that no longer answers, blocked with `datasheet_file_required`
+- **WHEN** the operator chooses "No attachment for this Part" and prepares again
+- **THEN** the Part is planned without a datasheet, and its record no longer offers Fetch PDF.
+
+#### Scenario: Declined fill
+
+- **GIVEN** a lot decided as fill what's missing, whose Part lacks a datasheet and a tolerance the operator confirmed
+- **WHEN** the operator chooses no attachment for the Part and prepares
+- **THEN** the plan fills the tolerance and adds the stock, with no datasheet fill.
+
+### Requirement: Whole documents InvenTree can't take
+
+When a confirmed extract's whole document is over 10 MiB, preparation SHALL plan the extract alone, and Review SHALL say that the whole document stays only in this app. An extract over 10 MiB, or a whole PDF over it chosen as the datasheet, SHALL block with `attachment_exceeds_server_limit`. A plan holding an extract without its whole document SHALL be refused unless that document's recorded size is over the limit.
+
+#### Scenario: Pages of a large data book
+
+- **GIVEN** a new Part with pages `140-142` cut from a 40 MiB data book
+- **WHEN** it is prepared
+- **THEN** the plan attaches the extract as `Datasheet` to the Part and its manufacturer part, plans no `Datasheet (full document)`, and Review says why.
+
+### Requirement: A Part's files are listed in one order
+
+A plan SHALL list a Part's datasheet before the whole document it was cut from, on the Part and on its manufacturer part, whatever their keys. A plan with one file for each Part SHALL keep the order it had.
+
+#### Scenario: The same Part prepared in two batches
+
+- **GIVEN** the same new Part, with pages `140-142` of a data book, in two batches
+- **WHEN** each is prepared
+- **THEN** both plans list `Datasheet` first and `Datasheet (full document)` second.
+
+### Requirement: A missing datasheet's block says how to clear it
+
+`datasheet_file_required` SHALL name what Research found. For a PDF of the batch it SHALL say to choose that file as the Part's attachment in Lots. For an address alone it SHALL say to use Fetch PDF or, once a copy is fetched, to choose that copy. With neither, it SHALL say to add the PDF in Capture and choose it. When the file or the copy is over 10 MiB it SHALL say to cut out pages instead.
+
+#### Scenario: Research found the batch's own file
+
+- **GIVEN** Research names a retained PDF of the batch as a new Part's datasheet, and none is chosen
+- **WHEN** the lot is prepared
+- **THEN** the block says to choose that file as the Part's attachment, and doesn't mention Fetch PDF.
+
+#### Scenario: A datasheet with no file or address
+
+- **GIVEN** Research says it found a datasheet but gives neither a file nor an address
+- **WHEN** the lot is prepared
+- **THEN** the block says to add the PDF in Capture and choose it, and doesn't mention Fetch PDF.
+
+### Requirement: A Part's lots go by one datasheet
+
+When a Part has several lots, the block, the fill and the record's Fetch PDF SHALL all go by the same one: a file any lot's Research named, else the first address, else neither.
+
+#### Scenario: Two lots of one Part
+
+- **GIVEN** a Part whose first lot's Research found only an address, and whose second lot's named a PDF of the batch
+- **WHEN** both lots are prepared
+- **THEN** both blocks and the record's fill say to choose the batch's file, and the record offers no Fetch PDF.
 
 ### Requirement: Existing-Part datasheets stay gaps fills
 
@@ -256,3 +318,27 @@ A run SHALL claim each lot, Part, catalogue draft and upload it was approved for
 - **GIVEN** a settled run whose stock was never sent and can still be resumed
 - **WHEN** its lot is prepared again
 - **THEN** it is blocked with `original_contribution_already_approved`.
+
+## MODIFIED Requirements
+
+### Requirement: Datasheet fills are attachments
+
+A datasheet fill SHALL attach a retained batch PDF with the comment "Datasheet", binding its digest and destination at preparation and preserving the Part's link. Match, preparation and execution SHALL recognize datasheets only by an attachment comment starting with "Datasheet", ignoring case and leading space. The executor SHALL reread attachments immediately before sending. A URL-only proposal SHALL block until the Part's attachment is chosen, as a file or as none.
+
+#### Scenario: Datasheet proposed as a URL only
+
+- **GIVEN** a confirmed Research datasheet that is only a URL, with no retained PDF in the batch
+- **WHEN** preparation runs
+- **THEN** the fill is blocked, asking the operator to add the datasheet file in Capture or to choose no attachment for the Part.
+
+#### Scenario: Importer-style datasheet comment
+
+- **GIVEN** MCU-0012 with an attachment commented "Datasheet (full document)" and a lot decided as fill what's missing for it
+- **WHEN** Match checks its gaps and preparation runs
+- **THEN** the datasheet counts as present, and no datasheet fill is planned.
+
+#### Scenario: Product page in the link
+
+- **GIVEN** MCU-0012 with a product page in its `link` and no "Datasheet" attachment
+- **WHEN** a confirmed datasheet fill runs
+- **THEN** it adds the datasheet attachment and leaves the link unchanged.

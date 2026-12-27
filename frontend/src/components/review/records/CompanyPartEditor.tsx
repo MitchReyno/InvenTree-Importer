@@ -23,6 +23,7 @@ import {
 import {
   changeStanding,
   companyPartFound,
+  MAKER_PART_USED,
   whereBlocked,
   type Blocked,
 } from '#/records/change-standing'
@@ -101,7 +102,7 @@ function heldNote(
   }
   return role === 'manufacturer'
     ? {
-        text: `${has}, so approval adds nothing here. A supplier part added with it links to it.`,
+        text: `${has}, so approval doesn’t add it again. ${MAKER_PART_USED}`,
         refused: false,
       }
     : { text: `${has}, so there is nothing to add.`, refused: true }

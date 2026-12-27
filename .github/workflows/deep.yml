@@ -152,7 +152,7 @@ jobs:
             kind: integration
           - file: src/agents/session-continuation-groups.integration.test.ts
             kind: integration
-          - file: src/processing/match.integration.test.ts
+          - file: src/processing/match/start.service.integration.test.ts
             kind: integration
           - file: src/processing/facts-identity-sequence.integration.test.ts
             kind: integration

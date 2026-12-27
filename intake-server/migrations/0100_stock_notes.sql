@@ -1,3 +1,0 @@
--- InvenTree 1.7 keeps a stock item's notes as records of their own, so each is an effect.
-ALTER TABLE executor_supported_operation DROP CONSTRAINT executor_supported_operation_kind_check;
-ALTER TABLE executor_supported_operation ADD CONSTRAINT executor_supported_operation_kind_check CHECK(kind IN ('create_part','parameter','manufacturer','supplier','part_attachment','create_stock','create_location','create_company','part_image','datasheet_fill','parameter_fill','link_stock_barcode','stock_attachment','stock_tags','stock_note','create_category','create_template','create_category_link','create_manufacturer','parameter_change','add_manufacturer_part','add_supplier_part'));

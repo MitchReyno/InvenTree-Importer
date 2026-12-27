@@ -74,6 +74,12 @@ describe('EvidenceFileTile', () => {
     expect(screen.queryByText(/malformed/)).not.toBeInTheDocument()
   })
 
+  it('says a usable PDF is only too long to preview', () => {
+    tile([version('o', { state: 'limit_exceeded', media_type: 'application/pdf', pages: [] })])
+    expect(screen.getByText('This file is too long or too large to preview.')).toBeInTheDocument()
+    expect(screen.queryByText(/couldn’t be made/)).not.toBeInTheDocument()
+  })
+
   it('tags PDFs as documents', () => {
     tile([version('o', { media_type: 'application/pdf' })])
 

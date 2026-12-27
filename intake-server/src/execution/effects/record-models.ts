@@ -27,6 +27,7 @@ const OWN_RECORDS: Readonly<Record<EffectKind | 'create_stock', OwnRecord | null
   part_attachment: { makes: 'Attachment' },
   datasheet_fill: { makes: 'Attachment' },
   stock_attachment: { makes: 'Attachment' },
+  manufacturer_datasheet: { makes: 'Attachment' },
   stock_tags: { changes: 'StockItem' },
   stock_note: { makes: 'Note' },
   part_image: null,

@@ -17,6 +17,7 @@ import {
   partMissing,
   recorded,
   recordedIn178,
+  RECORD_REFUSED,
   recordedRow,
   relatedPk,
   reply,
@@ -341,7 +342,7 @@ async function deleteOwnedStockAttachments(client: { query: Pool['query'] }, ite
 
 async function deleteAttachments(
   client: { query: Pool['query'] },
-  modelType: 'part' | 'stockitem',
+  modelType: 'part' | 'stockitem' | 'manufacturerpart',
   modelId: string,
 ) {
   if ((await client.query("SELECT to_regclass('fake_part_attachment') AS t")).rows[0].t) {
@@ -402,6 +403,12 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
     await pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [pk])
   }
   if (model === 'manufacturer') {
+    // Its own files go first (`InvenTreeAttachmentMixin.delete`), though a cascade leaves them.
+    await deleteAttachments(pool, 'manufacturerpart', pk)
+    await pool.query(
+      "DELETE FROM fake_match_attachment WHERE model_type = 'manufacturerpart' AND model_id = $1",
+      [pk],
+    )
     await pool.query('DELETE FROM fake_match_manufacturer_part WHERE pk = $1', [pk])
     await pool.query(
       "DELETE FROM fake_supported WHERE family = 'supplier' AND body->>'manufacturer_part' = $1",
@@ -572,8 +579,12 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
  * - `malformed`: a stock create is stored and its reply names the item and nothing else.
  *
  * Under `/5` it answers the routes `/4` has recordings for, once the front door has admitted the
- * request, with two more faults: `attachment_drop_<model_type>`, as `attachment_drop` for that
- * model's uploads only, and `stock_tags_partial`, where a tags read leaves out the last tag.
+ * request, with more faults for one model's uploads, and `stock_tags_partial`, where a tags read
+ * leaves out the last tag:
+ * - `attachment_drop_<model_type>`: as `attachment_drop`;
+ * - `attachment_refused_<model_type>`: a validation plugin refuses the upload before it is stored;
+ * - `attachment_refused_kept_<model_type>`: it refuses the second save `Attachment.save` makes to
+ *   record the file's size (common/models.py), which leaves the row and file of the first.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -1251,7 +1262,13 @@ async function attachmentUpload(
     if (value.modelType === 'stockitem' && !(await stockRow(client, value.modelId))) {
       return unmodelledAnswer('attachment_item_missing')
     }
+    if (fifth && fault === `attachment_refused_${value.modelType}`) {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    if (fifth && fault === `attachment_refused_kept_${value.modelType}`) {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const body = { ...ATTACHMENT_UPLOAD, ...created, tags: ATTACHMENT_UPLOAD.tags }
     return { status: 201, body }
   })

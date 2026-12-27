@@ -1,4 +1,5 @@
 import { canonical } from '@invimport/contracts/json'
+import { overInvenTreeLimit } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
 import { STOCK_NOTE_TITLE, noteHtml } from '#/inventory/note-html.ts'
@@ -7,9 +8,6 @@ import { logicalEffectKey } from './effects-keys.ts'
 
 /** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags or notes. */
 export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_note' | 'stock_attachment'
-
-/** InvenTree 1.5.0 refuses an attachment or image over 10 MiB (`attachment_over_upload_limit.json`). */
-export const SERVER_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024
 
 export function linkEffectKey(stockOperationKey: string) {
   return logicalEffectKey(stockOperationKey, 'link_stock_barcode')
@@ -115,13 +113,19 @@ export function isStockStepKind(kind: string): kind is StockStepKind {
 }
 
 /**
- * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock attachments, Part
- * attachments, Part images, datasheets and new suppliers' logos. A stock attachment names its lot.
+ * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock and Part
+ * attachments, Part images, datasheets (a manufacturer part's included) and new suppliers' logos.
+ * A stock attachment names its lot.
  */
 export function uploadsOverServerLimit(
   plan: Pick<
     EffectsPlan,
-    'attachments' | 'partAttachments' | 'partImages' | 'gapsFills' | 'companies'
+    | 'attachments'
+    | 'partAttachments'
+    | 'partImages'
+    | 'gapsFills'
+    | 'companies'
+    | 'manufacturerDatasheets'
   >,
 ) {
   const files = [
@@ -131,9 +135,16 @@ export function uploadsOverServerLimit(
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [{ version: fill.version, lotId: null }] : [],
     ),
+    // A file that also goes on the Part is named once.
+    ...(plan.manufacturerDatasheets ?? [])
+      .filter(
+        ({ version }) =>
+          !plan.partAttachments.some((item) => item.version.versionId === version.versionId),
+      )
+      .map((item) => ({ version: item.version, lotId: null })),
     ...(plan.companies ?? []).flatMap((company) =>
       company.spec.logo ? [{ version: company.spec.logo, lotId: null }] : [],
     ),
   ]
-  return files.filter((file) => Number(file.version.byteSize) > SERVER_UPLOAD_LIMIT_BYTES)
+  return files.filter((file) => overInvenTreeLimit(file.version.byteSize))
 }

@@ -23,6 +23,7 @@ export function dispatchWaiting(dispatch: RunDispatch) {
  * dispatch is stopping, a check on a run that needs checking included; any other check leaves
  * that run needing checking, so the round can tell the two apart.
  */
+// TODO(#1482): a running import says it failed while one of its writes waits.
 export function reportedRunState(
   journal: { state: ManualRunDto['state']; cancellationRequested: boolean },
   dispatch: RunDispatch,

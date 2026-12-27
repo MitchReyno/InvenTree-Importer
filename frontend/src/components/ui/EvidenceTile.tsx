@@ -25,6 +25,8 @@ type EvidenceTileProps = {
   note?: string
   kind: EvidenceKind
   state: PreviewState
+  /** Why a tile has no preview, when it isn't that making one failed. */
+  noPreview?: string
   selectable?: boolean
   selected?: boolean
   onOpen: () => void
@@ -44,8 +46,9 @@ function Stage({
   preview,
   name,
   state,
+  noPreview = 'The preview couldn’t be made.',
   clamped,
-}: Pick<EvidenceTileProps, 'preview' | 'name' | 'state' | 'clamped'>) {
+}: Pick<EvidenceTileProps, 'preview' | 'name' | 'state' | 'noPreview' | 'clamped'>) {
   // Keyed by URL, so a replacement preview gets its own attempt.
   const [failedPreview, setFailedPreview] = useState<string>()
 
@@ -55,7 +58,7 @@ function Stage({
   if (state === 'failed') {
     return (
       <Placeholder>
-        <FailureText>The preview couldn’t be made.</FailureText>
+        <FailureText>{noPreview}</FailureText>
       </Placeholder>
     )
   }
@@ -97,7 +100,13 @@ export function EvidenceTile(props: EvidenceTileProps) {
     <Tile $selected={selected}>
       <Preview type="button" aria-label={`Open ${name}`} onClick={props.onOpen}>
         <Fill>
-          <Stage preview={props.preview} name={name} state={state} clamped={props.clamped} />
+          <Stage
+            preview={props.preview}
+            name={name}
+            state={state}
+            noPreview={props.noPreview}
+            clamped={props.clamped}
+          />
         </Fill>
       </Preview>
       {props.handle && <Corner>{props.handle}</Corner>}

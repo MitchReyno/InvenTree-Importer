@@ -44,6 +44,7 @@ import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
 import { ProposedValues } from './ProposedValues'
+import { DatasheetFetch } from './DatasheetFetch'
 import { ExistingPartFills } from './ExistingPartFills'
 import { ExistingPartChanges } from './ExistingPartChanges'
 import { StockDetailsEditor } from './StockDetailsEditor'
@@ -291,6 +292,15 @@ export function RecordDetail({
         dropped={dropped}
         recordTitle={title}
       />
+      {record.datasheet_fetch && (
+        <DatasheetFetch
+          batchId={batch.id}
+          offer={record.datasheet_fetch}
+          hasPart={record.part_ids.length > 0}
+          disabled={disabled}
+          report={reportFor(`${record.key}:datasheet`)}
+        />
+      )}
       {record.type === 'part' && (
         <ExistingPartChanges
           batch={batch}

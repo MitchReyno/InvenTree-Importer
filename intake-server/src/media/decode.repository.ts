@@ -64,6 +64,7 @@ export function selectBatchDerivations(client: PoolClient, batchId: string) {
         recipe_bytes: mediaDerivations.recipeBytes,
         recipe_digest: mediaDerivations.recipeDigest,
         state: mediaDecodeResults.state,
+        reason: mediaDecodeResults.reason,
         produced_version_id: mediaVersions.id,
       })
       .from(mediaDerivations)

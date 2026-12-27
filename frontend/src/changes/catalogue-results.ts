@@ -5,7 +5,7 @@ import {
   type SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { DRAFT_KIND_LABELS, draftOf } from '#/records/catalogue-drafts'
-import { addedCompanyPart, isPartChange } from './existing-part-results'
+import { addedCompanyPart, isMakerFile, isPartChange } from './existing-part-results'
 
 type Effect = SupportedEffectResultDto
 type Effects = readonly Effect[]
@@ -123,9 +123,12 @@ export function effectTitle(effect: Effect, effects: Effects, batch: CaptureSnap
   return name ? `${effect.label}: ${name}` : effect.label
 }
 
-/** Whether later effects can need the record this one makes: a new catalogue record or manufacturer part. */
+/**
+ * Whether later effects can need the record this one makes: a new catalogue record or manufacturer
+ * part, or pages that their whole document goes beside.
+ */
 export const madeForOthers = (effect: Pick<Effect, 'kind'>) =>
-  isCatalogueCreate(effect) || effect.kind === 'add_manufacturer_part'
+  isCatalogueCreate(effect) || effect.kind === 'add_manufacturer_part' || isMakerFile(effect)
 
 /** The unsent creates that need this one, directly or through another, and can still be sent. */
 function dependantsOf(effect: Effect, effects: Effects) {
@@ -139,13 +142,26 @@ function dependantsOf(effect: Effect, effects: Effects) {
     if (waits) {
       needed.add(item.operation_key)
     }
-    return waits && (isCatalogueCreate(item) || isPartChange(item) || item.kind === 'create_part')
+    const shown =
+      isCatalogueCreate(item) ||
+      isPartChange(item) ||
+      isMakerFile(item) ||
+      item.kind === 'create_part'
+    return waits && shown
   })
 }
 
 /** A new record that others need, by kind and name, such as `category “Memory”`. */
-export const quoted = (effect: Effect, effects: Effects, batch: CaptureSnapshotDto) =>
-  `${catalogueNoun(effect) ?? addedCompanyPart(effect)} “${written(effect, effects, batch)}”`
+export function quoted(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
+  if (isMakerFile(effect)) {
+    return `file “${effect.inputs.comment}”`
+  }
+  if (effect.kind === 'create_part') {
+    return `Part “${effect.inputs.name}”`
+  }
+  const noun = catalogueNoun(effect) ?? addedCompanyPart(effect) ?? 'manufacturer part'
+  return `${noun} “${written(effect, effects, batch) ?? effect.inputs.MPN}”`
+}
 
 /** The records an unknown create holds back, by name; `named` is as in `effectTitle`. */
 export function heldBack(
@@ -154,17 +170,21 @@ export function heldBack(
   batch: CaptureSnapshotDto,
   named: Effects = effects,
 ) {
-  if (!madeForOthers(effect) || effect.certainty !== 'unknown') {
+  // A new Part's own manufacturer part holds back only the files that go on it.
+  const holds = madeForOthers(effect) || effect.kind === 'manufacturer'
+  if (!holds || effect.certainty !== 'unknown') {
     return []
   }
-  return dependantsOf(effect, effects).map((item) =>
-    item.kind === 'create_part'
-      ? `Part “${item.inputs.name}” with its records and stock`
-      : quoted(item, named, batch),
-  )
+  return dependantsOf(effect, effects).map((item) => {
+    const name = quoted(item, named, batch)
+    return item.kind === 'create_part' ? `${name} with its records and stock` : name
+  })
 }
 
-/** The new record a change to an existing Part waits for while that record's result isn't known. */
+/**
+ * The new record a change to an existing Part, or a file on a manufacturer part, waits for while
+ * that record's result isn't known.
+ */
 export function awaitedRecord(
   effect: Effect,
   effects: Effects,
@@ -174,7 +194,9 @@ export function awaitedRecord(
   const unknown = effects.find(
     (item) => item.certainty === 'unknown' && dependantsOf(item, effects).includes(effect),
   )
-  return isPartChange(effect) && unknown ? quoted(unknown, named, batch) : undefined
+  return (isPartChange(effect) || isMakerFile(effect)) && unknown
+    ? quoted(unknown, named, batch)
+    : undefined
 }
 
 const FIELDS: Record<string, string> = {
@@ -218,6 +240,7 @@ const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
   part_attachment: null,
   datasheet_fill: null,
   stock_attachment: null,
+  manufacturer_datasheet: null,
   part_image: 'part',
   link_stock_barcode: 'item',
   stock_tags: 'item',
@@ -283,11 +306,22 @@ const MANUFACTURER_PART_NEVER_SENT: typeof NEVER_SENT = {
   kept_as_found: 'its manufacturer was kept as it is, not as this round planned it.',
 }
 
-/** The manufacturer part of its own round that a supplier part is of. */
+/** The manufacturer part of its own round that a supplier part is of or a file goes on. */
 export interface NeededPart {
-  name: string
+  /** Undefined for the pages a whole document goes beside, and when nothing names it. */
+  name?: string
+  /** It is those pages. */
+  pages?: boolean
   /** The operator kept the record found for it, which isn't what was sent. */
   kept: boolean
+}
+
+function neededText(kind: Effect['kind'], { name, pages }: NeededPart) {
+  if (pages) {
+    return 'the datasheet it goes beside'
+  }
+  const part = name ? `the manufacturer part “${name}”` : 'the manufacturer part'
+  return `${part} it ${kind === 'add_supplier_part' ? 'is of' : 'goes on'}`
 }
 
 /** `NEVER_SENT` for one step; a line's own steps can also be ruled out by its refused barcode link. */
@@ -299,7 +333,7 @@ export function neverSentBecause(
     return null
   }
   if (needed) {
-    const part = `the manufacturer part “${needed.name}” it is of`
+    const part = neededText(kind, needed)
     return needed.kept
       ? `${part} was kept as it is, not as this round planned it.`
       : `${part} was never added.`
