@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
 import {
   FIRST_PKS,
@@ -149,8 +150,7 @@ async function fileNameTaken(client: Client, { modelType, modelId: pk, filename 
 /**
  * Checks an upload's record and file name inside the transaction that stores it. The
  * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
- * Parts; categories and locations are refused. InvenTree's storage renames a file whose name is
- * taken in a way the recordings don't show. Null stores the upload.
+ * Parts; categories and locations are refused. Null stores the upload.
  */
 export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
   const { modelType, modelId: pk } = upload
@@ -161,5 +161,18 @@ export async function fifthUploadRefusal(client: Client, upload: Upload): Promis
   if (!anyRecord && !(await attachmentTargetHeld(client, modelType, pk))) {
     return unmodelledAnswer('attachment_target')
   }
-  return (await fileNameTaken(client, upload)) ? unmodelledAnswer('attachment_name_taken') : null
+  return null
+}
+
+/**
+ * The name an upload is stored under. For one that is taken, Django 5.2.16's storage adds `_` and
+ * seven random characters before the extension (`core/files/storage/base.py:67-115`).
+ */
+export async function storedFileName(client: Client, upload: Upload) {
+  if (!(await fileNameTaken(client, upload))) {
+    return upload.filename
+  }
+  const dot = upload.filename.lastIndexOf('.')
+  const random = randomBytes(4).toString('hex').slice(0, 7)
+  return `${upload.filename.slice(0, dot)}_${random}${upload.filename.slice(dot)}`
 }

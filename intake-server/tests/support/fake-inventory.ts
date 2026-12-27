@@ -1,7 +1,11 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import { NEWEST_STOCK_PAGE, type inventoryTransport } from '#/inventory/transport.ts'
+import {
+  LIST_MAX_PAGE_SIZE,
+  NEWEST_STOCK_PAGE,
+  type inventoryTransport,
+} from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
@@ -93,6 +97,12 @@ const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_location: (pk) => ({ pk, name: `Location ${pk}` }),
 }
 
+/** The files `sendRecordFile` sends. */
+const JSON_FILES = {
+  filename: /^provenance-[0-9a-f]{8}-[0-9a-f]{12}\.json$/,
+  mediaTypes: ['application/json'],
+}
+
 type StockListed = { part: string; createdAfter: string; offset: number }
 
 /**
@@ -126,11 +136,12 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     return records.get(`create_part:${pk}`) ?? (Number(pk) < FIRST.create_part ? existing : null)
   }
 
-  const attach = (body: Buffer, contentType: string): Reply => {
-    const { modelType, modelId, comment, filename, bytes } = parseAttachmentMultipart(
-      body,
-      contentType,
-    )
+  const attach = (body: Buffer, contentType: string, uploads?: typeof JSON_FILES): Reply => {
+    const upload = parseAttachmentMultipart(body, contentType, uploads)
+    const { modelType, modelId, comment, bytes } = upload
+    const taken = files.has(`/media/attachments/${modelType}/${modelId}/${upload.filename}`)
+    // A name that is taken gets `_` and seven characters (Django 5.2.16, core/files/storage/base.py:67-115).
+    const filename = taken ? upload.filename.replace(/\.(\w+)$/, '_aB3dE5g.$1') : upload.filename
     const attachment = `/media/attachments/${modelType}/${modelId}/${filename}`
     files.set(attachment, bytes)
     const row = store('attachment', {
@@ -232,6 +243,17 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     sendPartAttachment: attach as never,
     sendStockAttachment: attach as never,
     sendManufacturerDatasheet: attach as never,
+    sendRecordFile: ((body: Buffer, contentType: string) =>
+      attach(body, contentType, JSON_FILES)) as never,
+    // `AttachmentList` filters by model and orders by the day of upload (common/api.py:754-807).
+    listNewestAttachments: (model: string, pk: string) => {
+      const rows = [...records.entries()]
+        .filter(([key, row]) => key.startsWith('attachment:') && row.model_type === model)
+        .map(([, row]) => ({ ...row, pk: Number(row.pk), model_id: Number(row.model_id) }))
+        .filter((row) => row.model_id === Number(pk))
+      const results = rows.reverse().slice(0, LIST_MAX_PAGE_SIZE)
+      return found({ count: rows.length, next: null, previous: null, results })
+    },
     readPartAttachmentMetadata: (pk: string) => {
       const row = records.get(`attachment:${pk}`)
       return row ? found(row) : gone('attachment')

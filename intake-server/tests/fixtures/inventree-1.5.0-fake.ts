@@ -40,6 +40,7 @@ import {
   FIFTH_IMAGE_FILE,
   fifthUpload,
   fifthUploadRefusal,
+  storedFileName,
 } from './inventree-1.5.0-uploads.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
@@ -1259,7 +1260,9 @@ async function attachmentUpload(
     if (fifth && fault === `attachment_refused_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
     }
-    const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    const filename = fifth ? await storedFileName(client, value) : value.filename
+    const stored = await insertAttachment(client, { ...value, filename }, requestId)
+    const created = attachmentMetadata(stored)
     if (fifth && fault === `attachment_refused_kept_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
     }

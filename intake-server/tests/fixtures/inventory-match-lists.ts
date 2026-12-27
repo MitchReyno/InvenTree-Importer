@@ -180,7 +180,7 @@ function modelScoped(table: 'parameter' | 'attachment', order: string) {
       SELECT * FROM ${tables[table]}
       WHERE ($1::text IS NULL OR model_type = $1)
         AND ($2::bigint IS NULL OR model_id = $2)
-      ORDER BY ${order}, pk`,
+      ORDER BY ${order}${query.get('ordering') === `-${order}` ? ' DESC' : ''}, pk`,
     values: [query.get('model_type'), idFilter(query, 'model_id')],
   })
 }

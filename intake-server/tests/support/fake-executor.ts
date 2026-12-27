@@ -202,6 +202,8 @@ const PRIMARY_KEYS = {
   executor_supported_result: ['intent_id'],
   executor_supported_effect: ['intent_id'],
   executor_supported_conflict: ['intent_id'],
+  executor_record_file_result: ['intent_id'],
+  executor_record_file_check: ['intent_id'],
   executor_part_identity: ['target_id', 'original_key', 'part_subject_id'],
   executor_record_identity: ['target_id', 'original_key', 'draft_id'],
   executor_part_transfer: [
@@ -213,6 +215,14 @@ const PRIMARY_KEYS = {
     'blob_digest',
   ],
 }
+
+/** The tables whose rows the database numbers. */
+const SEQUENCED = [
+  'executor_supported_intent',
+  'executor_record_file_request',
+  'executor_record_file',
+  'executor_record_file_intent',
+]
 
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
 function creates(
@@ -240,6 +250,7 @@ function creates(
     ...family('executor_intent', 'executor_result', 'create_stock'),
     ...family('executor_attachment_intent', 'executor_attachment_result', 'create_attachment'),
     ...family('executor_supported_intent', 'executor_supported_result', 'create'),
+    ...family('executor_record_file_intent', 'executor_record_file_result', 'upload'),
   ]
 }
 
@@ -366,6 +377,11 @@ export function fakeExecutor({
       'executor_part_identity',
       'executor_record_identity',
       'executor_part_transfer',
+      'executor_record_file_request',
+      'executor_record_file',
+      'executor_record_file_intent',
+      'executor_record_file_result',
+      'executor_record_file_check',
     ].map((name) => [name, [] as Row[]]),
   )
   const tables: Tables = {
@@ -523,7 +539,7 @@ export function fakeExecutor({
         fenced_at: at,
         switched_at: at,
         ...(table === 'executor_cancel' ? { id: String(tables.executor_cancel!.length + 1) } : {}),
-        ...(table === 'executor_supported_intent' ? { sequence: written } : {}),
+        ...(SEQUENCED.includes(table) ? { sequence: written } : {}),
         ...defaults(table, written),
       }
     },

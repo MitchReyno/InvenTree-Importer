@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { stockCreateWire } from '#/execution/effects/stock-line-details.ts'
+import { MAX_RECORD_FILE_BYTES } from '#/execution/record-files/model.ts'
 import { inventoryTransport, type TargetProfile } from './transport.ts'
 
 useSystemClock()
@@ -213,5 +214,45 @@ describe('transport-fifth', () => {
       )
     }
     assert.isEmpty(calls)
+  })
+
+  test('a provenance file goes to the attachments from the fifth version, as a bounded form', async () => {
+    const type = 'multipart/form-data; boundary=bench-0a'
+    const body = Buffer.from('file')
+    for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
+      const { calls, transport } = recording(capability)
+      await transport.sendRecordFile(binding, body, type)
+      assert.deepEqual(calls, ['POST /api/attachment/'])
+    }
+    const earlier = recording('inventree-effects/1')
+    await expect(earlier.transport.sendRecordFile(binding, body, type)).rejects.toThrow(
+      /effects_capability_refused/,
+    )
+    const { calls, transport } = recording('owned-fake-effects/5')
+    const large = Buffer.alloc(MAX_RECORD_FILE_BYTES + 8193)
+    for (const [bytes, contentType] of [
+      [body, 'application/json'],
+      [large, type],
+    ] as const) {
+      await expect(transport.sendRecordFile(binding, bytes, contentType)).rejects.toThrow(
+        /record_file_send_refused/,
+      )
+    }
+    assert.isEmpty([...earlier.calls, ...calls])
+  })
+
+  test('a record’s newest files are one page of its own attachments', async () => {
+    const { calls, transport } = recording('owned-fake-effects/5')
+
+    await transport.listNewestAttachments(binding, 'supplierpart', '9101')
+
+    assert.deepEqual(calls, [
+      'GET /api/attachment/?model_type=supplierpart&model_id=9101' +
+        '&ordering=-upload_date&limit=100&offset=0',
+    ])
+    for (const pk of ['0', '', '9101&model_type=part', '9223372036854775808']) {
+      await expect(transport.listNewestAttachments(binding, 'part', pk)).rejects.toThrow(/refused/)
+    }
+    assert.lengthOf(calls, 1)
   })
 })

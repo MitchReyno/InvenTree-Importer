@@ -13,7 +13,8 @@ import {
   UNSENT,
 } from '#test/support/record-files.ts'
 import type { BasisSource, BasisValue, RecordBasis } from './basis.ts'
-import { MAX_RECORD_FILE_BYTES, recordFileDocument, type DocumentInput } from './document.ts'
+import { recordFileDocument, type DocumentInput } from './document.ts'
+import { MAX_RECORD_FILE_BYTES } from './model.ts'
 
 const { plan, keys } = everyEffectPlan()
 

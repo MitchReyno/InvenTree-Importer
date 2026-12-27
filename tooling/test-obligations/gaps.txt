@@ -105,7 +105,6 @@ intake-server/src/execution/cutover.repository.ts integration-test
 intake-server/src/execution/deployments.repository.ts integration-test
 intake-server/src/execution/effects/identities.repository.ts integration-test
 intake-server/src/execution/effects/supported-assessments.repository.ts integration-test
-intake-server/src/execution/effects/supported-recoveries.repository.ts integration-test
 intake-server/src/execution/guards.repository.ts integration-test
 intake-server/src/execution/operations.repository.ts integration-test
 intake-server/src/execution/runs.repository.ts integration-test

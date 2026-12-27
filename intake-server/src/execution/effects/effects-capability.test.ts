@@ -125,6 +125,7 @@ describe('effects-capability', () => {
       catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts' as const,
       existingPartChange: 'parameter_expected_value_or_absent_company_part' as const,
       manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none' as const,
+      provenanceFiles: 'json_attachment_per_written_record_after_the_round' as const,
     }
     assert.deepEqual(FIFTH_EFFECTS_MANIFEST, {
       ...FOURTH_EFFECTS_MANIFEST,

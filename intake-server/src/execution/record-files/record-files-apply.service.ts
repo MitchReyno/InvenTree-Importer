@@ -1,0 +1,316 @@
+import { randomUUID } from 'node:crypto'
+import { canonical } from '@invimport/contracts/json'
+import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { sha256, verifyBytes } from '#/db/authority.ts'
+import { requireRunProfile, type ApplyDependencies } from '#/execution/apply.service.ts'
+import { loadRun } from '#/execution/authority.service.ts'
+import { selectDeploymentOrigin } from '#/execution/deployments.repository.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
+import { inventoryBody, recordGone, responseObject, responsePk } from '#/execution/response.ts'
+import type { RecordFileRequestKind } from '#/execution/schema.ts'
+import { executorTransaction as transaction } from '#/execution/transaction.ts'
+import { LIST_BODY_MAX_BYTES } from '#/inventory/match-reads.ts'
+import { inventoryTransport, qualifiedAttachmentPath } from '#/inventory/transport.ts'
+import { decodeRecordBasis } from './basis.ts'
+import { keepDueFiles } from './due-files.service.ts'
+import {
+  attachmentOn,
+  listedAs,
+  RECORD_READS,
+  recordFileMultipart,
+  type FoundAttachment,
+} from './file-wire.ts'
+import {
+  insertFileCheck,
+  insertFileIntent,
+  insertFileResult,
+  selectFileBytes,
+} from './record-files.repository.ts'
+import { latestFiles, runFiles, type JournalledFile } from './record-files.service.ts'
+
+/** What the runner gives the child beside the run: facts only Review's tables hold. */
+export interface RecordFilesInput {
+  requestId: string
+  round: string
+  approvedAt: string
+  /** The basis the preparation kept, checked here against the plan's digest. */
+  basis: string
+}
+
+export interface RecordFilesResult {
+  /**
+   * `sent`: every file was tried, or a reply said to stop. `gave_way`: it was told to stop.
+   * `unavailable`: the deployment no longer is the plan's, so nothing more may be sent.
+   */
+  ended: 'sent' | 'gave_way' | 'not_settled' | 'unavailable'
+}
+
+/** The refusals that say this deployment isn't the one the plan was approved for. */
+const UNAVAILABLE = [
+  'apply_disabled',
+  'apply_profile_mismatch',
+  'deployment_binding_mismatch',
+  'earlier_build_fenced',
+  'external_epoch_mismatch',
+]
+
+type Transport = ReturnType<typeof inventoryTransport>
+type Reply = { status: number; bytes: Buffer; intentId: string }
+
+/**
+ * Sends a settled round's provenance files, one request at a time. It reads the round's effects
+ * and never writes them, takes no lock on the run or its source, and keeps its own journal.
+ */
+export async function sendRecordFiles(
+  deps: ApplyDependencies,
+  runId: string,
+  input: RecordFilesInput,
+  transport: Transport = inventoryTransport(deps.profile),
+): Promise<RecordFilesResult> {
+  try {
+    return await sendAll(deps, runId, input, transport)
+  } catch (error) {
+    const code = error instanceof Error ? error.message : ''
+    if (code === 'apply_stopping') {
+      return { ended: 'gave_way' }
+    }
+    if (UNAVAILABLE.includes(code)) {
+      return { ended: 'unavailable' }
+    }
+    throw error
+  }
+}
+
+async function sendAll(
+  deps: ApplyDependencies,
+  runId: string,
+  { requestId, round, approvedAt, basis }: RecordFilesInput,
+  transport: Transport,
+): Promise<RecordFilesResult> {
+  const { pool, profile, gate, writer } = deps
+  const { plan, planDigest, approvalId } = await loadRun(pool, runId)
+  if (!isEffectsPlan(plan) || !plan.recordFiles) {
+    throw new Error('record_files_not_planned')
+  }
+  const [deployment] = await selectDeploymentOrigin(pool, { plan })
+  requireRunProfile(profile, plan, deployment.origin)
+  if (profile.effectsCapability !== plan.capability) {
+    throw new Error('apply_profile_mismatch')
+  }
+
+  const health = async () => {
+    if (deps.stopped()) {
+      throw new Error('apply_stopping')
+    }
+    await gate.requireClaim(deps.claimToken)
+    await writer.check()
+    await gate.check(pool, plan)
+  }
+
+  await health()
+  const checked = decodeRecordBasis(Buffer.from(basis), plan.recordFiles.basisDigest)
+  const approval = { runId, approvalId, planDigest, round, approvedAt }
+  const kept = await transaction(pool, (client) =>
+    keepDueFiles(client, plan, checked, approval, requestId),
+  )
+  if (!kept) {
+    return { ended: 'not_settled' }
+  }
+
+  /** One kept intent, at most one send, then its outcome. A refusal before the send is thrown. */
+  async function request(
+    file: JournalledFile,
+    kind: RecordFileRequestKind,
+    specification: Record<string, string>,
+    send: () => Promise<Response>,
+    maxBytes = 65536,
+  ): Promise<Reply | null> {
+    await deps.checkpoint?.('before_authorize', kind)
+    await health()
+    const intentId = randomUUID()
+    const requestBytes = Buffer.from(canonical({ kind, ...specification }))
+    const intent = { id: intentId, fileId: file.id, runId, kind, requestBytes }
+    await transaction(pool, (client) => insertFileIntent(client, intent))
+    await deps.checkpoint?.('intent_committed', kind, intentId)
+
+    const settle = async (
+      outcome: 'response' | 'transport_loss' | 'proven_not_sent',
+      reply: Omit<Reply, 'intentId'> | null,
+    ) => {
+      const kept = journalResponse(reply?.bytes ?? null)
+      await transaction(pool, (client) =>
+        insertFileResult(client, intentId, outcome, reply?.status ?? null, kept),
+      )
+      await deps.checkpoint?.('result_committed', kind, intentId)
+    }
+
+    if (kind === 'upload') {
+      try {
+        await gate.witness(
+          intentId,
+          Buffer.from(planDigest, 'hex'),
+          sha256(requestBytes),
+          plan.deploymentId,
+        )
+        await health()
+      } catch (error) {
+        await settle('proven_not_sent', null)
+        throw error
+      }
+    }
+    let reply: Omit<Reply, 'intentId'>
+    try {
+      const response = await send()
+      reply = { status: response.status, bytes: await inventoryBody(response, maxBytes) }
+    } catch {
+      await deps.checkpoint?.('response_received', kind, intentId)
+      await settle('transport_loss', null)
+      return null
+    }
+    await deps.checkpoint?.('response_received', kind, intentId)
+    await settle('response', reply)
+    return { ...reply, intentId }
+  }
+
+  function check(file: JournalledFile, intentId: string, found: string | null, attached = false) {
+    const outcome = found === null ? 'record_deleted' : attached ? 'attached' : 'changed'
+    return transaction(pool, (client) =>
+      insertFileCheck(client, { intentId, fileId: file.id, outcome, remotePk: found }),
+    )
+  }
+
+  /** Whether an attachment holds the file's bytes; null when that couldn't be learnt. */
+  async function holdsFile(file: JournalledFile, { pk, path }: FoundAttachment) {
+    if (!sameOrigin(path, profile.origin)) {
+      return { holds: false, intentId: null }
+    }
+    const reply = await request(
+      file,
+      'download',
+      { pk, path },
+      () => transport.readPartAttachmentFile(plan, { pk, partPk: file.recordPk, path }),
+      MEDIA_SOURCE_MAX_BYTES,
+    )
+    if (!reply || (reply.status !== 200 && reply.status !== 404)) {
+      return null
+    }
+    const holds = reply.status === 200 && sha256(reply.bytes).equals(file.fileDigest)
+    return { holds, intentId: reply.intentId }
+  }
+
+  /** `sent` when the file may be in InvenTree already: it is looked for before it is sent again. */
+  async function find(file: JournalledFile): Promise<'attached' | 'absent' | 'stop'> {
+    const { recordModel, recordPk } = file
+    const reply = await request(
+      file,
+      'list',
+      { model: recordModel, pk: recordPk },
+      () => transport.listNewestAttachments(plan, recordModel, recordPk),
+      LIST_BODY_MAX_BYTES,
+    )
+    const listed = reply?.status === 200 ? readable(() => listedAs(reply.bytes, file)) : null
+    if (!listed) {
+      return 'stop'
+    }
+    for (const attachment of listed) {
+      const held = await holdsFile(file, attachment)
+      if (!held) {
+        return 'stop'
+      }
+      if (held.holds) {
+        await check(file, held.intentId!, attachment.pk, true)
+        return 'attached'
+      }
+    }
+    return 'absent'
+  }
+
+  async function confirm(file: JournalledFile, pk: string): Promise<'next' | 'stop'> {
+    const reply = await request(file, 'read_back', { pk }, () =>
+      transport.readPartAttachmentMetadata(plan, pk),
+    )
+    if (!reply) {
+      return 'stop'
+    }
+    if (recordGone(reply.status, reply.bytes, 'Attachment')) {
+      await check(file, reply.intentId, pk)
+      return 'next'
+    }
+    const row = reply.status === 200 ? readable(() => responseObject(reply.bytes)) : null
+    if (!row) {
+      return 'stop'
+    }
+    const attachment = attachmentOn(row, file)
+    const held = attachment ? await holdsFile(file, attachment) : { holds: false, intentId: null }
+    if (!held) {
+      return 'stop'
+    }
+    await check(file, held.intentId ?? reply.intentId, pk, held.holds)
+    return 'next'
+  }
+
+  async function send(file: JournalledFile): Promise<'next' | 'stop'> {
+    const { recordModel, recordPk, name } = file
+    const { kind, gone } = RECORD_READS[recordModel]
+    const record = await request(file, 'read', { model: recordModel, pk: recordPk }, () =>
+      transport.readSupported(plan, kind, recordPk),
+    )
+    if (record && recordGone(record.status, record.bytes, gone)) {
+      await check(file, record.intentId, null)
+      return 'next'
+    }
+    const read = record?.status === 200 ? readable(() => responseObject(record.bytes)) : null
+    if (!read || readable(() => responsePk(read.pk)) !== recordPk) {
+      return 'stop'
+    }
+    if (file.state.maybeSent) {
+      const found = await find(file)
+      if (found !== 'absent') {
+        return found === 'attached' ? 'next' : 'stop'
+      }
+    }
+    const [stored] = await selectFileBytes(pool, file.id)
+    verifyBytes(stored.fileBytes, file.fileDigest)
+    const { body, contentType, digest } = recordFileMultipart(file, stored.fileBytes)
+    const reply = await request(
+      file,
+      'upload',
+      {
+        model: recordModel,
+        pk: recordPk,
+        name,
+        fileDigest: file.fileDigest.toString('hex'),
+        multipartDigest: digest,
+        contentType,
+      },
+      () => transport.sendRecordFile(plan, body, contentType),
+    )
+    if (reply?.status === 400) {
+      return 'next'
+    }
+    const pk =
+      reply?.status === 201 ? readable(() => responsePk(responseObject(reply.bytes).pk)) : null
+    return pk ? confirm(file, pk) : 'stop'
+  }
+
+  for (const file of latestFiles(await runFiles(pool, runId))) {
+    if (!file.state.over && (await send(file)) === 'stop') {
+      break
+    }
+  }
+  return { ended: 'sent' }
+}
+
+function readable<T>(read: () => T): T | null {
+  try {
+    return read()
+  } catch {
+    return null
+  }
+}
+
+/** Whether the app may download a file from there, asked before the request is kept. */
+function sameOrigin(path: string, origin: string) {
+  return readable(() => qualifiedAttachmentPath(path, new URL(origin))) !== null
+}

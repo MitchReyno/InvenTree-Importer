@@ -182,6 +182,10 @@ const SUPPLIER_LIST = { supplier_detail: is('true'), part_detail: is('true'), or
 const STOCK_LIST = { include_variants: is('false'), part_detail: is('true'), ordering: is('part') }
 const NEWEST_STOCK = { part: id, include_variants: is('false'), ordering: is('-creation_date') }
 const NEWEST_LAST = { ordering: is('upload_date') }
+/** A record's files, newest first: `AttachmentList` orders and filters by these (common/api.py:754-807). */
+const newestFiles = ['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company'].map(
+  (name) => paged({ model_type: is(name), model_id: model, ordering: is('-upload_date') }),
+)
 
 /**
  * Every request the `/5` behaviour answers. A request that no row describes in full gets 501
@@ -294,6 +298,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
       paged({ model_type: is('part'), model_id: model, ...NEWEST_LAST }),
       paged({ model_type: is('manufacturerpart'), model_id: model, ...NEWEST_LAST }),
       paged({ model_type: is('stockitem'), model_id: model }, NEWEST_LAST),
+      ...newestFiles,
     ],
     `manufacturer_part_attachment_list.json, stock_attachment_list.json, ${TRANSPORT}`,
   ),

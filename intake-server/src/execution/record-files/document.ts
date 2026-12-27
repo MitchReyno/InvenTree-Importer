@@ -2,7 +2,7 @@ import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { MAX_VALUE_SOURCES, type BasisSource, type BasisValue, type RecordBasis } from './basis.ts'
-import type { RecordFileModel } from './model.ts'
+import { MAX_RECORD_FILE_BYTES, type RecordFileModel } from './model.ts'
 import {
   resolvedPk,
   stateOf,
@@ -14,7 +14,6 @@ import { sentValues, type NamedRecord, type SentValue } from './sent-values.ts'
 import { createdFor, lotsOfStep, type PlanStep } from './targets.ts'
 import { boundedName, boundedText, TEXT_LIMITS } from './text.ts'
 
-export const MAX_RECORD_FILE_BYTES = 262144
 /** InvenTree 1.5.0's `Attachment.comment` length (`common/models.py:2150`). */
 const MAX_COMMENT = 250
 

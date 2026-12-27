@@ -924,10 +924,18 @@ describe('inventree-1.5.0-fifth-fake', () => {
     // The seeded name is free on another record, and a comment may be 250 characters.
     const longest = 'c'.repeat(250)
     assert.strictEqual((await attach('part', '3311', 'seeded.pdf', 'x', longest)).status, 201)
-    for (const [modelType, modelId, filename, file, comment] of [
+    // A name the record has already is stored with Django's suffix.
+    for (const [modelType, modelId, filename] of [
       ['manufacturerpart', '3307', 'datasheet.pdf'],
       ['manufacturerpart', '3307', 'seeded.pdf'],
       ['part', '3310', 'seeded.pdf'],
+    ] as const) {
+      const reply = await attach(modelType, modelId, filename)
+      assert.strictEqual(reply.status, 201)
+      const stored = filename.replace('.pdf', '_[A-Za-z0-9]{7}\\.pdf$')
+      assert.match(String(reply.body.attachment), new RegExp(`/${stored}`))
+    }
+    for (const [modelType, modelId, filename, file, comment] of [
       ['part', '3310', 'comment.pdf', 'x', 'c'.repeat(251)],
       ['part', '3310', 'comment.pdf', 'x', ''],
       ['part', '0', 'other.pdf'],
@@ -1588,7 +1596,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
         [twice(post('/api/company/part/manufacturer/', part)), 501],
         [twice(post('/api/company/part/', { part: 3970, supplier: 3971, SKU: code })), 501],
         [twice(post('/api/parameter/', parameter)), 501],
-        ...(round === 0 ? [[twice(upload), 501] as const] : []),
+        // Both are stored, the second under another name.
+        ...(round === 0 ? [[twice(upload), 201] as const] : []),
       ] as const) {
         const replies = await Promise.all(requests.map((request) => request()))
         const statuses = replies.map((reply) => reply.status).sort()
@@ -2615,6 +2624,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get(`/api/attachment/?model_type=part&${attached}&${page}`),
       get(`/api/attachment/?model_type=manufacturerpart&${attached}&${page}`),
       get(`/api/attachment/?model_type=stockitem&${attached}&${page}`, ['ordering']),
+      ...['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company'].map((model) =>
+        get(`/api/attachment/?model_type=${model}&model_id=1&ordering=-upload_date&${page}`, [
+          ...(model === 'stockitem' ? ['ordering'] : []),
+        ]),
+      ),
       get('/api/attachment/1/'),
       { method: 'POST', path: '/api/attachment/', optional: [], ...attachment },
       {
@@ -2647,6 +2661,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
       return ['0', '-1', 'x', '1,2', '9223372036854775808', '']
     }
     const free = ['name', 'search', 'MPN', 'SKU', 'batch', 'tags__name'].includes(name)
+    if (value.endsWith('upload_date')) {
+      // Either direction is read.
+      return ['date', `${value}x`, '']
+    }
     return free ? ['', '\u0000'] : [`-${value}`, `${value}x`, '']
   }
 
