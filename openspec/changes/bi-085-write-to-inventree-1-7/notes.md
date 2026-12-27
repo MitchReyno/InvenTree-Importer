@@ -190,3 +190,5 @@ Impact of the fixes: `madeEarlier` is asked only in `readState`, which every com
 **Round 2 (PR-D, `667cdab75`, Opus).** One blocking finding, introduced here and missed by round 1 and by my own pass. The refusal named the reset command in backticks on stdout, and the guide has a shell evaluate what `env` prints. So on an earlier instance `eval "$(pnpm --silent inventree:dev env)"` would have wiped it. The message now goes to stderr and holds no backticks, and a test keeps both.
 
 Impact of the fix: `readState` is the only function `env` calls that prints anything. Its message is the only one moved. The two others that hold backticks come from `up`, whose output nothing evaluates.
+
+**Round 3 (PR-D, `96c3a8710`, Opus).** Nothing blocking, and no other ordinary command found that wipes a stack unasked. Three small points fixed in the guide and the refusal: a failed `env` no longer goes on to the server in the root `.env`, the advice for an old mock namespace says its reset also wipes the local InvenTree, and the reset command stands on its own line, so it copies cleanly.
