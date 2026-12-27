@@ -2,8 +2,12 @@ import type { PoolClient } from 'pg'
 import { STAGE_TOOL_PROFILE, type BriefStageDto } from '@invimport/contracts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { unseal } from './model.ts'
-import { sessionProfiles, type SessionProfileId } from './sessions/session-policy.ts'
-import { selectLeadInput } from './attempts/attempts.repository.ts'
+import {
+  isSessionProfile,
+  sessionProfiles,
+  type SessionProfileId,
+} from './sessions/session-policy.ts'
+import { selectBatchInput, selectLeadInput } from './attempts/attempts.repository.ts'
 
 export { STAGE_TOOL_PROFILE }
 
@@ -100,25 +104,33 @@ export async function leadInputVersion(
 }
 
 /**
- * The version every queueing entry point seals for this batch: its lead's, so a retained `/6`
- * lead never gets `/7` successors, or the configuration's when the batch has no lead yet.
+ * The profile a `/7` batch's sessions were sealed for: its lead's, or a lot's when it has no lead.
+ * Null for an earlier batch, one no session has worked on, or an unknown profile.
  */
-/** The profile the batch's lead input was sealed for, or null with no lead or an unknown one. */
-export async function leadInputProfile(
+export async function batchInputProfile(
   client: PoolClient,
   batchId: string,
 ): Promise<SessionProfileId | null> {
-  const lead = (await selectLeadInput(client, batchId)).rows[0]
-  if (!lead) {
+  const row = (await selectBatchInput(client, batchId)).rows[0]
+  if (!row) {
     return null
   }
-  const sealed = unseal(lead.manifest_bytes, lead.manifest_digest) as { profile_id?: unknown }
+  const sealed = unseal(row.manifest_bytes, row.manifest_digest) as {
+    schema_version?: unknown
+    profile_id?: unknown
+  }
   const profile = sealed.profile_id
-  return typeof profile === 'string' && Object.hasOwn(sessionProfiles, profile)
-    ? (profile as SessionProfileId)
+  return sealed.schema_version === 'bench-intake-input/7' &&
+    typeof profile === 'string' &&
+    isSessionProfile(profile)
+    ? profile
     : null
 }
 
+/**
+ * The version every queueing entry point seals for this batch: its lead's, so a retained `/6`
+ * lead never gets `/7` successors, or the configuration's when the batch has no lead yet.
+ */
 export async function batchInputVersion(
   client: PoolClient,
   config: Pick<ProcessingConfig, 'profileId' | 'syntheticRoute'>,

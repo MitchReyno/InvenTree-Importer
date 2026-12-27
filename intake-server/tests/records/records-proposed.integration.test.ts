@@ -26,7 +26,7 @@ import { running } from '#test/support/stage-sessions.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { batchReaders, formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
 import type { Batch } from '#test/support/field-figures.ts'
@@ -374,7 +374,7 @@ describe('records-proposed', () => {
 
   /** Publish a weak identifier through the lot's active Research session and its normal note writer. */
   async function publishBatchCode(
-    batch: Awaited<ReturnType<typeof formedBatch>>,
+    batch: Pick<Awaited<ReturnType<typeof formedBatch>>, 'fixture' | 'successors'>,
     lotId: string,
     {
       fields = ['identity'],
@@ -623,6 +623,47 @@ describe('records-proposed', () => {
     // The suggestion is still open and holds nothing. An answer is a Capture edit, so the lot is
     // prepared again.
     const approved = await approve(fixture, await preparedLots(fixture, batchId, [lotId]))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+  })
+
+  test('in a batch with no Examine lead, the plan creates the Part with the values Records shows as accepted', async (t) => {
+    const { manual, fixture, batchId, lotId } = await leadlessLot()
+    testCleanup(t).after(() => manual.dispose())
+    const description = '10k resistor, 0603, 1%'
+    // A draft Part two lots share takes no value until the operator confirms it.
+    const shared = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id !== lotId)!
+    await edit(fixture, batchId, {
+      kind: 'lot_exclusion',
+      lot_id: shared.id,
+      reason: 'Another day',
+    })
+    await publishBatchCode({ fixture, ...batchReaders(fixture, batchId) }, lotId, {
+      values: (source) => ({
+        match_notes: undefined,
+        description: { text: description, sources: [source], confidence: 'high' },
+      }),
+    })
+
+    const shown = (await records(fixture, batchId)).records
+      .find((record) => record.type === 'part')
+      ?.fields.find((field) => field.name === 'description')
+    assert.ok(shown?.origin.kind === 'step', JSON.stringify(shown))
+    assert.deepEqual([shown.value, shown.origin.used], [description, 'accepted'])
+    const preview = await preparedLots(fixture, batchId, [lotId])
+    const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
+      'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
+      [preview.id],
+    )
+    const { effects } = JSON.parse(stored.rows[0].plan_bytes.toString('utf8')) as {
+      effects: { kind: string; input: { description?: string } }[]
+    }
+    const created = effects.filter((effect) => effect.kind === 'create_part')
+    assert.deepEqual(
+      created.map((effect) => effect.input.description),
+      [description],
+    )
+    // Approval works the plan out again, so it reads the values too.
+    const approved = await approve(fixture, preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 
