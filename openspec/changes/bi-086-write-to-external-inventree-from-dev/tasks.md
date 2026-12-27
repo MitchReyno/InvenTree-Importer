@@ -81,7 +81,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.1 RED: add the copy, stop-after-each-step, open, release and sequence tests.
 
-- [ ] 2.2 GREEN: implement the copy, with its private files, digests and shared photos.
+- [ ] 2.2 GREEN: implement the check for old data once, then the copy that runs it, with private files, digests and shared photos.
 
 - [ ] 2.3 GREEN: implement opening a copy as a history app.
 
@@ -103,7 +103,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: tasks 1 and 2, BI-085 delivered, and BI-043's task 8 merged.
 
-- Acceptance: "Live app settings are named and complete", "Live app runs only code on main", "At most one live app", "Live app starts only with its complete gate", "Live data is copied while the app is stopped" and "Launcher writes to an external server only as a live app".
+- Acceptance: "Live app settings are named and complete", "Live app runs only code on main", "At most one live app", "Old live data is refused", "Live data is copied while the app is stopped" and "Launcher writes to an external server only as a live app".
 
 - TDD approach: RED with complete settings and a designated fake HTTPS server; the launcher refuses today.
 
@@ -127,7 +127,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the operator can set up, upgrade, back up and recover from the guide alone.
 
-- Scope and approach: design L6. A new guide beside `docs/sign-in.md`, linked from the development and release guides. Rehearse on a throwaway live server with the owned fake.
+- Scope and approach: design L6. A new guide beside `docs/sign-in.md`, linked from the development and release guides. Rehearse with the owned fake on a throwaway server that has its own Compose project name, state directory and backup directory, so that the real ones stay empty for task 5.
 
 - Prerequisites: task 3.
 

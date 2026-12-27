@@ -66,9 +66,9 @@ The designation command SHALL refuse when a live app or a copy of one already ex
 - **WHEN** the operator asks to start again
 - **THEN** it refuses, names the command that releases the writer, and changes nothing.
 
-### Requirement: Live app starts only with its complete gate
+### Requirement: Old live data is refused
 
-A designated live app MUST refuse to start, and MUST NOT be designated again by a start, when its gate is missing or incomplete, or when the newest copy came from another live app or holds a witness that the gate lacks.
+A live start and every copy SHALL first check that the live app's data is current, and refuse when its gate is missing or incomplete, when any of its copies holds a witness that the gate lacks, when any copy came from a live app designated later, or when its state directory isn't the original one. A start MUST NOT designate a server again.
 
 #### Scenario: Gate missing
 
@@ -81,6 +81,18 @@ A designated live app MUST refuse to start, and MUST NOT be designated again by 
 - **GIVEN** a state directory restored from before the newest copy, which holds later witnesses
 - **WHEN** the live app starts
 - **THEN** it refuses and says that records may have been added since.
+
+#### Scenario: Copy requested from old data
+
+- **GIVEN** that same restored state directory
+- **WHEN** the operator asks for a copy and then starts the live app
+- **THEN** both refuse, and no new copy exists.
+
+#### Scenario: Earlier app after starting again
+
+- **GIVEN** a live app that was replaced by starting again under a new address
+- **WHEN** the operator starts, or copies, with the old settings
+- **THEN** both refuse, and only the newer app can write.
 
 ### Requirement: Live data is out of reach of development commands
 
@@ -140,7 +152,7 @@ A command SHALL open a copy as a history app with its own database and state dir
 
 - **GIVEN** a stopped live app and one of its copies
 - **WHEN** the copy is opened and closed, and the live app is started
-- **THEN** the live app's history and gate are as they were.
+- **THEN** the live app's history, gate, database roles and passwords are as they were.
 
 #### Scenario: Changed file
 
