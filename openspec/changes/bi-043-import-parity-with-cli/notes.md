@@ -3363,6 +3363,6 @@ A second spelling of one part number or company is no override to #1469. The bas
 
 **Read levels.** #1469 lists a value under level 4 and adds no level, so 14 stays this change's.
 
-**Open: two migrations numbered `0103`.** `0103_override_pack.sql` is on `main`, and `0103_stock_notes.sql` is about to be renamed `0105`. Until then `migration-files.policy.test.ts` fails on this branch, for that pair only. Introduced by the two PRs together, not by this change, whose file is `0106_record_files.sql`.
+**Migration numbers.** For one commit this branch held two migrations numbered `0103`, which `migration-files.policy.test.ts` refused. `main` at `cc570dc5a` renames the notes' one to `0105_stock_notes.sql`, and merging it settles that. This change's stays `0106_record_files.sql`. The other change that merge brings, BI-087's plan, is documents only.
 
 **Impact check.** Files both sides change: the contracts index, the read levels and their test, `approve-preparation.service.ts`, the table owners, the test profile and the obligations. The checks for types, ownership and obligations pass on them. In `approve-preparation.service.ts` the notices come before the basis and the evidence check, and take job locks, which nothing of this change takes. The runner's pass for files calls none of it.
