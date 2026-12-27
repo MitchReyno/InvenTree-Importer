@@ -21,7 +21,10 @@ export type Version = (typeof VERSIONS)[number]
 export type PlannedKind = EffectKind | 'create_stock'
 
 /** The first version whose plan of each batch has the kind; a new kind doesn't compile without one. */
-const SINCE: Record<PlannedKind, { existing?: Version; created?: Version }> = {
+const SINCE: Record<
+  PlannedKind,
+  { existing: Version; created?: Version } | { created: Version; existing?: Version }
+> = {
   create_location: { existing: 'stage', created: 'stage' },
   create_company: { existing: 'stage', created: 'stage' },
   create_stock: { existing: 'stage', created: 'stage' },

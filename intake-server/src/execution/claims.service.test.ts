@@ -1,5 +1,6 @@
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, expect, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
+import { assert, describe, expect, test, vi } from 'vitest'
 import { cataloguePlan, DRAFTS, SMALL } from '#test/support/catalogue-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun, LATER_RUN, newRecordsRun } from '#test/support/effects-run.ts'
@@ -85,6 +86,23 @@ describe('claims.service', () => {
     early.hold(null)
     await early.claimAgain()
     await expect(early.lot()).rejects.toThrow('claim_history_invalid')
+  })
+
+  test('a lot only this run claims is told without reading a run', async (t) => {
+    const { apply, claimAgain, client, hold, plan } = await stockRun({ refused: true })
+    await apply()
+    hold(null)
+    const { contributionKey } = plan.operations[0]!
+    const query = vi.spyOn(client, 'query')
+    testCleanup(t).after(() => query.mockRestore())
+    const others = () =>
+      claimsReader(client).lotOfOthers(plan.targetId, contributionKey, LATER_RUN.runId)
+    const own = await claimsReader(client).lotOfOthers(plan.targetId, contributionKey, RUN.runId)
+
+    assert.isNull(own)
+    assert.lengthOf(query.mock.calls, 1)
+    await claimAgain()
+    assert.strictEqual((await others())!.claims[0]!.runId, RUN.runId)
   })
 
   test('a plan from before effects plans keeps every claim', async () => {

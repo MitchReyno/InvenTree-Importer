@@ -180,6 +180,10 @@ describe('what each kind of step does after its round is over', () => {
         const lost = await losing(one, () => true)
         await batch.taken?.(false)
         assert.deepEqual(lost.map(({ kind }) => kind as string).sort(), kinds)
+        assert.deepEqual(
+          lost.filter((state) => !neverMade(state)).map(({ kind }) => kind),
+          [],
+        )
         const two = await agree(one, lost)
         const made = await losing(two, (kind) => kind === 'create_stock')
         assert.sameMembers(

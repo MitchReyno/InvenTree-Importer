@@ -180,6 +180,11 @@ export function claimsReader(client: Pool | PoolClient) {
         : []
       return chains<LotClaimRow>(rows, (row) => row.contributionKey)
     },
+    /** The claims on a lot when a run besides this one has any, so a first round reads no journal. */
+    async lotOfOthers(targetId: string, contributionKey: string, runId: string) {
+      const rows = await selectLotClaims(client, targetId, [contributionKey])
+      return rows.some((row) => row.runId !== runId) ? chain<LotClaimRow>(rows) : null
+    },
     async part(source: ClaimSource, subjectId: string): Promise<ClaimChain<PartClaimRow> | null> {
       const rows = await selectPartClaims(client, source, subjectId)
       return rows.length ? chain(rows) : null

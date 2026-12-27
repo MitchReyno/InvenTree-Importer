@@ -2029,7 +2029,7 @@ On `52f3acff0`. Nothing blocking. All are Introduced by task 15, and all are fix
 | **N3.** A refused new supplier never said it can be prepared again                                              | Fixed. The batch's supplier goes with every line. It is the only draft that does: a new location is in the plan only for a line that uses it, and a catalogue draft only for a Part or change that needs it                                                                                                 |
 | **N4.** The look for earlier stock misses an item someone moved, used some of or rebatched                      | Accepted, and written down as the fourth gap in `claims.md` and D12                                                                                                                                                                                                                                         |
 | **N5.** Each part of a preparation made its own claims reader, and the look before a create decoded every claim | Fixed, with counts below. Reservation still reads afresh, since it is the last check before the write                                                                                                                                                                                                       |
-| **N6.** `last_round` brings the operator review nearer its 245,760-byte limit (`operator_review_capacity`)      | Accepted for now. About 600 bytes a lot. The coordinator files the issue                                                                                                                                                                                                                                    |
+| **N6.** `last_round` brings the operator review nearer its 245,760-byte limit (`operator_review_capacity`)      | Accepted for now. About 600 bytes a lot. Tracked in [#1487](https://github.com/MitchReyno/InvenTree-Importer/issues/1487) (Pre-existing)                                                                                                                                                                    |
 
 **Shared cause of N1 and N3:** a rule checked only for the kinds and versions the tests drove. `prepare-selection.service.released-kinds.integration.test.ts` now runs `/3`, `/4` and `/5`, with an existing and a new Part, and every kind of step each version plans. After each of two rounds it compares, for every step, "never made" with `may_prepare_again`, the next plan, approval, `prepared_again` and Records' `last_planned`. It failed for N3 in all six cases and then for N1 on `/3` and `/4`, before the fixes. The kinds are a typed record, so a new kind needs a row to compile.
 
@@ -2044,7 +2044,7 @@ On `52f3acff0`. Nothing blocking. All are Introduced by task 15, and all are fix
 - `existingPartChangesAdmitted`, `isRealServerVersion`, `FIFTH_EFFECTS_VERSION` and `changesExistingParts`: only the change reads limited a rule about earlier rounds to one version.
 - `linesNeeding`: one caller, the page facts.
 - `undoneIssue`: three callers. Values and company parts keep "confirm it after that"; fills add the Match check. `Confirm it again` elsewhere is `existing_value_changed`, where the changed value turns the button on.
-- `claimsReader(`: preparation and approval now make one each. The rest make one for a read of their own.
+- `claimsReader(`: preparation now makes one for each of its two transactions, and approval one for its own. The rest make one for a read of their own.
 
 **N5's counts,** in queries for ten lines of one Part on `/5`, with the test's fake server's own included. A first round isn't changed by the reader, except for the look before a create.
 
@@ -2092,3 +2092,21 @@ The coordinator decided that Match's validation accepts the Part an earlier roun
 - A lot prepared as a new Part, whose Part another lot's round then makes: approval builds the plan again, so it is stale.
 
 **For archive.** [BI-049](../bi-049-match-outcome-levels/) also changes the requirement "Validation compares the resolved target". Whichever is archived second must keep both changes.
+
+### Review round 2 of task 15 (2026-12-27)
+
+On `8619c72f1`. Nothing blocking. All are fixed.
+
+| Finding                                                                                                                                        | Fix                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M1 (Pre-existing).** With the Part an earlier round made deleted in InvenTree, preparation said only that a target read couldn't be verified | `review/made-record-issues.ts` words this for drafted records and new Parts. It names the Part and the lot, and says to prepare again, or to move the lot to a new Part proposal |
+| **K1.** The table test didn't check that its first round made nothing, and a `SINCE` row could be empty                                        | It checks, and an empty row doesn't compile                                                                                                                                      |
+| **K2.** `earlier-stock.service.ts` read the claims table itself                                                                                | `claimsReader` has `lotOfOthers`, which still reads no run for a lot only this one claims                                                                                        |
+| **K3.** These notes said preparation makes one claims reader                                                                                   | Corrected above: one for each transaction                                                                                                                                        |
+| **K4.** N6 had no issue                                                                                                                        | [#1487](https://github.com/MitchReyno/InvenTree-Importer/issues/1487), with a `TODO` where the limit is checked                                                                  |
+
+**The same fault beside M1.** A made Part that someone renamed, retagged or moved to another category gave "An existing-record identity changed. Read it again in Capture", which nobody can do for it. It now names the Part and lot, and says to put it back or choose that Part.
+
+**The way on works.** A test deletes the made Part, moves the lot to a new Part proposal with the same details, and runs the round: one new Part, one item on it. Review's "Move lots to a Part proposal" does the same.
+
+**Impact check.** Searched `madeRecordIssue`, `inventory_read_unavailable`, `target_choice_changed` and `selectLotClaims` over `intake-server/src` and `frontend/src`. The codes are unchanged, so no reader of them changes. `selectLotClaims` is now read only by `claims.service.ts`.

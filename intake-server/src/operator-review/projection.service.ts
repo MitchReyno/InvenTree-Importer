@@ -184,6 +184,7 @@ export async function operatorReview(
     cursor: snapshot.cursor,
   }
   validate('OperatorReview', result)
+  // TODO(#1487): a batch with very many lots passes this, so its Review doesn't open.
   if (Buffer.byteLength(canonicalRecord(result)) > MAX_PROJECTION_BYTES) {
     fail('operator_review_capacity', 409)
   }

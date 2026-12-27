@@ -130,15 +130,69 @@ describe('preparing a lot whose Part an earlier round made', () => {
     assert.include(found[0]!.message, 'Spare 0603 now matches')
   })
 
-  test('its Part gone from InvenTree stops it', async (t) => {
-    const { fixture, issues, pk } = await partMade(t)
+  test('its Part renamed in InvenTree stops it, naming the lot', async (t) => {
+    const { fixture, a, issues, pk } = await partMade(t)
+    await fixture.db.pool.query(
+      `UPDATE fake_part SET body = body || '{"name": "Renamed"}' WHERE pk = $1`,
+      [pk],
+    )
+
+    const [found, ...others] = await issues()
+
+    assert.isEmpty(others)
+    assert.deepInclude(found, { code: 'target_choice_changed', lot_id: a })
+    assert.include(found!.message, `made for “${MPN}” has another name`)
+  })
+
+  test('its Part gone from InvenTree stops it, and a new Part in its place is made', async (t) => {
+    const { capture, fixture, batchId, a, round, issues, pk } = await partMade(t)
+    const { choice } = (await snapshot(fixture, batchId)).parts.find(
+      ({ id }) => id === capture.partId,
+    )!
     await fixture.fake.deletePart(pk)
 
     assert.deepEqual(
-      (await issues()).map(({ code }) => code),
-      ['inventory_read_unavailable'],
+      (await issues()).map(({ code, lot_id: lot, message }) => ({ code, lot, message })),
+      [
+        {
+          code: 'inventory_read_unavailable',
+          lot: a,
+          message: `The Part an earlier round made for “${MPN}” couldn’t be read in InvenTree. Prepare again. If it was deleted there, move this lot to a new Part proposal in Review.`,
+        },
+      ],
+    )
+
+    const { revision } = await snapshot(fixture, batchId)
+    const moved = await fixture.http(`/batches/${batchId}/restructures`, {
+      expected_revision: revision,
+      preview: false,
+      change: {
+        kind: 'move_lots',
+        lot_ids: [a],
+        destination: { kind: 'new', label: 'Made again' },
+      },
+    })
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
+    const now = await snapshot(fixture, batchId)
+    const draft = now.lots.find(({ id }) => id === a)!.part_subject_id!
+    assert.notStrictEqual(draft, capture.partId)
+    const drafted = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: now.revision,
+      change: { kind: 'part', id: draft, choice },
+    })
+    assert.strictEqual(drafted.status, 200, JSON.stringify(drafted.value))
+    await settle(fixture)
+
+    const { result, states } = await round([a])
+    assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+    const again = states.find(({ kind }) => kind === 'create_part')!.remotePks[0]!
+    assert.notStrictEqual(again, pk)
+    assert.deepEqual(
+      (await fixture.fake.items()).map((item) => String(item.part)),
+      [again],
     )
   })
+
   test('a draft renumbered since is no longer the Part that round made', async (t) => {
     const { capture, fixture, batchId, a } = await partMade(t)
     const { parts } = await snapshot(fixture, batchId)

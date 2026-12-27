@@ -42,6 +42,7 @@ import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
   catalogueFor,
   knownCatalogueBindings,
+  lotOfDraft,
   draftedValueIssues,
   priorDraftIssues,
   partCategoryPk,
@@ -50,12 +51,12 @@ import {
 import {
   catalogueDetailReads,
   madeCatalogueReads,
-  madeRecordIssue,
   madeRecordUsable,
   catalogueNotes,
   observeCatalogueClashes,
 } from './catalogue-reads.service.ts'
 import { draftName } from './catalogue-material.ts'
+import { madePartIssue, madeRecordIssue } from './made-record-issues.ts'
 import { redactRuns } from './run-access.service.ts'
 import { blockedPreparation } from './preparation/preparation-issues.service.ts'
 import { retainedPreparation } from './runs.service.ts'
@@ -183,6 +184,13 @@ function draftObservation({ capture, material }: PreparationContext, model: stri
   return capture.snapshot.observations.find((item) => item.id === chosen?.observationId)
 }
 
+/** A lot of this plan whose stock is of a drafted Part. */
+function lotOfPart({ capture, material }: PreparationContext, partSubjectId: string) {
+  return material.effects.find(({ lot_id: lotId }) =>
+    capture.snapshot.lots.some((lot) => lot.id === lotId && lot.part_subject_id === partSubjectId),
+  )!.lot_id
+}
+
 async function boundedRead(
   read: CaptureRead,
   model: InventoryModelDto,
@@ -224,10 +232,17 @@ async function observePreparation(
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
       made?: CatalogueBinding
+      /** What to say of a record an earlier round made, once `found` with something else, or not. */
+      madeIssue?: (found: boolean) => ManualIssueDto
     }
   >()
   for (const read of madeCatalogueReads(catalogueFor(context.catalogue, context.parts))) {
-    requests.set(`${read.model}:${read.pk}`, { ...read, label: draftName(read.made) })
+    requests.set(`${read.model}:${read.pk}`, {
+      ...read,
+      label: draftName(read.made),
+      madeIssue: (found) =>
+        madeRecordIssue(read.made, lotOfDraft(context.material, read.made.draftId), found),
+    })
   }
   for (const effect of context.material.effects) {
     if (effect.part_id !== null) {
@@ -285,6 +300,8 @@ async function observePreparation(
           category_id: partCategoryPk(part, context.catalogue),
           tags: part.spec.tags,
         },
+        madeIssue: (found) =>
+          madePartIssue(part.spec.name, lotOfPart(context, part.subjectId), found),
       })
     }
   }
@@ -329,7 +346,7 @@ async function observePreparation(
           outcome = 'found'
           if (request.made) {
             if (!madeRecordUsable(context.catalogue, request.made, mapping)) {
-              issues.push(madeRecordIssue(context.material, request.made, true))
+              issues.push(request.madeIssue!(true))
             }
           } else if (
             label !== request.label ||
@@ -338,10 +355,11 @@ async function observePreparation(
               !partIdentitySatisfies(observed.partIdentity, request.partIdentity))
           ) {
             issues.push(
-              issue(
-                'target_choice_changed',
-                'An existing-record identity changed. Read it again in Capture and review the choice.',
-              ),
+              request.madeIssue?.(true) ??
+                issue(
+                  'target_choice_changed',
+                  'An existing-record identity changed. Read it again in Capture and review the choice.',
+                ),
             )
           }
         } catch (error) {
@@ -352,12 +370,11 @@ async function observePreparation(
             error,
           })
           issues.push(
-            request.made
-              ? madeRecordIssue(context.material, request.made, false)
-              : issue(
-                  'inventory_read_unavailable',
-                  'A complete target read could not be verified. No executable preparation was created.',
-                ),
+            request.madeIssue?.(false) ??
+              issue(
+                'inventory_read_unavailable',
+                'A complete target read could not be verified. No executable preparation was created.',
+              ),
           )
         }
         const receipt = Buffer.from(

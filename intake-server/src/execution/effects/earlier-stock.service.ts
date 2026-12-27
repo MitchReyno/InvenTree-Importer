@@ -1,5 +1,4 @@
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { selectLotClaims } from '#/execution/claims.repository.ts'
 import { saidNotMade, type ClaimsReader } from '#/execution/claims.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import { stockHeldBefore } from './answer-facts.service.ts'
@@ -25,11 +24,7 @@ async function earlierSends(
   { contributionKey }: Pick<EffectsStockOperation, 'contributionKey'>,
   claims: ClaimsReader,
 ): Promise<LostStock[]> {
-  const rows = await selectLotClaims(pool, plan.targetId, [contributionKey])
-  if (rows.every((row) => row.runId === runId)) {
-    return []
-  }
-  const chain = (await claims.lots(plan.targetId, [contributionKey])).get(contributionKey)
+  const chain = await claims.lotOfOthers(plan.targetId, contributionKey, runId)
   const sends: LostStock[] = []
   for (const claim of chain ? saidNotMade(chain) : []) {
     if (claim.runId === runId || !isEffectsPlan(claim.plan)) {
