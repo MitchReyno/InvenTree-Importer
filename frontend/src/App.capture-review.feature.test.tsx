@@ -378,6 +378,63 @@ test('a stock refusal from the server applies nothing, so a corrected edit is se
   expect(edits[1].key).not.toBe(edits[0].key)
 })
 
+test.each([
+  ['alone is let go', [409], 'lot_already_approved', true],
+  [
+    'after a send with no answer is let go, as that send saved nothing',
+    [500, 409],
+    'lot_already_approved',
+    true,
+  ],
+  [
+    'before the server looked for an unanswered send keeps it',
+    [500, 400],
+    'invalid_request',
+    false,
+  ],
+])('an exclusion refused %s', async (_name, statuses, code, released) => {
+  const user = userEvent.setup()
+  const edits: { change: unknown; key: string | null }[] = []
+  const server = batchServer()
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    const status = statuses[edits.length]
+    edits.push({
+      change: (request.body as { change: unknown }).change,
+      key: request.headers.get('Idempotency-Key'),
+    })
+    if (status === undefined) {
+      server.batch = editedRead(server.batch, (read) => read)
+      return server.batch
+    }
+    return status === 500 ? fail(500, 'internal_error', 'none') : fail(status, code, 'none')
+  })
+  location.hash = `${batchId}/review/lots/${lotId}`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Exclude…' }))
+  const reason = screen.getByLabelText('Why leave Packet A out?')
+
+  const exclude = () => user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
+
+  await user.type(reason, 'Damaged')
+  for (const status of statuses) {
+    await exclude()
+    const said = code === 'invalid_request' ? /did not accept this change/ : /already approved/
+    expect(await screen.findByText(status === 500 ? /Save not confirmed/ : said)).toBeVisible()
+  }
+
+  await user.type(reason, ' leads')
+  await exclude()
+  if (released) {
+    await waitFor(() => expect(edits).toHaveLength(statuses.length + 1))
+    expect(edits.at(-1)?.change).toMatchObject({ reason: 'Damaged leads' })
+    expect(edits.at(-1)?.key).not.toBe(edits[0].key)
+  } else {
+    expect(await screen.findByText(/An earlier save is unconfirmed/)).toBeVisible()
+    expect(edits).toHaveLength(statuses.length)
+    expect(edits[1].key).toBe(edits[0].key)
+  }
+})
+
 test('Review offers manual lot and Part creation; a dirty editor cannot be closed silently', async () => {
   const user = userEvent.setup()
   const { client, manual } = clientsOf(batchServer())

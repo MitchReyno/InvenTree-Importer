@@ -1,4 +1,9 @@
-import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  leavesEarlierSendUnknown,
+  refusedForAccess,
+} from '#/operator/command-failure'
 import { WritesBlocked } from '#/lifecycle/write-gate'
 import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
 import {
@@ -468,9 +473,9 @@ export function Batch({
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
       } else if (refusal.kind === 'refused') {
-        // A definite refusal applied nothing, so a corrected edit may be sent with a new key. One
-        // for access comes before the server looks up an earlier send, so it says nothing of that.
-        if (!unanswered || !refusedForAccess(error)) {
+        // A definite refusal applied nothing, so a corrected edit may be sent with a new key,
+        // unless an earlier send of this one may still have been saved.
+        if (!unanswered || !leavesEarlierSendUnknown(error)) {
           editIntent.current = null
         }
         setError(refusal.message)
