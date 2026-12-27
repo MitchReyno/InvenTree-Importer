@@ -205,7 +205,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a seeded sequence test runs the invariants of design "Verification strategy" (those not about keeping) after every step.
 
-- Scope and approach: a new `intake-server/tests/processing/stale-lots-sequence.integration.test.ts`, listed in `tests/placement.json` as `cross-area` (`processing`, `agents`), in the pattern of `facts-identity-sequence.integration.test.ts`: a session's store uses its last read, so an event after a read and before the store lands between two tool calls of one turn. It runs the real server modules on PostgreSQL. Match's searches read the owned fake inventory, which behaves as `intake-server/tests/fixtures/README.md` says; the test cites, beside each event it drives, the `intake-server/src` function it calls (`requestSearch`, `settlePendingSearches`, `observationCorrected`, `runSessionTurn`, `wakePendingSessions`, `answerSessionQuestion`). Events: design "Verification strategy", including the lead republishing the same content with a different confidence or sources, a session asking or flagging about a lot between its read of the lot and its `read_inbox` while the lot is held (refused), a Research session's own amendment, a question closed between two tool calls of a turn and the operator answering a question in the same step as the session closes it, in both orders. It prints the seed and the sequence on failure.
+- Scope and approach: a new `intake-server/src/processing/stale-lots-sequence.integration.test.ts`, in the pattern of `facts-identity-sequence.integration.test.ts`: a session's store uses its last read, so an event after a read and before the store lands between two tool calls of one turn. It runs the real server modules on PostgreSQL. Match's searches read the owned fake inventory, which behaves as `intake-server/tests/fixtures/README.md` says; the test cites, beside each event it drives, the `intake-server/src` function it calls (`requestSearch`, `settlePendingSearches`, `observationCorrected`, `runSessionTurn`, `wakePendingSessions`, `answerSessionQuestion`). Events: design "Verification strategy", including the lead republishing the same content with a different confidence or sources, a session asking or flagging about a lot between its read of the lot and its `read_inbox` while the lot is held (refused), a Research session's own amendment, a question closed between two tool calls of a turn and the operator answering a question in the same step as the session closes it, in both orders. It prints the seed and the sequence on failure.
 
 - Prerequisites: 4, 5, 6.
 
@@ -217,7 +217,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 7.1 Write the generator and the invariants, list the file in `tests/placement.json`, and add it to the `processing-rework` flow.
+- [ ] 7.1 Write the generator and the invariants, and add it to the `processing-rework` flow.
 
 - [ ] 7.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
