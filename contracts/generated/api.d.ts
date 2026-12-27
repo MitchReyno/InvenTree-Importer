@@ -8693,6 +8693,8 @@ export interface components {
             pk: string;
             target_context_id: string;
             label: string;
+            path?: string;
+            structural?: boolean;
             observed_at: string;
         };
         CaptureSummary: {
@@ -9772,7 +9774,7 @@ export interface components {
                 complete: boolean;
             } | null;
         };
-        CatalogueModel: "location" | "supplier";
+        CatalogueModel: "location" | "supplier" | "category";
         CatalogueQuery: {
             q: string;
         };
@@ -9796,7 +9798,18 @@ export interface components {
             description: string;
             manufacturer: boolean;
         };
-        CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"];
+        CatalogueCategory: {
+            /** @constant */
+            kind: "category";
+            /** Format: int64 */
+            pk: string;
+            name: string;
+            description: string;
+            path: string;
+            parent_pk: string | null;
+            structural: boolean;
+        };
+        CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"] | components["schemas"]["CatalogueCategory"];
         CatalogueCoverage: {
             loaded: number;
             total: number;
@@ -14365,7 +14378,7 @@ export interface components {
             supplier_pk: string | null;
         };
         CaptureCreationNotice: {
-            field: components["schemas"]["CatalogueModel"];
+            field: "location" | "supplier";
             code: "default_not_found" | "default_unavailable";
         };
         BatchActivity: {
@@ -19293,6 +19306,7 @@ export type CatalogueModel = components['schemas']['CatalogueModel']
 export type CatalogueQuery = components['schemas']['CatalogueQuery']
 export type CatalogueLocation = components['schemas']['CatalogueLocation']
 export type CatalogueSupplier = components['schemas']['CatalogueSupplier']
+export type CatalogueCategory = components['schemas']['CatalogueCategory']
 export type CatalogueRecord = components['schemas']['CatalogueRecord']
 export type CatalogueCoverage = components['schemas']['CatalogueCoverage']
 export type CatalogueSearch = components['schemas']['CatalogueSearch']

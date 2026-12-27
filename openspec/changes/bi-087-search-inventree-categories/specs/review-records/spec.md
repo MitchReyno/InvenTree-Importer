@@ -18,6 +18,12 @@ The record SHALL come from the server, never from the agent.
 - **WHEN** the proposal is published
 - **THEN** it is recorded as checked
 
+#### Scenario: A quoted search
+
+- **GIVEN** Research's only search was `"zener diodes"`, in quotes, which InvenTree reads as one word
+- **WHEN** it publishes a new "Zener diodes"
+- **THEN** it is recorded as unchecked
+
 #### Scenario: The agent's word
 
 - **GIVEN** a Research session that made no search

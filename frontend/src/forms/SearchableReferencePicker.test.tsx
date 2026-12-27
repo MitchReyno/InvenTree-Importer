@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { expect, test, vi } from 'vitest'
 import type { CatalogueRecordDto } from '@invimport/contracts'
-import { SearchableReferencePicker, type PickerSearch } from './SearchableReferencePicker'
+import { SearchableReferencePicker } from './SearchableReferencePicker'
+import type { PickerSearch } from './useReferenceMatches'
 
 const supplier = (pk: string, name: string): CatalogueRecordDto => ({
   kind: 'supplier',

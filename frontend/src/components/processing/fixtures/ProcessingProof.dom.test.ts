@@ -33,7 +33,10 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     }
     for (const proposal of proposals) {
       const value = proposal.value
-      if (value.schema_version === 'examine-identity/2' || value.schema_version === 'examine-facts/1') {
+      if (
+        value.schema_version === 'examine-identity/2' ||
+        value.schema_version === 'examine-facts/1'
+      ) {
         expect(examineRefusals(value, examineBatch), proposal.id).toEqual([])
       }
     }

@@ -5,6 +5,7 @@ import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
 import { ChoicePicker, Input, Label, Field, type PickerChoice } from '#/forms'
+import { CategoryPicker } from './CategoryPicker'
 import { MappingReader } from './MappingReader'
 import type { CaptureObserve } from '#/capture/types'
 
@@ -57,17 +58,14 @@ export function PartCreationFields({
       <Controller
         name="categoryId"
         control={control}
-        rules={{ required: 'Choose an observed category.' }}
+        rules={{ required: 'Choose a category.' }}
         render={({ field, fieldState }) => (
-          <ChoicePicker
+          <CategoryPicker
+            batch={batch}
             label="Existing category"
+            use="part"
+            placeholder="Search categories by name or ID"
             clearable
-            noun="categories"
-            placeholder="Select an observed category"
-            choices={[
-              ...observed(batch, (item) => item.model === 'category'),
-              ...drafted(batch, 'category'),
-            ]}
             value={field.value}
             disabled={disabled}
             status={fieldState.error?.message}
