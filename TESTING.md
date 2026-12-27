@@ -110,6 +110,10 @@ Run `pnpm lint:tests`. Static checks enforce placement and runtime guards check 
 The **Test speed** job compares every test job's timings with the [current budgets](tooling/test-budgets/budgets.json) for cases, files and whole runs, once they have all finished. It does not block a merge: see [what to do when it fails](docs/workspace-checks.md#before-merging).
 Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost, and [hang limits](docs/test-runners.md#hang-limits) for the time limits that can fail a test job.
 
+The frontend's and the intake server's file budgets and enforced elapsed gates allow for a slow runner, by comparing the run's own files with a reference. The feature limit per test is fixed.
+**They cannot tell a slow runner from a change that slows most of those files at once**, such as every case taking 1.5 times as long. That passes until an enforced run reaches its gate's fixed ceiling, and component and feature runs have no enforced gate.
+Check the run speed factor in the Test speed report after changing something most cases run, such as a shared `beforeEach`.
+
 ## Run profiles and the test kit
 
 Use [shared helpers](test-kit/README.md) for owned resources, cleanup and seeded tests. Run `TEST_PROFILE=deep` on the selected suite to extend local cases. Preserve seeds and replay failures using the printed command. See [profiles](docs/test-runners.md#run-profiles-and-the-test-kit).

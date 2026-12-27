@@ -60,10 +60,11 @@ function allowedFor(allow, file) {
  * go by, or no reference, gets none. Where `kinds` names a package's kinds, only those files
  * count, so its other tiers' timings cannot loosen a budget.
  *
- * File budgets scale by it, so a slow runner does not fail files that are slow only because the
- * whole run is. It cannot tell a slow runner from a change that slows most files: elapsed gates do
- * not scale, and catch that only once a run passes its gate.
+ * File budgets and scaled elapsed gates scale by it, so a slow runner does not fail what is slow
+ * only because the whole run is. It cannot tell a slow runner from a change that slows most files:
+ * only a gate's ceiling, or a gate that does not scale, catches that.
  */
+// TODO(#689): a change that slows most files, or adds many quick intake files, moves the factor.
 function runSpeedFactors(files, runSpeed = {}, reference = {}, { fastest = 1 } = {}) {
   const medians = runSpeed.referenceMedianSeconds ?? {}
   const minimumFileSeconds = runSpeed.minimumFileSeconds ?? 0
@@ -87,6 +88,31 @@ function runSpeedFactors(files, runSpeed = {}, reference = {}, { fastest = 1 } =
   )
 }
 
+/**
+ * A gate's limit in this run, and how to describe it. A plain number is the limit on any runner.
+ * `{ atReferenceSpeed, ceiling }` scales with the speed of the gate's package, its name's first
+ * word, up to the ceiling. Where that speed is unknown only the ceiling can be applied.
+ */
+function elapsedLimit(gate, budgets, runSpeed) {
+  const limit = budgets.elapsedSeconds?.[gate]
+  if (limit == null || typeof limit === 'number') {
+    return { seconds: limit ?? null, label: `gate of ${limit} s` }
+  }
+  const factor = runSpeed[gate.split(' ')[0]]
+  const scaled = limit.atReferenceSpeed * (factor ?? Infinity)
+  if (scaled >= limit.ceiling) {
+    return {
+      seconds: limit.ceiling,
+      label: `ceiling of ${limit.ceiling} s`,
+      speedUnknown: factor === undefined,
+    }
+  }
+  return {
+    seconds: scaled,
+    label: `gate of ${limit.atReferenceSpeed} s × ${factor.toFixed(2)} for this run's speed`,
+  }
+}
+
 /** Evaluates files and gates against budgets; returns rows, violations and summaries. */
 function evaluate(files, elapsed, budgets, allow, reference) {
   const violations = []
@@ -96,7 +122,7 @@ function evaluate(files, elapsed, budgets, allow, reference) {
   for (const packageName of new Set(files.map((file) => file.package))) {
     if (reference?.[packageName] && runSpeed[packageName] === undefined) {
       notices.push(
-        `${packageName}: too few of its files are in reference.json to tell this run's speed, so its budgets are not scaled`,
+        `${packageName}: too few of its files are in reference.json to tell this run's speed, so its file budgets are not scaled`,
       )
     }
   }
@@ -140,12 +166,15 @@ function evaluate(files, elapsed, budgets, allow, reference) {
   }
 
   for (const [gate, seconds] of Object.entries(elapsed)) {
-    const budget = budgets.elapsedSeconds?.[gate]
-    if (budget != null && seconds > budget) {
+    const limit = elapsedLimit(gate, budgets, runSpeed)
+    if (limit.speedUnknown) {
+      notices.push(`${gate}: this run's speed is unknown, so only its ${limit.label} applies`)
+    }
+    if (limit.seconds != null && seconds > limit.seconds) {
       record(
         `elapsed:${gate}`,
         'elapsed',
-        `${gate}: ${seconds.toFixed(2)} s elapsed over its gate of ${budget} s`,
+        `${gate}: ${seconds.toFixed(2)} s elapsed over its ${limit.label}`,
         enforced.has(`elapsed:${gate}`),
       )
     }
@@ -204,7 +233,7 @@ function jobSection({ job, files, elapsed, result }, budgets) {
     lines.push('', '| Elapsed gate | Seconds | Gate s |', '| --- | --- | --- |')
     for (const [gate, seconds] of gates) {
       lines.push(
-        `| ${gate} | ${formatSeconds(seconds)} | ${formatSeconds(budgets.elapsedSeconds?.[gate] ?? null)} |`,
+        `| ${gate} | ${formatSeconds(seconds)} | ${formatSeconds(elapsedLimit(gate, budgets, result.runSpeed ?? {}).seconds)} |`,
       )
     }
   }

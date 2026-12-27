@@ -74,17 +74,21 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
   Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. Each frontend project runs on its own.
   CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
-  Each gate is twice the run's time measured on CI, and at least 10 s where it is enforced. The unit-dom gate is higher, 60 s, because slow CI runners took up to 35 s with every test passing. The `test:unit` runs and the unit, unit-dom and policy projects fail Test speed over their gates; the scripts, component and feature runs report only, since their time depends on the machine.
+  The `test:unit` runs and the unit, unit-dom and policy projects fail Test speed over their gates; the scripts, component and feature runs report only.
+- A gate in `budgets.json` is one of two kinds:
+  - **A number** is the limit on any runner, about twice the run's time when it was measured, and at least 10 s where it is enforced. Contracts, the media decoder, the test kit and the report-only frontend runs use one.
+  - **`atReferenceSpeed` and `ceiling`** scale. The limit is `atReferenceSpeed` times the speed factor of the run's own job, below, and never more than `ceiling`. The frontend's three enforced gates and the intake server's use this.
+    `atReferenceSpeed` leaves room above what the run takes divided by its factor. In CI runs of 24 December 2026, a frontend project had to become 1.5 to 2.7 times slower than the rest of its run to fail. When the factor is unknown only the ceiling applies, and the summary says so.
 - The report shows each job's spread by kind and its slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
   Both are enforced in every package that has the kind, where a file over its budget fails Test speed. Other kinds report only.
 - A feature test has a budget of its own: 15 s per test. Passing tests took up to 9.8 s on CI runners nearly three times slower than the reference, with coverage on.
   It is enforced and does not scale with the run's speed, so a feature test that waits on real time shows rather than slowing the suite unseen.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
-- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with their own job's speed, never below 1. The other Node packages' budgets do not scale, and neither do elapsed gates.
-  A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
+- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets and enforced elapsed gates scale with their own job's speed, never below 1. The other Node packages' do not.
+  A change that slows most files' cases raises the factor as a slow runner does, and passes until an enforced run reaches its ceiling; the component and feature gates report only. Slower imports or setup do not raise it, because no file's time includes them, so the elapsed gates still catch those.
 - **The frontend's factor** is the median, over the files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there, so files added or removed leave it alone. A run needs 20 of them, and its summary says so when it has fewer.
-  Refresh the reference when a tooling test says too few are left: download several CI runs' `test-speed-frontend` and `test-speed-frontend-component` artifacts, and run `node tooling/test-budgets/update-reference.cjs frontend <speed.json>...`. It keeps the budgets as strict as they were.
+  Refresh the reference when a tooling test says too few are left: download several CI runs' `test-speed-frontend` and `test-speed-frontend-component` artifacts, and run `node tooling/test-budgets/update-reference.cjs frontend <speed.json>...`. It keeps the budgets and gates as strict as they were.
 - **The intake server's factor** is the median time of its unit files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), with at least 20 such files. Its slower tiers do not count, so they cannot loosen a budget.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 

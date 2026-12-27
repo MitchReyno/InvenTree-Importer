@@ -154,7 +154,9 @@ test('every fast run has an enforced elapsed gate, and every gate a value', () =
     'elapsed:frontend policy',
   ])
   for (const gate of gates) {
-    assert.ok(budgets.elapsedSeconds[gate.slice('elapsed:'.length)] >= 10, gate)
+    const limit = budgets.elapsedSeconds[gate.slice('elapsed:'.length)]
+    // A gate that scales still ends at a fixed ceiling.
+    assert.ok((typeof limit === 'number' ? limit : limit.ceiling) >= 10, gate)
   }
 })
 
@@ -708,7 +710,7 @@ test('the checked-in frontend reference still names enough files of both its job
   assert.ok(present.length - inComponentJob.length >= 24, `${present.length} files in all`)
 })
 
-test('an elapsed gate is not scaled by the run speed', () => {
+test('an elapsed gate that is a plain number is not scaled by the run speed', () => {
   const result = evaluate(
     timedFiles('frontend', 25, 2),
     { 'frontend component': 150 },
@@ -719,6 +721,150 @@ test('an elapsed gate is not scaled by the run speed', () => {
   assert.deepEqual(result.violations, [
     'frontend component: 150.00 s elapsed over its gate of 100 s',
   ])
+})
+
+const CHECKED_IN = Object.fromEntries(
+  ['allow', 'budgets', 'reference'].map((name) => [
+    name,
+    JSON.parse(readFileSync(join(ROOT, `tooling/test-budgets/${name}.json`), 'utf8')),
+  ]),
+)
+
+const FRONTEND_PROJECT = [
+  [/\.feature\.test\.tsx$/, 'feature'],
+  [/\.test\.tsx$/, 'component'],
+  [/\.dom\.test\.ts$/, 'unit-dom'],
+  [/\.policy\.test\.ts$/, 'policy'],
+  [/\.test\.ts$/, 'unit'],
+]
+
+/** The Frontend other job's reference files, each `speed` times slower than its reference time. */
+function frontendOtherFiles(speed) {
+  return Object.entries(CHECKED_IN.reference.frontend)
+    .map(([file, seconds]) => {
+      const [, project] = FRONTEND_PROJECT.find(([pattern]) => pattern.test(file))
+      const kind = project === 'unit-dom' ? 'unit' : project
+      return { file, package: 'frontend', project, kind, seconds: seconds * speed, tests: [] }
+    })
+    .filter((file) => file.project !== 'component')
+}
+
+// What CI runs of the same tests took on 24 December 2026, by the run's speed factor.
+const FRONTEND_RUNS = {
+  1.74: { 'frontend unit': 9.9, 'frontend unit-dom': 41.3, 'frontend policy': 5.1 },
+  2.72: { 'frontend unit': 14.3, 'frontend unit-dom': 61.2, 'frontend policy': 8 },
+}
+
+function slowed(elapsed, times) {
+  return Object.fromEntries(Object.entries(elapsed).map(([gate, s]) => [gate, s * times]))
+}
+
+function judgeFrontend(files, elapsed) {
+  return evaluate(files, elapsed, CHECKED_IN.budgets, CHECKED_IN.allow, CHECKED_IN.reference)
+}
+
+test('no enforced frontend gate fails for the runner’s speed alone', () => {
+  for (const [speed, elapsed] of Object.entries(FRONTEND_RUNS)) {
+    const result = judgeFrontend(frontendOtherFiles(Number(speed)), elapsed)
+    assert.equal(result.runSpeed.frontend.toFixed(2), speed)
+    assert.deepEqual(result.violations, [])
+  }
+})
+
+test('a frontend project that is really slower fails its gate, on a normal runner and a slow one', () => {
+  for (const [speed, elapsed] of Object.entries(FRONTEND_RUNS)) {
+    const files = frontendOtherFiles(Number(speed))
+    for (const project of ['unit', 'unit-dom', 'policy']) {
+      const gate = `frontend ${project}`
+      const slowGate = { ...elapsed, [gate]: elapsed[gate] * 2.5 }
+      const slowFiles = files.map((file) =>
+        file.project === project ? { ...file, seconds: file.seconds * 2.5 } : file,
+      )
+      const failedGates = (given) =>
+        judgeFrontend(given, slowGate).violations.filter((line) => line.includes(' s elapsed '))
+      for (const given of [slowFiles, files]) {
+        // Its cases, or only its import and setup, which no file's time includes.
+        assert.equal(failedGates(given).length, 1, `${gate} at ${speed}`)
+        assert.ok(failedGates(given)[0].startsWith(`${gate}: `))
+      }
+    }
+  }
+})
+
+test('one frontend file that is really slower fails on a normal runner', () => {
+  const files = frontendOtherFiles(1.74)
+  const slow = files.find((file) => file.project === 'unit')
+  const result = judgeFrontend(
+    files.map((file) => (file === slow ? { ...file, seconds: 6 } : file)),
+    FRONTEND_RUNS[1.74],
+  )
+  assert.deepEqual(result.violations, [
+    `${slow.file}: 6.00 s over the unit budget of 2.6 s × 1.74 for this run's speed`,
+  ])
+})
+
+test('every frontend file slower at once looks like a slow runner, until a gate’s ceiling', () => {
+  const at = (times) =>
+    judgeFrontend(frontendOtherFiles(1.74 * times), slowed(FRONTEND_RUNS[1.74], times))
+  const failedGates = (times) => at(times).violations.filter((line) => line.includes(' s elapsed '))
+
+  assert.deepEqual(failedGates(1.5), [])
+  assert.deepEqual(failedGates(4), [
+    'frontend unit: 39.60 s elapsed over its ceiling of 36 s',
+    'frontend unit-dom: 165.20 s elapsed over its ceiling of 102 s',
+    'frontend policy: 20.40 s elapsed over its ceiling of 18 s',
+  ])
+})
+
+test('a scaled gate falls back to its ceiling, and says so, when the run’s speed is unknown', () => {
+  const few = frontendOtherFiles(1).slice(0, 5)
+  const judge = (seconds) => judgeFrontend(few, { 'frontend unit-dom': seconds })
+  assert.deepEqual(judge(61).violations, [])
+  assert.ok(
+    judge(61).notices.includes(
+      "frontend unit-dom: this run's speed is unknown, so only its ceiling of 102 s applies",
+    ),
+  )
+  assert.deepEqual(judge(103).violations, [
+    'frontend unit-dom: 103.00 s elapsed over its ceiling of 102 s',
+  ])
+})
+
+test('the intake unit run’s gate scales with its own files’ speed', () => {
+  const { referenceMedianSeconds } = CHECKED_IN.budgets.runSpeed
+  const judge = (speed, seconds) => {
+    const files = Array.from({ length: 25 }, (_, index) => ({
+      file: `intake-server/src/f${index}.test.ts`,
+      package: 'intake-server',
+      kind: 'unit',
+      seconds: referenceMedianSeconds['intake-server'] * speed,
+      tests: [],
+    }))
+    return evaluate(files, { 'intake-server test:unit': seconds }, CHECKED_IN.budgets, [])
+  }
+  // The slowest CI run measured, and the same time on a runner of normal speed.
+  assert.deepEqual(judge(1.54, 551).violations, [])
+  assert.deepEqual(judge(1, 551).violations, [
+    "intake-server test:unit: 551.00 s elapsed over its gate of 500 s × 1.00 for this run's speed",
+  ])
+  assert.deepEqual(judge(3, 801).violations, [
+    'intake-server test:unit: 801.00 s elapsed over its ceiling of 800 s',
+  ])
+})
+
+test('the report shows the gate a run was held to', (t) => {
+  const { text } = reportOn(
+    t,
+    {
+      'test-speed-frontend': {
+        files: frontendOtherFiles(2),
+        elapsed: { 'frontend unit-dom': 50, 'frontend feature': 90 },
+      },
+    },
+    CHECKED_IN,
+  )
+  assert.match(text, /\| frontend unit-dom \| 50\.00 \| 68\.00 \|/)
+  assert.match(text, /\| frontend feature \| 90\.00 \| 107\.00 \|/)
 })
 
 test('the checked-in budgets scale by unit files alone in the intake server, so its slow tiers cannot loosen them', () => {
