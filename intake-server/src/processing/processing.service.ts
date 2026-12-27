@@ -4,7 +4,7 @@ import type {
   ProcessingCancellationDto,
   ProcessingStartDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { LockCapture } from './capture.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
@@ -31,8 +31,7 @@ export function processingService(pool: Pool, config: ProcessingConfig, lockCapt
      * line, questions or Start fresh.
      */
     async read(batchId: string, { sessions = true }: { sessions?: boolean } = {}) {
-      return transaction(pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      return readTransaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         const capture = await captureInTransaction(client, config, batchId)
         return processingSnapshot(client, config, capture.snapshot, {
@@ -43,8 +42,7 @@ export function processingService(pool: Pool, config: ProcessingConfig, lockCapt
     },
 
     async fieldQuestions(batchId: string) {
-      return transaction(pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      return readTransaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         const capture = await captureInTransaction(client, config, batchId)
         return fieldQuestionsRead(client, config, capture.snapshot)
@@ -54,8 +52,7 @@ export function processingService(pool: Pool, config: ProcessingConfig, lockCapt
     ...operatorFlags(pool, config),
 
     async activity() {
-      return transaction(pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      return readTransaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         return processingActivity(client, config)
       })

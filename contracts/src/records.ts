@@ -742,6 +742,24 @@ export const BatchRecord = object({
   part_changes: Type.Optional(Type.Array(RecordPartChange, { minItems: 1, maxItems: 300 })),
   /** This deployment can't change an existing Part yet, so nothing here can be confirmed. */
   part_changes_unapplied: Type.Optional(Type.Literal(true)),
+  /**
+   * On a Part that still needs its datasheet, when Research found no file for any of its lots: an
+   * address the operator can fetch, and the newest copy already fetched from it.
+   */
+  datasheet_fetch: Type.Optional(
+    object({
+      lot_id: Id,
+      url: Type.String({ minLength: 1, maxLength: 2048 }),
+      copy: Type.Optional(
+        object({
+          evidence_id: Id,
+          state: choice(['preparing', 'usable', 'unusable']),
+          /** InvenTree would refuse the whole file, so pages must be cut from it. Omitted otherwise. */
+          too_large: Type.Optional(Type.Literal(true)),
+        }),
+      ),
+    }),
+  ),
   location_proposal: Type.Optional(RecordLocationProposal),
   /** The nearest existing Part its step chose not to reuse, and why. */
   reuse: Type.Optional(

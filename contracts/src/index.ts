@@ -69,6 +69,7 @@ export * from './scalars.ts'
 export * from './capture.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
+export * from './datasheet-advice.ts'
 export { stockFactConfirm, type StockFact } from './records-stock.ts'
 export {
   citedEntry,
@@ -110,6 +111,7 @@ export type { LotPartRounds, PartRound } from './records-rounds.ts'
 export * from './field-basis.ts'
 export * from './value-in-force.ts'
 export * from './identifiers.ts'
+export * from './inventree-versions.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
 

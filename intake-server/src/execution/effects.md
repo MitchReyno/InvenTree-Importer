@@ -4,7 +4,7 @@
 
 **Include** — Attachment children, supervised record creation, gap fills, barcode attribution and failure handling by plan version.
 
-**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers and [existing-Part changes](existing-part-changes.md) for what `/5` changes on a Part InvenTree has.
+**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers, [existing-Part changes](existing-part-changes.md) for what `/5` changes on a Part InvenTree has and [datasheets](datasheets.md) for the files it places.
 
 ## Additive retained attachment children
 
@@ -102,11 +102,11 @@ Someone can delete the record an unknown effect made, or the Part or stock item 
 - **Still unknown**, on any other answer to that read, with another verification offered. That includes a record that still exists but was edited, or a stock item InvenTree moved when its location was deleted; putting it back or deleting it settles the effect, and so does the operator's "Keep it as it is".
 
 `settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock, and `/5`'s catalogue records and company parts added to an existing Part) and a `/5` tags update.
-`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, stock attachments from `/4`, and `/5`'s changed parameters.
+`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, stock attachments from `/4`, and `/5`'s changed parameters and manufacturer part datasheets.
 A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
 The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`), in the check's own read of the record by its known PK. InvenTree never gives that PK to another record, so the write can't be found there later.
 The Part or stock item's 404 alone proves nothing about an attachment or parameter, which can outlive it: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part and tags of the stock item, so there that record's 404 is the proof.
-`settleDeletedParent` still reads the Part or stock item, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
+`settleDeletedParent` still reads the Part, stock item or manufacturer part, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
 A confirmed effect stays confirmed when its record is deleted later.
 An effect with no retained PK can't be verified. A create InvenTree refused because its Part went after the last check settles as a refusal; any other takes the operator's answer (both below).
 
@@ -199,7 +199,7 @@ InvenTree has no conditional link, so a barcode applied to the item between the 
 ## Effects plan 5: stock details and tags
 
 `bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
-It also makes [changes to an existing Part](existing-part-changes.md). Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
+It also makes [changes to an existing Part](existing-part-changes.md) and places [datasheets](datasheets.md). Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
 
 **Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, notes, and a price with its currency.
 `stock-line-details.ts` admits only values InvenTree stores as sent, so the create's reply can be compared with them. All are text in the plan; the status becomes a number only in the request.

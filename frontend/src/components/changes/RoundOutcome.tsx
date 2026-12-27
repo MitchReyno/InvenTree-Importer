@@ -10,7 +10,7 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import { onlyKept, recoverable } from '@invimport/contracts'
+import { onlyKept, recoverable, supportedInventreeText } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualRunDto,
@@ -26,7 +26,7 @@ import {
   stockNeverAdded,
   written,
 } from '#/changes/catalogue-results'
-import { changedPart, isPartChange, neededPart } from '#/changes/existing-part-results'
+import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/existing-part-results'
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
@@ -37,12 +37,15 @@ import { color, space } from '#/theme/generated/tokens'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
 import { PartAttachments } from './PartAttachments'
+import { fileRecord, sentFile, type FileNames } from '#/changes/file-effects'
 
 interface Props {
   batch: CaptureSnapshotDto
   run: ManualRunDto
   /** Every round of the batch, since one can use what another made. */
   runs: readonly ManualRunDto[]
+  /** The batch's files by version, which name what the round sent. */
+  files: FileNames
   busy: boolean
   command: (
     run: ManualRunDto,
@@ -118,16 +121,41 @@ type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
 /** What a queued dispatch starts: the round, or a request on a round that needs checking. */
 type Starts = 'round' | 'request'
 
-const WAITING: Record<WaitReason, (starts: Starts, writesTo?: ApprovalTarget) => string> = {
-  writer_identity_changed: (starts, writesTo) => {
+interface Waiting {
+  starts: Starts
+  writesTo?: ApprovalTarget
+  capability: ManualRunDto['capability']
+}
+
+const WAITING: Record<WaitReason, (waiting: Waiting) => string> = {
+  server_version_unsupported: ({ starts, writesTo, capability }) => {
+    const destination = approvalDestination(writesTo)
+    const supported = supportedInventreeText(capability ?? '')
+    return `${destination} runs a version this ${starts} can’t be sent to, so nothing is sent. ${supported ? `It needs ${supported}. ` : ''}The runner keeps checking and starts the ${starts} once ${destination} runs a supported version.`
+  },
+  server_version_unreadable: ({ starts, writesTo }) => {
+    const destination = approvalDestination(writesTo)
+    return `The runner couldn’t confirm which version ${destination} runs, so nothing is sent. Possible causes: ${destination} isn’t answering, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes.`
+  },
+  writer_identity_changed: ({ starts, writesTo }) => {
     const writer = writesTo?.writer ?? 'the designated writer'
     return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The ${starts} starts once the runner is restarted with ${writer}’s token.`
   },
-  writer_identity_unreadable: (starts, writesTo) => {
+  writer_identity_unreadable: ({ starts, writesTo }) => {
     const destination = approvalDestination(writesTo)
     return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes; a new token takes effect when the runner restarts.`
   },
 }
+
+const CHECKS: Record<WaitReason, string> = {
+  server_version_unsupported: 'server version check',
+  server_version_unreadable: 'server version check',
+  writer_identity_changed: 'writer check',
+  writer_identity_unreadable: 'writer check',
+}
+
+/** The check a wait is on, for the round's status line and the strip. */
+export const waitingFor = (reason: WaitReason) => CHECKS[reason]
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
@@ -181,7 +209,7 @@ export function roundStatus(run: ManualRunDto) {
   }
   const queued = activeRequest(run) ? 'Request queued' : 'Queued'
   if (run.dispatch_waiting) {
-    return `${queued}, waiting for the writer check`
+    return `${queued}, waiting for the ${waitingFor(run.dispatch_waiting)}`
   }
   if (run.state === 'queued' || activeRequest(run)) {
     return `${queued} for the supervised runner`
@@ -219,6 +247,7 @@ const SET_IN: Record<
   part_attachment: null,
   datasheet_fill: null,
   stock_attachment: null,
+  manufacturer_datasheet: null,
 }
 
 /** Values InvenTree refused as invalid; it stored nothing for them. */
@@ -380,10 +409,19 @@ function partStatus(
   return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. It is never created again.`
 }
 
-/** The existing Part a change is on, linked where the deployment's InvenTree address is known. */
-function partOf(effect: SupportedEffectResultDto, batch: CaptureSnapshotDto, base: string | null) {
+/** The record a change or a file is on, linked where that and InvenTree's address are known. */
+function recordOf(
+  effect: SupportedEffectResultDto,
+  effects: readonly SupportedEffectResultDto[],
+  batch: CaptureSnapshotDto,
+  base: string | null,
+) {
   const part = changedPart(effect, batch)
-  return part && { name: part.name, href: base ? `${base}web/part/${part.pk}/` : undefined }
+  if (part) {
+    return { name: part.name, href: base ? `${base}web/part/${part.pk}/` : undefined }
+  }
+  const record = fileRecord(effect, effects, batch)
+  return record && { name: record.name, href: base && record.path ? base + record.path : undefined }
 }
 
 /** Whether a change to an existing Part is over unsent, so what was confirmed can be looked at. */
@@ -418,7 +456,16 @@ function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
 }
 
 /** One approval round: what it added, what isn't known yet, and its own recovery actions. */
-export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, writesTo }: Props) {
+export function RoundOutcome({
+  batch,
+  run,
+  runs,
+  files,
+  busy,
+  command,
+  targetUrl,
+  writesTo,
+}: Props) {
   // Only a queued request: once the runner has claimed it, a cancellation is not known to stop it.
   const cancellable =
     ['queued', 'running', 'stopping'].includes(run.state) ||
@@ -436,10 +483,20 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
   const locationName = (pk: string) =>
     batch.observations.findLast((item) => item.model === 'location' && item.pk === pk)?.label
 
+  function titleOf(effect: SupportedEffectResultDto) {
+    const title = effectTitle(effect, named, batch)
+    const file = sentFile(effect, files)
+    return file ? `${title}: ${file}` : title
+  }
+
   function neededBy(effect: SupportedEffectResultDto) {
     const needed = neededPart(effect, effects)
     const name = needed && written(needed, named, batch)
-    return name ? { name, kept: needed.conflict === 'record_kept_as_found' } : undefined
+    const kept = needed?.conflict === 'record_kept_as_found'
+    if (isMakerFile(effect)) {
+      return needed && { name, pages: isMakerFile(needed), kept }
+    }
+    return name ? { name, kept } : undefined
   }
 
   return (
@@ -463,7 +520,11 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
       )}
       {run.dispatch_waiting && (
         <Banner tone="warn">
-          {WAITING[run.dispatch_waiting](activeRequest(run) ? 'request' : 'round', writesTo)}
+          {WAITING[run.dispatch_waiting]({
+            starts: activeRequest(run) ? 'request' : 'round',
+            writesTo,
+            capability: run.capability,
+          })}
         </Banner>
       )}
       {run.part_outputs?.map((output) => (
@@ -477,19 +538,19 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
           )}
         </Row>
       ))}
-      {run.part_attachments && <PartAttachments attachments={run.part_attachments} />}
+      {run.part_attachments && <PartAttachments attachments={run.part_attachments} files={files} />}
       {effects.map((effect) => (
         <EffectOutcome
           key={effect.operation_key}
           effect={effect}
-          title={effectTitle(effect, named, batch)}
+          title={titleOf(effect)}
           heldBack={heldBack(effect, effects, batch, named)}
           waitingFor={held.get(effect.operation_key)}
           partNeverMade={partNeverMade(effect, effects)}
           stockNeverAdded={stockNeverAdded(effect, effects)}
           followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
           sending={run.dispatch_state === 'running'}
-          part={partOf(effect, batch, targetUrl)}
+          part={recordOf(effect, named, batch, targetUrl)}
           neededPart={neededBy(effect)}
           awaited={awaitedRecord(effect, effects, batch, named)}
           busy={busy}
@@ -552,6 +613,7 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
         <AttachmentOutcome
           key={attachment.artifact_key}
           attachment={attachment}
+          file={files.get(attachment.version_id)}
           busy={busy}
           recover={() =>
             command(run, 'recover', { kind: 'attachment', keys: [attachment.artifact_key] })

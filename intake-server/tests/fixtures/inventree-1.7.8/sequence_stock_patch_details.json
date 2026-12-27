@@ -1,0 +1,82 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_stock_patch_details",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/15/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 15,
+          "part": 1,
+          "quantity": 3.0,
+          "location": 2,
+          "status": 10,
+          "status_text": "OK",
+          "status_custom_key": 10,
+          "batch": "",
+          "packaging": null,
+          "purchase_price": null,
+          "purchase_price_currency": "USD"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/15/",
+        "token": "writer",
+        "body": {
+          "batch": "9001",
+          "packaging": "Reel, opened",
+          "status": 55,
+          "purchase_price": "1.25",
+          "purchase_price_currency": "USD"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 15,
+          "part": 1,
+          "quantity": 3.0,
+          "location": 2,
+          "status": 55,
+          "status_text": "Damaged",
+          "status_custom_key": 55,
+          "batch": "9001",
+          "packaging": "Reel, opened",
+          "purchase_price": 1.25,
+          "purchase_price_currency": "USD"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/15/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 15,
+          "part": 1,
+          "quantity": 3.0,
+          "location": 2,
+          "status": 55,
+          "status_text": "Damaged",
+          "status_custom_key": 55,
+          "batch": "9001",
+          "packaging": "Reel, opened",
+          "purchase_price": 1.25,
+          "purchase_price_currency": "USD"
+        }
+      }
+    }
+  ]
+}

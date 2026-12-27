@@ -8,6 +8,7 @@ import {
   fillConfirmations,
   fillsOf,
   parameterConfirmations,
+  partAttachmentModes,
   proposalBacksFill,
 } from './fills.service.ts'
 
@@ -155,6 +156,25 @@ describe('fills.service', () => {
     )
 
     assert.strictEqual(versions.size, 0)
+  })
+
+  test('a Part’s attachment is answered by a file or by none, and not while it is unset', () => {
+    const modes = partAttachmentModes(
+      media(
+        { subject_id: PART, mode: 'declined', version_id: null },
+        { subject_id: OTHER_LOT, version_id: PHOTO },
+        { mode: 'unset', version_id: null },
+        { destination: 'lot_attachment', mode: 'declined', version_id: null },
+      ),
+    )
+
+    assert.deepEqual(
+      [...modes],
+      [
+        [PART, 'declined'],
+        [OTHER_LOT, 'selected'],
+      ],
+    )
   })
 
   test('a proposal that does not give the exact value never backs a fill', async () => {

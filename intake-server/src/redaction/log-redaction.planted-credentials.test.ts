@@ -110,7 +110,12 @@ describe('log-redaction-property', () => {
       case 2:
         return { text: encoded(`{"authorization":"Bearer ${secret}"}`, quoting), secret }
       case 3: {
-        const inventory = `inv-${random.token(20, '0123456789abcdef')}${random.int(10)}-20261231`
+        const hex = '0123456789abcdef'
+        const key = `${random.token(20, hex)}${random.int(10)}`
+        const inventory = random.pick([
+          `inv-${key}-20261231`,
+          `inv-2-${key}.${random.token(40, hex)}-20261231`,
+        ])
         return { text: encoded(`Authorization: Token ${inventory}`, quoting), secret: inventory }
       }
       case 4:

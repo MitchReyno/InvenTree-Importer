@@ -1,9 +1,13 @@
-import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
-import { everyStep, fileExpectation } from './state-rules.ts'
+import { logicalEffectKey, type EffectOperation, type EffectsPlan } from './effects-plan.ts'
+import { datasheetStep, everyStep, fileExpectation } from './state-rules.ts'
 import { isStockStepKind } from './stock-steps.ts'
 
-/** The Part a step writes to, by its PK or the create of this plan that makes it. */
+/** The Part a step writes to, or its manufacturer part is of, by its PK or the create that makes it. */
 function partOf(plan: EffectsPlan, effect: EffectOperation) {
+  const datasheet = datasheetStep(plan, effect)
+  if (datasheet) {
+    return datasheet.part ?? logicalEffectKey(datasheet.partSubjectId, 'create_part')
+  }
   const file = fileExpectation(plan, effect)
   const create = plan.effects.find(
     ({ kind, operationKey }) =>

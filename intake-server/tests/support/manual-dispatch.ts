@@ -9,6 +9,7 @@ import {
   settleRevokedDispatches,
   type DispatchWork,
 } from '#/review/runner/runner.service.ts'
+import type { WriterWait } from '#/review/runner/dispatch-wait.ts'
 import { applyInProcess } from './in-process-apply.ts'
 import { barrier } from './test-barrier.ts'
 
@@ -17,17 +18,14 @@ import { barrier } from './test-barrier.ts'
 // reports it (`tests/execution/designation.functional.test.ts`).
 
 export type Fixture = Awaited<ReturnType<typeof manualFixture>>
-export type Check = 'ok' | 'writer_identity_changed' | 'writer_identity_unreadable'
+export type Check = 'ok' | WriterWait
 
 /** The writer check, passing or failing as scripted, after `during` runs. */
 export function writer(outcome: Check, during?: () => Promise<void>) {
   return async () => {
     await during?.()
-    if (outcome === 'writer_identity_unreadable') {
+    if (outcome !== 'ok') {
       throw new Error(outcome, { cause: new Error('fetch failed') })
-    }
-    if (outcome === 'writer_identity_changed') {
-      throw new Error(outcome)
     }
   }
 }
@@ -82,6 +80,11 @@ async function newestDispatch(fixture: Fixture, runId: string) {
 /** An approved and started run of a fresh capture, and what the fake has served so far. */
 export async function startedDispatch(fixture: Fixture) {
   const { runId } = await approvedRun(fixture)
+  return startRun(fixture, runId)
+}
+
+/** Starts an approved run, as the operator's Add does. */
+export async function startRun(fixture: Fixture, runId: string) {
   const queued = await fixture.http(`/runs/${runId}/start`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
   })

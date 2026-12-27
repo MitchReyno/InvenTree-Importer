@@ -6,6 +6,7 @@ import { claimsReader } from '#/execution/claims.service.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { startDatasheets } from '#test/support/datasheet-run.ts'
 import { effectsRun, LATER_RUN, newRecordsRun } from '#test/support/effects-run.ts'
 import {
   changesPlan,
@@ -14,6 +15,7 @@ import {
 } from '#test/support/existing-part-changes.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   batchLotRounds,
@@ -126,6 +128,30 @@ describe('round-outcomes.service', () => {
     const { again, line } = await refusedRound({ retired })
     retired.push(line.operationKey)
     assert.deepEqual(await again(), {})
+  })
+
+  test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
+    const run = await startDatasheets('held', PAGES, { routes: batchRoutes() })
+    const line = run.plan.operations[0]!.operationKey
+    run.answer(([method, kind]) => {
+      if (method === 'sendSupported' && kind === 'create_stock') {
+        return REFUSED
+      }
+      return method === 'sendManufacturerDatasheet' && run.uploads().length === 2
+        ? { status: 400, body: { attachment: ['Not allowed'] } }
+        : undefined
+    })
+    await run.apply()
+    const book = (await run.book()).operationKey
+    await run.say({ kind: 'settle_not_made', shownPks: [] }, book)
+    await run.apply([await run.recover(line, 'resume_effect')])
+    run.tables.executor_guard![0]!.active_run = null
+
+    const states = await run.states()
+    const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
+    const again = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
+    assert.deepEqual(again.get(line), { may_prepare_again: true })
+    assert.deepEqual(again.get(book), {})
   })
 
   test('each change says what its last round did, and whether it was confirmed since', async () => {

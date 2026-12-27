@@ -363,6 +363,19 @@ export function selectLeadInput(client: PoolClient, batchId: string) {
   )
 }
 
+/** The input of one of the batch's sessions: the lead's when it has one, or else a lot's. */
+export function selectBatchInput(client: PoolClient, batchId: string) {
+  return client.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
+    `SELECT i.manifest_bytes,i.manifest_digest FROM public.processing_job j
+     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+     JOIN public.processing_input i ON i.id=a.input_id
+     WHERE j.batch_id=$1
+     ORDER BY (j.stage='examine') DESC, j.id
+     LIMIT 1`,
+    [batchId],
+  )
+}
+
 export function selectJobsHoldingSlots(client: PoolClient, jobIds: readonly string[]) {
   return client.query<{ job_id: string }>(
     `SELECT DISTINCT a.job_id

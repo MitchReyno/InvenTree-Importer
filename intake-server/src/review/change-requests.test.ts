@@ -21,13 +21,23 @@ const maker = {
   number: 'MPN-1',
 } as const
 
-function reads(changed?: LotPartChanges, fills = [fill], priors = {}) {
+function reads(
+  changed?: LotPartChanges,
+  fills = [fill],
+  priors = {},
+  datasheetLots?: ReadonlySet<string>,
+) {
   const material = {
     partChanges: new Map(changed ? [[LOT, changed]] : []),
     partFills: new Map([[LOT, fills]]),
   }
   const catalogue = [...draftBindings({ priors }).values()]
-  const scope = { catalogue, madeBefore: () => NOTHING_MADE, changesExistingParts: true }
+  const scope = {
+    catalogue,
+    madeBefore: () => NOTHING_MADE,
+    changesExistingParts: true,
+    ...(datasheetLots ? { datasheetLots } : {}),
+  }
   return changeReads(material, standings, scope).get(LOT)
 }
 
@@ -80,5 +90,16 @@ describe('change-requests', () => {
       ['72', 'Mouser'],
     ])
     assert.deepEqual(pks({ acme: prior })![0], ['71', null])
+  })
+
+  test('only a lot with a datasheet to place asks for its manufacturer part’s', () => {
+    const named = [
+      { role: 'manufacturer', company: { pk: '71' }, name: 'Acme', number: 'MPN-1' },
+      { role: 'supplier', company: { pk: '72' }, name: 'Mouser', number: 'SKU-1' },
+    ] as const
+    const asked = (lots?: ReadonlySet<string>) =>
+      reads(changes([...named]), [], {}, lots)!.companies.map(({ datasheet }) => datasheet)
+    assert.deepEqual(asked(new Set([LOT])), [true, undefined])
+    assert.deepEqual(asked(), [undefined, undefined])
   })
 })

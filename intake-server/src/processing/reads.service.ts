@@ -1,9 +1,9 @@
-import { countAttemptProposals } from './proposals.repository.ts'
+import { countAttemptProposals, selectDoubtfulBatches } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
-import { selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
-import type { StageProfileId } from '@invimport/contracts'
+import type { CaptureBinding } from '#/capture/model.ts'
+import { ASKING_FIELDS, type StageProfileId } from '@invimport/contracts'
 import {
   lockMemberJobs,
   selectGroupedCurrentMember,
@@ -269,18 +269,19 @@ export function sessionInputVersion(client: PoolClient, writer: { sessionId: str
   return selectSessionInputVersion(client, writer)
 }
 
-export function lotProposals(
-  client: PoolClient,
-  lotId: string,
-  facts: { outcome_revision: string; identity_revision: string },
-) {
-  return selectLotProposals(client, lotId, facts)
-}
-
 export function attemptProposalCount(client: PoolClient, attemptId: string) {
   return countAttemptProposals(client, attemptId)
 }
 
 export function jobQuestionCount(client: PoolClient, jobId: string) {
   return countJobQuestions(client, jobId)
+}
+
+/** The live batches, apart from the open one, whose Examine values may ask the operator a field. */
+export function doubtfulBatches(
+  client: PoolClient,
+  scope: CaptureBinding,
+  openBatchId: string | undefined,
+) {
+  return selectDoubtfulBatches(client, scope, ASKING_FIELDS, openBatchId ?? null)
 }

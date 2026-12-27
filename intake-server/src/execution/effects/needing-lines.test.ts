@@ -7,6 +7,7 @@ import type { EffectsPlan } from './effects-plan.ts'
 import { linesNeeding } from './needing-lines.ts'
 import { catalogueCreateKey } from './catalogue-plan.ts'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
+import { datasheetPlan, placedKeys } from '#test/support/manufacturer-datasheets.ts'
 
 const lineKey = (line: EffectsPlan['operations'][number]) => line.operationKey
 const lines = (plan: EffectsPlan, key: string) => linesNeeding(plan, key).map(lineKey)
@@ -50,6 +51,15 @@ describe('needing-lines', () => {
     const line = [changed.operations[0]!.operationKey]
     for (const key of [catalogueCreateKey(DRAFTS.acme), ...changes.map(existingPartChangeKey)]) {
       assert.deepEqual(lines(changed, key), line)
+    }
+  })
+
+  test('a manufacturer part’s datasheets go with the lines of the Part it is on', () => {
+    for (const on of ['new', 'added', 'held'] as const) {
+      const { plan } = datasheetPlan(on)
+      for (const key of placedKeys(on)) {
+        assert.deepEqual(lines(plan, key), [plan.operations[0]!.operationKey], on)
+      }
     }
   })
 })

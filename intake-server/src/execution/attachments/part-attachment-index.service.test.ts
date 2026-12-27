@@ -7,6 +7,7 @@ import { effectsRun, LATER_RUN, recordsOf, withholdDatasheet } from '#test/suppo
 import { RUN } from '#test/support/fake-executor.ts'
 import type { Instead } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { datasheetPlan } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   priorPartTransfer,
@@ -150,5 +151,16 @@ describe('part-attachment-index.service', () => {
     await expect(priorTransferComment(client, records.file)).rejects.toThrow(
       'part_transfer_history_invalid',
     )
+  })
+
+  test('a new Part’s datasheet is checked later against the comment it was given', async () => {
+    const { plan } = datasheetPlan('new')
+    const run = await effectsRun(plan)
+    await run.apply()
+
+    for (const transfer of plan.partAttachments) {
+      const prior = await priorPartTransfer(run.client, plan, { ...transfer, comment: null })
+      assert.strictEqual(await priorTransferComment(run.client, prior!), transfer.comment)
+    }
   })
 })

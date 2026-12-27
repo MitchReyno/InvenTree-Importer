@@ -296,6 +296,26 @@ const effects: Effect[] = [
   },
 ]
 
+export const MAKER_FILE_KEY = id(961)
+
+/** The round with an unsent datasheet for the new Part's manufacturer part, held while that isn't usable. */
+export function withMakerFile(run: ManualRunDto): ManualRunDto {
+  const all = run.supported_effects!
+
+  const effectOf = (key: string) => all.find((effect) => effect.operation_key === key)!
+
+  const file: SupportedEffectResultDto = {
+    ...effectOf(SUPPLIER_PART_KEY),
+    ...ofPart(961, 'manufacturer_datasheet', 'Attach “Datasheet” to the manufacturer part', {
+      manufacturer_part_operation_key: MANUFACTURER_PART_KEY,
+      comment: 'Datasheet',
+    }),
+    dependencies: [MANUFACTURER_PART_KEY],
+    ...(isUsable(effectOf(MANUFACTURER_PART_KEY)) ? {} : { recovery_action: null }),
+  }
+  return { ...run, supported_effects: [...all, file] }
+}
+
 export const cataloguePreview: ManualPreviewDto = {
   id: id(50),
   batch_id: BATCH_ID,
@@ -552,6 +572,7 @@ const HOLDS: Kinds = new Set([
   'create_category_link',
   'create_manufacturer',
   'add_manufacturer_part',
+  'manufacturer_datasheet',
   'create_stock',
 ])
 /** Steps that only change a record, so a conflict on one leaves nothing unmade (`makesRecord`). */

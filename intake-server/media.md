@@ -98,6 +98,20 @@ The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Remov
 On a deployment whose capability is `owned-fake-effects/3`, preparation seals a `/7` lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
 On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained `/6` lot keeps its single attachment. Planning is all that is active: no `/3` deployment is activated yet, so nothing runs these effects outside the owned-fake tests until the activation and cutover are done.
 
+### PDF page extracts
+
+The media edit `derive` also cuts one run of up to 30 pages from a retained PDF. The cut is a derivation like a crop, with recipe `pdf-page-extract/1` naming the range and the source's digest, and a queued or ready one of the same range is used again. A failed one keeps its reason (`media_decode_result.reason`, migration `0100`), which Capture explains.
+An extract is a PDF version of its source's evidence, so it can be selected wherever a PDF can. `isUsableVersion` (`@invimport/contracts/media`) is the one rule for that: a ready version, or an original PDF the decoder opened but has too many pages to preview.
+
+### Fetched datasheets
+
+`POST /api/v1/batches/:batchId/media/datasheets` (`media/fetch/`) retains the PDF at a lot's current Research datasheet address. The request names the lot and the address, which must be the current one before the fetch and again after it.
+The fetch keeps Research's source policy: a public address, no redirect, and limits on size and time. It also refuses the app's own and InvenTree's origins. Each refusal has a reason the operator can act on.
+A reply is judged by its bytes: a web page is refused by its type, and anything else unless it starts as a PDF, whatever type it was served as. The PDF is kept with its address and time (`source_url`, `fetched_at`). It is then decoded like an upload. It isn't linked to the lot, since new input would run the lot's agents again; the lot's record shows it. Nor does it wake Examine's lead until the operator links or groups it (`media/lead-evidence.ts`, and `leadEvidenceSql` for queries).
+Every host the app protects is looked up first. When one gives no answer the fetch is refused with `datasheet_check_failed`, and the log's `datasheet_protected_host_unresolved` names it.
+The route holds its connection open past the server's 10 s limit on a silent one (`api/hold-connection.ts`), for the fetch and 20 s more. The browser waits 10 s longer still.
+A fetch goes on when the browser has gone. The same command sent again fetches again unless a copy is already kept, and then answers with whichever copy was kept first, even when its own fetch was refused.
+
 ### Field-question figures
 
 A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
@@ -112,8 +126,8 @@ An item's latest row is its state, and no row means present. Bytes, versions, no
 `media/removal/removal.service.ts` owns the state reads and `media/removal/removals.repository.ts` owns `versionRemovedSql`, the SQL check other modules use; `media/removal/removal-edit.service.ts` owns the `remove` and `restore` edits that `media/edit.service.ts` dispatches.
 
 `remove` refuses an item an approval pinned (`media_removal_refused`), clears every attachment selection of its versions with an `unset` row, and calls `evidenceRemoved` in `processing/currentness.service.ts`.
-That marks `evidence_removed` on every current session proposal citing or relying on one of its versions, an observation on one of them, or one of its evidence notes, wherever the proposal names it (its sources, any catalogue value's sources or `relies_on`), cascades to proposals built on those, and sends revision notices keyed by the removal revision to the proposals' sessions, the Examine lead and the fed lots' Research and Images sessions.
-`restore` refuses an item that is not removed, returns it ungrouped when its group was retired, keeps cleared selections cleared and stale proposals stale, and sends the lead each restored original as an `evidence` notice keyed `restored:<evidence>:<revision>`.
+That marks `evidence_removed` on every current session proposal citing or relying on one of its versions, an observation on one of them, or one of its evidence notes, wherever the proposal names it (its sources, any catalogue value's sources or `relies_on`), cascades to proposals built on those, and sends revision notices keyed by the removal revision to the proposals' sessions, the Examine lead and the fed lots' Research and Images sessions. The lead's notice names only the files that are its own or that it knows of: it has them, or was told they were removed. So it isn't told of a fetched datasheet nobody linked or grouped.
+`restore` refuses an item that is not removed, returns it ungrouped when its group was retired, keeps cleared selections cleared and stale proposals stale, and sends the lead each restored original, by the same rule (`toldToLead`), as an `evidence` notice keyed `restored:<evidence>:<revision>`.
 Both are refused in an archived batch, and record `media_removed` or `media_restored` events.
 
 `mediaSnapshot` leaves removed items and their derivations out of `evidence` and lists them in `removed` (label, first-page preview, each version's ID, kind and media type, so a value citing one still reads as a photo or document, and `position`, the item's index among all the batch's files in upload order, so clients number shared names over present and removed files alike), so every consumer built on it skips them: Processing inputs and their evidence notes, the Examine lead manifest, preparation and its `no_supporting_evidence` gate, records and operator review.

@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
-import type { MediaVersionDto } from '@invimport/contracts'
+import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
+import { EventTime } from '#/components/ui'
 import { mediaResource } from '#/media/types'
 import { setDebugMode } from '#/test/debug-mode'
 import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
@@ -16,9 +17,18 @@ afterEach(() => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
 
-function show(versions: MediaVersionDto[], linked?: string, disabled = false) {
+function show(
+  versions: MediaVersionDto[],
+  linked?: string,
+  disabled = false,
+  extract?: Parameters<typeof MediaEvidenceCard>[0]['extract'],
+  fetched?: MediaEvidenceDto['fetched_from'],
+) {
   const onCrop = vi.fn()
-  const evidence = photoEvidence(2, 'a.jpg', { versions })
+  const evidence = photoEvidence(2, 'a.jpg', {
+    versions,
+    ...(fetched ? { fetched_from: fetched } : {}),
+  })
 
   const labels = (word: string) => ({
     evidence: new Map([[evidence.id, `${word} file`]]),
@@ -34,6 +44,7 @@ function show(versions: MediaVersionDto[], linked?: string, disabled = false) {
       linkedVersionId={linked}
       disabled={disabled}
       onCrop={onCrop}
+      extract={extract}
     />,
   )
 
@@ -89,6 +100,38 @@ test('the version a link opened is marked and brought into view, and only it', (
   expect(screen.getByRole('group', { name: 'Shown original' })).not.toHaveAttribute('aria-current')
 })
 
+test('cut pages are numbered as in the document they were cut from', () => {
+  const [page] = original.pages
+  const recipe = {
+    version: 'pdf-page-extract/1' as const,
+    source_version_id: original.id,
+    source_digest: original.digest,
+    first_page: 140,
+    last_page: 141,
+  }
+  const pages = [page, { ...page, page: 2, preview_id: mediaId(99) }]
+  show([photoVersion(0x104, 2, { kind: 'derived', media_type: 'application/pdf', recipe, pages })])
+  expect(screen.getAllByText(/source pixels/).map((node) => node.textContent)).toEqual([
+    '4000 × 3000 source pixels · page 140',
+    '4000 × 3000 source pixels · page 141',
+  ])
+  expect(screen.getByRole('img', { name: 'a.jpg, derived, page 141' })).toBeVisible()
+})
+
+test('a fetched file says from where and when, and links only an address a browser may open', () => {
+  const at = '2025-11-20T21:09:00.000Z'
+  const { container } = render(<EventTime at={at} />)
+  const url = 'https://www.example.com/ne555.pdf'
+  show([original], undefined, false, undefined, { url, fetched_at: at })
+  expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', url)
+  expect(screen.getByText(/^Fetched from/)).toHaveTextContent(
+    `Fetched from ${url} · ${container.textContent}`,
+  )
+  cleanup()
+  show([original])
+  expect(screen.queryByText(/^Fetched from/)).toBeNull()
+})
+
 test('nothing can be cropped while media can’t be edited', () => {
   show([original], undefined, true)
   expect(screen.getByRole('button', { name: 'Prepare crop / rotation' })).toBeDisabled()
@@ -107,4 +150,54 @@ test('debug mode shows the kept bytes, and the decoder once one has read them', 
   expect(version('Shown original').getByText('decoder/7')).toBeInTheDocument()
   expect(version('Shown derived').getByText('SHA-256')).toBeInTheDocument()
   expect(version('Shown derived').queryByText('Decoder build')).toBeNull()
+})
+
+test('a PDF too large for InvenTree says so, and never that it can be attached whole', () => {
+  const pdf = { media_type: 'application/pdf', byte_size: String(12 * 1024 * 1024) } as const
+  const long = photoVersion(0x102, 2, { ...pdf, state: 'limit_exceeded', pages: [] })
+  show([long])
+  expect(
+    version('Shown original').getByText('Exact original · too long or too large to preview'),
+  ).toBeVisible()
+  expect(version('Shown original').getByText(/^The whole file/)).toHaveTextContent(
+    'The whole file is over 10 MiB, the most InvenTree takes. Cut out the pages you need below.',
+  )
+  expect(screen.queryByText(/attached whole/)).toBeNull()
+})
+
+test('pages are cut from a PDF original, even one too long to preview, and progress is said there', async () => {
+  const long = photoVersion(0x102, 2, {
+    media_type: 'application/pdf',
+    state: 'limit_exceeded',
+    pages: [],
+  })
+  const onExtract = vi.fn(async () => true)
+  const derivation = {
+    id: mediaId(9),
+    evidence_id: mediaId(2),
+    recipe: {
+      version: 'pdf-page-extract/1' as const,
+      source_version_id: long.id,
+      source_digest: long.digest,
+      first_page: 3,
+      last_page: 5,
+    },
+    state: 'queued' as const,
+    version_id: null,
+  }
+  show([long, crop], undefined, false, {
+    derivations: [derivation],
+    disabled: false,
+    onExtract,
+    onDirtyChange: vi.fn(),
+  })
+  const document = version('Shown original')
+  expect(document.getByText('Exact original · too long or too large to preview')).toBeVisible()
+  expect(document.getByText(/^It can still be attached whole/)).toBeVisible()
+  expect(document.getByRole('status')).toHaveTextContent('Cutting pages 3–5…')
+  expect(version('Shown derived').queryByRole('form')).toBeNull()
+
+  await userEvent.type(document.getByRole('textbox', { name: 'First page' }), '7')
+  await userEvent.click(document.getByRole('button', { name: 'Cut pages' }))
+  expect(onExtract.mock.calls).toEqual([[long, { first_page: 7, last_page: 7 }]])
 })

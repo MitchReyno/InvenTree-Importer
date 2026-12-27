@@ -77,10 +77,11 @@ export function fakeLotGroup(
   const batch = () => tables.capture_batch![0]!
   const live = (states: unknown, row: Row) => (states as unknown[]).includes(row.state)
   const known: Route[] = [
-    // `selectLotGroup`
+    // `selectLotGroups`
     {
-      match: 'SELECT lineage_id, stage, lots_per_session FROM public.processing_lot_group',
-      reply: ([id]) => groupOf(id),
+      match:
+        'SELECT attempt_id, lineage_id, stage, lots_per_session FROM public.processing_lot_group',
+      reply: ([ids]) => (ids as unknown[]).flatMap(groupOf),
     },
     // `selectLineageGroupAttempt`
     {

@@ -6,6 +6,7 @@ import type {
   MediaSnapshotDto,
 } from '@invimport/contracts'
 import {
+  isUsableVersion,
   MEDIA_INPUT_MAX_BYTES,
   MEDIA_INPUT_MAX_SUBJECTS,
   MEDIA_INPUT_MAX_VERSIONS,
@@ -16,6 +17,7 @@ import { sha256 } from '#/digest.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
+import { isLeadEvidence } from './lead-evidence.ts'
 import { mediaSnapshot } from './read.service.ts'
 import { MediaInputUnavailableError, type MediaInputBlockerCode } from './input-errors.ts'
 
@@ -194,11 +196,16 @@ export const BATCH_MEDIA_SCOPE = Symbol('batch media scope')
 
 type Evidence = MediaSnapshotDto['evidence']
 
-/** The batch scope skips evidence still preparing; it arrives later as new evidence. */
+/**
+ * The batch scope skips evidence still preparing; it arrives later as new evidence. It also skips
+ * a PDF too long to preview, since the lead reads only page previews, and a datasheet fetched for a
+ * known lot.
+ */
 function readyEvidence(snapshot: MediaSnapshotDto): Evidence {
   return snapshot.evidence.filter((evidence) => {
     const originals = evidence.versions.filter((version) => version.kind === 'original')
-    return originals.length > 0 && originals.every((version) => version.state === 'ready')
+    const ready = originals.length > 0 && originals.every((version) => version.state === 'ready')
+    return ready && isLeadEvidence(evidence)
   })
 }
 
@@ -254,7 +261,7 @@ export function scopeMediaInputs(
       const selected = chosenVersions.has(version.id)
       const original = version.kind === 'original'
       if (selected || original) {
-        if (version.state !== 'ready') {
+        if (!isUsableVersion(version)) {
           throw unavailable('not_ready')
         }
         versions.push({

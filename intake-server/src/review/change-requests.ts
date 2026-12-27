@@ -13,6 +13,8 @@ interface Scope {
   madeBefore: (lotId: string) => Pick<MadeByLot, 'parameter'>
   /** Whether the deployment changes existing Parts. */
   changesExistingParts: boolean
+  /** The lots with a datasheet to put on their manufacturer part. */
+  datasheetLots?: ReadonlySet<string>
 }
 
 /**
@@ -23,7 +25,7 @@ interface Scope {
 export function changeReads(
   { partChanges, partFills }: Pick<ManualMaterial, 'partChanges' | 'partFills'>,
   standings: readonly Standing[],
-  { catalogue, madeBefore, changesExistingParts }: Scope,
+  { catalogue, madeBefore, changesExistingParts, datasheetLots = new Set() }: Scope,
 ): Map<string, ChangeReads> {
   const reads = new Map<string, ChangeReads>()
   for (const { lotId, targetPartPk } of standings) {
@@ -51,11 +53,13 @@ export function changeReads(
       })),
     ]
     const companies = (changes?.companies ?? []).map(({ role, company, name, number }) => {
+      const datasheet =
+        role === 'manufacturer' && datasheetLots.has(lotId) ? { datasheet: true as const } : {}
       if ('pk' in company) {
-        return { role, pk: company.pk, name, number }
+        return { role, pk: company.pk, name, number, ...datasheet }
       }
       const made = catalogue.find((item) => item.draftId === company.draft_id)?.prior
-      return { role, pk: made?.pk ?? null, name: null, number }
+      return { role, pk: made?.pk ?? null, name: null, number, ...datasheet }
     })
     reads.set(lotId, { part, parameters, companies })
   }

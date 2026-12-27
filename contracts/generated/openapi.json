@@ -4752,6 +4752,107 @@
         }
       ]
     },
+    "/api/v1/batches/{batchId}/media/datasheets": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 60000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaDatasheetFetch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MediaReceipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "batchId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
+    },
     "/api/v1/batches/{batchId}/media/originals": {
       "post": {
         "x-intake-client": {
@@ -19972,6 +20073,59 @@
             "const": true,
             "type": "boolean"
           },
+          "datasheet_fetch": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "lot_id",
+              "url"
+            ],
+            "properties": {
+              "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "url": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "copy": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "evidence_id",
+                  "state"
+                ],
+                "properties": {
+                  "evidence_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "state": {
+                    "anyOf": [
+                      {
+                        "const": "preparing",
+                        "type": "string"
+                      },
+                      {
+                        "const": "usable",
+                        "type": "string"
+                      },
+                      {
+                        "const": "unusable",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "too_large": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
           "location_proposal": {
             "additionalProperties": false,
             "type": "object",
@@ -22877,6 +23031,10 @@
             "type": "string"
           },
           {
+            "const": "manufacturer_datasheet",
+            "type": "string"
+          },
+          {
             "const": "link_stock_barcode",
             "type": "string"
           },
@@ -24019,7 +24177,7 @@
             }
           },
           "part_attachments": {
-            "maxItems": 10,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManualPartAttachment"
@@ -25075,7 +25233,7 @@
             ]
           },
           "part_attachments": {
-            "maxItems": 10,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManualPartAttachment"
@@ -25140,6 +25298,14 @@
           },
           "dispatch_waiting": {
             "anyOf": [
+              {
+                "const": "server_version_unsupported",
+                "type": "string"
+              },
+              {
+                "const": "server_version_unreadable",
+                "type": "string"
+              },
               {
                 "const": "writer_identity_changed",
                 "type": "string"
@@ -42380,6 +42546,41 @@
                         }
                       }
                     }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "version",
+                      "source_version_id",
+                      "source_digest",
+                      "first_page",
+                      "last_page"
+                    ],
+                    "properties": {
+                      "version": {
+                        "const": "pdf-page-extract/1",
+                        "type": "string"
+                      },
+                      "source_version_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "source_digest": {
+                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "first_page": {
+                        "minimum": 1,
+                        "maximum": 5000,
+                        "type": "integer"
+                      },
+                      "last_page": {
+                        "minimum": 1,
+                        "maximum": 5000,
+                        "type": "integer"
+                      }
+                    }
                   }
                 ]
               },
@@ -42468,6 +42669,24 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 256
+                },
+                "fetched_from": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "fetched_at"
+                  ],
+                  "properties": {
+                    "url": {
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "type": "string"
+                    },
+                    "fetched_at": {
+                      "type": "string"
+                    }
+                  }
                 },
                 "group_id": {
                   "anyOf": [
@@ -42989,6 +43208,41 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "version",
+                        "source_version_id",
+                        "source_digest",
+                        "first_page",
+                        "last_page"
+                      ],
+                      "properties": {
+                        "version": {
+                          "const": "pdf-page-extract/1",
+                          "type": "string"
+                        },
+                        "source_version_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "source_digest": {
+                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "first_page": {
+                          "minimum": 1,
+                          "maximum": 5000,
+                          "type": "integer"
+                        },
+                        "last_page": {
+                          "minimum": 1,
+                          "maximum": 5000,
+                          "type": "integer"
+                        }
+                      }
                     }
                   ]
                 },
@@ -43032,6 +43286,30 @@
                     },
                     {
                       "type": "null"
+                    }
+                  ]
+                },
+                "extract_failure": {
+                  "anyOf": [
+                    {
+                      "const": "page_range_out_of_bounds",
+                      "type": "string"
+                    },
+                    {
+                      "const": "pdf_encrypted",
+                      "type": "string"
+                    },
+                    {
+                      "const": "pdf_malformed",
+                      "type": "string"
+                    },
+                    {
+                      "const": "pdf_too_many_pages",
+                      "type": "string"
+                    },
+                    {
+                      "const": "extract_too_large",
+                      "type": "string"
                     }
                   ]
                 }
@@ -43329,7 +43607,46 @@
                     "type": "string"
                   },
                   "recipe": {
-                    "$ref": "#/components/schemas/MediaRecipe"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/MediaRecipe"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "version",
+                          "source_version_id",
+                          "source_digest",
+                          "first_page",
+                          "last_page"
+                        ],
+                        "properties": {
+                          "version": {
+                            "const": "pdf-page-extract/1",
+                            "type": "string"
+                          },
+                          "source_version_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "source_digest": {
+                            "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "first_page": {
+                            "minimum": 1,
+                            "maximum": 5000,
+                            "type": "integer"
+                          },
+                          "last_page": {
+                            "minimum": 1,
+                            "maximum": 5000,
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
               },
@@ -43701,6 +44018,25 @@
                 }
               }
             ]
+          }
+        }
+      },
+      "MediaDatasheetFetch": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lot_id",
+          "url"
+        ],
+        "properties": {
+          "lot_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "url": {
+            "minLength": 1,
+            "maxLength": 2048,
+            "type": "string"
           }
         }
       },

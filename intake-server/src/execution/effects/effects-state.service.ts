@@ -90,7 +90,7 @@ export interface SupportedState {
   targetDeleted: boolean
   /** Never sent, and a create it needs made no record it may use. */
   ruledOutBy: RuledOutBy | null
-  /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
+  /** Confirmed, and the record it was written to is proven deleted since, or a datasheet's Part is. */
   parentDeleted: boolean
   /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
   answerFacts: AnswerFacts | null

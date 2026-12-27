@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import { manufacturerDatasheetKey } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
@@ -25,19 +26,29 @@ export interface Made {
   confirmedSince: boolean
 }
 
-type MadeStep = PlannedKey & { intentId: string }
+/** A datasheet a round put on a manufacturer part. Nothing in Records is confirmed for one. */
+interface MakerDatasheet {
+  kind: 'maker_datasheet'
+  manufacturerPart: string
+  digest: string
+}
+
+type MadeStep = (PlannedKey | MakerDatasheet) & { intentId: string }
 
 /** What earlier rounds of one lot made of what it still confirms. */
 export interface MadeByLot {
   parameter(part: string, template: string, value: string): Made | undefined
   company(part: string, choice: CompanyChoice): Made | undefined
   datasheet(part: string, digest: string): Made | undefined
+  /** Whether a round put this file on the manufacturer part as its datasheet. */
+  makerDatasheet(manufacturerPart: string, digest: string): boolean
 }
 
 export const NOTHING_MADE: MadeByLot = {
   parameter: () => undefined,
   company: () => undefined,
   datasheet: () => undefined,
+  makerDatasheet: () => false,
 }
 
 /** The changes a round's plan has for existing Parts, each with its step. */
@@ -104,13 +115,34 @@ export function plannedKeys(plan: EffectsPlan): { key: PlannedKey; operationKey:
   return [...images, ...fills, ...changes]
 }
 
-function madeSteps(plan: EffectsPlan, states: readonly SupportedState[]): MadeStep[] {
-  return plannedKeys(plan).flatMap(({ key, operationKey }) => {
-    const state = states.find((item) => item.operationKey === operationKey)
-    return state?.certainty === 'confirmed' && !state.conflict && state.createIntentId
-      ? [{ ...key, intentId: state.createIntentId }]
-      : []
+function makerDatasheets(plan: EffectsPlan, states: readonly SupportedState[]) {
+  return (plan.manufacturerDatasheets ?? []).flatMap((item) => {
+    const { manufacturerPart: target, document, version } = item
+    const manufacturerPart =
+      'pk' in target
+        ? target.pk
+        : states.find((state) => state.operationKey === target.operationKey)?.remotePks[0]
+    if (document !== 'datasheet' || !manufacturerPart) {
+      return []
+    }
+    const key = {
+      kind: 'maker_datasheet',
+      manufacturerPart,
+      digest: version.blobDigest,
+    } as const
+    return [{ operationKey: manufacturerDatasheetKey(item), key }]
   })
+}
+
+function madeSteps(plan: EffectsPlan, states: readonly SupportedState[]): MadeStep[] {
+  return [...plannedKeys(plan), ...makerDatasheets(plan, states)].flatMap(
+    ({ key, operationKey }) => {
+      const state = states.find((item) => item.operationKey === operationKey)
+      return state?.certainty === 'confirmed' && !state.conflict && state.createIntentId
+        ? [{ ...key, intentId: state.createIntentId }]
+        : []
+    },
+  )
 }
 
 /**
@@ -190,6 +222,17 @@ export async function madeByEarlierRounds(
         find(
           (step) => step.kind === 'datasheet' && step.part === part && step.digest === digest,
           `${part}:datasheet`,
+        ),
+      makerDatasheet: (manufacturerPart, digest) =>
+        Boolean(
+          made
+            .get(lotId)
+            ?.some(
+              (step) =>
+                step.kind === 'maker_datasheet' &&
+                step.manufacturerPart === manufacturerPart &&
+                step.digest === digest,
+            ),
         ),
     }
   }

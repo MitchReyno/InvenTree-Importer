@@ -1,4 +1,5 @@
 import {
+  extractedPages,
   observationCropRevision,
   renditionDimensions,
   type MediaRenditionSize,
@@ -70,13 +71,17 @@ function sizedUrl(base: string, size: MediaRenditionSize | 'full', extra = '') {
   return query ? `${base}?${query}` : base
 }
 
-/** The version a file is shown by: a ready crop in place of its original, else the newest. */
+/**
+ * The version a file is shown by: a ready crop in place of its original, else the newest. Pages
+ * cut from a PDF never stand in for the whole document.
+ */
 export function shownVersion(evidence: MediaEvidenceDto): MediaVersionDto | undefined {
-  const ready = evidence.versions.filter((version) => version.state === 'ready')
+  const versions = evidence.versions.filter((version) => !extractedPages(version))
+  const ready = versions.filter((version) => version.state === 'ready')
   return (
     ready.findLast((version) => version.kind === 'derived') ??
     ready.find((version) => version.kind === 'original') ??
-    evidence.versions.at(-1)
+    versions.at(-1)
   )
 }
 

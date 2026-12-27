@@ -130,6 +130,11 @@ export interface ManualMaterial {
   digest: Buffer
   mediaConfigured?: true
   mediaInputs?: ReadonlyMap<string, MediaInputs>
+  /**
+   * The Parts whose attachment is chosen, as a file or as none. No review binds a declined one:
+   * it adds nothing to the plan, and approval reads it again.
+   */
+  partAttachments?: ReadonlyMap<string, 'selected' | 'declined'>
 }
 
 export const WARNING_CODES: readonly ReviewWarningCode[] = [

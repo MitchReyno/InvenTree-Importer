@@ -1424,15 +1424,15 @@ A dropped record also showed an empty "Changes to …" section when its only uns
 
 **One rule for the pill and its sentence.** `changeStanding` gives both from one state, for parameters and company parts, and `ChangeHead` shows them together.
 
-| State                            | Pill                                                           | Sentence                         |
-| -------------------------------- | -------------------------------------------------------------- | -------------------------------- |
-| Not decided for this record now  | Confirmed; not applied here now                                | None                             |
-| The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                              |
-| The section says why it can't be | Confirmed; can't be applied now                                | None                             |
-| This page couldn't check it      | Confirmed; not checked here                                    | Preparing checks InvenTree again |
-| InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here       |
-| InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do  |
-| As it was confirmed, or not read | Confirmed                                                      | What one approval does           |
+| State                            | Pill                                                           | Sentence                                                           |
+| -------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Not decided for this record now  | Confirmed; not applied here now                                | None                                                               |
+| The deployment can't apply it    | Confirmed; not applicable here yet                             | Why                                                                |
+| The section says why it can't be | Confirmed; can't be applied now                                | None                                                               |
+| This page couldn't check it      | Confirmed; not checked here                                    | Preparing checks InvenTree again                                   |
+| InvenTree has it                 | InvenTree has this already                                     | Nothing is left to do here, or what still uses a manufacturer part |
+| InvenTree has something else     | Needs confirming again, Needs choosing again or Needs clearing | What it has now, and what to do                                    |
+| As it was confirmed, or not read | Confirmed                                                      | What one approval does                                             |
 
 **Impact check.** Searches over `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/tests`.
 
@@ -1823,31 +1823,33 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 
 **The class.** The first two share one cause: the comparison and the fakes both assumed InvenTree's replies and lists echo what was sent. So every write was read against 1.5.0's source for what it can change, and every list for how it answers when the record it names is gone. All text also goes through `CleanMixin.clean_data` (`InvenTree/mixins.py:91`), which trims it, drops control characters and refuses HTML: that is [#1377](https://github.com/MitchReyno/InvenTree-Importer/issues/1377), pre-existing, and not repeated below.
 
-| Write                                                   | What InvenTree 1.5.0 may change                                                                                                         | Our comparison                                                                                                          | The fake                                          | Source                                                       |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
-| `create_stock`                                          | A null location becomes the Part's own default one, not its category's                                                                  | Was exact. **Fixed**                                                                                                    | Kept null. **Fixed**                              | `stock/api.py:1150`                                          |
-| `create_stock`                                          | A null expiry becomes today plus the Part's default; a missing batch is generated. Tags are echoed and not stored                       | None is sent, or is compared: tags are their own step                                                                   | Doesn't add an expiry                             | `stock/api.py:1156`                                          |
-| `create_stock`                                          | Quantity and price come back as numbers                                                                                                 | Compared as decimals; only six places are ever planned                                                                  | As recorded                                       | `sequence_stock_create_details.json`                         |
-| `parameter`, `parameter_fill`, `parameter_change`       | A checkbox's value is stored as `True` or `False`, and any word it doesn't know as `False`                                              | Was exact. **Fixed**, and a word it doesn't know still differs. `/5` refuses that word before it sends (`valueRefusal`) | Answered 501 for other words. **Fixed**           | `common/models.py:2884`, `InvenTree/helpers.py:343`          |
-| `parameter`, `parameter_fill`, `parameter_change`       | Units and choices never change the value: a poor one is refused ([#1380](https://github.com/MitchReyno/InvenTree-Importer/issues/1380)) | Exact                                                                                                                   | As InvenTree                                      | `common/models.py:2878`                                      |
-| `create_part`                                           | A tag takes the spelling of one that exists, matched in upper case, so the micro sign finds Greek mu                                    | Folded ASCII only. **Fixed**: one key for Part and stock tags                                                           | Answered 501 for another spelling. **Fixed**      | `InvenTree/settings.py:1207`, `InvenTree/serializers.py:867` |
-| `create_part`                                           | `copy_category_parameters` is never answered                                                                                            | Skipped                                                                                                                 | As InvenTree                                      | `part/serializers.py:1001`                                   |
-| `stock_tags`                                            | As a Part's tags, in any order                                                                                                          | As sets, by the same key, from a read-back                                                                              | Compared lower case. **Fixed** to upper           | `InvenTree/settings.py:1207`                                 |
-| `create_company`, `create_manufacturer`                 | The image is renamed; a currency is filled in                                                                                           | Any image will do; the currency isn't sent                                                                              | As recorded                                       | `company/models.py:34`                                       |
-| `create_location`, `create_category`                    | A path is worked out from the name and parent, which are kept                                                                           | Name, description and parent, exactly                                                                                   | As recorded                                       | `InvenTree/models.py:1251`                                   |
-| `create_template`                                       | Choices are trimmed at both ends, and none becomes empty text                                                                           | Exact: the app sends them joined and trimmed already                                                                    | As recorded                                       | `common/models.py:2700`                                      |
-| `create_category_link`                                  | Nothing that is sent                                                                                                                    | Exact                                                                                                                   | As recorded                                       | `part/models.py`                                             |
-| `manufacturer`, `add_manufacturer_part`                 | Nothing that is sent                                                                                                                    | Exact                                                                                                                   | As recorded                                       | `company/models.py`                                          |
-| `supplier`, `add_supplier_part`                         | A pack size of 1 and its native quantity are filled in; the first may become the primary one                                            | None of these is sent                                                                                                   | Leaves them out                                   | `company/models.py:703`                                      |
-| `part_attachment`, `datasheet_fill`, `stock_attachment` | The file name loses some characters. A suffix is added when the Part or item already has that name                                      | The app's names have no such character. A name repeats only when a file is sent again, which task 15 allows for         | A name already taken gets a suffix, as in task 15 | `common/models.py:1920`                                      |
-| `part_image`                                            | The file may be renamed                                                                                                                 | By the bytes downloaded, never the name                                                                                 | Its own name                                      | `part/models.py:336`                                         |
-| `link_stock_barcode`                                    | Nothing; only a hash is kept                                                                                                            | By a scan                                                                                                               | As recorded                                       | `barcode_scan_miss.json`                                     |
+| Write                                                   | What InvenTree 1.5.0 may change                                                                                                         | Our comparison                                                                                                                                                                                                                                              | The fake                                          | Source                                                       |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `create_stock`                                          | A null location becomes the Part's own default one, not its category's                                                                  | Was exact. **Fixed**                                                                                                                                                                                                                                        | Kept null. **Fixed**                              | `stock/api.py:1150`                                          |
+| `create_stock`                                          | A null expiry becomes today plus the Part's default; a missing batch is generated. Tags are echoed and not stored                       | None is sent, or is compared: tags are their own step                                                                                                                                                                                                       | Doesn't add an expiry                             | `stock/api.py:1156`                                          |
+| `create_stock`                                          | Quantity and price come back as numbers                                                                                                 | Compared as decimals; only six places are ever planned                                                                                                                                                                                                      | As recorded                                       | `sequence_stock_create_details.json`                         |
+| `parameter`, `parameter_fill`, `parameter_change`       | A checkbox's value is stored as `True` or `False`, and any word it doesn't know as `False`                                              | Was exact. **Fixed**, and a word it doesn't know still differs. `/5` refuses that word before it sends (`valueRefusal`)                                                                                                                                     | Answered 501 for other words. **Fixed**           | `common/models.py:2884`, `InvenTree/helpers.py:343`          |
+| `parameter`, `parameter_fill`, `parameter_change`       | Units and choices never change the value: a poor one is refused ([#1380](https://github.com/MitchReyno/InvenTree-Importer/issues/1380)) | Exact                                                                                                                                                                                                                                                       | As InvenTree                                      | `common/models.py:2878`                                      |
+| `create_part`                                           | A tag takes the spelling of one that exists, matched in upper case, so the micro sign finds Greek mu                                    | Folded ASCII only. **Fixed**: one key for Part and stock tags                                                                                                                                                                                               | Answered 501 for another spelling. **Fixed**      | `InvenTree/settings.py:1207`, `InvenTree/serializers.py:867` |
+| `create_part`                                           | `copy_category_parameters` is never answered                                                                                            | Skipped                                                                                                                                                                                                                                                     | As InvenTree                                      | `part/serializers.py:1001`                                   |
+| `stock_tags`                                            | As a Part's tags, in any order                                                                                                          | As sets, by the same key, from a read-back                                                                                                                                                                                                                  | Compared lower case. **Fixed** to upper           | `InvenTree/settings.py:1207`                                 |
+| `create_company`, `create_manufacturer`                 | The image is renamed; a currency is filled in                                                                                           | Any image will do; the currency isn't sent                                                                                                                                                                                                                  | As recorded                                       | `company/models.py:34`                                       |
+| `create_location`, `create_category`                    | A path is worked out from the name and parent, which are kept                                                                           | Name, description and parent, exactly                                                                                                                                                                                                                       | As recorded                                       | `InvenTree/models.py:1251`                                   |
+| `create_template`                                       | Choices are trimmed at both ends, and none becomes empty text                                                                           | Exact: the app sends them joined and trimmed already                                                                                                                                                                                                        | As recorded                                       | `common/models.py:2700`                                      |
+| `create_category_link`                                  | Nothing that is sent                                                                                                                    | Exact                                                                                                                                                                                                                                                       | As recorded                                       | `part/models.py`                                             |
+| `manufacturer`, `add_manufacturer_part`                 | Nothing that is sent                                                                                                                    | Exact                                                                                                                                                                                                                                                       | As recorded                                       | `company/models.py`                                          |
+| `supplier`, `add_supplier_part`                         | A pack size of 1 and its native quantity are filled in; the first may become the primary one                                            | None of these is sent                                                                                                                                                                                                                                       | Leaves them out                                   | `company/models.py:703`                                      |
+| `part_attachment`, `datasheet_fill`, `stock_attachment` | The file name loses some characters. A suffix is added when the Part or item already has that name                                      | The app's names have no such character. A name repeats only when a file is sent again, which task 15 allows for                                                                                                                                             | A name already taken gets a suffix, as in task 15 | `common/models.py:1920`                                      |
+| `manufacturer_datasheet`                                | As those. The comment is trimmed and loses control characters and newlines (`InvenTree/mixins.py:53`). No tag is sent                   | Manufacturer part, comment, size and file name exactly, then the downloaded bytes. Both comments are fixed text that this leaves alone. A name repeats only when one batch sends the same file to the same manufacturer part again: see PR-F's second merge | A name already taken gets 501                     | `common/models.py:1920`, `:2005`                             |
+| `part_image`                                            | The file may be renamed                                                                                                                 | By the bytes downloaded, never the name                                                                                                                                                                                                                     | Its own name                                      | `part/models.py:336`                                         |
+| `link_stock_barcode`                                    | Nothing; only a hash is kept                                                                                                            | By a scan                                                                                                                                                                                                                                                   | As recorded                                       | `barcode_scan_miss.json`                                     |
 
 | List that names a record                      | When the record is gone                                                                                                      | What the app does                                                                                                                                       |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A Part's stock                                | 400 for good (`stock/api.py:644`)                                                                                            | **Fixed** above. It was the only list whose refusal could hold a run                                                                                    |
 | A Part's manufacturer and supplier parts      | 400, also for a Part that isn't purchaseable or a company without the role (`company/models.py:530`, `:539`, `:766`, `:774`) | The Part and the company are read first, and settle the step. Match's own list is [#1419](https://github.com/MitchReyno/InvenTree-Importer/issues/1419) |
 | A Part's or item's parameters and attachments | 200 with whatever rows still name it                                                                                         | The Part or item is read first                                                                                                                          |
+| A manufacturer part's attachments             | 200 with whatever rows still name it, which a cascade can leave (`common/api.py:754`)                                        | The manufacturer part is read first                                                                                                                     |
 | A category's template links                   | Not filtered at all when the category is gone                                                                                | Each row's own category is checked                                                                                                                      |
 
 **Surprises.**
@@ -1903,6 +1905,676 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted. Confirming that fix found the sibling: an item whose Part was deleted, which takes its stock with it (`parentDeleted`). It is left out too.
 
 **Impact check.** `recordDeleted` and `parentDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) ask `recordDeleted` already, and the effect rows say `parentDeleted`. `placedStock` was the one that asked neither, and `runs.service.ts` is its only caller.
+
+## PR-F: datasheet extracts, Fetch PDF and placement (2026-12-24)
+
+Task 6. The design is D6 and its state table rows, rewritten against the code before the build.
+
+### Findings before the build
+
+- **`pdf-lib` fails the maintenance check.** Version 1.17.1 (MIT) is its latest release, from 2021-11-06, with one maintainer and 320 open issues. No advisory names it. That is too little for a parser of untrusted files, so D6's fallback applies. `@cantoo/pdf-lib`, a fork, and WebAssembly builds of `qpdf` were considered and not chosen.
+- **`qpdf` 12.4.4** (Apache-2.0, 2026-12-20) comes from its official release, by digest for each platform. Debian's 11.3.0 has two unpatched CVEs, CVE-2024-24246 and CVE-2026-147285.
+- **The CLI attaches to an existing Part too.** A stock line's datasheet goes on its Part and the line's manufacturer part, whether the import made them or found them, with the whole document beside an extract. Only a file of the same name is left out (`stockimport.py`, `datasheets.py`). The specs settle this differently for an existing Part: one gaps fill, when it has no datasheet. Its manufacturer part follows the same rule.
+- **A PDF over 30 pages had no usable state.** The decoder opened it, gave no previews and marked it `limit_exceeded`, so a data book couldn't be linked or cut.
+- **Nothing says which manufacturer part a lot means** when its existing Part has several. The company chosen in Records is the only sign.
+
+### Decisions
+
+1. **`qpdf` runs in the decoder container,** under its limits and without network. It has its own toolchain name, so the digests of image and preview results don't change.
+2. **Any encrypted PDF is refused,** including one that opens without a password.
+3. **A range is one run of up to 30 pages.** Annotations, links, actions and forms are dropped.
+4. **A refusal has a reason.** A range past the last known page is refused when it is asked for, and one only the decoder can find is kept on its result.
+5. **One rule for a usable version** (`isUsableVersion`). A PDF over 30 pages can now be linked, cut and chosen whole. Examine's lead still isn't given it.
+6. **A fetched copy isn't linked to its lot,** since new input would run the lot's agents again. The record names it, and the operator selects it in Lots.
+7. **The address must be the lot's current one** before the fetch and again after it. A protected host whose name can't be resolved refuses the fetch.
+8. **One datasheet for each manufacturer part.** One with a datasheet gets none, silently, and a list that couldn't be read whole blocks the lot. Lots that share one must choose the same PDF.
+9. **The comment is in the plan** because approval shows it, but not in the transfer's key, so an upload made earlier is still found and checked against the comment its own run gave.
+10. **An extract may be a `/3` or `/4` fill or attachment.** No existing plan holds one, so their bytes don't change.
+11. **Read level 12** keeps extracts, their reasons, a copy's source and the Fetch PDF offer from older tabs.
+
+### Departures
+
+- **`qpdf` instead of `pdf-lib`,** and 30 pages a range, the decoder's own page limit.
+- **Less than the CLI on existing Parts,** as the specs say: no second datasheet, no whole document on the Part, and an existing manufacturer part only when its company is chosen in Records. The CLI finds it by its number.
+- **`ipaddr.js` 2.5.0** (MIT) is a new direct dependency. It was in the lockfile through another package.
+- **Tests were often written after the code they cover,** not before it. The guards below were proved by taking each out.
+- **The fake deletes a manufacturer part's attachments with it,** from `InvenTreeAttachmentMixin.delete` (InvenTree/models.py), and stores an upload that names a deleted company part, as `AttachmentSerializer.save` and `Attachment.save` don't look the record up. Neither is recorded from a server.
+
+### Deferred limits
+
+Follow-ups for the PR body. None is built behaviour that breaks.
+
+- **CLI lists such as `3, 5-6`** can't be cut in one extract.
+- **Redirects are refused,** as the plan says. The operator opens the address, or chooses no attachment.
+- **A PDF with anything before its header** is refused by Fetch PDF, as by an upload: the app and its decoder read a PDF by its first five bytes. The CLI looks in the first 1,024.
+- **A server with another upload limit** (`INVENTREE_UPLOAD_MAX_SIZE`) isn't read. A larger one still gets no book over 10 MiB, and a smaller one refuses the upload when it is sent.
+- **A Part an earlier approval made** gets no datasheet on its manufacturer part from a later one.
+- **A fill lot whose Part has a datasheet** is blocked with `datasheet_present`, as before, so its PDF can't go on the manufacturer part alone.
+- **A whole document uploaded earlier as `Datasheet`** keeps that comment when an extract is chosen later, since a file is never uploaded twice.
+- **The write window.** A datasheet someone, or another batch's run, adds between the last list and the upload stays beside this one. InvenTree has no conditional create.
+
+### Decoder checked by hand
+
+The decoder image was run with its production limits. Cut and ready: ranges of a 190-page PDF, a truncated file whose pages survive, and two pages of 19 MiB (5.3 seconds). Refused by name: a range past the end, a PDF with either kind of password, one whose page count lies, and junk. The `amd64` image was only asked for `qpdf --version`, under emulation.
+
+### Pre-review impact check
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Readers of a version's state** (`state === 'ready'`, `limit_exceeded`, `shownVersion`): Capture's attachment choice, `inputs.service`, `edit.service`, the evidence repository's SQL and `media-plan` follow `isUsableVersion`. `readyEvidence`, which feeds Examine's lead, stays with `ready`, since it reads previews. Image recipes need a ready original. `EvidenceViewer` opens a ready extract when no version is named, and names its pages.
+- **Readers of derived versions** (`media_derivation`, the recipe version): each takes any recipe or names its own. The field questions' material (`fills.service`) accepts any PDF version, an extract included.
+- **Places that name a step kind** (`datasheet_fill`, `part_attachment`, `stock_attachment`, `add_supplier_part`). In `contracts/src`: `effects.ts`. In `execution/`: the schema, `effects-capability`, `effects-plan`, `effects-request`, `effects-apply`, `state-rules`, `stage-effects-apply`, `deleted-parent` and `part-attachment-index`. In `inventory/`: `transport.ts`. In `review/`: `effects-preview`, `supported-effect-result` and `preparation-tree`. In the frontend: `EffectOutcome` and `RoundOutcome`. Each covers `manufacturer_datasheet` or can't get one: `part-attachment-index` is about Part uploads, `effects-body` and `effects-sent-body` about steps whose body is built from an earlier create, and `stage-effects-scope` about `/3` sections.
+- **Readers of a plan's sections** (`existingPartChanges`, `gapsFills`): the encoder, decoder, upload limit, evidence names and preparation tree read `manufacturerDatasheets`. `media-preparation` doesn't need to: every file there is already in a lot's retained manifest, so leaving it out is the stricter check.
+- **Callers that build a Part upload** (`partAttachmentMultipart`, `verifyPartAttachment`): Part transfers, datasheet fills, stock files and manufacturer parts all give the comment they send, and a transfer without one sends the bytes it always did.
+- **`/1` to `/4`:** the decoder refuses a `comment` or a `manufacturerDatasheets` in one. Their byte, digest and fingerprint tests pass unchanged.
+- **Rules shared by preparation and the executor:** `isDatasheetAttachment` for the comment. `datasheetFinding` for a list is shared by the fill and the manufacturer part in the executor; preparation uses it for the manufacturer part.
+
+### Adversarial pass
+
+What can land between a datasheet's calls:
+
+| Between                               | Event                                                 | Result                                                                                        |
+| ------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Asking for Fetch PDF, the copy's save | Research gives another address, or the lot changes    | Refused, and nothing is kept                                                                  |
+| The same                              | The same address is fetched twice                     | One evidence entry for each request. The record shows the newest                              |
+| Selecting an extract, preparation     | It fails, or isn't ready                              | The lot is blocked                                                                            |
+| Review, approval                      | Another PDF is selected                               | The review no longer counts                                                                   |
+| Preparation, the manufacturer's list  | Someone adds a datasheet                              | `datasheet_present`; nothing is sent, the whole document included, and the stock goes on      |
+| The pages, their whole document       | Someone adds a datasheet                              | The pages stay, and the whole document is `datasheet_present`                                 |
+| The last list, the upload             | Someone adds a datasheet                              | Both stay; no conditional create                                                              |
+| The same                              | The manufacturer part is deleted                      | InvenTree keeps a file on nothing. The check finds the parent gone                            |
+| The upload, its confirmation          | Crash, stop, cancel or lost reply                     | Unknown, never sent again, and the run waits for someone to look                              |
+| An upload, its check                  | The file is deleted, renamed or given another comment | Its check says so; the file isn't uploaded again                                              |
+| Two rounds of one batch               | A later round while this one is unsettled             | Refused: the batch's guard is still held                                                      |
+| Two batches                           | Both add a datasheet to one manufacturer part         | Whichever lists second finds the first's. If both list before either uploads, both files stay |
+
+Also tried:
+
+- **Placement:** two lots on one manufacturer part with the same file, other files, and one with none; a manufacturer drafted in the batch; a Part from an earlier approval; an image chosen instead of a PDF.
+- **Lists** refused, miscounted, longer than a page, and naming another record's file.
+- **Plan bytes** with a target not in the plan, an extract without its whole document or beside another's, two datasheets on one target, an image, and the section in a `/4` plan. The decoder refuses each.
+- **Fetch PDF:** a redirect, a private address behind a public name, a protected host by name and by address, a reply that is HTML or lies about its type, one that is too long with and without a stated length, and one that stalls. Each has its own reason.
+
+What it found, each fixed before the first review: the plan encoder threw on a whole document without its pages instead of leaving that to the decoder; a new Part's early return skipped the web address check; and the fake answered 501 to an upload naming a deleted manufacturer part, where 1.5.0's source stores it.
+
+### Guards proved by removing them
+
+Each was taken out alone, a unit test failed, and it was put back.
+
+| Guard removed                                                                                                          | Fails in                                           |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| The executor's datasheet conflict, whole-list proof, own uploads and stop on an unknown, each                          | The `manufacturer-datasheet-apply.service` tests   |
+| Its read of the manufacturer part                                                                                      | The same                                           |
+| Ruling out after a conflict                                                                                            | The same, and `state-rules.existing-parts.test.ts` |
+| The plan decoder's rules: a whole document beside its own pages, one datasheet on a target, a target in the plan, each | `manufacturer-datasheets.test.ts`                  |
+| Preparation's rules: a datasheet there already, an unread list, lots that disagree, a Part made earlier, each          | `datasheet-placement.test.ts`                      |
+| Its block on a web address alone                                                                                       | `stage-plan.service.test.ts`                       |
+| The fetch's public address, protected name, protected address and redirect refusals, PDF check and deadline, each      | `source-policy.test.ts`, `source-fetch.test.ts`    |
+| The check that the address is still the lot's                                                                          | `datasheet-fetch.service.test.ts`                  |
+| The extract's refusals: encrypted, too many pages, past the end, too large, a second reader's page count, each         | `extract.test.ts`                                  |
+| Dropping what a page doesn't need to draw                                                                              | `extract.test.ts`                                  |
+
+Two had no test until this pass: a protected server refused by name before any lookup, and pages beside a book they weren't cut from.
+
+### Seed search
+
+`apply.service.existing-parts-sequence.integration.test.ts` gained a plan that puts pages and their book on a manufacturer part it adds, an event that adds a datasheet at any point, and five seeds that aim at those steps. The default seeds, then 1 to 48, reached every outcome. They took 12 minutes on a machine running two other agents' suites, against 6 for the 43 before, so the time isn't comparable; CI's is the one to watch.
+
+### Changes after the coordinator's first read (2026-12-25)
+
+Main's #1423 was merged first; it touched only tests and `gaps.txt`.
+
+1. **A datasheet nobody can get no longer holds a lot.** Research's datasheet blocks only while the Part's attachment is not chosen, by one rule for a new Part and a fill (`awaitsDatasheet`). "No attachment for this Part" answers it. So does another file, such as a photo, which used to leave the lot blocked. Records then drops the fill row and Fetch PDF for a declined Part, and shows both as optional beside a photo.
+   - The Part's choice counts, not the lot's. A lot's attachment is for its stock item.
+   - `mediaInputs` leaves a declined choice out, and still does, so no digest or review changes. `ManualMaterial.partAttachments` carries it instead, from the same media read under the same lock. From a file to none, the review and preparation are stale. From not chosen to none they aren't, as the plan is the same. Approval reads the choice again, so taking it back is refused with `datasheet_file_required`.
+   - The rule covers `/3` and `/4` fills too. Only a lot that was blocked is affected, so no plan, read or review changes.
+2. **A book over 10 MiB no longer blocks its pages.** `wholeDocument` decides it for both placements, both halves of the plan decoder and Review. The book stays in the plan's evidence, which gives the decoder its recorded size.
+3. **A fetched file is judged by its bytes.** Only `text/html` and `application/xhtml+xml` are refused by type. The first five bytes are checked once they arrive, and the rest of another file isn't read.
+4. **The request keeps its error listener.** No second error could be produced in a test, so this has none.
+5. **The page alone words a refusal.** The page's own words for a code are the pattern, and the media routes' message is a general one. The codes are listed once in `contracts` (`DATASHEET_FETCH_REFUSALS`), and the page must word each to compile.
+
+**State.** Nothing new is stored, so the state table is unchanged.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/src` and `frontend/src`, without tests:
+
+- `'declined'` and `mode === 'selected'`: `selectedDatasheet`, `datasheetVersions`, `selectedPartTransfers`, `mediaSupportedSubjects` and `scopeMediaInputs` want a file, and stay as they are. Removing a file appends `unset`, so the lot asks again.
+- `researchDatasheet`: its two callers were the two blocks, now one rule. `currentDatasheetUrl`, for the fetch, doesn't look at the choice.
+- `derived` PDFs and `full_document`: the planners, decoder and tree use `wholeDocument`. The step builder and its keys read what the plan holds.
+- `SERVER_UPLOAD_LIMIT_BYTES`: read only in its own file, through `overServerLimit`. The message's `10 MiB` now comes from it.
+- `FETCH_REFUSALS`: only the media routes read the server's copy.
+
+**Adversarial pass.**
+
+| Tried                                                                | Result                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------- |
+| The choice is taken back between preparation and approval            | `datasheet_file_required`, nothing approved                   |
+| It changes from a file to none in the same gap                       | `stale_preparation`                                           |
+| The chosen file is removed from the batch                            | The choice is unset, so the lot asks again                    |
+| None is chosen on the lot, or on another Part                        | Still blocked                                                 |
+| None is chosen while a fetch runs                                    | The copy is kept in Capture, and its record stops offering it |
+| A book of exactly 10 MiB, and one byte more                          | Beside its pages, and left out                                |
+| A plan with pages alone and a book that fits, or with one that can't | Refused                                                       |
+| Pages over the limit, or such a book chosen whole                    | `attachment_exceeds_server_limit`                             |
+| A reply in pieces smaller than the header, an empty one, `%PDF`      | Read once five bytes are there; the other two refused         |
+
+**Guards proved by removing them.** Fourteen, each failing a unit test: the two choices in the fill row and the one on Fetch PDF (`records-projection.proposed.contract.test.ts`); the block's rule (`stage-plan.service.test.ts`); unset and lot choices left out (`fills.service.test.ts`); the size rule, its exact limit and the decoder's two uses (`manufacturer-datasheets.test.ts`); Review's sentence (`existing-part-tree.test.ts`); and the web page refusal, the header check and stopping at it (`source-fetch.test.ts`). A fifteenth, a second check of the pages beside a book, changed nothing when removed, so it is gone.
+
+### Changes after the coordinator's second read (2026-12-25)
+
+1. **Fetch PDF is no longer cut off after 10 seconds.** The server drops a silent connection after 10 s, and nothing is sent while the fetch runs. `holdConnection` moved from the credential routes to `api/hold-connection.ts` and takes its time as an argument. Both use it, and the credential times are unchanged.
+   - **The order** is the fetch at 30 s, its connection at 50 s and the browser at 60 s, as before. The two margins are new constants beside the fetch's in `contracts/src/media.ts`, and the browser's deadline is their sum. The connection's 20 s covers the transactions before and after the fetch, each of which may wait 3 s for a connection and 5 s for a statement.
+   - **The path between.** The real development proxy (`tooling/dev/ui.cjs`) passed on a reply that took 35 s. The tailnet gateway sets no time limit on a request, by reading. `tailscale serve` in front of it wasn't tried. A Codex sign-in, which may take 95 s, already uses the same path.
+2. **A repeat answers with the copy that was kept.** Before, a repeat whose own fetch was refused said so even when the first had kept the file meanwhile. The refusal is now thrown under the command's lock, after its receipt is looked for.
+3. **A hidden layer stays hidden in a cut page.** With the real `qpdf` 12.4.4, a cut showed every layer the source hides, since the catalogue's `/OCProperties` was dropped. Now the pages are cut from the source itself, which keeps the layers' object numbers, and the catalogue keeps the list of layers and their default state (`/BaseState`, `/ON`, `/OFF`, `/AS`, `/Intent`). The trailer and the page tree are reduced to what drawing needs as well, since they now come from the source. The hidden content is still in the file, as it is in the source.
+
+**When the browser gives up or the page is closed.** The fetch goes on and keeps its file, and Records shows the copy when it next loads or hears of it.
+
+- The same command sent again after that finds the receipt, and doesn't fetch.
+- Sent while the first still runs, it fetches a second time. Whichever finishes first is kept, and both get its answer. If the second is refused first, the page gives that reason, and the copy still appears if the first then keeps it.
+- **Limit:** a closed page, or "Stop trying", forgets the command. Fetch PDF pressed again before the first has finished is a new command, so the batch may hold the same PDF twice. Nothing is overwritten, and either can be removed in Capture. `Introduced`, filed as #1435.
+
+**State.** Nothing new is stored.
+
+**Impact check.** Searches over the repository, without this change's own files:
+
+- `holdConnection`, `CREDENTIAL_SOCKET_MARGIN_MS`: the six credential routes, and `generate.cjs`. All six give the same times as before.
+- `FETCH_MILLISECONDS`: only the fetch and its test. It is now `DATASHEET_FETCH_BUDGET_MS`.
+- `connectionTimeout`: `createServer` only. No other media route waits on another server.
+- `NotFetchedYet` and `idempotentMedia` in the fetch: the first transaction is unchanged, so a repeat after the copy is kept still sends no request.
+- `extractPages`: the decoder's entry point only. The toolchain's name is unchanged, as no extract has been kept by a released build.
+
+**Adversarial pass.** The layered and damaged documents were cut with the real `qpdf`, and each page was then rendered with `pdfjs-dist`.
+
+| Tried                                                                              | Result                                                  |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| A layer off by `/OFF`, by `/BaseState`, by its usage, and through a membership     | Hidden, and the layers that are on still show           |
+| A form that belongs to a hidden layer                                              | Hidden                                                  |
+| `/OCProperties`, `/D` and `/OFF` each as a reference, with a script beside them    | Hidden, and no script in the cut                        |
+| `/OCProperties` that is a number, or refers to itself                              | Everything shows, as it does in the source              |
+| A hidden layer in a file cut short                                                 | Still cut, and `qpdf` finds no fault in the result      |
+| Outlines, structure tree, embedded file, metadata, scripts by name and on the tree | None in the cut                                         |
+| Nested page trees, object streams, a linearized file, one page listed twice        | The same pages and sizes as before the change           |
+| 19 MiB in two pages, one page of forty in 19 MiB, the last of 5,000 pages          | 0.6 s or less each                                      |
+| No catalogue, or one without pages                                                 | `pdf_malformed`, as before                              |
+| The maker's site replies after the server's own limit                              | The page gets the reason                                |
+| The page is closed while the fetch runs                                            | One copy and its receipt                                |
+| Three sends of one command at once: one kept, one later and different, one refused | One copy, and all three get its answer                  |
+| The address changes, or the lot is retired, while two sends run                    | By reading: neither is kept, as each checks again first |
+
+One fault of my own was found this way: a file cut short has no `/Size` in its trailer, and `qpdf` then wrote a cut without one, which readers must repair. The trailer is now given one.
+
+**Guards proved by removing them.** Thirteen, each failing a test: the hold, its end and its check for an injected request (`hold-connection.test.ts`); each of the three limits (`datasheet-fetch.service.test.ts`, one test); the late refusal (the same file); the route's hold (`routes.integration.test.ts`); and the layers, their kept keys, the page tree, the trailer's size and cutting from the source (`extract.test.ts`).
+
+### Merging the settling of refused and lost writes (2026-12-25)
+
+PR-M's rules now cover `manufacturer_datasheet`. Each was decided from InvenTree 1.5.0's source.
+
+- **A 400 may follow a kept file.** `Attachment.save` stores the row and its file, then saves again, where a plugin may refuse, with no transaction around both (`common/models.py:2005-2047`). A refused upload stays unknown and takes the operator's answer.
+- **A lost upload** takes all three answers. A named attachment is compared by its manufacturer part, its comment and its downloaded bytes.
+- **What rules it out:** its manufacturer part refused, in conflict, said never to have been made, or kept as found. The same goes for the pages a whole document goes beside. A manufacturer part or pages deleted since rule it out as deleted. A lost manufacturer part that the operator names gets its files.
+- **What it makes** is an `Attachment`, so an ID another upload already has can't be named for it.
+- **The page's maps.** `CORRECTED_BY` and `SET_IN` have nothing for it, since an upload is never called refused. `MODELS` says attachment, and the row names the manufacturer part and the start of the file's name.
+- **A file names what it needs:** the manufacturer part, or the datasheet it goes beside, as never added, kept, awaited or found changed. A new Part's own manufacturer part is named only to its files, since nothing else followed it before.
+- **Other uploads.** A `/5` Part attachment has a comment, so a named one is compared with it too.
+- **`/5` stays without a read level of its own.** Level 12 is this change's, after PR-M's 11.
+- **Migrations.** 0099 and 0100 change no common constraint or column. The test that compares the migrated constraints with the contract's lists covers both.
+
+**What InvenTree answers for a manufacturer part's attachments**
+
+| Question                                     | Answer in 1.5.0's source                                                                                                                                                                                                                     |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The list, once the manufacturer part is gone | 200, never a 400. `AttachmentFilter` compares `model_type` and `model_id` as plain values (`common/api.py:754-761`)                                                                                                                          |
+| What it then holds                           | Nothing if the manufacturer part itself was deleted, since `InvenTreeAttachmentMixin.delete` deletes its files first (`InvenTree/models.py:694-702`). Its files, if its Part or company was deleted, since a cascade doesn't call `delete()` |
+| An upload to a deleted one                   | Stored. Neither `AttachmentSerializer.save` nor `Attachment.save` looks the record up                                                                                                                                                        |
+| Whether a lost upload can still settle       | Yes. No answer reads the list. A named ID is read by itself, which works after its record is gone, and "Nothing was made" needs only its five minutes                                                                                        |
+| The comment                                  | Trimmed, and control characters and newlines removed (`CleanMixin.clean_string`, `InvenTree/mixins.py:53`). Markup is a 400. The two comments sent are fixed text that this leaves alone                                                     |
+| The file name                                | Characters it can't store are dropped (`rename_attachment`, `common/models.py:1920`), and Django's storage adds a suffix when the record already has the name. `bench-<step key>.pdf` loses none. The check compares the name and the bytes  |
+| Tags                                         | None is sent                                                                                                                                                                                                                                 |
+
+The executor reads the manufacturer part before its list, since an empty list doesn't prove it is there. The fakes answer the same way and cite the source. None of this is recorded from a server.
+
+**Found by the merge**
+
+- **A whole document went on after its pages were deleted.** The pages are not what the document is written to, so nothing marked it. It now settles as deleted (`alsoNamed`), and is no longer held for good.
+- **"Nothing is left to do here" beside a manufacturer part InvenTree has** was wrong, since approval may put a datasheet on it. It now says approval doesn't add it again, and what may still use it.
+- **`Pre-existing`, left open:** a Part InvenTree no longer has shows that nothing on it can be changed, beside a fill row that says one approval applies it. Every fill does this, and Prepare refuses the lot. Filed as [#1438](https://github.com/MitchReyno/InvenTree-Importer/issues/1438) (Low), with a `TODO(#1438)` at its text in `ExistingPartFills.tsx`.
+
+**State.** Nothing new is stored.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/src`, `frontend/src` and the server's test support, without tests:
+
+- `dependency_conflict` and `manual_inspection`: only this file's history and archived changes.
+- `may_be_kept`, `OWN_RECORDS`, `CREATED_MODELS`, `CORRECTED_BY`, `SET_IN` and `MODELS`: each has the new kind. All but `CREATED_MODELS` don't compile without it.
+- `READ_MODELS`: tracking a deleted `Attachment` adds entries on every plan version. Only a whole document looks one up, so `/1` to `/4` settle as before.
+- `recordDeleted` can now be true of a manufacturer part's datasheet. `recordUsable` then holds what needs it, which only a whole document does. `runs.service` reads it for Parts only.
+- `expectedAttachment`: the datasheet's own check and the operator's answer share it.
+- `madeForOthers`, `isCatalogueCreate(` and `isPartChange(`: the readers are the two modules above, `EffectAnswers`, `EffectOutcome` and `RoundOutcome`. `EffectAnswers` asks only how to word a check, which a file's own noun covers.
+
+**Adversarial pass**
+
+| Tried                                                                            | Result                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Pages refused with their file kept, then named                                   | Confirmed, and the book goes on                              |
+| Pages refused with nothing kept, then "Nothing was made"                         | The book is never sent, and the stock is still added         |
+| Pages kept as found under another comment                                        | The book is ruled out for that reason                        |
+| An ID of a file on another record, or with other bytes, comment or type          | Nothing is attributed; the row says what differs             |
+| An ID that answers 404                                                           | Settles nothing, and both answers stay                       |
+| The manufacturer part deleted between a lost upload and its answer               | A named file is still read and compared                      |
+| The same, deleted between the pages and the book                                 | The book is ruled out as deleted                             |
+| The pages' attachment deleted between them                                       | The same                                                     |
+| A lost manufacturer part, named, kept, or never made                             | Its files go on it, or are ruled out for that reason         |
+| The refused upload's answer given within five minutes                            | Refused, as for any create                                   |
+| Another step still unknown while a new Part's manufacturer part is found changed | Only its files name it. The supplier part doesn't, as before |
+
+**Sequence test.** The plan with files now has a supplier part too, and its seeds lose, refuse and refuse-but-keep an upload, and delete a file already made. The operator's answers settle each. Seeds 1 to 195 found no fault. The default set is 1 to 48, and CI runs 26, as before the merge: each focus inside a run but one that another repeats, and two that reach what those miss.
+
+**Speed.** Measured with CI's own report on a busy machine, whose run-speed factor was 1.00. Of the test files this change adds or grows, the closest to its limit was the manufacturer part's datasheet service, at 1.89 s of 2.6 s, so its answers are now a file of their own. The next were `part-attachment-index.service.test.ts` at 1.3 s, already allowed over the limit, `hold-connection.test.ts` at 1.14 s, and the component file `MediaWorkspace.groups.test.tsx` at 6.2 s of 15.9 s. PostgreSQL files have no limit; the sequence test's 26 seeds took 258 s, and its 48 took 330 s when the machine was quieter.
+
+**Guards proved by removing them.** 24, each failing a unit test. In the server: the meaning of a 400 (`write-refusals.test.ts`); what an upload makes (`record-models.test.ts`); tracking a deleted attachment, the pages as a made record, and a whole document naming its pages (`manufacturer-datasheet-apply.service` tests); the record it is written to and what holds it (`state-rules.existing-parts.test.ts`); and the comment, model and transfer comment of the expected file (`expected-attachment.test.ts`). In the page: what a file waits for, names and looks for (`catalogue-results.test.ts`, `catalogue-holds.test.ts`, `existing-part-results.test.ts`, `lost-records.test.ts`, `Added.test.tsx`, `EffectOutcome.test.tsx`), and what a held manufacturer part is still used for (`change-standing.test.ts`). One had no failing test at first, naming a new Part's manufacturer part only to its files, so its test now has a step whose result is unknown.
+
+### Second merge of the settling of refused and lost writes (2026-12-27)
+
+PR-M's head after its first review, `62b6db58a`, which had already joined main's sign-in (#1394).
+
+**A reply is compared by what InvenTree makes of what was sent.** `manufacturer_datasheet` has its row in the write table above. Its own check and the operator's answer both build the expected file with `expectedAttachment`, so they compare the same fields. Nothing in the comparison had to change.
+
+- **Correction.** The first merge's notes said the check compares bytes, not the name. It compares both, and InvenTree adds a suffix to a name the record already has.
+- **Limit, `Introduced`.** A datasheet's key comes from the Part, the manufacturer part and the file, so it isn't new in each round. A second upload under the same name needs an earlier round of the same batch to have put the file there, and its comment to have been changed in InvenTree since. While the comment starts with "Datasheet", the list shows it and nothing is sent, even after a wrong "Nothing was made". The second file would then be found to differ, and the operator could keep it. Task 15 allows for the suffix in the function both kinds share, and its risks now name this one.
+
+**The page's timed read** looks at every effect of every run, so a lost datasheet's answer opens on time too. A test holds it.
+
+**Read levels.** `unplaced` joins 11. This change's fields stay at 12. No migration came with the merge, so 0100 still follows 0099.
+
+**The fakes.** The default-location table, tag spelling, checkbox words and `created_after` came whole from PR-M, and nothing here had its own copy. An attachment list now gives `filename`, worked out in the one function that writes a listed row, as `Attachment.basename` does (`common/models.py:2185`).
+
+**Fetch PDF when access is refused or ends**
+
+| When                                              | What happens                                                                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before it is sent                                 | The page or the gate refuses it. Nothing was fetched, the key is dropped, and the page says why                                                                |
+| While the server fetches                          | Access is asked for once, before the route runs. The fetch finishes and keeps its file, as any command already let through does. The page is paused or covered |
+| The reply is lost, and the repeat is refused      | The key is kept. The page now says why, and that the earlier try may have kept the copy. It said only that nothing was saved, which may be untrue              |
+| Access returns                                    | The same key gets the first reply, without another request to the site                                                                                         |
+| Signed out in another tab while it runs or waits  | It counts as unsaved work, so the page is covered and the key kept                                                                                             |
+| Signed out here, or the kept work discarded there | The key is forgotten, as when the page is closed: #1435's limit                                                                                                |
+
+The connection is held only once the gate has let the request through, so a refused one keeps the server's usual ten seconds. The gate's own check takes three at most. The idempotency record is the operator's, not the session's, so signing in again finds it.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/src` and `frontend/src`, without tests, and over the server's fixtures:
+
+- `differingFields|holdsValue|tagKey\(`: no attachment goes through them. `attachmentDifferences` has two callers, the check and the answer.
+- `refetchInterval|answerReadIn`: one read of the runs, in `ManualWorkspace`.
+- `unplaced`: its two page readers are PR-M's, and only a stock line has it.
+- `useRetainedCommand`: nine other files use it. A repeat refused for access keeps its key in all of them. `Pre-existing` (#1394), and left: the others still say only that this wasn't saved, without saying that the earlier try may have been. Their button still sends the same request, so nothing is applied twice.
+- `api/attachment/` in the fixtures: one function writes a listed row, for every effects version. The app's decoder doesn't read `filename`.
+- `holdConnection`: Fetch PDF and the shared machine's credential routes, each with its own time.
+
+**Adversarial pass**
+
+| Tried                                                                         | Result                                                           |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| A role removed, then the session deleted, while the site is still being asked | Both repeats are refused, and the first still keeps its one file |
+| The same key after signing in again                                           | The first reply, and the site was asked once                     |
+| A repeat the page itself won't send                                           | The key is kept, with the page's own reason                      |
+| A first send refused for access                                               | Says only why, and nothing counts as unsaved                     |
+| A link in an attachment list, which has no file                               | `filename` is null, as in InvenTree                              |
+| An unanswered datasheet beside runs with none                                 | The page reads again when its answer opens                       |
+| A lost datasheet ruled "Nothing was made" that InvenTree did keep             | The next round's list shows its comment, so it isn't sent again  |
+
+**Guards proved by removing them.** The text for a refused repeat (`DatasheetFetch.test.tsx`); keeping a sent command's key through an access refusal (`DatasheetFetch.test.tsx`, `useRetainedCommand.test.tsx`); counting a running fetch as unsaved (`DatasheetFetch.test.tsx`); answering a repeat from the first reply under the lock (`access.integration.test.ts`); and the file name a list gives (`inventree-1.5.0-fifth-fake.integration.test.ts`).
+
+### Third merge, and what a page says of a deleted record (2026-12-27)
+
+PR-M's head after its second review, `844dc74af`. A page that says InvenTree has a record must ask whether any step proved that record deleted, and whether what it is on was.
+
+**Fixed, `Introduced`.** A confirmed file on a manufacturer part said so when the manufacturer part was proven deleted, but not when its Part was. InvenTree deletes the one with the other (`company/models.py:525`), and a step on the Part may be all that is told. The file's row then said only "Historical effect confirmed". It now says that the manufacturer part was found deleted, and that the file may be on nothing. A file not sent yet isn't ruled out by its Part: it reads the manufacturer part first, which someone may have moved to another Part.
+
+**The other places**, found by searching the pages for `manufacturer part`, `datasheet` and `remote_pks`:
+
+| Text                                                                  | Why it holds                                                                                                             |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| "Added to the Part as manufacturer part #88"                          | Says what happened. Once the Part is deleted the row says so. A manufacturer part deleted alone shows in its files' rows |
+| "manufacturer part #88 had a datasheet in InvenTree before this run…" | In the past, from the list that stopped it                                                                               |
+| What to look for after a lost upload                                  | Names the record it was sent to. A cascade leaves the file, and its list still answers, so it is still where to look     |
+| "Approval doesn't add it again…" and Review's "InvenTree has…"        | From a read of the Part as it is now, not from a run                                                                     |
+| The datasheet's copy in Records                                       | About the batch's own file                                                                                               |
+
+**Limits.** A manufacturer part also goes with its company, and a file's row doesn't follow that. `Pre-existing`: a confirmed photo or tags step on a stock item says nothing when only the item's Part was proven deleted. Both rows then say only that InvenTree confirmed them at the time.
+
+**Impact check.** `parentDeleted` has one setter, `withDeletedTargets`, and two readers: the row's `parent_deleted`, and `placedStock`, which asks it of stock lines only. `datasheetStep` is null for every other kind, so plans before `/5` are marked as they were. The mark changes no recovery, claim or send.
+
+**Adversarial pass.** Tried the manufacturer part deleted, its Part deleted, and another Part deleted, for a manufacturer part that is held, added to an existing Part, or made with a new one, with one file sent and one not. Removing the new check fails `state-rules.existing-parts.test.ts`.
+
+**The merge of `48a23de73`** followed, which joins main `7f57070f0`. It changes test files, CI and archived plans, and no code this change reads. CI's slowest runs take about five times an idle run here, so the datasheet service's tests are now five files by subject, the largest at 0.8 s. The case for a new Part's own files joined the first one, which ran the same plan.
+
+### The coordinator's pass before the first review (2026-12-27)
+
+On `91f8793ba`, over the whole change since `48a23de73`.
+
+**Fixed, `Introduced`.** The fetch let through IPv6 addresses outside `2000::/3`, such as `::127.0.0.1`, since `ipaddr.js` calls them unicast. A machine here has no route to one, so nothing was reached. Only `2000::/3` is allowed now, as the agent VM's own policy has it (`guest_destinations.py`).
+
+| Tried                                                                                 | Result                                                                                      |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 29 addresses: decimal, hex, mapped, NAT64, 6to4, link-local, carrier, other ports     | Refused, but for the fault above and the public ones                                        |
+| A host with one public and one private address; a name for InvenTree's own IP address | Refused                                                                                     |
+| The fetch ends while a name lookup still runs                                         | The refusal is given, and the late answer starts no request                                 |
+| The same command sent again while the first still fetches                             | Both may ask the site, and one file is kept (by reading)                                    |
+| The same pages asked for again after a cut failed                                     | A new cut, since only a queued or made one is reused (by reading)                           |
+| A manufacturer part with more attachments than one page lists                         | A datasheet among those shown counts; otherwise preparation blocks and says so (by reading) |
+| A datasheet added in InvenTree between preparing and sending                          | The list just before the upload stops it (by reading). One added after that list isn't seen |
+| `INTAKE_INVENTREE_URL`, which the fetch doesn't read                                  | The dev script passes it on as `INTAKE_READ_ORIGIN`, which it does                          |
+
+**Filed, all Low.** `Pre-existing`: a repeat refused for access says nothing was saved ([#1457](https://github.com/MitchReyno/InvenTree-Importer/issues/1457)), and a stock item's photo or tags row doesn't say when the item's Part was deleted ([#1458](https://github.com/MitchReyno/InvenTree-Importer/issues/1458)). `Introduced`: a datasheet's row doesn't say when its manufacturer was deleted ([#1459](https://github.com/MitchReyno/InvenTree-Importer/issues/1459)). Each has its `TODO` in the code.
+
+**Impact check.** `publicSourceAddress` has one caller, `pinSource`. IPv4 addresses are judged as before.
+
+### Review round 1 of the datasheets PR and its fixes (2026-12-27)
+
+On `e7da4bca8`. All `Introduced`, all fixed here. The rule behind 1, 2 and 4: advice about a datasheet was fixed text that didn't look at the file's size, whether there is a Part or what Research gave. `contracts/src/datasheet-advice.ts` now makes that decision for every page and for preparation.
+
+| Finding                                                                 | Fix                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A PDF over 10 MiB was offered whole                                  | One limit in contracts (`INVENTREE_UPLOAD_LIMIT_BYTES`). `datasheet_fetch.copy` gains `too_large`. Capture, the fetched copy, the attachment picker, the fill and preparation's block all say to cut pages. A fill whose chosen PDF is too large was shown as ready; it is `needs_file` now |
+| 2. "The attachment" led to the lot's own                                | Always "the Part's attachment". With no Part: confirm it first. That is the order the app allows: `select_attachment` answers 404 for a Part the batch doesn't have. The advice shows before the fetch too                                                                                  |
+| 3. A failed cut stayed after its retry worked                           | `unfinishedDerivations`, used by the evidence card and the workspace, which now names the file. Crops get it too                                                                                                                                                                            |
+| 4. "Use Fetch PDF" for a file of the batch                              | The block looks at the same offer the record makes, over all of the Part's active lots, copies included                                                                                                                                                                                     |
+| 5. A fetched PDF woke Examine's lead                                    | `isLeadEvidence`, and `leadEvidenceSql` for the queries. See the readers below                                                                                                                                                                                                              |
+| 6. Cut pages called a "Documentary crop"                                | `versionKindText`, used by the Images card and the evidence viewer                                                                                                                                                                                                                          |
+| 7. The site was blamed when our own server's name didn't resolve        | Its own code, `datasheet_check_failed`, and a log line naming the host                                                                                                                                                                                                                      |
+| 8. Pages up to 9999 were accepted; a whole document's row said "before" | `PDF_SOURCE_MAX_PAGES` with its own message; for a whole document, "had a datasheet in InvenTree that this run didn't add"                                                                                                                                                                  |
+
+**Impact check: texts about a datasheet.** Searched `datasheet`, `Fetch PDF`, `attach`, `cut` and `10 MiB` in the message strings of contracts, server and frontend.
+
+| Text                                                                                                                                                  | Result                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `records-proposed.ts` fill details; `stage-plan.service.ts` `datasheet_file_required`; `DatasheetFetch.tsx`                                           | Now from `datasheetAdvice`                                                   |
+| `prepare-selection.service.ts` `attachment_exceeds_server_limit`; `SubjectAttachmentChoice.tsx`                                                       | Now share `smallerFileAdvice`. The picker said nothing of size before        |
+| `MediaEvidenceCard.tsx`                                                                                                                               | Now `documentSizeText`, for cut pages over the limit too                     |
+| `change-standing.ts` `MAKER_PART_USED`                                                                                                                | Said "chosen for this lot"; now "as its Part's attachment"                   |
+| `stage-plan.service.ts` `datasheet_present`; `datasheet-placement.ts` `datasheet_choice_required`, `datasheet_unknown`; `datasheet_transfer_conflict` | Name the Part's attachment or the record already; none depends on size       |
+| `PageRangeForm.tsx` help; `page-extract.ts` failures; `command-failure.ts` fetch refusals                                                             | True for any file; "add it in Capture" is right with or without a Part       |
+| `existing-part-tree.ts` "The whole document isn't sent"; `part-attachments.service.ts`; `part-attachment-index.service.ts`                            | Describe a prepared plan, so the size is already decided                     |
+| `MediaUpload.tsx` "up to 20 MiB each"                                                                                                                 | The upload limit of this app, which is right: a larger file can still be cut |
+| `EffectOutcome.tsx`; `ProcessingJobCard.tsx`; agent tool rules (`handlers.service.ts`, `server.ts`)                                                   | Outcomes, or text for agents. None asks the operator to choose a file        |
+
+**Impact check: readers of evidence the lead has not covered.** Searched `readyUnobservedOriginals`, `kind='original'`, `scopeMediaInputs`, `mediaSnapshot(`, `evidenceRestored`, `evidenceRemoved` and `unused`.
+
+| Reader                                                                                    | Now                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `selectExamineCandidates` (starts or wakes the lead), `selectUncoveredVersions` (notices) | Leave it out, through the shared SQL                                                                                       |
+| `selectAwaitingFirstExamine` (Start's `match_waiting`)                                    | Leaves it out, so Start never waits for a lead that won't come                                                             |
+| `scopeMediaInputs` at batch scope (the lead's manifest, brief notes, start fresh)         | Leaves it out. A lot's scope still takes a linked one                                                                      |
+| `evidenceRestored`                                                                        | Skips it                                                                                                                   |
+| `evidenceRemoved`                                                                         | Tells the lead only if an item was its to examine, or it relied on one                                                     |
+| A skipped batch (`media_batch.revision`)                                                  | Linking and grouping raise the revision, so it is looked at again                                                          |
+| The quiet period                                                                          | Still counts its decode, so a fetch can delay a sweep by up to 20 s                                                        |
+| The Map's "in no lot" count and the batch's tab count (`review-map.ts`)                   | Leave it out: it warned about a file that is where it should be. **Decision:** it stays in the Map and can be linked there |
+| Records, preparation, image selection, attachment choice (`mediaSnapshot`)                | Unchanged: any file of the batch                                                                                           |
+
+**Impact check: the rest.** `INVENTREE_UPLOAD_LIMIT_BYTES` replaced the constant in `stock-steps.ts`; its readers are the plan decoder, `existing-part-tree.ts` and preparation. `effects-capability.ts` keeps its literal, which is retained bytes. `FULL_DATASHEET_COMMENT` moved to contracts for the outcome text, and its bytes are the same. Versions named by kind: `identity-labels.ts` already used `extractedPages`.
+
+**Tests.** `stage-preparation.integration.test.ts` gives a new Part each of file, file with address, and address, at 2 KiB and 12 MiB, not chosen, chosen whole, chosen as pages and declined, and checks the block's advice against what preparing then does. A Part that isn't confirmed can't be prepared, so that half is in `datasheet-advice.test.ts` and `DatasheetFetch.test.tsx`. `examine-trigger.integration.test.ts` checks that the two forms of the lead's rule agree.
+
+**Limits.** Preparation checks the 10 MiB only for a `/4` or `/5` plan, so on a `/3` fake target the advice is stricter than preparation. A failed cut shows until any newer cut of the same file is asked for.
+
+**Adversarial pass over the fixes.**
+
+| Tried                                                                         | Result                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The longest advice in an issue's 256 characters                               | The over-limit file's was 259. Shortened, and the test checks every one                                                                                        |
+| A 256-character file name in `attachment_exceeds_server_limit`                | Over the message's limit, `Pre-existing` and made likelier by the longer text. **Fixed:** `quotedLabel`, shared with the photo issue that already cut its name |
+| A proposed Part before any fetch                                              | The page said nothing of confirming the Part until a copy was there. **Fixed**                                                                                 |
+| A lead that relied on a fetched file since unlinked, then the file is deleted | It is told, though the file is no longer its to examine, and in the lead's own words                                                                           |
+| A fetched file linked, unlinked, grouped, ungrouped, deleted and restored     | The two forms of the rule agree at each step, and the lead hears only while it is linked or grouped                                                            |
+| Linking after a sweep has skipped the batch                                   | The next sweep tells the lead                                                                                                                                  |
+| A cut queued twice, failed twice, or failed after one that worked             | The queued one or the newest failure is shown. A later failure still shows after an earlier success, as the operator asked again                               |
+| A fetched copy deleted between the record's read and preparing                | Both read the batch's present files, so preparing says to fetch it again                                                                                       |
+| A copy fetched for one lot of a shared Part, with another lot's block         | Both look over all of the Part's lots, so the block names the copy the record shows                                                                            |
+| Many addresses for one of our own hosts                                       | All are compared. Before, more than the fetch's own limit refused the address as unsafe                                                                        |
+
+**Between calls.** Nothing here adds a call between a read and a write. Restoring now reads the media after it has regrouped the item, in the same transaction and under the batch's media lock.
+
+**Coordinator's pass before round 2**, on `0fe6fff21`, reading all the fixes:
+
+| Tried                                                                  | Result                                                                       |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Two PDFs cut at the same pages, one failing                            | Each keeps its own failure: the recipe names its source version              |
+| The order "newest failure" relies on                                   | The read sorts by recipe, then time, so tries of one recipe are oldest first |
+| The operator uploads a PDF that was also fetched                       | Two items. The upload is the lead's to examine, the fetched one isn't        |
+| The advice when the lot shown and the lot that gave the address differ | The block asks `datasheetFetch` over the same lots as the record             |
+| `main`'s #1463, which gives a batch with no lead its Research values   | Meets none of these rules: Records and preparation both gain the values      |
+
+**Guards proved by removing each.** The copy's and the chosen file's size, "confirm the Part", the block's file text, the newest failure, the page limit, Capture's and the picker's size text, the version names, our own host's code, the whole document's outcome, the Map, the lead's manifest, the trigger's SQL, restore, and both halves of removal. Each failed a test named for it; the size in preparation's block failed only the combination test.
+
+### Review round 2 of the datasheets PR and its fixes (2026-12-27)
+
+On `9f5ff1c41`. All `Introduced`, all fixed here.
+
+| Finding                                                                        | Fix                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1. A datasheet with neither an address nor a file was described as an address | Confirmed it can be stored: `ResearchV1.datasheet` requires only `sources`, in the published schema too, and the handlers refuse only an address in a session without web access and sources that weren't delivered. `FoundDatasheet` has a third kind, `neither`, with its own advice. The advice is a `switch` and the fill's state a `Record`, so a new kind fails to compile |
+| N1. "Only a web address" when another lot's Research named the batch's file    | One order for all of a Part's lots: a file, else the first address, else neither. `foundDatasheet` alone decides it, and gives the record's `datasheet_fetch`, the fill and the block                                                                                                                                                                                            |
+| M2. A fetched PDF linked again after Start fresh never reached the lead        | `leadHasVersionSql`, used by both queries: the current attempt's pins, or a notice to the job                                                                                                                                                                                                                                                                                    |
+
+**Decisions.**
+
+- **A file ends the offer to fetch.** A record offered Fetch PDF while another lot had the file, so its text would have contradicted the fill. One lot with both a file and an address already offered no fetch. Now a Part's lots are treated as one.
+- **Among files,** one InvenTree takes is named before one it refuses for its size.
+- **A photo named as the datasheet counts as neither.** The schema and the handlers let `version` be a photo, and the advice then said to cut pages from it. With an address beside it, the address is named and offered.
+- **An existing Part's fill and offer look at all its active lots,** as the block does. Before, the fill looked only at the lots filling it, and the offer only at the lots deciding for it.
+
+**Impact check: "pinned once" taken as "the lead has it".** Searched `media_command_pin`, `mediaCommandPins`, `lockBatchMediaInputs`, `kind='evidence'`, `selectEvidenceItems`, `selectDeliveredVersions`, `evidenceRestored` and "opening manifest" in the server.
+
+| Match                                                                                                                            | Result                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `selectExamineCandidates`, `selectUncoveredVersions`                                                                             | Both took any attempt's pins. **Fixed**                                                                             |
+| `pins.repository.ts`, `locked-inputs.service.ts`                                                                                 | One command's own pins                                                                                              |
+| `blobs.repository.ts`                                                                                                            | Keeps bytes any command pinned, which is right                                                                      |
+| `selectAwaitingFirstExamine`                                                                                                     | Asks only what is observed                                                                                          |
+| `evidence-scope.service.ts`, `brief-read.service.ts`, `selectEvidenceItems`, `selectEvidenceVersions`, `selectDeliveredVersions` | Read the current attempt's manifest, and the job's notices                                                          |
+| `evidenceRestored`                                                                                                               | Tells the lead whatever it had before, since it was told of the removal. Its comment said "pinned" and is corrected |
+| `releasedPages`, `deliveredPages`                                                                                                | By attempt already                                                                                                  |
+
+**Attempts and notices.**
+
+- A lead gets a new attempt only through Start fresh. A resumed session or a restarted worker keeps its attempt, so its pins still count. A superseded attempt is never the current one, and the lead's job always has a current one.
+- A notice belongs to the job. A later attempt that isn't given it again, because an earlier one acknowledged it, still has the file: its brief lists it and `fetch_evidence` allows it. So notices of any attempt count, and nothing is told twice.
+- The trigger holds the batch's lock and the job's row before it reads the current attempt, and Start fresh takes the same lock, so neither can land between the other's read and write.
+
+**Impact check: callers of the datasheet's rule.** Searched `foundDatasheet`, `datasheetFetch`, `datasheetAdvice`, `existingPartFills`, `datasheet_fetch` and `LargeVersions`.
+
+| Match                                                             | Result                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `records-projection.ts` (new, unset, existing and proposed Parts) | All through `foundFor`                                                    |
+| `records-proposed.ts`                                             | Given what was found, and no longer picks                                 |
+| `lot-fields.ts`                                                   | Reads only parameter fills, so it passes none. The type named this caller |
+| `stage-plan.service.ts`                                           | Names each Part's once, over all its lots, and reads their Research once  |
+| `DatasheetFetch.tsx`                                              | Shows the advice for the address it offers                                |
+| `SubjectAttachmentChoice.tsx`                                     | Uses only `smallerFileAdvice`                                             |
+| `datasheet-fetch.service.ts`                                      | Checks the lot's own address, which the offer still names                 |
+
+**Tests.**
+
+- `stage-plan.datasheet.test.ts` runs the whole product for two lots of one Part, 1,080 cases: what each lot's Research gave (nothing, neither, address, file, both, a photo), five states of the first lot's copy with another for the second's, three pairs of sizes, and a new or existing Part. Records and preparation run on the same inputs. For each case the block, the fill and the record's own text must be the same words, and name only what the app offers. A second test runs the same 540 inputs for lots with no Part.
+- `stage-preparation.integration.test.ts` gains neither, and another lot's file.
+- `examine-trigger.sequence.integration.test.ts` has the finding's sequence, and 4 seeds of link, unlink, group, ungroup, remove, restore, observe, read, Start fresh and sweep over three fetched files and an upload.
+  - **At the start and at Start fresh:** the manifest is exactly the ready evidence that is the lead's.
+  - **After each sweep:** the lead was told of exactly the files that are its own, unobserved and in neither its manifest nor a notice. The notices held are exactly those and one for each restore.
+  - Without the fix, seed 3 fails.
+
+**Adversarial pass over the fixes.**
+
+| Tried                                                                                     | Result                                                                                             |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A Part with many lots, each blocked                                                       | The first draft read every lot's Research for every block. **Fixed:** once for a Part              |
+| A lot adding stock whose Research found the only datasheet, beside a lot filling the Part | The record offered the fetch while the fill named none. **Fixed:** the fill names it               |
+| Match moving on after validation, so no lot's current Research has one                    | The block names the lot's own                                                                      |
+| Another lot retired or excluded                                                           | Left out by Records and preparation alike                                                          |
+| The two lots' addresses in different copy states                                          | The text follows the first address, which is the one offered                                       |
+| A file removed after Research named it                                                    | Its proposal goes stale, so it is no longer named                                                  |
+| A notice unread when the file is unlinked and the lead started fresh                      | The new session still reads it, though the file isn't its to examine then. Told once, and harmless |
+| Linked again before any sweep                                                             | Same as a sweep after both: told once if the new manifest lacks it                                 |
+| Start fresh between the trigger's candidate read and its transaction                      | The files are chosen again inside the transaction                                                  |
+
+**Coordinator's pass before round 3**, on `958a0d5e2`, reading the fixes:
+
+| Tried                                                                                                | Result                                                                   |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A photo and an address in one lot's Research: the page offers the fetch, and the server must take it | It checks the lot's own address and doesn't look at the file, so it does |
+| A named file whose kind isn't known                                                                  | Stays a file; only a known photo is passed over                          |
+| A Part whose named file is chosen for no lot and whose other lot adds stock only                     | The offer, the fill and the block all look at the Part's active lots     |
+| `main`'s #1468 and #1399 beside these fixes                                                          | Neither touches datasheets, pins or notices                              |
+
+**Between calls.** Nothing here adds a call between a read and a write.
+
+**Limit.** With media turned off, the texts still name Capture and Fetch PDF, as they did. No attachment can be chosen there at all.
+
+**Guards proved by removing each.** Neither's words, its place after an address, a file before an address, the photo, "any file InvenTree takes", the block's look at all lots, neither's fill state, the end of the offer, the fill's look at all lots, the current attempt in each query, the earlier notice, and the manifest. Each failed a test. The candidate query's own guard failed only the finding's sequence, since a batch usually has another file due.
+
+### Review round 3 of the datasheets PR and its fixes (2026-12-27)
+
+Round 3 read `958a0d5e2` with `main` merged, and found two nitpicks.
+
+| Finding                                                                                                                                                                                                            | Fix                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1. A fetched file the lead had was deleted with its group's other files gone by `ungroup`, restored and linked. The restore was silent, so the lead last heard that the file was deleted. Introduced by this PR | `toldToLead` decides for removals and restores alike: the file is the lead's own, or the lead knows of it. One query asks the second part, with `leadHasVersionSql`                                                  |
+| R3-2. Test Research values had empty source lists, which the contract refuses                                                                                                                                      | `researchDatasheet` builds a whole `research/1` and checks it against the schema. The product test checks each shape it gives. That also found a name without its confidence. No `sources: []` this PR added is left |
+
+**The rule goes one step past what the coordinator asked for.** Asked: its own, or it already has it. A file deleted before the lead was given it, then ungrouped and restored, is neither, so the restore was silent. Linked and then sealed by Start fresh, it isn't told by the next check, while the new session still reads the unread notice that it was deleted. So a notice of its deletion counts as knowing of it. The cost is that the lead can be told a file is back that isn't its own then.
+
+**The lead's notice names only what it is told of.** It listed every file deleted together, so an unlinked fetched file was named too, and would then have counted as known. A lead told only because it relied on a file it no longer has gets its stale proposals and no file names. A lot's sessions still get every name.
+
+**Impact check.** Searched `evidenceRemoved`, `evidenceRestored`, `tellsLead`, `isLeadEvidence`, `leadHasVersionSql` and "to examine" in the server, its docs and the specs.
+
+| Match                                                                                   | Result                                                                                     |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `removal-edit.service.ts`                                                               | The only caller of both. It passes the lead's own files, and the shared rule adds the rest |
+| `selectExamineCandidates`, `selectUncoveredVersions`                                    | Unchanged. A notice of deletion doesn't count as having the file there                     |
+| `inputs.service.ts`, `examine-evidence.service.ts`, `leadEvidenceSql`                   | What is the lead's own is unchanged                                                        |
+| `synthetic-lead-batch.ts`, `synthetic-lead.sequence.test.ts`, `host-releases.sequence…` | Model photos, which are always the lead's own, so what they cite still holds               |
+| `media.md`, `processing/ARCHITECTURE.md`, `design.md`                                   | Said "its to examine". **Corrected**                                                       |
+| Specs                                                                                   | None said when a fetched file's removal is told. **Added** to `processing-stage-pipeline`  |
+
+**Grants.** The query reads `media_version`, `media_command_pin`, `processing_job`, `processing_attempt` and `agent_session_inbox`. `grantMedia(…, 'api')`, which every media edit needs, gives the first two, and `grantProcessing(…, 'api')` the rest. The hooks ask `processingVisible` first, so without Processing the query never runs. The unit test for that now passes real files and still counts one query each.
+
+**Tests.** The sequence generator gains ungrouping the whole group, and now runs a `/7` lead, since only its notices name files. After every event it checks that the lead was told of exactly the deletions it should have been, and that its notices don't last say "deleted" of any present file.
+
+**Adversarial pass.**
+
+| Tried                                                                 | Result                                                                                                                                                     |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deleted before delivery, ungrouped, restored, linked, Start fresh     | Failed under the rule as asked. **Fixed**, and a regression                                                                                                |
+| Several files deleted or restored together, with only some the lead's | Named and told by file. A unit test                                                                                                                        |
+| Removed, restored and removed again                                   | The revision keys each notice, as before                                                                                                                   |
+| A `/6` lead                                                           | Its notice names no file, so only its own and what it has count                                                                                            |
+| The lead's session cancelled between the removal and the restore      | Nobody is told of the restore, so a lead then started fresh can still read that the file was deleted. Same for a photo on `main`, so Pre-existing and left |
+| A check or Start fresh between the rule's read and the notice         | Neither can land: the edit, the check and Start fresh each lock the batch first                                                                            |
+
+**Guards proved by removing each.** The lead's own files, what it has, the notice of deletion, the names, the restore's filter, and telling the lead only when a file qualifies. Each failed a test. Asking the restore only what is the lead's own, as before, failed the regression and seed 3.
+
+### Problems filming found on the pages, and their fixes (2026-12-27)
+
+The coordinator filmed `9f5ff1c41` on the real app and listed nine problems. All are Introduced by this PR or made common by it.
+
+| Problem                                                                                     | Fix                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A data book too long to preview read "The preview couldn't be made" and "limit exceeded" | `versionStateText` and `isUnpreviewed` word it once for every surface                                                                                                                               |
+| 2. A refused cut stayed after a cut of other pages worked                                   | `tryKey`: a cut is forgotten once any newer cut of its file is asked for. A crop still goes by its recipe                                                                                           |
+| 3. The record said nothing of the choice still to make                                      | The advice always shows. The lot's readiness is **not** changed, see below                                                                                                                          |
+| 4. "The Part's record", read on that record                                                 | `readOn` in `datasheetAdvice`                                                                                                                                                                       |
+| 5. "The Part's attachment in Lots" was hard to find                                         | The advice names "Edit shared Part". No route opens that form, so there is nothing to link to                                                                                                       |
+| 6. The Part's two files swapped between runs                                                | `part-attachments.service.ts` sorted every transfer by `partTransferKey`. It now sorts selections and keeps each one's files together, pages first. `stage-plan.service.ts` sorts stock photos only |
+| 7. Changes didn't tell the files apart                                                      | Role, name, pages and record on each row. Added's box now lists only files an earlier round had sent, which have no row of their own                                                                |
+| 8. A fetched copy didn't say so                                                             | "Fetched from", with its link and time                                                                                                                                                              |
+| 9. Previews of cut pages were numbered from 1                                               | `documentPage` gives the source's number in labels only                                                                                                                                             |
+
+**Not kept: the document's page count.** The decoder throws only the reason when a range is past the end, and the table stores only a reason from a fixed list. So the refusal can't say how many pages there are.
+
+**What counting the lot as needing the operator would take.** Readiness is worked out in `review/model.ts` from what Review holds, with no Match facts. Everything `stageScope` finds is found on preparing only: a required stock or Part image does the same. Counting this one needs a new decision code in the Records contract, a `choose` state for a Part that is otherwise new or existing, and the same rule in `materialize`. That needs each lot's Match decision, the target's datasheet, the current Research, the attachment choice and whether `/5` is on, read for the workspace, the operator's review and marking reviewed. It is about ten files and a decision on whether marking reviewed is then refused. Left for the coordinator.
+
+**Impact check: a file's state.** Searched `.state`, `state !== 'ready'`, `limit_exceeded`, `isUsableVersion` and "preview couldn" in the frontend.
+
+| Match                                                                                            | Result                                             |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `EvidenceTile`, `EvidenceFileTile`, `MediaEvidenceCard`, `EvidenceViewer`, `ProcessingImageCard` | **Changed** to the shared words                    |
+| `RegionStage`, `BriefObservations`, `BriefStageLists`, `PhotoViewDetails`, `images-review.ts`    | Photos and crops, or no version at hand. Unchanged |
+| `RemovalDialog`, `DeletedFiles`, `SubjectAttachmentChoice`, `MediaCropDialog`                    | Show no state                                      |
+
+**Impact check: page labels.** Searched `page.page`, `Page ${` and "Document page". `MediaEvidenceCard` and `EvidenceViewer` changed their words. The picker's values, evidence references and `extractedPages`' other readers keep the extract's own numbers or already gave the source's.
+
+**Impact check: the order.** Searched `partTransferKey`, `partAttachments` and `part_attachments`.
+
+| Match                                                                                             | Result                                                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `effects-plan.ts` decoder, `partTransferEffects`, `partAttachmentsPreview`, `preparation-tree.ts` | Follow the plan's order and check none                                                            |
+| `manufacturerDatasheetEffects`                                                                    | Already pages first                                                                               |
+| `/1` to `/4` plans                                                                                | One file for each selection, so the order and bytes are the same. The golden plans pass unchanged |
+| `lost-records.ts`                                                                                 | Finds a file by its key                                                                           |
+
+**Impact check: Added.** `partTransferEffects` gives a step to every file but one already sent, so every file is in the box or has a row, never both, under any plan. Added now reads the batch's media, without polling. `ReadyToAdd` still doesn't.
+
+**Pre-existing, filed and not fixed here:** #1482 (a running import says it failed while a write waits, `TODO` at `reportedRunState`), #1483 (files lose their names in InvenTree) and #1484 (small texts).
+
+**Adversarial pass.**
+
+| Tried                                                    | Result                                                                       |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Cut A asked, cut B asked before A finishes, then A fails | A's failure never shows, by the rule as decided. **Limit**                   |
+| A crop of a photo beside a failed crop with other bounds | Both still show: only cuts go by file                                        |
+| A file that failed for good, with the "too long" words   | They need a usable file, so a malformed PDF still says it failed             |
+| Advice with the button named, at its longest             | It passed 256 characters at first. Shortened, and the test checks every case |
+| Two Parts with two files each, over eight seeded batches | Pages first each time, though a whole document's key sorts first in some     |
+| The batch's files not read, or refused, on Added         | Rows keep the words they had, and the box says "Selected file"               |
+| A sent file since deleted from the batch                 | Still named, from the deleted files' versions                                |
+| A manufacturer part known only by its number             | "manufacturer part #88", not "manufacturer part Manufacturer part #88"       |
+| A new Part's image step, whose Part is empty             | Named by the Part's own create                                               |
+| A fetched address the browser shouldn't open             | Shown as text                                                                |
+
+**Between calls.** File names and pages are read in the transaction that reads the plan, and no write follows them. Added's media and run reads are separate, so a name can appear a moment after its row.
+
+**Stock photos** in Added also gain their file's name, since the batch's files are read there anyway.
+
+**Guards proved by removing each.** A cut going by its file, the "too long" words and the tile's, the source's page number in the helper, the card and the picker, "Fetched from", `readOn`, the advice shown before a fetch, the order, pages in the server's names, By type's record, the title's file and the record in Added, the box's filter, and Added reading the batch's files and passing them on. Each failed a test. The last two failed none at first, so the workflow test gained a case.
+
+**Coordinator's pass before round 4**, on `e643aee70` merged with `main` after #1453 moved the tests:
+
+| Tried                                                          | Result                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A refused cut hidden by an older one, if the list has no order | The server lists cuts by the time they were asked for, so a later one is newer        |
+| Two files deleted together, one the lead's and one not         | The notice names only the lead's. A relied-on file is in its manifest, so it is named |
+| A long file name in a row's label or change                    | Clipped where the label and the change are added                                      |
+| Page lookups on a plan with no cut pages                       | No read is made                                                                       |
+| Added, with the batch's files read there                       | Read once and not polled. Approve still doesn't read them                             |
+| Tests this branch added in the old folder                      | None after the merge: only shared helpers remain under `tests/`                       |
+
+**Left, Pre-existing:** #1492. A lot counts as ready though preparing it stops on its datasheet. `main` does this too, and counting it needs new reads for each lot and a new decision in the contract.
+
+### Review round 4 of the datasheets PR and its fix (2026-12-27)
+
+Round 4 read `aebd5dfd9`, `e643aee70` and `e311ef745`. Round 3's two nitpicks are closed. One new finding, from earlier in the PR:
+
+- **R4-1, Important, Introduced, fixed.** A `/5` plan can put two files on each of ten new Parts, but the preview and the run each listed at most ten. Six or more such Parts failed to prepare with a general error and no way on. Both lists now share one limit, `MAX_PART_FILES` for each selected lot, and the plan's own check uses the same constant.
+
+**Siblings.** Every `maxItems` of `manual.ts` against what a `/5` plan can hold:
+
+| List                                                           | Most a plan holds                                 | Result                                        |
+| -------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- |
+| `part_attachments`, preview and run                            | 20                                                | Was 10. Fixed                                 |
+| `evidence` (64), `attachments` (80), `supported_effects` (410) | The same, each checked before the preview is made | Unchanged, and over it says what to do        |
+| `effects`, `part_outputs`, `operations`                        | 10 lots                                           | Unchanged                                     |
+| `catalogue_notes` (200)                                        | One for each new catalogue record, at most 200    | Unchanged                                     |
+| Recovery's key lists (10)                                      | 410 effects                                       | Shorter, but the page sends one key at a time |
+
+**Coordinator's pass on the fix.** The new test failed on the old limit with a general error. It prepares ten new Parts with cut pages, approves them and reads the round, since a limit raised only on the preview would have failed there. Retained previews hold ten or fewer, so they stay valid, and no plan bytes change.
+
+Round 4's follow-up on `f525c81c7` found nothing blocking. A later round that uses 20 files again re-reads them within the same 30 seconds, so on a slow link it can stop before sending anything, and fewer lots gets past it.
+
+### After the datasheets PR's first full CI run (2026-12-27)
+
+- **Table ownership.** The policy check failed: `leadEvidenceSql` read only media's tables from Processing's repository, and the map lacked the round 2 to 4 reads. The fragment moved to `media/lead-evidence.repository.ts`, and its comparison with `isLeadEvidence` moved beside it as a test. The statements' text is the same. The map gains one entry, for `selectEvidenceLeadKnows`, and drops one, as `selectUncoveredVersions` now names only Processing's table itself.
+- **Missed locally** because `pnpm test:policy` wasn't among the checks run before each push. It is now.
+- **By type.** The second film showed a long "on manufacturer part …" wrapping to the left edge, under the pill, as if it were another row. A row's label and detail now wrap together beside the pill.
+- **Left:** "Inspect known original effect: …" buttons wrap when a title is long. Longer titles already did.
 
 ## Preparing again: tasks 15 and 16
 
@@ -1967,7 +2639,7 @@ On `844dc74af`. Searched `intake-server/src` for the four claim tables by SQL na
 - A round's run is null when the reader may not open it. Contribution keys are random for each lot, so a claim never crosses batches.
 - `claimed_by` on something for the whole Part is given only when rounds have every lot that could bring it.
 - `refused_fields` now covers every refused write but a barcode link, whose reply lists its own headings. The pages show the fields only where they did before.
-- The facts have read level 12. Task 8's note on levels for the `/5` kinds still stands.
+- The facts have read level 13. Task 8's note on levels for the `/5` kinds still stands.
 
 **Behaviour to know in task 16:**
 
@@ -2110,3 +2782,42 @@ On `8619c72f1`. Nothing blocking. All are fixed.
 **The way on works.** A test deletes the made Part, moves the lot to a new Part proposal with the same details, and runs the round: one new Part, one item on it. Review's "Move lots to a Part proposal" does the same.
 
 **Impact check.** Searched `madeRecordIssue`, `inventory_read_unavailable`, `target_choice_changed` and `selectLotClaims` over `intake-server/src` and `frontend/src`. The codes are unchanged, so no reader of them changes. `selectLotClaims` is now read only by `claims.service.ts`.
+
+### Merge of the datasheets PR (2026-12-27)
+
+Main at `c48fc74ce`, with 20 files in conflict. The branch had no datasheets code, so it is an ordinary merge. Main also brought the server version check ([#1479](https://github.com/MitchReyno/InvenTree-Importer/pull/1479)) and the tests moved beside their code. Generated contracts were generated again.
+
+- **Read level.** Main took 12, so the facts of task 15 are 13. `earlier_stock_found` moved with them.
+- **Migration 0101** needs nothing for datasheets: 0100 already lists the new kind, and it adds no conflict reason. 0101's list has `datasheet_present`.
+- **Tests.** Main moved `match-validation.integration.test.ts` beside its code, and git carried this branch's cases with it. Nothing of this branch is left in `intake-server/tests` but supports, fixtures and one functional test.
+- **Table ownership.** The policy project passes with no change to the map.
+- **Sequence tests.** `profile.ts` keeps this branch's two released seeds and both of main's.
+
+**The new kind in every list.** Searched `add_manufacturer_part`, `datasheet_fill`, `stock_attachment` and `manufacturer_datasheet` over the migrations and sources of all packages, and compared the files that name one and not the other. Then `datasheet_present` and `earlier_stock_found` for lists of reasons.
+
+| List                                                                       | Result                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `needing-lines.ts`                                                         | **Wrong.** It took the manufacturer part's ID for a Part's, so a datasheet belonged to no line, or to a line whose Part has the same ID. Fixed, with a test for each way a plan names the manufacturer part |
+| `ownClaims` in `round-outcomes.service.ts`                                 | **Missing.** A new Part's was offered again after its Part was made. It now follows the Part's claim                                                                                                        |
+| `plansAgain` there                                                         | **Missing.** The step's key names the manufacturer part, by the step that adds it in one round and by ID in the next. It is now matched by Part, document and file                                          |
+| `plannedKeys` in `earlier-rounds.service.ts`                               | Left out on purpose: Records has no row for one. What was made is read beside it                                                                                                                            |
+| `neverMade`, `rulingStep`                                                  | Right: `datasheet_present` settles a step never sent, and rules out its whole document                                                                                                                      |
+| `SINCE` in `every-kind-batches.ts`                                         | Didn't compile until it had a row: both batches, from `/5`                                                                                                                                                  |
+| `WRITTEN_TO`, `CONFLICTS`, `SET_IN` in the frontend                        | Main and this branch agree: a refused upload settles nothing, so it has no way on there. `CONFLICTS` has both reasons, and names the manufacturer part for this kind                                        |
+| `deleted-records.ts`, `effects-preconditions.service.ts`, `stock-steps.ts` | Not for uploads, or main added what they need                                                                                                                                                               |
+
+**A datasheet and earlier rounds.** Decided as the new table in D12 says, and tested in `prepare-selection.service.released-datasheets.integration.test.ts`: attached, refused, landed after "Nothing was made", left alone for another, and each on a new Part. Nothing is attached twice, and none of them blocks the lot. Sending one again after someone deleted it would undo what they did, and nothing in Records can confirm it again, so it isn't sent.
+
+**The version check.** A round it holds is `queued` and holds its source, so every claim is live and no other round can be prepared. Stopping it settles it with nothing sent. Its lots then wait to be resumed, as those of any round that never started, so they can't be left out or prepared again. Resuming is held by the same check until InvenTree runs a supported version. A finished round that is only checked again holds the lots it had released while it waits, and releases them once stopped. Tested in `runner.service.released.integration.test.ts`. No code changed.
+
+**Pass to break the merge.** Tried:
+
+- **A manufacturer part ID equal to a Part's ID:** found the `needing-lines.ts` fault above.
+- **The manufacturer part added in round 1, and named by ID in round 2:** found the `plansAgain` fault.
+- **Two lots of one Part, where only the other lot's round attached the file:** the list read finds it. Once deleted, this lot sends it, as it does a fill another lot made.
+- **Pages attached and the whole document never made:** a manufacturer part gets no document alone, so it was wrongly offered again. It no longer is. On the Part itself the document is sent in the next round, beside the pages the first one made.
+- **An unreadable list for a file an earlier round attached:** no `datasheet_unknown`, since it is done.
+- **Another file chosen since:** sent if the manufacturer part has no datasheet.
+- **An upload's comment against the run that made it:** `priorTransferComment` reads that run's plan through the same read the claims use.
+
+**Checks on the merge.** 30 PostgreSQL files (190 tests), the unit tests of every server folder this branch touches, the policy project, the frontend, contracts and test-kit files it touches, types in every package, ESLint, contracts, obligations and strict OpenSpec all pass. The released sequence test passes with the datasheets its new Parts now bring. Whole suites and functional tests are left to CI. Removing the rule for a made datasheet, or for a document whose pages were attached, fails its test.

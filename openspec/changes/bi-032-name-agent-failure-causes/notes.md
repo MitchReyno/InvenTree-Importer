@@ -1128,3 +1128,25 @@ Each copy runs one probe. No new event class was found.
 - **The round found nothing blocking.** Accepted, Low: `guest-pipe.ts` repeats the small command fixture of `guest-turn.test.ts`, so that file stays as `main` has it.
 - **The written-lines rule failed at 66.2%.** The first run hadn't measured the unit level, as its job had failed. The coordinator's small decisions ran only in functional tests, so they moved to `turn-faults.ts` with unit tests: what to ask, the refusal of a turn or probe, the inbox reads and the settled interruption's log. Behaviour is unchanged, and the coordinator keeps one call for each. The rule now reads 82.8%.
 - **Impact check.** `coordinator.ts` is the only caller of each. The probe's refusal is still thrown inside the loop's own `try`, so the next relay is asked. `faultPeers` is read once per turn, after the greeting that sets it, and nothing clears it.
+
+## 2026-12-27T14:59+11:00 — PR-D rewritten small ([#1180](https://github.com/MitchReyno/InvenTree-Importer/issues/1180))
+
+- **Decided by Mitch:** replace the draft in #576 with a small version on today's `main`. #576 was 287 commits behind, and its 28 review rounds were mostly about optional writes racing the outcome, the report and recovery reads.
+- **What changed in the design:** the record is written after the outcome line instead of before it, with no rename, and no reader waits for it. A probe reads the run's removal record first, so after a removal the files it reads are final.
+- **What that gives up:** a removal or crash in the few milliseconds after the outcome loses the detail, never the outcome.
+- **The record is the final frame itself,** so the codec's existing reader checks it, and a Codex tool refusal keeps what it refused too.
+- **Task 6.6's known issue is [#531](https://github.com/MitchReyno/InvenTree-Importer/issues/531),** filed for the earlier draft and still open. The guest's probe answer and the coordinator's reading of it are each tested with the real code for the same fields. Dropping a real VM guest's connection between the outcome and the report is still untested, and the PR says so.
+
+### Impact check
+
+- **Readers of the changed codec:** `readProbeAnswer` has one caller, the coordinator's journal probe. `probeAnswer` has one, the guest's. `readFinalFrame` keeps `final` as its default hop, so its other callers don't change. Search: `grep -rn "readProbeAnswer\|probeAnswer\|readFinalFrame" intake-server/src intake-server/tests`.
+- **What a recovered cause now reaches:** the same `endError` and `turnError` path as a live final frame, so an admission timeout is requeued and a failed inbox read interrupts, as they do live. This closes the open limit recorded on 2026-12-24.
+- **Readers of the session directory:** the smoke's journal check matches only names ending in the turn number, and one test helper listed every file of an attempt, so it now skips the record. Search: `grep -rn "readdir\|peer-sessions" intake-server/src intake-server/tests tooling/deployment`.
+- **Order:** the outcome line, the record, the final frame, then the raw-output trailer. The connection closing during the record's write doesn't stop it.
+
+### 2026-12-27T15:25+11:00 — Review round 1 (at 378615b9) and the smoke run
+
+- **Nothing blocking.** Four small findings, all introduced here and all fixed: `diagnostics.md` still said a probe answer accepts no fields, #531 wasn't linked, `design.md` named a removed bullet, and no test pinned the record being written before the report.
+- **The order is now pinned.** The replay test reads the record as soon as the first report arrives, and fails when the write moves after the report.
+- **Smoke default mode passed** on `bench-agent-m1-local` with Mitch's go-ahead, on a runner image with this change: one Claude and one Codex key turn. The two subscription cases are skipped in that mode. Its turns all succeed, so it shows no regression rather than a recovered cause.
+- **Impact of the fixes:** a test and docs only.

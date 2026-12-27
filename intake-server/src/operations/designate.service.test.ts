@@ -34,7 +34,8 @@ const ROLES = {
 
 /** InvenTree's identity reads: the root, the token's user and that user's roles. */
 function server({
-  version = 530,
+  version = '1.5.0',
+  apiVersion = 530,
   readerPk = 2,
   roles = ROLES as Record<string, string[] | null>,
   username = 'intake',
@@ -45,7 +46,7 @@ function server({
     const reader = new Headers(init?.headers).get('authorization') === `Token ${READER}`
     paths.push(`${init?.method ?? 'GET'} ${pathname} ${reader ? 'reader' : 'writer'}`)
     const replies: Record<string, unknown> = {
-      '/api/': { server: 'InvenTree', apiVersion: version },
+      '/api/': { server: 'InvenTree', version, apiVersion },
       '/api/user/me/': reader ? { pk: readerPk, username: 'reader' } : { pk: 1, username },
       '/api/user/me/roles/': { roles },
     }
@@ -264,10 +265,12 @@ describe('designate.service', () => {
   })
 
   test('an unsupported server gets no request after its version', async () => {
-    const inventree = server({ version: 529 })
-    await refused('designation_version_unsupported', { inventree })
+    for (const other of [{ apiVersion: 529 }, { version: '1.7.8', apiVersion: 570 }]) {
+      const inventree = server(other)
+      await refused('designation_version_unsupported', { inventree })
 
-    assert.deepEqual(inventree.paths, ['GET /api/ writer'])
+      assert.deepEqual(inventree.paths, ['GET /api/ writer'])
+    }
   })
 
   test('the writer must be its own user with every role it needs', async () => {

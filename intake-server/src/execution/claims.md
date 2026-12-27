@@ -30,7 +30,7 @@ A refusal and a step never sent are certain. The operator's word isn't, because 
 | New Part or record  | InvenTree refuses a second one with the same name. Preparation refuses with `claim_name_changed` while the name, parent or pair differs from what was sent (`effects/claimed-names.ts`)                                 |
 | Stock               | InvenTree accepts a second identical item, so `effects/earlier-stock.service.ts` looks for the earlier one just before the create. One found settles the line as `earlier_stock_found`. A look that fails sends nothing |
 | Split or merged lot | Refused with `lot_said_not_made`, since the new lots would lose the link to what was sent                                                                                                                               |
-| File                | None. The Part can get a second copy, stored under a name with a suffix, which `attachmentDifferences` allows                                                                                                           |
+| File                | None on a Part, which can get a second copy, stored under a name with a suffix, which `attachmentDifferences` allows. A manufacturer part's files are read first ([datasheets](datasheets.md#the-re-read))              |
 
 Four gaps stay open:
 
@@ -46,6 +46,7 @@ Changes, fills and added company parts have no claim. `review/earlier-rounds.ser
 - One that is still there counts as done and is left out of the plan.
 - One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it. Every plan version reads the Part for this, not only those that change existing Parts.
 - A value someone has set to something else is confirmed over like any other.
+- A manufacturer part's datasheet isn't confirmed by itself, so nothing can say it is wanted again. One an earlier round attached isn't sent again, even if InvenTree no longer has it, and blocks nothing.
 
 ## What the pages are told
 

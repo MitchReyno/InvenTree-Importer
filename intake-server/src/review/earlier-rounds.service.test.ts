@@ -5,12 +5,20 @@ import { sha256 } from '#/digest.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
+import { fileExpectation } from '#/execution/effects/state-rules.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { existingPartPlan } from '#test/support/effects-run-plan.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
 import { RUN } from '#test/support/fake-executor.ts'
+import {
+  BOOK,
+  datasheetPlan,
+  ON,
+  PAGES,
+  placedKeys,
+} from '#test/support/manufacturer-datasheets.ts'
 import { madeByEarlierRounds } from './earlier-rounds.service.ts'
 import type { ManualMaterial } from './model.ts'
 
@@ -57,9 +65,12 @@ async function rounds(plan: EffectsPlan, made: string[], confirmed: Record<strin
       certainty: 'confirmed',
       remote_pks: [String(900 + index)],
     })
-    const file = plan.gapsFills?.find((fill) => gapsFillKey(fill) === operation_key)
-    if (file?.kind === 'datasheet') {
-      // An upload is confirmed only by a check that read the file back.
+    // An upload is confirmed only by a check that read the file back.
+    const file = fileExpectation(
+      plan,
+      plan.effects.find((item) => item.operationKey === operation_key)!,
+    )
+    if (file) {
       tables.executor_supported_assessment!.push({
         id: testId('e', index + 1),
         intent_id: testId('e', index + 1),
@@ -69,8 +80,8 @@ async function rounds(plan: EffectsPlan, made: string[], confirmed: Record<strin
         outcome: 'matches',
         remote_pk: String(900 + index),
         metadata_intent_id: testId('e', index + 1),
-        verified_digest: Buffer.from(file.version.blobDigest, 'hex'),
-        observed_model_id: PART,
+        verified_digest: Buffer.from(file.blobDigest, 'hex'),
+        observed_model_id: file.part ?? String(900 + made.indexOf(file.partOperationKey!)),
         created_at: SENT,
       })
     }
@@ -131,5 +142,23 @@ describe('earlier-rounds.service', () => {
     assert.isUndefined(of(LOT).parameter(PART, '202', 'Yes'))
     assert.isDefined(of(LOT).datasheet(PART, blobDigest))
     assert.isUndefined(of(LOT).datasheet(PART, sha256('another').toString('hex')))
+  })
+  test('a manufacturer part’s datasheet is found by its record, whichever way the plan named it', async () => {
+    for (const on of ['held', 'added'] as const) {
+      const { plan } = datasheetPlan(on)
+      const [datasheet, book] = placedKeys(on)
+      const target = ON[on].manufacturerPart
+      const adds = 'pk' in target ? [] : [target.operationKey]
+      const pk = 'pk' in target ? target.pk : '900'
+
+      const of = await rounds(plan, [...adds, datasheet!, book!])
+
+      assert.isTrue(of(LOT).makerDatasheet(pk, PAGES.blobDigest), on)
+      assert.isFalse(of(LOT).makerDatasheet(pk, BOOK.blobDigest), on)
+      assert.isFalse(of(LOT).makerDatasheet('89', PAGES.blobDigest), on)
+      assert.isFalse(of(OTHER).makerDatasheet(pk, PAGES.blobDigest), on)
+      const without = await rounds(plan, adds)
+      assert.isFalse(without(LOT).makerDatasheet(pk, PAGES.blobDigest), on)
+    }
   })
 })

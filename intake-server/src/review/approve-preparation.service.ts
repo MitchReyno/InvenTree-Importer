@@ -40,6 +40,7 @@ import {
 import { madeByEarlierRounds } from './earlier-rounds.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import {
+  datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
@@ -193,6 +194,7 @@ export async function approvePreparation(
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             catalogue,
             madeBefore: await madeByEarlierRounds(
               client,
@@ -218,6 +220,7 @@ export async function approvePreparation(
               material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              datasheetPlacementAdmitted(binding.capability),
               claims,
             )
           : { transfers: [], issue: null }

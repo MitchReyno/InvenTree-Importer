@@ -9,6 +9,7 @@ describe('record-models', () => {
       'part_attachment',
       'datasheet_fill',
       'stock_attachment',
+      'manufacturer_datasheet',
     ])
   })
 

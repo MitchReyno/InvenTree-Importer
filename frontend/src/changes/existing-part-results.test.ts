@@ -120,10 +120,24 @@ it('names the Part a change is on, by its number when the batch hasn’t read it
   expect(changedPart(maker, partBatch)).toBeUndefined()
 })
 
-it('a supplier part needs only the manufacturer part of its own round', () => {
+it('a supplier part or file needs the manufacturer part of its own round, then a book its pages', () => {
   const effects = effectsOf({})
   expect(neededPart(effectOf('supplierPart'), effects)?.operation_key).toBe(KEYS.manufacturerPart)
   expect(neededPart(effectOf('manufacturerPart'), effects)).toBeUndefined()
+
+  const needs = (results: Results, key: 'pages' | 'book') => {
+    const all = partRun(results, { files: true }).supported_effects!
+    return neededPart(
+      all.find((item) => item.operation_key === KEYS[key])!,
+      all,
+    )?.operation_key
+  }
+
+  expect(needs({}, 'pages')).toBe(KEYS.manufacturerPart)
+  expect(needs({}, 'book')).toBe(KEYS.manufacturerPart)
+  expect(needs({ manufacturerPart: MADE.manufacturerPart }, 'book')).toBe(KEYS.pages)
+  expect(needs(MADE, 'book')).toBeUndefined()
+
   const linked = { ...effectOf('supplierPart'), dependencies: [] }
   expect(neededPart(linked, effects)).toBeUndefined()
 })

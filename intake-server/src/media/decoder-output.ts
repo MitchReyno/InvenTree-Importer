@@ -7,6 +7,7 @@ import {
   assertMediaPreviewOutputHeader,
   assertMediaRenditionOutputHeader,
   assertMediaViewOutputHeader,
+  assertPdfExtractOutputHeader,
   expectedRenditionSizes,
   MEDIA_DECODER_HEADER_MAX_BYTES,
   renditionDimensions,
@@ -21,9 +22,12 @@ import {
 import {
   MEDIA_LIMITS,
   MEDIA_TOOLCHAIN,
+  PDF_EXTRACT_TOOLCHAIN,
   type DecodedMedia,
   type DecodedPage,
   type DecodedRendition,
+  type ExtractInput,
+  type ExtractResult,
   type GridResult,
   type LogoMatchResult,
   type PreviewResult,
@@ -34,6 +38,7 @@ import {
   type ViewResult,
 } from '@invimport/media-decoder/protocol'
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const PDF_START = Buffer.from('%PDF-')
 
 function decodedPage(page: MediaOutputPageDto, bytes: Buffer, expectedPage: number): DecodedPage {
   const pixelCount = page.width * page.height
@@ -118,13 +123,22 @@ export function parseDecoderOutput(bytes: Buffer): DecodedMedia {
     }
     return { state: header.state, toolchain: MEDIA_TOOLCHAIN, pages: [] }
   }
-  if (payload.length > MEDIA_LIMITS.totalOutputBytes) {
+  return {
+    state: 'ready',
+    toolchain: MEDIA_TOOLCHAIN,
+    pages: renderedPages(header.pages, payload, MEDIA_LIMITS.totalOutputBytes),
+  }
+}
+
+/** The described pages and their renditions, which must be exactly the bytes given. */
+function renderedPages(described: MediaOutputPageDto[], payload: Buffer, budget: number) {
+  if (payload.length > budget) {
     throw new Error('invalid_decoder_output')
   }
   let offset = 0
   let totalPixels = 0
   const pages: RenderedPage[] = []
-  for (const [index, page] of header.pages.entries()) {
+  for (const [index, page] of described.entries()) {
     const decoded = decodedPage(page, payload.subarray(offset, offset + page.byte_size), index + 1)
     offset += page.byte_size
     totalPixels += decoded.width * decoded.height
@@ -146,7 +160,43 @@ export function parseDecoderOutput(bytes: Buffer): DecodedMedia {
   if (offset !== payload.length) {
     throw new Error('decoder_output_trailing_bytes')
   }
-  return { state: 'ready', toolchain: MEDIA_TOOLCHAIN, pages }
+  return pages
+}
+
+/** A page extract: the PDF, then exactly as many rendered pages as the range asked for. */
+export function parseExtractOutput(
+  bytes: Buffer,
+  range: Pick<ExtractInput, 'first_page' | 'last_page'>,
+): ExtractResult {
+  const headerEnd = bytes.indexOf(10)
+  if (headerEnd < 0 || headerEnd > MEDIA_DECODER_HEADER_MAX_BYTES) {
+    throw new Error('invalid_decoder_header')
+  }
+  const header = strictJson(bytes.subarray(0, headerEnd).toString('utf8'))
+  assertPdfExtractOutputHeader(header)
+  const payload = bytes.subarray(headerEnd + 1)
+  if (header.state !== 'ready') {
+    if (payload.length) {
+      throw new Error('decoder_output_trailing_bytes')
+    }
+    return { state: 'refused', toolchain: PDF_EXTRACT_TOOLCHAIN, reason: header.reason }
+  }
+  const extract = payload.subarray(0, header.extract.byte_size)
+  if (extract.length !== header.extract.byte_size || !extract.subarray(0, 5).equals(PDF_START)) {
+    throw new Error('invalid_decoder_extract')
+  }
+  if (createHash('sha256').update(extract).digest('hex') !== header.extract.digest) {
+    throw new Error('decoder_output_digest_mismatch')
+  }
+  if (header.pages.length !== range.last_page - range.first_page + 1) {
+    throw new Error('invalid_decoder_extract')
+  }
+  const pages = renderedPages(
+    header.pages,
+    payload.subarray(extract.length),
+    MEDIA_LIMITS.totalOutputBytes - extract.length,
+  )
+  return { state: 'ready', toolchain: PDF_EXTRACT_TOOLCHAIN, extract, pages }
 }
 
 /** A renditions-only result for one retained page of the given dimensions. */

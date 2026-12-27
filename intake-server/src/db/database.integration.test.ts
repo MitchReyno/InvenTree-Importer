@@ -1,10 +1,19 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe, vi } from 'vitest'
+import { assert, test, describe, vi, expect } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { processingFixture } from '#test/support/processing.ts'
-import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
+import {
+  prewarm,
+  relax,
+  restoreIdleExpiry,
+  executeDatabaseQuery,
+  queryDatabase,
+  transaction,
+} from '#/db/database.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
+import { streams } from '#/db/schema.ts'
 
 useSystemClock()
 
@@ -84,5 +93,49 @@ describe('database', () => {
       client?.release()
       await pool.end()
     }
+  })
+
+  describe('typed queries', () => {
+    test('typed queries preserve borrowed-client rollback, exact bigint and driver failures', async () => {
+      const db = await isolatedDatabase()
+      try {
+        const streamId = randomUUID()
+        await expect(
+          transaction(db.pool, async (client) => {
+            await queryDatabase(client).insert(streams).values({
+              id: streamId,
+              streamKey: 'borrowed-connection',
+              head: 9007199254740997n,
+            })
+            const visible = await client.query('SELECT head FROM ui_stream WHERE id=$1', [streamId])
+            assert.deepEqual(visible.rows, [{ head: '9007199254740997' }])
+            throw new Error('controlled_rollback')
+          }),
+        ).rejects.toThrow(/controlled_rollback/)
+        const rolledBack = await db.pool.query('SELECT head FROM ui_stream WHERE id=$1', [streamId])
+        assert.deepEqual(rolledBack.rows, [])
+
+        await transaction(db.pool, async (client) => {
+          await queryDatabase(client).insert(streams).values({
+            id: streamId,
+            streamKey: 'retained-connection',
+            head: 0n,
+          })
+        })
+        await expect(
+          transaction(db.pool, (client) =>
+            executeDatabaseQuery(
+              queryDatabase(client).insert(streams).values({
+                id: streamId,
+                streamKey: 'duplicate-must-fail',
+                head: 0n,
+              }),
+            ),
+          ),
+        ).rejects.toMatchObject({ code: '23505', constraint: 'ui_stream_pkey' })
+      } finally {
+        await db.dispose()
+      }
+    })
   })
 })

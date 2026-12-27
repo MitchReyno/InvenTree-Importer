@@ -72,7 +72,7 @@ Statements on a table live in its owner's `*.repository.ts` files, and other mod
 
 The map has no list of statements still to move: every module's statements are in its repositories, and the check refuses a map that carries one.
 
-`tests/db/table-ownership.policy.test.ts` checks the map against `src` and the migrations, using the TypeScript compiler.
+`src/db/table-ownership.policy.test.ts` checks the map against `src` and the migrations, using the TypeScript compiler.
 It fingerprints each statement: raw SQL by its text with whitespace collapsed and interpolations as placeholders, and Drizzle builder chains by their syntax.
 It fails when a table has no owner or the map names one nothing creates, when a statement sits outside its owner's repositories with no matching entry, when a file imports another module's repository or table constant without one, statically or with a literal `import()`, when a repository imports a service, a route, `transaction` or a `db/authority.ts` value, when an entry matches a different number of statements, or when a repository writes a value that is neither a parameter nor a storage shape the guidelines name.
 Privilege commands (`GRANT`, `REVOKE`, `ALTER DEFAULT PRIVILEGES`, `ALTER … OWNER TO`, `COMMENT ON`), table names passed as strings to catalogue functions, and command-line arguments need no entries.
@@ -93,7 +93,7 @@ Reads occur outside locks, with three concurrent requests and a thirty-second ov
 A second locked dependency/history check precedes immutable plan/preview/index publication. The sealed prepare-outcome response binds the complete canonical preview, including human-facing labels and excluded lot IDs; workspace and approval verify its digest, schema, encoding and exact preview/command/batch/preparation identity.
 Approval (`review/approve-preparation.service.ts`) rechecks current authority but executes the exact retained plan bytes; it never substitutes a freshly serialized draft.
 
-Before the first Examine lead in a fresh `/7` batch, Start waits while any present, ready original lacks an observation, including an unassigned original within the quiet period.
+Before the first Examine lead in a fresh `/7` batch, Start waits while any present, ready original other than a fetched datasheet lacks an observation, including an unassigned original within the quiet period.
 An evidence-free batch uses its operator-entered lots’ Match decisions. Creating the first Examine lead later preserves those decisions.
 
 For a `/7` batch (by `batchInputVersion`, the rule Start uses), preparation also runs Match's validation before approval (`review/match/match-gate.service.ts`, `processing/match/validation.service.ts`).
@@ -178,7 +178,7 @@ Status is an observation. Scope, observation age, work coverage and command auth
 `processing/sessions/session-replacement.service.ts` owns the revision-checked replacement command for terminal or non-resumable session attempts, including the Examine lead.
 It locks current capture/media and the processing lane/job/attempt, verifies the session state and absence of a held agent slot, then creates a fresh scoped attempt while retaining lineage history and pending input. Chat sent to the old session through that lot, and never given to it, moves to the replacement in the same transaction.
 `processing/start-fresh-eligibility.service.ts` runs every refusal the command makes before its first write as a read: the profile, an archived batch, a retired lot, unready or oversized media, a session that isn't stopped, a slot still held by any attempt of the job, Inventory's predecessors, a stale pinned identity and, through `prepareSessionAttempt` shared with the command, a retired profile or stage, missing agent settings, an oversized input and an unconfigured runner channel.
-It reads capture, media and settings once per read and takes no locks; the command still checks everything in its transaction, and agent settings aren't on a batch's event stream.
+It reads capture, media and settings once per read and takes no locks, and `db/read-transaction.ts` answers a check repeated in one read-only snapshot from its first answer; the command still checks everything in its transaction, and agent settings aren't on a batch's event stream.
 Adapter policy and private conversation provenance are owned by [agents](src/agents/ARCHITECTURE.md). Replacement never grants inventory effects or live qualification.
 
 Session failure diagnostics are owned by the [agents runtime](src/agents/ARCHITECTURE.md#retained-failure-diagnostics). The additive diagnostic migration must precede runtime deployment; historical rows are retained without rewriting legacy sessions.

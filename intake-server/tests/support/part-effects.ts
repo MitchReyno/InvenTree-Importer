@@ -182,7 +182,7 @@ export async function keepableRecord(f: PartEffects, runId: string, key: string)
 }
 
 /** An upload's 400 can follow a kept file, so it settles nothing by itself. */
-const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment']
+const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment', 'manufacturer_datasheet']
 
 /**
  * A write InvenTree answered with nothing but 400s is over: never left unknown, and refused unless a

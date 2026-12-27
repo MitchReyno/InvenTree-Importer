@@ -1,3 +1,4 @@
+import { smallerFileAdvice, TOO_LARGE_FOR_INVENTREE } from '@invimport/contracts'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
@@ -12,6 +13,7 @@ import {
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import {
+  datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
@@ -79,6 +81,7 @@ import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-pla
 import { mediaPreview } from './media/media-preview.ts'
 import { retainPreparationMedia } from './media/media-preparation.service.ts'
 import { preparedPlan } from './media/media-plan.ts'
+import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import {
   lockedCapture,
@@ -106,7 +109,12 @@ import {
   type MatchGateDeps,
 } from './match/match-gate.service.ts'
 import type { ValidationStanding } from '#/processing/match/validation.service.ts'
-import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
+import {
+  EMPTY_STAGE_SCOPE,
+  datasheetLots,
+  datasheetSubjects,
+  stageScope,
+} from './stage-plan.service.ts'
 import { changeReads } from './change-requests.ts'
 import { madeByEarlierRounds, type MadeByLot } from './earlier-rounds.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
@@ -415,11 +423,12 @@ async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
   )
   return oversized.map((file) => {
     const evidence = labels.find((row) => row.id === file.version.evidenceId)
-    const label = evidence?.label ?? `File version ${file.version.versionId}`
+    const label = evidence ? quotedLabel(evidence.label) : `File version ${file.version.versionId}`
+    const { kind, mediaType } = file.version
     const size = (Number(file.version.byteSize) / (1024 * 1024)).toFixed(1)
     return issue(
       'attachment_exceeds_server_limit',
-      `${label} is ${size} MiB; InvenTree accepts uploads up to 10 MiB. Choose a smaller file.`,
+      `${label} is ${size} MiB, ${TOO_LARGE_FOR_INVENTREE}. ${smallerFileAdvice({ kind, media_type: mediaType })}`,
       file.lotId,
     )
   })
@@ -547,6 +556,7 @@ export async function prepareSelection(
               selected.material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              datasheetPlacementAdmitted(binding.capability),
               claims,
             )
           : { transfers: [], issue: null }
@@ -645,6 +655,9 @@ export async function prepareSelection(
       catalogue: retained.catalogue,
       madeBefore: retained.madeBefore,
       changesExistingParts: existingPartChangesAdmitted(retained.binding.capability),
+      ...(datasheetPlacementAdmitted(retained.binding.capability)
+        ? { datasheetLots: datasheetLots(retained.capture.snapshot, retained.material) }
+        : {}),
     }),
   )
   const notes = readIssues.length
@@ -697,6 +710,7 @@ export async function prepareSelection(
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             catalogue: retained.catalogue,
             madeBefore: retained.madeBefore,
           },

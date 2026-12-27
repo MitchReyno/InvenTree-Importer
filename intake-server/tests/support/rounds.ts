@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { assert } from 'vitest'
 import type { ManualPreviewDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -16,6 +17,20 @@ type Fixture = Awaited<ReturnType<typeof manualFixture>>
 /** A currency InvenTree doesn't offer, so it refuses the stock priced in it (`stock_create_currency_unsupported.json`). */
 export const REFUSED_PRICE = { mode: 'set', value: { amount: '1', currency: 'XAU' } } as const
 export const TAKEN_PRICE = { mode: 'set', value: { amount: '1', currency: 'AUD' } } as const
+
+/** Approves what a preparation shows, over HTTP. */
+export const approveOf = (fixture: Fixture) => (preview: ManualPreviewDto) =>
+  fixture.http(
+    `/preparations/${preview.id}/approvals`,
+    {
+      preparation_id: preview.id,
+      expected_plan_sha256: preview.plan_sha256,
+      expected_review_fingerprint: preview.review_fingerprint,
+      selected_lot_ids: preview.selected_lot_ids,
+      expected_target_revision: preview.target_revision,
+    },
+    randomUUID(),
+  )
 
 /** Import rounds of a batch, prepared and approved over HTTP and applied in this process. */
 export function importRounds(

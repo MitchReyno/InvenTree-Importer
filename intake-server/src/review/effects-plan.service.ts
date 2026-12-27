@@ -42,6 +42,7 @@ import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.service.ts'
 import { catalogueCreates, type CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
 import { existingPartEffects } from '#/execution/effects/existing-part-changes.ts'
+import { manufacturerDatasheetEffects } from '#/execution/effects/manufacturer-datasheets.ts'
 import { catalogueFor } from './catalogue-bindings.service.ts'
 
 /**
@@ -199,6 +200,7 @@ export function supportedPlan(
   ])
   const fifth = version === FIFTH_EFFECTS_VERSION
   const changes = fifth ? stage.existingPartChanges : []
+  const datasheets = fifth ? stage.manufacturerDatasheets : []
   // A draft only a change InvenTree already holds named has no use in the plan.
   const catalogue = fifth ? catalogueFor(records.catalogue ?? [], parts, changes) : []
   const operations = material.effects.map((effect) => {
@@ -232,6 +234,7 @@ export function supportedPlan(
     ...partTransferEffects(partAttachments),
     ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
     ...existingPartEffects(changes, catalogue),
+    ...manufacturerDatasheetEffects(datasheets),
     ...(isRealServerVersion(version) ? stockSteps(operations, attachments) : []),
   ]
   return {
@@ -252,7 +255,9 @@ export function supportedPlan(
     effects,
     operations,
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
-    ...(fifth ? { catalogue, existingPartChanges: changes } : {}),
+    ...(fifth
+      ? { catalogue, existingPartChanges: changes, manufacturerDatasheets: datasheets }
+      : {}),
     ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
     evidence,
     attachments,

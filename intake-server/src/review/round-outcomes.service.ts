@@ -11,8 +11,9 @@ import {
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
-import { neverMade, rulingStep } from '#/execution/effects/state-rules.ts'
+import { datasheetStep, neverMade, rulingStep } from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { readableRunIds } from './run-access.service.ts'
@@ -213,18 +214,27 @@ const OF_NEW_PART: ReadonlySet<string> = new Set([
   'supplier',
 ])
 
+/** Whether a step puts a datasheet on the manufacturer part of a Part its plan creates. */
+const ofNewMaker = (plan: EffectsPlan, step: SupportedState) =>
+  datasheetStep(plan, step)?.part === null
+
 /** The claims on what a step makes, or on the new Part it is for; null when it has none. */
 async function ownClaims(
   claims: ClaimsReader,
   plan: EffectsPlan,
-  { operationKey, kind }: SupportedState,
+  state: SupportedState,
 ): Promise<ClaimChain | null> {
+  const { operationKey, kind } = state
   const effect = plan.effects.find((item) => item.operationKey === operationKey)
   if (!effect) {
     return null
   }
   const image = plan.partImages?.find((item) => item.partSubjectId === effect.partSubjectId)
-  if (OF_NEW_PART.has(kind) || (kind === 'part_image' && image?.partOperationKey)) {
+  const ofNewPart =
+    OF_NEW_PART.has(kind) ||
+    (kind === 'part_image' && image?.partOperationKey) ||
+    ofNewMaker(plan, state)
+  if (ofNewPart) {
     return claims.part(plan, effect.partSubjectId)
   }
   if (kind === 'part_attachment') {
@@ -238,13 +248,42 @@ async function ownClaims(
   return kind.startsWith('create_') ? claims.record(plan, effect.partSubjectId) : null
 }
 
-/** Whether a later plan has the same step. An upload's key also names the Part's spec, which may change. */
-function plansAgain(plan: EffectsPlan, { operationKey }: SupportedState, later: Claim['plan']) {
+/** Whether the pages a whole document goes beside were attached: a later round adds no document alone. */
+function besideMadePages(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey }: SupportedState,
+) {
+  const step = plan.effects.find((item) => item.operationKey === operationKey)
+  return states.some(
+    (state) =>
+      state.kind === 'manufacturer_datasheet' &&
+      state.certainty === 'confirmed' &&
+      step?.kind === state.kind &&
+      step.dependencies.includes(state.operationKey),
+  )
+}
+
+/**
+ * Whether a later plan has the same step. An upload's key also names the Part's spec, which may
+ * change, and a datasheet's names its manufacturer part, which InvenTree may have by then.
+ */
+function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan']) {
+  const { operationKey } = state
   if (!isEffectsPlan(later)) {
     return false
   }
   if ([...later.effects, ...later.operations].some((item) => item.operationKey === operationKey)) {
     return true
+  }
+  const datasheet = datasheetStep(plan, state)
+  if (datasheet) {
+    const sameFile = (item: ManufacturerDatasheet) =>
+      item.partSubjectId === datasheet.partSubjectId &&
+      item.document === datasheet.document &&
+      item.version.versionId === datasheet.version.versionId
+
+    return later.manufacturerDatasheets?.some(sameFile) ?? false
   }
   const upload = plan.effects.find(
     (item) => item.kind === 'part_attachment' && item.operationKey === operationKey,
@@ -298,7 +337,10 @@ export async function preparedAgain(
       .flatMap(after)
       .filter((claim) => plansAgain(plan, state, claim.plan))
       .map((claim) => claim.runId)
-    const may = !own?.live && needing.some((lot) => !lot.retired && !lot.chain.live)
+    const may =
+      !own?.live &&
+      !besideMadePages(plan, run.states, state) &&
+      needing.some((lot) => !lot.retired && !lot.chain.live)
     found.push({ state, later, may })
   }
 

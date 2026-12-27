@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
-import type { BatchRecordsDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
+import type { BatchRecordsDto, ManualRunDto } from '@invimport/contracts'
 import { settleRun } from '#/execution/apply.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
@@ -9,7 +8,7 @@ import { neverMade, resumable } from '#/execution/effects/state-rules.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 import { BATCHES, kindsOf, VERSIONS, type KindsBatch } from '#test/support/every-kind-batches.ts'
-import { importRounds } from '#test/support/rounds.ts'
+import { approveOf, importRounds } from '#test/support/rounds.ts'
 import { prepare, prepared } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
@@ -18,18 +17,7 @@ class Lost extends Error {}
 
 function roundsOf({ fixture, batchId, lotId }: KindsBatch) {
   const { pool } = fixture.db
-  const approve = (preview: ManualPreviewDto) =>
-    fixture.http(
-      `/preparations/${preview.id}/approvals`,
-      {
-        preparation_id: preview.id,
-        expected_plan_sha256: preview.plan_sha256,
-        expected_review_fingerprint: preview.review_fingerprint,
-        selected_lot_ids: preview.selected_lot_ids,
-        expected_target_revision: preview.target_revision,
-      },
-      randomUUID(),
-    )
+  const approve = approveOf(fixture)
   const rounds = importRounds(fixture, {
     prepared: () => prepared(fixture, batchId, [lotId]),
     approve,

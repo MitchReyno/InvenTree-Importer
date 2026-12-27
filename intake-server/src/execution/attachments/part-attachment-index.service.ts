@@ -5,6 +5,8 @@ import type { Pool, PoolClient } from 'pg'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
+import { decodeExecutablePlan } from '#/execution/media-plan.ts'
+import { selectRunPlan } from '#/execution/runs.repository.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
   insertPartTransfer,
@@ -28,7 +30,7 @@ export class TransferRefusal extends IntakeError {
   }
 }
 
-/** The original indexed operation determines the expected remote comment, including across subjects. */
+/** The original upload determines the expected remote comment, including across subjects. */
 export async function priorTransferComment(
   client: Pool | PoolClient,
   prior: NonNullable<PartTransfer['prior']>,
@@ -40,7 +42,24 @@ export async function priorTransferComment(
   if (operation?.kind !== 'part_attachment') {
     throw new Error('part_transfer_history_invalid')
   }
-  return undefined
+  const original = await transferRunPlan(client, prior)
+  const uploaded = original.partAttachments.find(
+    (item) => partTransferKey(item) === prior.operationKey,
+  )
+  return uploaded?.comment ?? undefined
+}
+
+/** The plan of the run that uploaded a file, as it was approved. */
+async function transferRunPlan(client: Pool | PoolClient, row: { runId: string }) {
+  const [approved] = await selectRunPlan(client, row.runId)
+  if (!approved) {
+    throw new Error('part_transfer_history_missing')
+  }
+  const original = decodeExecutablePlan(approved.bytes, approved.digest)
+  if (!isEffectsPlan(original)) {
+    throw new Error('part_transfer_history_invalid')
+  }
+  return original
 }
 
 /** Both upload roles retain the same file identity under their original journal operation. */
@@ -174,7 +193,6 @@ function confirmedTransfer(
     operationKey: row.operationKey,
     intentId: output.createIntentId,
     pk: output.remotePks[0],
-
     artifactKey: row.artifactKey,
   }
 }

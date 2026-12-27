@@ -32,6 +32,7 @@ import { isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { applyStockTags } from './stock-tags.service.ts'
 import { stockCreateWire } from './stock-line-details.ts'
 import { applyStockLink, scanBeforeCreate } from './stock-attribution.service.ts'
+import { applyManufacturerDatasheet } from '#/execution/attachments/manufacturer-datasheet-apply.service.ts'
 import { applyStockAttachmentEffect } from '#/execution/attachments/stock-attachment-apply.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { neverSent } from './state-rules.ts'
@@ -43,11 +44,17 @@ import { applyStageEffect, isStageStep } from './stage-effects-apply.service.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 
-const STOCK_STEPS = {
+/** Steps whose own service reads, sends and checks; the rest are plain creates. */
+const OWN_STEPS = {
   link_stock_barcode: applyStockLink,
   stock_tags: applyStockTags,
   stock_attachment: applyStockAttachmentEffect,
-} satisfies Record<StockStepKind, typeof applyStockLink>
+  manufacturer_datasheet: applyManufacturerDatasheet,
+} satisfies Record<StockStepKind | 'manufacturer_datasheet', typeof applyStockLink>
+
+function hasOwnStep(kind: string): kind is keyof typeof OWN_STEPS {
+  return Object.hasOwn(OWN_STEPS, kind)
+}
 
 export { attributedPks, supportedResponseEvidence } from './effects-evidence.ts'
 
@@ -99,8 +106,8 @@ export async function applySupportedEffects(
       }
       continue
     }
-    if ('kind' in step && isStockStepKind(step.kind)) {
-      const next = await STOCK_STEPS[step.kind](
+    if ('kind' in step && hasOwnStep(step.kind)) {
+      const next = await OWN_STEPS[step.kind](
         deps,
         context,
         transport,

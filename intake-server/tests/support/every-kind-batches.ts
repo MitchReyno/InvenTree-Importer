@@ -46,6 +46,7 @@ const SINCE: Record<
   create_template: { created: 'fifth' },
   create_category_link: { created: 'fifth' },
   create_manufacturer: { created: 'fifth' },
+  manufacturer_datasheet: { existing: 'fifth', created: 'fifth' },
 }
 
 export type BatchName = keyof typeof BATCHES

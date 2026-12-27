@@ -72,6 +72,22 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - **WHEN** Added renders
 - **THEN** it says InvenTree may be adding it now and its result isn't known yet, and names nothing to look for.
 
+### Requirement: Files in Changes say which they are
+
+Each file of a Part or its manufacturer part in Ready to add and Added SHALL give its role (`Datasheet`, `Datasheet (full document)`, image or PDF), its file name, the source pages when it is a cut, and the record it goes on. Added SHALL list a file once: a file an earlier round had already sent is named with the attachment it became, and every other has the row of its own upload. Until the batch's files are read, Added SHALL keep the role alone.
+
+#### Scenario: Two files on two records
+
+- **GIVEN** a new Part NH5550D with pages `140-142` of `timers.pdf`, going on the Part and its manufacturer part
+- **WHEN** By type renders
+- **THEN** four rows name `timers.pdf`, two of them with pages 140–142, and each says whether it goes on Part NH5550D or its manufacturer part.
+
+#### Scenario: The same files once added
+
+- **GIVEN** that plan carried out
+- **WHEN** Added renders
+- **THEN** each of the four uploads has one row with the same name, pages and record, and nothing still says it is to be created.
+
 ### Requirement: Added stock checks follow the run's plan
 
 An uncertain stock result SHALL be checked as the run's own plan allows, whatever the current connection: by import reference under a plan before `/4`. Under `/4` and later, whose stock create carries no import reference, Added SHALL say the result isn't known yet when a record is matched, and otherwise which Part and location to look in.

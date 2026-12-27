@@ -143,8 +143,9 @@ export function ManualWorkspace({
   const mediaFresh = useFreshRead({
     queryKey: serverQueryKey(scope, 'media', batch.id),
     queryFn: () => media!.snapshot(batch.id),
-    enabled: stage === 'review' && media !== undefined,
-    refetchInterval: pollInterval,
+    // Added names the files each round sent by it.
+    enabled: stage !== 'approve' && media !== undefined,
+    refetchInterval: stage === 'review' && pollInterval,
   })
   const mediaQuery = mediaFresh.query
   const restoredProcessing = useRestoredSnapshot('processing', batch.id)
@@ -481,6 +482,7 @@ export function ManualWorkspace({
       <Added
         batch={batch}
         workspace={workspace}
+        media={mediaQuery.data}
         focusedRunId={runId}
         busy={disabled}
         command={command}

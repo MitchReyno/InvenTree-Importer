@@ -26,7 +26,9 @@ import { withRounds, type LotPartRounds } from './records-rounds.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
+import { foundDatasheet, type FetchedCopies, type LargeVersions } from './datasheet-advice.ts'
 import {
+  type PartAttachments,
   existingPartFills,
   existingTargets,
   existingPartUnsupported,
@@ -170,8 +172,14 @@ export interface RecordsInput {
   match?: BatchMatchDto
   /** Lots whose current image selection holds a confirmed Part image. */
   partImages?: readonly { lotId: string; versionId: string }[]
-  /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
-  datasheetSubjects?: readonly string[]
+  /** The datasheet PDF selected as the Part attachment, by subject. */
+  datasheets?: readonly { subjectId: string; versionId: string }[]
+  /** Versions InvenTree would refuse for their size. */
+  largeVersions?: LargeVersions
+  /** The Parts whose attachment is chosen, as a file or as none. */
+  partAttachments?: PartAttachments
+  /** Copies fetched from Research's datasheet addresses; without media none can be fetched. */
+  fetchedCopies?: FetchedCopies
   /** The operator's current key parameter fill confirmations, by lot. */
   fillConfirmations?: readonly FillConfirmation[]
   /**
@@ -866,7 +874,10 @@ export function projectRecords({
   lotGroups,
   match,
   partImages = [],
-  datasheetSubjects = [],
+  datasheets: chosenDatasheets = [],
+  largeVersions = new Map(),
+  partAttachments = new Map(),
+  fetchedCopies,
   fillConfirmations = [],
   stageEffects = false,
   stockDetails = false,
@@ -904,6 +915,7 @@ export function projectRecords({
       .filter((lot) => lot.part_subject_id !== null && partIds.includes(lot.part_subject_id))
       .map((lot) => lot.id)
 
+  const datasheets = new Map(chosenDatasheets.map((item) => [item.subjectId, item.versionId]))
   const proposals = proposalsBySubject(processing)
   const records: BatchRecordDto[] = []
 
@@ -946,6 +958,27 @@ export function projectRecords({
     return entry
       ? { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
       : undefined
+  }
+
+  /** What these lots' own Research found for their Part's datasheet. The server fetches only a lot's own address. */
+  const foundFor = (lotIds: readonly string[]) =>
+    foundDatasheet(
+      lotIds,
+      (lotId) => (currentOf([lotId])?.proposal.value as ResearchV1Dto | undefined)?.datasheet,
+      { copies: fetchedCopies ?? new Map(), large: largeVersions, kinds: mediaKinds },
+    )
+
+  /** Fetch PDF for a Part record whose lots have only a datasheet address, until one is chosen or declined. */
+  const fetchOf = (partId: string | null, lotIds: readonly string[]) => {
+    const chosen = [partId, ...lotIds].some(
+      (subject) => subject !== null && datasheets.has(subject),
+    )
+    if (!fetchedCopies || chosen || (partId && partAttachments.get(partId) === 'declined')) {
+      return {}
+    }
+
+    const found = foundFor(lotIds)
+    return found?.kind === 'address' ? { datasheet_fetch: found.fetch } : {}
   }
 
   const outcomeCache = new Map<string, FieldOutcome[]>()
@@ -1043,6 +1076,7 @@ export function projectRecords({
       return {}
     }
     const entry = currentResearch(part.id)
+    const targetLots = targets.map((target) => target.lot.lot_id)
     // Every lot deciding for the Part adds its fills; they are grouped at the Part.
     const fills = existingPartFills(
       targets,
@@ -1050,7 +1084,10 @@ export function projectRecords({
       (lotId) => lotResearch(lotId, part.id),
       {
         imageVersions: imageVersions.get(mappedPk) ?? [],
-        datasheetSubjects: new Set(datasheetSubjects),
+        datasheets,
+        large: largeVersions,
+        found: foundFor(lotsOf([part.id])),
+        attachment: partAttachments.get(part.id),
         fills: fillConfirmations,
         stageEffects,
       },
@@ -1078,12 +1115,24 @@ export function projectRecords({
       ),
       ...unchanged,
     ].slice(0, 40)
+    // A chosen manufacturer part takes the datasheet too, whatever the Part itself lacks.
+    const datasheetLots = fills.some((fill) => fill.kind === 'datasheet')
+      ? lotsOf([part.id])
+      : targetLots.filter((lotId) =>
+          companyParts.some(
+            (choice) =>
+              choice.lot_id === lotId &&
+              choice.role === 'manufacturer' &&
+              choice.part_pk === found.target.part_pk,
+          ),
+        )
     return {
       match_target: {
         decision: found.decision,
         ...found.target,
-        lot_ids: targets.map(({ lot }) => lot.lot_id),
+        lot_ids: targetLots,
       },
+      ...fetchOf(part.id, datasheetLots),
       ...(fills.length ? { fills: withRounds(fills, targets, lotRounds) } : {}),
       ...(changes.length ? { part_changes: withRounds(changes, targets, lotRounds) } : {}),
       ...(changesDeployed ? {} : { part_changes_unapplied: true as const }),
@@ -1293,6 +1342,7 @@ export function projectRecords({
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
         ...proposedOf(part, proposed, accepted),
+        ...fetchOf(part.id, lotsOf([part.id])),
       })
       if (spec.manufacturer) {
         record({
@@ -1395,6 +1445,7 @@ export function projectRecords({
           detail: 'Choose an existing Part or start a new one.',
         },
         ...proposedOf(part),
+        ...fetchOf(part.id, lotsOf([part.id])),
       })
     }
   }
@@ -1443,6 +1494,7 @@ export function projectRecords({
       },
       proposed_values: values.slice(0, 64),
       ...(confirmAll ? { confirm_all: confirmAll } : {}),
+      ...fetchOf(null, [lot.id]),
     })
   }
 

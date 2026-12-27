@@ -14,6 +14,8 @@ import {
   SUPPLY_VALUE_KEY,
   catalogueBatch,
   catalogueRun,
+  withMakerFile,
+  MAKER_FILE_KEY,
   categoryDeleted,
   madeBefore,
   refusal,
@@ -300,6 +302,25 @@ describe('a change to an existing Part', () => {
     ])
     expect(held(CHANGES.manufacturerPart, { manufacturerPart: LOST })).toEqual([SUPPLIER])
     expect(held(CHANGES.manufacturerPart, MADE)).toEqual([])
+  })
+
+  it('is a file held back by a new Part’s own manufacturer part, or by the Part before it', () => {
+    const waits = (lost: string) => {
+      const effects = effectsOf(withMakerFile(catalogueRun({ ...madeBefore(lost), [lost]: LOST })))
+      const [effect, file] = [lost, MAKER_FILE_KEY].map((key) =>
+        effects.find((item) => item.operation_key === key)!,
+      )
+      return {
+        held: heldBack(effect!, effects, catalogueBatch),
+        awaited: awaitedRecord(file!, effects, catalogueBatch),
+      }
+    }
+
+    expect(waits(MANUFACTURER_PART_KEY)).toEqual({
+      held: ['file “Datasheet”'],
+      awaited: 'manufacturer part “DQ27C256-15 · SEEQ”',
+    })
+    expect(waits(PART_KEY).awaited).toBe('Part “27C256 EPROM”')
   })
 
   it('isn’t held back once it was ruled out', () => {

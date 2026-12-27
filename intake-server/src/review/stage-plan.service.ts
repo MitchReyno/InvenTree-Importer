@@ -1,8 +1,22 @@
-import { partImageChoice, validParameterFillValue } from '@invimport/contracts'
+import {
+  datasheetAdvice,
+  fetchedCopiesOf,
+  foundDatasheet,
+  largeVersionsOf,
+  mediaKindsOf,
+  partImageChoice,
+  validParameterFillValue,
+  WITHOUT_DATASHEET,
+  type FoundDatasheet,
+  type ResearchDatasheet,
+} from '@invimport/contracts'
 import type { PoolClient } from 'pg'
-import type { CaptureSnapshotDto, DecidedTarget, ManualIssueDto } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
+import type {
+  CaptureSnapshotDto,
+  DecidedTarget,
+  ManualIssueDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
@@ -18,10 +32,13 @@ import { requireBoundedClosure } from './media/media-material.service.ts'
 import { confirmedFills } from '#/records/fills.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media/media-plan.ts'
-import { lotProposals } from '#/processing/reads.service.ts'
+import { currentDatasheet, researchDatasheet } from '#/processing/research-datasheet.service.ts'
+import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
+import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
+import { manufacturerDatasheetScope, newPartMakers } from './datasheet-placement.ts'
 import type { ChangeFacts, ParameterFact } from './existing-part-choices.ts'
 import {
   existingPartScope,
@@ -73,6 +90,8 @@ export interface StageScope {
   gapsFills: GapsFill[]
   /** The changes to what existing Parts already hold; only a `/5` plan has any. */
   existingPartChanges: ExistingPartChange[]
+  /** The lots' datasheets on their manufacturer parts; only a `/5` plan has any. */
+  manufacturerDatasheets: ManufacturerDatasheet[]
   /** Each confirmed stock image as its own stock attachment, beside the lot's single selection. */
   attachments: AttachmentOperation[]
   /** The derived crops, their originals and the datasheet PDFs those effects name. */
@@ -84,6 +103,7 @@ export const EMPTY_STAGE_SCOPE: StageScope = {
   partImages: [],
   gapsFills: [],
   existingPartChanges: [],
+  manufacturerDatasheets: [],
   attachments: [],
   versions: [],
   issues: [],
@@ -110,7 +130,13 @@ export function selectedDatasheet(material: ManualMaterial, partSubjectId: strin
   if (!selection || !version || version.mediaType !== 'application/pdf') {
     return undefined
   }
-  return { artifactKey: selection.id, version }
+  const originalId = version.recipe?.source_version_id ?? version.versionId
+  const document = inputs!.versions.find((item) => item.versionId === originalId)
+  if (!document) {
+    throw new Error('media_original_authority_missing')
+  }
+  // The whole PDF, which is the version itself unless pages were cut from it.
+  return { artifactKey: selection.id, version, document }
 }
 
 /**
@@ -130,6 +156,15 @@ export function datasheetSubjects(
     }
   }
   return subjects
+}
+
+/** The lots whose Part has a datasheet PDF chosen, which their manufacturer part may take too. */
+export function datasheetLots(snapshot: CaptureSnapshotDto, material: ManualMaterial) {
+  return new Set(
+    snapshot.lots
+      .filter((lot) => lot.part_subject_id && selectedDatasheet(material, lot.part_subject_id))
+      .map(({ id }) => id),
+  )
 }
 
 /** A key parameter value the operator confirmed for a fill lot. */
@@ -167,27 +202,13 @@ export function recordsConfirmedFills(binding: CaptureBinding): ConfirmedFillRea
   }
 }
 
-/** Research's datasheet for the lot: its current `research/1` under the lot's outcome. */
-async function researchDatasheet(client: PoolClient, lotId: string, facts: StageFacts) {
-  const rows = await lotProposals(client, lotId, facts)
-  for (const row of rows.rows) {
-    verifyBytes(row.value_bytes, row.value_digest)
-    const value = strictJson(row.value_bytes.toString('utf8')) as {
-      schema_version?: unknown
-      datasheet?: { url?: string; version?: { version_id: string } }
-    }
-    if (value.schema_version === 'research/1') {
-      return value.datasheet
-    }
-  }
-  return undefined
-}
-
 /** What a deployment and its caller give `stageScope` beyond the lots themselves. */
 export interface StageOptions {
   confirmedFills?: ConfirmedFillReader
   /** Whether the deployment changes what existing Parts hold, as `/5` does. */
   changesExistingParts?: boolean
+  /** Whether datasheets go on new Parts and manufacturer parts as such, as `/5` does. */
+  placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
   catalogue?: readonly CatalogueBinding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
@@ -226,23 +247,32 @@ export async function stageScope(
   {
     confirmedFills = noConfirmedFills,
     changesExistingParts = false,
+    placesDatasheets = false,
     catalogue = [],
     madeBefore = () => NOTHING_MADE,
   }: StageOptions = {},
 ): Promise<StageScope> {
+  const newParts = placesDatasheets ? newPartMakers(material, parts) : []
   if (!lots.size) {
     // Only Match's validation reads what a change expects.
     const issues = changesUnavailable(
       material,
       'Changes to an existing Part need the Match step, which this batch doesn’t have.',
     )
-    return issues.length ? { ...EMPTY_STAGE_SCOPE, issues } : EMPTY_STAGE_SCOPE
+    const placed = manufacturerDatasheetScope(newParts, (subject) =>
+      selectedDatasheet(material, subject),
+    )
+    const all = [...issues, ...placed.issues]
+    return all.length || placed.versions.length
+      ? { ...EMPTY_STAGE_SCOPE, ...placed, issues: all }
+      : EMPTY_STAGE_SCOPE
   }
   const issues: ManualIssueDto[] = []
   const batchId = snapshot.id
   const nameOf = templateNames(snapshot.observations)
   const media = config.mediaEnabled ? await mediaSnapshot(client, config, batchId) : undefined
   const selections = media ? await currentImageSelections(client, batchId) : []
+  const nameDatasheet = datasheetNamer(client, snapshot, media)
   const images: PlannedImage[] = []
   const attachments: AttachmentOperation[] = []
   const versions: MediaInputVersion[] = []
@@ -251,6 +281,7 @@ export async function stageScope(
     partSubjectId: string
     part: string
     pdf: MediaInputVersion
+    document: MediaInputVersion
     artifactKey: string
   }[] = []
   const parameters: {
@@ -375,6 +406,19 @@ export async function stageScope(
         })
       }
     }
+
+    // Research's datasheet waits for the operator only until they choose the Part's attachment.
+    const awaitedDatasheet = async (partId: string) => {
+      const own = material.partAttachments?.has(partId)
+        ? undefined
+        : await researchDatasheet(client, lotId, facts)
+      return own ? [datasheetFileRequired(lotId, await nameDatasheet(partId, lotId, own))] : []
+    }
+
+    const created = existing ? undefined : parts.find((part) => part.subjectId === partSubjectId)
+    if (placesDatasheets && created?.prior === null) {
+      issues.push(...(await awaitedDatasheet(created.subjectId)))
+    }
     if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
       const selected = selectedDatasheet(material, partSubjectId)
       const datasheet = facts.target.datasheet
@@ -386,6 +430,7 @@ export async function stageScope(
           partSubjectId,
           part: facts.target.pk,
           pdf: selected.version,
+          document: selected.document,
           artifactKey: selected.artifactKey,
         })
       } else if (
@@ -399,8 +444,8 @@ export async function stageScope(
             lotId,
           ),
         )
-      } else if (datasheet === 'absent' && (await researchDatasheet(client, lotId, facts))) {
-        issues.push(datasheetFileRequired(lotId))
+      } else if (datasheet === 'absent') {
+        issues.push(...(await awaitedDatasheet(partSubjectId)))
       }
       const known = facts.target.parameters
       if (known.state === 'unknown') {
@@ -523,13 +568,13 @@ export async function stageScope(
       continue
     }
     const first = planned[0]
-    versions.push(first.pdf)
+    versions.push(...new Set([first.pdf, first.document]))
     gapsFills.push({
       kind: 'datasheet',
       partSubjectId: first.partSubjectId,
       part: first.part,
       artifactKey: first.artifactKey,
-      version: evidenceVersion(first.pdf, [first.pdf]),
+      version: evidenceVersion(first.pdf, [first.pdf, first.document]),
       expected: { datasheet: null },
     })
   }
@@ -563,6 +608,7 @@ export async function stageScope(
     issues.push(parameterChoiceIssue(lotId, templates, nameOf))
   }
   let existingPartChanges: ExistingPartChange[] = []
+  let makers = newParts
   if (changesExistingParts) {
     const changed = effects.flatMap(({ lot_id: lotId }): LotChanges[] => {
       const changes = material.partChanges.get(lotId)
@@ -581,6 +627,7 @@ export async function stageScope(
     })
     const scope = existingPartScope(changed, parameters, catalogue, nameOf)
     existingPartChanges = scope.changes
+    makers = [...makers, ...(placesDatasheets ? scope.makers : [])]
     issues.push(...scope.issues)
   } else {
     issues.push(
@@ -590,6 +637,13 @@ export async function stageScope(
       ),
     )
   }
+  const placed = manufacturerDatasheetScope(
+    makers,
+    (subject) => selectedDatasheet(material, subject),
+    madeBefore,
+  )
+  versions.push(...placed.versions)
+  issues.push(...placed.issues)
   if (!stageCapable && (partImages.length || gapsFills.length || attachments.length)) {
     if (partImages.length) {
       issues.push(
@@ -628,14 +682,12 @@ export async function stageScope(
     partImages,
     gapsFills,
     existingPartChanges,
+    manufacturerDatasheets: placed.manufacturerDatasheets,
     attachments: attachments.sort((a, b) => a.artifactKey.localeCompare(b.artifactKey)),
     versions,
     issues,
   }
 }
-
-/** Characters of a photo's label an issue quotes, within the issue message's 256. */
-const QUOTED_LABEL_CHARACTERS = 80
 
 /** Why a confirmed image of the lot can't be planned. */
 function imageIssue(
@@ -655,18 +707,12 @@ function imageIssue(
         'A confirmed image of this lot is still being cropped. Prepare again once it is ready.',
         lotId,
       )
-    case 'outside_lot': {
-      const characters = [...problem.label]
-      const label =
-        characters.length > QUOTED_LABEL_CHARACTERS
-          ? `${characters.slice(0, QUOTED_LABEL_CHARACTERS - 1).join('')}…`
-          : problem.label
+    case 'outside_lot':
       return issue(
         'image_source_outside_lot',
-        `A confirmed image of this lot comes from “${label}”, which is no longer one of its photos. Confirm its images again in Processing › Images.`,
+        `A confirmed image of this lot comes from “${quotedLabel(problem.label)}”, which is no longer one of its photos. Confirm its images again in Processing › Images.`,
         lotId,
       )
-    }
   }
 }
 
@@ -679,10 +725,43 @@ function factUnknown(code: string, what: string, lotId: string) {
   )
 }
 
-function datasheetFileRequired(lotId: string) {
+/** Names the datasheet a Part's record does, from all its lots' current Research, read once. */
+function datasheetNamer(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  media: MediaSnapshotDto | undefined,
+) {
+  const evidence = media ?? { evidence: [] }
+  const files = {
+    copies: fetchedCopiesOf(evidence),
+    large: largeVersionsOf(evidence),
+    kinds: mediaKindsOf(evidence),
+  }
+  const named = new Map<string, FoundDatasheet | undefined>()
+
+  return async (partId: string, lotId: string, own: ResearchDatasheet) => {
+    if (!named.has(partId)) {
+      const given = new Map<string, ResearchDatasheet | undefined>()
+      for (const lot of snapshot.lots) {
+        if (lot.part_subject_id === partId && !lot.retired && !lot.excluded) {
+          given.set(lot.id, await currentDatasheet(client, lot.id))
+        }
+      }
+      named.set(
+        partId,
+        foundDatasheet([...given.keys()], (id) => given.get(id), files),
+      )
+    }
+    // Match may have moved on since the lot was validated, leaving nothing current to name.
+    return named.get(partId) ?? foundDatasheet([lotId], () => own, files)!
+  }
+}
+
+// TODO(#1492): Lots counts such a lot as ready, so the operator first hears of it here.
+function datasheetFileRequired(lotId: string, found: FoundDatasheet) {
   return issue(
     'datasheet_file_required',
-    'Research found a datasheet, but none is selected as the Part’s attachment. Add the datasheet PDF in Capture and select it.',
+    `${datasheetAdvice(found, { readOn: 'elsewhere' })} ${WITHOUT_DATASHEET}`,
     lotId,
   )
 }
@@ -691,6 +770,7 @@ function datasheetFileRequired(lotId: string) {
 export function stageEvidenceIds(scope: {
   partImages: readonly { version: MediaPlanEvidence }[]
   gapsFills: readonly GapsFill[]
+  manufacturerDatasheets?: readonly ManufacturerDatasheet[]
   attachments: readonly AttachmentOperation[]
 }) {
   const ids = new Set<string>()
@@ -707,6 +787,9 @@ export function stageEvidenceIds(scope: {
     if (fill.kind === 'datasheet') {
       add(fill.version)
     }
+  }
+  for (const datasheet of scope.manufacturerDatasheets ?? []) {
+    add(datasheet.version)
   }
   for (const attachment of scope.attachments) {
     if (

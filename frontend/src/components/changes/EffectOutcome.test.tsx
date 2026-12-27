@@ -413,6 +413,7 @@ test('an unsent effect names the record it needed, or both when either could hav
     ['create_location', 'the location it was to go in'],
     ['stock_attachment', 'its stock item'],
     ['stock_tags', 'its stock item'],
+    ['manufacturer_datasheet', 'the manufacturer part'],
   ] as const) {
     const view = render(
       <EffectOutcome
@@ -630,6 +631,46 @@ test('an effect that waits for changed records names each', () => {
   )
   expect(screen.getByText(/^Not sent: it waits for/)).toHaveTextContent(
     'the new category “EPROM”, the new manufacturer “SEEQ”. The latest inspection found each changed',
+  )
+})
+
+test('a manufacturer part’s datasheet says what was there, or what was deleted', () => {
+  const file = (extra: Partial<SupportedEffectResultDto>) =>
+    fill({
+      kind: 'manufacturer_datasheet',
+      label: 'Attach “Datasheet” to the manufacturer part',
+      inputs: { manufacturer_part: '88', comment: 'Datasheet' },
+      ...extra,
+    })
+
+  const text = (effect: SupportedEffectResultDto) => {
+    const view = render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+    const status = view.container.querySelector('p')!.textContent
+    view.unmount()
+    return status
+  }
+
+  expect(text(file({ conflict: 'datasheet_present' }))).toBe(
+    'Not written: manufacturer part #88 had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
+  )
+  // The run's own pages went first, so whoever added one may have done it after them.
+  const book = { manufacturer_part: '88', comment: 'Datasheet (full document)' }
+  expect(text(file({ inputs: book, conflict: 'datasheet_present' }))).toBe(
+    'Not written: manufacturer part #88 had a datasheet in InvenTree that this run didn’t add. Nothing was changed, and it isn’t sent again.',
+  )
+  expect(text(fill({ kind: 'datasheet_fill', conflict: 'datasheet_present' }))).toMatch(
+    /^Not written: the Part had a datasheet/,
+  )
+  expect(text(file({ certainty: 'confirmed', remote_pks: ['900'], parent_deleted: true }))).toMatch(
+    /^InvenTree confirmed this when it was sent, but manufacturer part #88 has since been found deleted\./,
+  )
+  const gone = file({ target_deleted: true, dependencies: [id(9)] })
+  expect(text(gone)).toBe(
+    'Not sent, and never will be: manufacturer part #88, or another record it needs, was deleted in InvenTree.',
+  )
+  expect(text(file({ target_deleted: true }))).toMatch(/: manufacturer part #88 was deleted in/)
+  expect(text(file({ not_sent_because: 'not_made' }))).toBe(
+    'Not sent, and never will be: a record it needs was never made.',
   )
 })
 
