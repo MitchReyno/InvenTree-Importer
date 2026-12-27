@@ -5,6 +5,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { manualClock, useSystemClock } from '#test/support/clocks.ts'
 import { catalogue, type Batch } from '#test/support/field-figures.ts'
+import { replace } from '#test/support/continuation.ts'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
@@ -124,9 +125,10 @@ describe('field questions in the header', () => {
   }
 
   const quiet = async (batch: Batch) => {
-    // Every other job has finished, so only a question can put the batch in the header.
+    // Every other claimed job has finished, so only a question or a waiting lot lists the batch.
     await batch.fixture.db.pool.query(
-      "UPDATE processing_job SET state='ready' WHERE batch_id=$1 AND stage<>'examine'",
+      `UPDATE processing_job SET state='ready'
+       WHERE batch_id=$1 AND stage<>'examine' AND state<>'unclaimed'`,
       [batch.batchId],
     )
   }
@@ -174,11 +176,14 @@ describe('field questions in the header', () => {
   const SEEDS = runs('intake/header-questions')
   /** Set to replay the seed a failure names, first. */
   const FIRST_SEED = Number(process.env.HEADER_QUESTION_SEED ?? 1)
-  const STEPS = 24
+  const STEPS = 22
 
   type Next = () => number
 
-  /** Each event that opens or closes a field question; false when the batch refused it. */
+  /**
+   * Events that open or close a field question, and some that must not; false when refused. It
+   * leaves out the operator's choice of match, Research's pick and a lot split.
+   */
   const EVENTS: Record<string, (batch: Batch, next: Next) => Promise<boolean>> = {
     facts: (batch, next) =>
       publish(
@@ -289,12 +294,23 @@ describe('field questions in the header', () => {
       })
       return !('refused' in edited)
     },
-    merge: async (batch, next) => {
-      // Rare: the lot does not come back.
+    restart: async (batch) => {
+      const { fixture, batchId, leadAttempt } = batch
+      const job = await fixture.db.pool.query<{ job_id: string }>(
+        "UPDATE processing_attempt SET state='failed' WHERE id=$1 RETURNING job_id",
+        [leadAttempt],
+      )
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+        [leadAttempt],
+      )
+      return (await replace(fixture, batchId, job.rows[0].job_id, leadAttempt)) === 'accepted'
+    },
+    merge: async (batch) => {
       const { fixture, batchId } = batch
       const snapshot = await snapshotOf(fixture, batchId)
       const live = snapshot.lots.filter((lot) => !lot.retired && lot.evidence_observation_ids)
-      if (next() < 0.8 || live.length < 2) {
+      if (live.length < 2) {
         return false
       }
       return operatorReviewService(fixture.db.pool, fixture.config)
@@ -317,21 +333,56 @@ describe('field questions in the header', () => {
     },
   }
 
+  /** Each run ends with these, one for each batch: neither leaves the lead or the lot to go on. */
+  const ENDINGS = ['restart', 'merge']
+
   /** A result and an answer come up more often than the edits around them. */
   const DRAWN = [
-    ...Object.keys(EVENTS),
+    ...Object.keys(EVENTS).filter((name) => !ENDINGS.includes(name)),
     ...['facts', 'facts', 'facts', 'facts', 'identity', 'answer', 'answer', 'quantity'],
   ]
 
-  /** Applies one event. A refused one changes nothing, so another is drawn in its place. */
-  async function applyNext(batches: readonly Batch[], next: Next) {
+  /** Applies one event. A refused one changes nothing, so another is drawn in its place, often one not seen yet. */
+  async function applyNext(batches: readonly Batch[], next: Next, applied: ReadonlySet<string>) {
     for (;;) {
+      const unseen = DRAWN.filter((name) => !applied.has(name))
       const batch = pick(next, batches)
-      const name = pick(next, DRAWN)
+      const name = pick(next, unseen.length && next() < 0.5 ? unseen : DRAWN)
       if (await EVENTS[name](batch, next)) {
         return { batch, name }
       }
     }
+  }
+
+  /** Opens a question whatever came before, then applies the batch's ending. */
+  async function* endings(batches: readonly Batch[]) {
+    for (const [index, name] of ENDINGS.entries()) {
+      const batch = batches[index]
+      const { config, db } = batch.fixture
+      await change(batch, { kind: 'batch', archived: false })
+      const photos = await db.pool.query<{ id: string }>(
+        'SELECT id FROM media_evidence WHERE batch_id=$1',
+        [batch.batchId],
+      )
+      await mediaEditor(db.pool, config, batch.batchId).edit({
+        kind: 'restore',
+        evidence_ids: photos.rows.map((photo) => photo.id),
+      })
+      const lot = lotOf(await snapshotOf(batch.fixture, batch.batchId))
+      await change(batch, { kind: 'lot_exclusion', lot_id: lot?.id, reason: null })
+      await editLot(batch, { quantity: { mode: 'inherit' } })
+      assert.isTrue(await publish(batch, 'facts', 'low'), 'a question before the ending')
+      yield { batch, name: 'facts' }
+      assert.isTrue(await EVENTS[name](batch, () => 0), name)
+      yield { batch, name }
+    }
+  }
+
+  async function* eventsOf(batches: readonly Batch[], next: Next, applied: ReadonlySet<string>) {
+    for (let step = 0; step < STEPS; step += 1) {
+      yield await applyNext(batches, next, applied)
+    }
+    yield* endings(batches)
   }
 
   async function change(batch: Batch, body: object) {
@@ -364,22 +415,23 @@ describe('field questions in the header', () => {
         for (const batch of batches) {
           pages.set(batch.batchId, await page(batch))
         }
-        for (let step = 0; step < STEPS; step += 1) {
-          const { batch, name } = await applyNext(batches, next)
+        for await (const { batch, name } of eventsOf(batches, next, applied)) {
           await quiet(batch)
           events.push(`${batches.indexOf(batch)}:${name}`)
           applied.add(name)
 
           const seen = await outside(batch, memory)
           const where = `seed ${seed}, after ${events.join(', ')}`
-          // Only this batch's own page can have changed.
-          const { archived } = await snapshotOf(batch.fixture, batch.batchId)
-          const own = await page(batch)
-          const now = { asked: archived ? 0 : own.asked, steps: own.steps }
-          const was = pages.get(batch.batchId)?.asked ?? 0
-          moves.opened += Number(now.asked > was)
-          moves.closed += Number(now.asked < was)
-          pages.set(batch.batchId, now)
+          // Settling searches reaches both batches; any other event only its own.
+          for (const each of name === 'settle' ? batches : [batch]) {
+            const { archived } = await snapshotOf(each.fixture, each.batchId)
+            const own = await page(each)
+            const now = { asked: archived ? 0 : own.asked, steps: own.steps }
+            const was = pages.get(each.batchId)?.asked ?? 0
+            moves.opened += Number(now.asked > was)
+            moves.closed += Number(now.asked < was)
+            pages.set(each.batchId, now)
+          }
 
           for (const entry of seen.batchSteps) {
             assert.deepEqual(entry.steps, pages.get(entry.batch_id)?.steps, where)
@@ -401,7 +453,7 @@ describe('field questions in the header', () => {
       // The run reached what it is for; a fixed seed keeps this from varying.
       assert.isAbove(moves.opened, 3, JSON.stringify(moves))
       assert.isAbove(moves.closed, 3, JSON.stringify(moves))
-      assert.isAbove(applied.size, 10, [...applied].join(', '))
+      assert.sameMembers([...applied], Object.keys(EVENTS))
     },
   )
 })

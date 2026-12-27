@@ -3,6 +3,7 @@ import { countJobQuestions } from './questions/questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
 import { selectDoubtfulBatches, selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
+import type { CaptureBinding } from '#/capture/model.ts'
 import { ASKING_FIELDS, type StageProfileId } from '@invimport/contracts'
 import {
   lockMemberJobs,
@@ -288,7 +289,7 @@ export function jobQuestionCount(client: PoolClient, jobId: string) {
 /** The live batches, apart from the open one, whose Examine values may ask the operator a field. */
 export function doubtfulBatches(
   client: PoolClient,
-  scope: Parameters<typeof selectDoubtfulBatches>[1],
+  scope: CaptureBinding,
   openBatchId: string | undefined,
 ) {
   return selectDoubtfulBatches(client, scope, ASKING_FIELDS, openBatchId ?? null)
