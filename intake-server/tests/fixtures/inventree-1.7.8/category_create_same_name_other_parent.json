@@ -1,0 +1,47 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "category_create_same_name_other_parent",
+  "request": {
+    "method": "POST",
+    "path": "/api/part/category/",
+    "token": "writer",
+    "body": {
+      "name": "bi085-recording-memory",
+      "parent": "2"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 4,
+      "name": "bi085-recording-memory",
+      "description": "",
+      "default_location": null,
+      "default_keywords": null,
+      "level": 2,
+      "parent": 2,
+      "part_count": null,
+      "subcategories": null,
+      "pathstring": "bi085-recording/bi085-recording-memory/bi085-recording-memory",
+      "path": [
+        {
+          "pk": 1,
+          "name": "bi085-recording"
+        },
+        {
+          "pk": 2,
+          "name": "bi085-recording-memory"
+        },
+        {
+          "pk": 4,
+          "name": "bi085-recording-memory"
+        }
+      ],
+      "starred": false,
+      "structural": false,
+      "icon": "",
+      "parent_default_location": null,
+      "parameters": []
+    }
+  }
+}

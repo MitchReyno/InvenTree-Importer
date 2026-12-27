@@ -1,0 +1,60 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. A stock create that still sends notes, then a read of the item. Neither reply has a notes field, so the text is lost. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_stock_create_notes_field",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 1,
+          "location": 2,
+          "quantity": "3",
+          "notes": "## Lot notes\n\nTen in a tube."
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 10,
+            "part": 1,
+            "quantity": 3.0,
+            "location": 2,
+            "status": 10,
+            "status_text": "OK",
+            "status_custom_key": 10,
+            "batch": "",
+            "packaging": null,
+            "purchase_price": null,
+            "purchase_price_currency": "USD"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/10/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 10,
+          "part": 1,
+          "quantity": 3.0,
+          "location": 2,
+          "status": 10,
+          "status_text": "OK",
+          "status_custom_key": 10,
+          "batch": "",
+          "packaging": null,
+          "purchase_price": null,
+          "purchase_price_currency": "USD"
+        }
+      }
+    }
+  ]
+}

@@ -50,21 +50,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a finding that contradicts the design changes the design and specs in this PR.
 
-- [ ] 1.1 Start the throwaway 1.7.x server. Record its version, API version, reader, writer and roles.
+- [x] 1.1 Start the throwaway 1.7.x server. Record its version, API version, reader, writer and roles.
 
-- [ ] 1.2 Record every existing 1.5.0 case again, and list each difference.
+- [x] 1.2 Record every existing 1.5.0 case again, and list each difference.
 
-- [ ] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(`, repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
+- [x] 1.3 Record the new cases by a non-staff writer with the required roles, and the part category roles BI-043 adds to: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(`, repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
 
-- [ ] 1.4 Record sign-in with `openid g:read`: the user and role reads, and a request outside those scopes.
+- [x] 1.4 Record sign-in with `openid g:read`: the user and role reads, and a request outside those scopes.
 
-- [ ] 1.5 Check every filter the app's reads send. InvenTree ignores a filter it doesn't know, so compare filtered and unfiltered results.
+- [x] 1.5 Check every filter the app's reads send. InvenTree ignores a filter it doesn't know, so compare filtered and unfiltered results.
 
-- [ ] 1.6 Record what a server answers while it is being upgraded, to check the design's V2 claim that a run in progress stops.
+- [x] 1.6 Record what a server answers while it is being upgraded, to check the design's V2 claim that a run in progress stops.
 
-- [ ] 1.7 From 1.7's source and the recordings, check for each effect kind, notes included, that a 400 stored nothing, and what InvenTree changes in a value. BI-043's D11 rests on both.
+- [x] 1.7 From 1.7's source and the recordings, check for each effect kind, notes included, that a 400 stored nothing, and what InvenTree changes in a value. BI-043's D11 rests on both.
 
-- [ ] 1.8 Correct the proposal, design and specs where the recordings differ, and set the oldest supported patch.
+- [x] 1.8 Correct the proposal, design and specs where the recordings differ, and set the oldest supported patch.
 
 ## 2. Check the server's version before every dispatch
 
@@ -152,7 +152,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.3 Ask Mitch, listing what the wipe deletes. Then reset the stack and seed it.
 
-- [ ] 4.4 Run the sign-in check, and sign in through the app once.
+- [ ] 4.4 Change the sign-in check to expect no roles for a deactivated user, not a 500. Run it, and sign in through the app once. Correct the `access-identity` scenario "InvenTree answers with an error", which gives a deactivated owner as the example of a 500.
 
 - [ ] 4.5 Update the guides, including which token `invimport` uses to create templates. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
 

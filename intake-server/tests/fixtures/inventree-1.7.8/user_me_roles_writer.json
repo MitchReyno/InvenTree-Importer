@@ -1,0 +1,349 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "user_me_roles_writer",
+  "request": {
+    "method": "GET",
+    "path": "/api/user/me/roles/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "user": 3,
+      "username": "intake-writer",
+      "roles": {
+        "admin": [
+          "view"
+        ],
+        "part_category": [
+          "view",
+          "add",
+          "change"
+        ],
+        "part": [
+          "view",
+          "add",
+          "change"
+        ],
+        "pricing": [
+          "view"
+        ],
+        "bom": [
+          "view"
+        ],
+        "stock_location": [
+          "view",
+          "add",
+          "change"
+        ],
+        "stock": [
+          "view",
+          "add",
+          "change"
+        ],
+        "build": [
+          "view"
+        ],
+        "purchase_order": [
+          "view",
+          "add",
+          "change"
+        ],
+        "sales_order": [
+          "view"
+        ],
+        "return_order": [
+          "view"
+        ],
+        "transfer_order": [
+          "view"
+        ]
+      },
+      "permissions": {
+        "emailaddress": [
+          "view"
+        ],
+        "emailconfirmation": [
+          "view"
+        ],
+        "group": [
+          "view"
+        ],
+        "permission": [
+          "view"
+        ],
+        "user": [
+          "view"
+        ],
+        "build": [
+          "view"
+        ],
+        "builditem": [
+          "view"
+        ],
+        "buildline": [
+          "view"
+        ],
+        "barcodescanresult": [
+          "view"
+        ],
+        "emailmessage": [
+          "view"
+        ],
+        "emailthread": [
+          "view"
+        ],
+        "newsfeedentry": [
+          "view"
+        ],
+        "address": [
+          "add",
+          "change",
+          "view"
+        ],
+        "company": [
+          "add",
+          "change",
+          "view"
+        ],
+        "contact": [
+          "add",
+          "change",
+          "view"
+        ],
+        "manufacturerpart": [
+          "add",
+          "change",
+          "view"
+        ],
+        "supplierpart": [
+          "add",
+          "change",
+          "view"
+        ],
+        "supplierpricebreak": [
+          "add",
+          "change",
+          "view"
+        ],
+        "mailbox": [
+          "view"
+        ],
+        "message": [
+          "view"
+        ],
+        "messageattachment": [
+          "view"
+        ],
+        "flagstate": [
+          "view"
+        ],
+        "machineconfig": [
+          "view"
+        ],
+        "machinesetting": [
+          "view"
+        ],
+        "authenticator": [
+          "view"
+        ],
+        "accesstoken": [
+          "view"
+        ],
+        "application": [
+          "view"
+        ],
+        "devicegrant": [
+          "view"
+        ],
+        "grant": [
+          "view"
+        ],
+        "idtoken": [
+          "view"
+        ],
+        "refreshtoken": [
+          "view"
+        ],
+        "purchaseorder": [
+          "add",
+          "change",
+          "view"
+        ],
+        "purchaseorderextraline": [
+          "add",
+          "change",
+          "view"
+        ],
+        "purchaseorderlineitem": [
+          "add",
+          "change",
+          "view"
+        ],
+        "returnorder": [
+          "view"
+        ],
+        "returnorderextraline": [
+          "view"
+        ],
+        "returnorderlineitem": [
+          "view"
+        ],
+        "salesorder": [
+          "view"
+        ],
+        "salesorderallocation": [
+          "view"
+        ],
+        "salesorderextraline": [
+          "view"
+        ],
+        "salesorderlineitem": [
+          "view"
+        ],
+        "salesordershipment": [
+          "view"
+        ],
+        "transferorder": [
+          "view"
+        ],
+        "transferorderallocation": [
+          "view"
+        ],
+        "transferorderlineitem": [
+          "view"
+        ],
+        "staticdevice": [
+          "view"
+        ],
+        "statictoken": [
+          "view"
+        ],
+        "totpdevice": [
+          "view"
+        ],
+        "bomitem": [
+          "add",
+          "change",
+          "view"
+        ],
+        "bomitemsubstitute": [
+          "view"
+        ],
+        "part": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partcategory": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partcategoryparametertemplate": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partcategorystar": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partrelated": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partstar": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partstocktake": [
+          "add",
+          "change",
+          "view"
+        ],
+        "parttesttemplate": [
+          "add",
+          "change",
+          "view"
+        ],
+        "pluginconfig": [
+          "view"
+        ],
+        "pluginsetting": [
+          "view"
+        ],
+        "pluginusersetting": [
+          "view"
+        ],
+        "partinternalpricebreak": [
+          "view"
+        ],
+        "partpricing": [
+          "view"
+        ],
+        "partsellpricebreak": [
+          "view"
+        ],
+        "labeltemplate": [
+          "view"
+        ],
+        "reportasset": [
+          "view"
+        ],
+        "reportsnippet": [
+          "view"
+        ],
+        "reporttemplate": [
+          "view"
+        ],
+        "socialaccount": [
+          "view"
+        ],
+        "socialapp": [
+          "view"
+        ],
+        "socialtoken": [
+          "view"
+        ],
+        "stockitem": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stockitemtestresult": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stocklocation": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stocklocationtype": [
+          "add",
+          "change",
+          "view"
+        ],
+        "tag": [
+          "view"
+        ],
+        "taggeditem": [
+          "view"
+        ],
+        "apitoken": [
+          "view"
+        ],
+        "ruleset": [
+          "view"
+        ]
+      },
+      "is_staff": false,
+      "is_superuser": false
+    }
+  }
+}

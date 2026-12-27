@@ -110,7 +110,7 @@ export function relatedPk(value: unknown): string | null {
   return typeof text === 'string' && /^[1-9][0-9]{0,17}$/.test(text) ? text : null
 }
 
-/** `docs/InvenTree API.yaml`: the largest `model_id` of an `Attachment` or `Parameter`. */
+/** 1.5.0's API schema: the largest `model_id` of an `Attachment` or `Parameter`. */
 const MAX_MODEL_ID = 2147483647
 
 export function modelId(value: unknown): string | null {
@@ -136,7 +136,7 @@ export function textLength(value: string) {
   return [...value].length
 }
 
-/** A one-line name within the length `docs/InvenTree API.yaml` declares for its field. */
+/** A one-line name within the length 1.5.0's API schema declares for its field. */
 export function plainName(value: unknown, maxLength = 100): value is string {
   return plainText(value) && !value.includes('\n') && textLength(value) <= maxLength
 }

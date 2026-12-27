@@ -33,6 +33,7 @@ export const CI_COUNTS = {
   'intake/lot-claim': 4,
   'intake/chat-handover': 6,
   'intake/examine-lead-evidence': 4,
+  'intake/header-questions': 2,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,
