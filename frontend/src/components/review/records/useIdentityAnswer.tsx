@@ -284,6 +284,12 @@ export function useIdentityAnswer({
                 disabled={off}
                 onChange={(categoryId) => edit({ categoryId })}
               />
+              {categories.length === 0 && (
+                <Small>
+                  This batch has read no categories from InvenTree yet. In Review, open “Read
+                  another existing record” and read one by its InvenTree ID. It then appears here.
+                </Small>
+              )}
             </>
           )}
           <Small>

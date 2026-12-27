@@ -206,6 +206,28 @@ describe('useIdentityAnswer', () => {
     expect(maker()).toHaveValue('Osram')
   })
 
+  it('says where to read a category while the batch has none', async () => {
+    const user = userEvent.setup()
+    const hint = /read no categories from InvenTree yet.*“Read another existing record”/
+    const read = identityBatch()
+    const unread = {
+      ...read,
+      observations: read.observations.filter((item) => item.model !== 'category'),
+    }
+    const { lines, rerender } = show(unread)
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
+    expect(within(lines).getByText(hint)).toBeVisible()
+
+    // Once one is read the hint goes, and the answer is still open to use it.
+    rerender(read)
+    expect(within(lines).queryByText(hint)).toBeNull()
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveProperty(
+      'value',
+      'LTST-C190KRKT',
+    )
+    await pickOption(user, 'Category', 'LEDs', lines)
+  })
+
   it('starts from the category Research proposes', async () => {
     const user = userEvent.setup()
     const { save, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
