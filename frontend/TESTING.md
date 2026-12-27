@@ -49,7 +49,7 @@ For a frontend behaviour change, also run the checks in the [frontend guidelines
 - `Test / Frontend other` runs the other five projects, typecheck, production build and request-target check. Its timing artifact is `test-speed-frontend`.
 - When selected on a ready PR, `Test / Frontend` fails unless both jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
 
-Each job summarises the slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets scale with run speed. The feature limit applies per test without scaling.
+Each job summarises the slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets and the enforced elapsed gates scale with run speed. The feature limit applies per test without scaling.
 Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an issue and covers every test in the file.
 
 ## Helpers
