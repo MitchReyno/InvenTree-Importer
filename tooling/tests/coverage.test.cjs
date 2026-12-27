@@ -35,7 +35,6 @@ const {
 } = require('../test-coverage/lcov.cjs')
 const { parseArguments, runArguments } = require('../test-coverage/run.cjs')
 const {
-  FRONTEND_DEADLINES,
   GROUPS,
   JOBS,
   MEASURED,
@@ -387,7 +386,7 @@ test('the summary file is read, and a bad argument is refused', () => {
   assert.throws(() => parseArguments(['--nope']), /unknown option --nope/)
 })
 
-test('a measured run is its package’s script, or one frontend project with longer deadlines', () => {
+test('a measured run is its package’s script, or one frontend project', () => {
   assert.deepEqual(runArguments('contracts', { part: 'tests', script: 'test:other' }), [
     '--filter',
     '@invimport/contracts',
@@ -402,7 +401,6 @@ test('a measured run is its package’s script, or one frontend project with lon
     'run',
     '--project',
     'feature',
-    ...FRONTEND_DEADLINES,
   ])
 })
 

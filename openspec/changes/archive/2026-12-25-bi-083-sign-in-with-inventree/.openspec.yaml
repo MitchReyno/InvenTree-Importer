@@ -8,7 +8,7 @@ x-planning:
   type: Feature
   priority: Unassessed
   size: L
-  decision: Planned
+  decision: Done
   prerequisites:
     - bi-042-write-to-real-inventree
   conditions: Task 1 proved the experimental OAuth2/OIDC provider of InvenTree
@@ -19,3 +19,9 @@ x-planning:
     account, and the server checks its permissions before returning workspace
     data and again before each approval. Takes over T11 from the baseline plan.
   evidence: Mitch accepted PM-1 to PM-6 on 2026-12-24.
+  delivery:
+    mergedImplementation: "#1394"
+    acceptance: The last feature PR; the earlier ones are named in notes.md. The
+      owner signed in through the local InvenTree 1.5.0, approved runs that wrote
+      to it, and lost and regained access with edits kept. Sign-in has not been
+      tried against a real InvenTree, where it stays off (PM-5).

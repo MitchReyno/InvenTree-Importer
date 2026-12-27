@@ -196,6 +196,9 @@ export default defineConfig({
   },
   preview: { host: '127.0.0.1' },
   test: {
+    // Only stops a hung case or hook, as in tooling/test-placement/node-projects.cjs.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
     // A run measures coverage when TEST_COVERAGE_DIR names the directory its report goes in, as
     // tooling/test-coverage/config.cjs does for the Node packages. Every source file counts,
     // including those no test loads. The globs are the frontend's in
