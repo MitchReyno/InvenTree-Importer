@@ -2334,4 +2334,14 @@ On `e7da4bca8`. All `Introduced`, all fixed here. The rule behind 1, 2 and 4: ad
 
 **Between calls.** Nothing here adds a call between a read and a write. Restoring now reads the media after it has regrouped the item, in the same transaction and under the batch's media lock.
 
+**Coordinator's pass before round 2**, on `0fe6fff21`, reading all the fixes:
+
+| Tried                                                                  | Result                                                                       |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Two PDFs cut at the same pages, one failing                            | Each keeps its own failure: the recipe names its source version              |
+| The order "newest failure" relies on                                   | The read sorts by recipe, then time, so tries of one recipe are oldest first |
+| The operator uploads a PDF that was also fetched                       | Two items. The upload is the lead's to examine, the fetched one isn't        |
+| The advice when the lot shown and the lot that gave the address differ | The block asks `datasheetFetch` over the same lots as the record             |
+| `main`'s #1463, which gives a batch with no lead its Research values   | Meets none of these rules: Records and preparation both gain the values      |
+
 **Guards proved by removing each.** The copy's and the chosen file's size, "confirm the Part", the block's file text, the newest failure, the page limit, Capture's and the picker's size text, the version names, our own host's code, the whole document's outcome, the Map, the lead's manifest, the trigger's SQL, restore, and both halves of removal. Each failed a test named for it; the size in preparation's block failed only the combination test.
