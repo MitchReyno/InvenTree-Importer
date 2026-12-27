@@ -288,7 +288,7 @@ Tasks 1, 3 and 8 can start at once. Task 9 comes from the cancelled `bi-080-spli
 
 ## 9. The claim and the worker's configuration
 
-- PR delivery: PR-G. Mitch approved it on 2026-12-23. It comes from the cancelled [`bi-080-split-session-turn-and-worker-start`](../../bi-080-split-session-turn-and-worker-start/).
+- PR delivery: PR-G. Mitch approved it on 2026-12-23. It comes from the cancelled [`bi-080-split-session-turn-and-worker-start`](../2026-12-27-bi-080-split-session-turn-and-worker-start/).
 
 - Outcome:
   - `agents/session/turn/turn-claim.service.ts` holds the claim transaction and the bounded slot wait from `runSessionTurn`.

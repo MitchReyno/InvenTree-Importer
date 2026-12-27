@@ -84,6 +84,26 @@ export function partAttachmentMultipart(wire: PartAttachmentWire, bytes: Buffer)
   }
 }
 
+/** The fields of an attachment's own record that differ from the upload the wire describes. */
+export function attachmentDifferences(row: Record<string, unknown>, wire: PartAttachmentWire) {
+  const expected: Record<string, boolean> = {
+    model_type: row.model_type === (wire.modelType ?? 'part'),
+    model_id: sameId(row.model_id, wire.partPk),
+    file_size: String(row.file_size) === wire.version.byteSize,
+    filename: row.filename === partAttachmentFilename(wire),
+    comment: row.comment === partAttachmentComment(wire),
+  }
+  return Object.keys(expected).filter((field) => !expected[field])
+}
+
+function sameId(value: unknown, expected: string) {
+  try {
+    return responsePk(value) === expected
+  } catch {
+    return false
+  }
+}
+
 export function partAttachmentMetadata(
   bytes: Buffer,
   expectedPk: string,
@@ -92,11 +112,7 @@ export function partAttachmentMetadata(
   const row = responseObject(bytes)
   if (
     responsePk(row.pk) !== expectedPk ||
-    row.model_type !== (wire.modelType ?? 'part') ||
-    responsePk(row.model_id) !== wire.partPk ||
-    String(row.file_size) !== wire.version.byteSize ||
-    row.filename !== partAttachmentFilename(wire) ||
-    row.comment !== partAttachmentComment(wire) ||
+    attachmentDifferences(row, wire).length ||
     typeof row.attachment !== 'string' ||
     !row.attachment
   ) {
@@ -106,8 +122,8 @@ export function partAttachmentMetadata(
     pk: expectedPk,
     partPk: wire.partPk,
     path: row.attachment,
-    filename: row.filename,
-    comment: row.comment,
+    filename: partAttachmentFilename(wire),
+    comment: partAttachmentComment(wire),
     byteSize: wire.version.byteSize,
   }
 }

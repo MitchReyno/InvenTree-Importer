@@ -1204,7 +1204,7 @@ On `b97dbc1fc`. One blocking finding and four smaller ones, all introduced by th
 
 **Open items, introduced:**
 
-- **#1417.** An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check finds the old value, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
+- **#1417** (closed by the merge with task 14, below). An operator changes a value to `4.7 kV` where the template's unit is `ohm`. InvenTree answers 400, the step stays unknown, its check finds the old value, and the stock isn't sent. The task that fixes #1244 adds one rule for refused writes and will cover updates; a second one here would break "one rule, one place". Task 8 needs it before `/5` is provisioned.
 
 **Open items, pre-existing:**
 
@@ -1247,7 +1247,7 @@ Task 13, the pages for changes to existing Parts. The server half is task 11 (PR
 **Surprises.**
 
 - **The refusals of a parameter fill** weren't listed as definite, so a refused one was treated as a write that may have landed. The changes use the same command, so both now have a message and are definite.
-- **A supplier part marked `dependency_conflict` needs no rule in the holds or in "Not sent, because they need it".** Its manufacturer part has a conflict of its own, which ends both chains. A guard for it was written and removed, since no state could reach it.
+- **A supplier part whose manufacturer part conflicted (`dependency_conflict` then, `not_sent_because` since task 14) needs no rule in the holds or in "Not sent, because they need it".** Its manufacturer part has a conflict of its own, which ends both chains. A guard for it was written and removed, since no state could reach it.
 - **`inventory_read_unavailable` and `target_choice_changed`** are shared codes. With a draft they open the draft. With a lot and no draft they are only ever about its existing Part (`existing-part-scope.ts`). Without a lot they link nowhere, as before.
 
 **Impact check.** Searches over `contracts/src`, `intake-server/{src,tests}`, `frontend/{src,tests}` and `e2e`.
@@ -1275,7 +1275,7 @@ Task 13, the pages for changes to existing Parts. The server half is task 11 (PR
 **Limits.**
 
 - A batch holds a bounded number of observations. At that bound a template it hasn't read can't be, so its change can't be confirmed.
-- Refused and lost writes keep their present texts (#1244, #1417).
+- Refused and lost writes kept their earlier texts here. Task 14's merge gives them their own (#1244, #1417).
 
 **Open item, pre-existing (#1424).** `ParameterFillEditor` leaves its Clear button enabled while another save on the record runs. The new editors disable theirs.
 
@@ -1473,3 +1473,433 @@ One more limit from it: Records can't see that a chosen company was renamed, del
 **Check of these fixes (`afd7740f7`).** Nothing blocking. One smaller finding, fixed: a partial list with another part from the company said "Needs choosing again", where Records can't choose and the number chosen may be among the rows left out. It is the rule in point 3, now applied to every row but the one chosen. One nitpick, left as the limit above: a page whose own read failed keeps "Confirmed", with the section's alert.
 
 **Pass over these fixes.** Every reader of `Held`, `blocked` and `whereBlocked` was searched: the section, its two editors and their tests. A Part InvenTree no longer has, a locked one and one that isn't purchaseable keep "can't be applied now". A parameter list that wasn't whole does too, since preparation reads that same list. A list that failed gives no rows, so it can't say the parameter is gone. Of the other `observations.find` calls in `review/`, each looks an observation up by its ID, so order can't matter, except the location parent's in `runs.service.ts` and `prepare-selection.service.ts`. Those two must pick the same row as each other, since one checks what the other retained, so they stay as they are.
+
+## Settling a create with no record ID: investigation for #1244 (2026-12-24)
+
+Design D11. Read from the code and from InvenTree 1.5.0's source; nothing was run. Paths are under `intake-server/src` unless they name InvenTree.
+
+### When an effect ends unknown with no ID
+
+- **A thrown send, a timeout, a reply over 64 KiB or an unreadable one** is kept as `transport_loss` (`execution/effects/effects-request.service.ts`).
+- **Any other reply that isn't a confirmed create,** 400 included, is kept as unknown (`checkpointSupportedRequest` in `effects-journal.service.ts`). The 400 isn't singled out because the spec says an error status alone leaves the effect unknown.
+- **A crash before the result is kept** leaves an intent with no result. `closeInterruptedWrites` needs an ID, so a create stays open.
+- **By kind:** every create and the three uploads. A Part image and an update of an existing row keep their target's ID (`updatedPk`), so they are never in this state.
+
+**What follows.**
+
+- The run stops at the unknown (`effects-apply.service.ts`), reports `recovery_required` and keeps its source. Later rounds get `source_history_unsettled`, or `source_reserved` while the guard is held (`execution/authority.service.ts`).
+- Recovery refuses a check without an ID (`unattributed_effect_not_verifiable`) and refuses to resume other steps (`effects-recovery.service.ts`).
+- A cutover retires such a run as `unattributable_unknown` (`execution/cutover.service.ts`). That exists only on the owned fake.
+
+### Whether InvenTree 1.5.0 can answer 400 after saving
+
+There is no `ATOMIC_REQUESTS`. `InvenTree/exceptions.py` turns any Django `ValidationError` raised in a request into a 400, so each kind was read separately.
+
+- **Atomic, so a 400 undoes the row:** stock (`stock/api.py:1266-1317`), Part (`part/serializers.py:1033`), company (`company/serializers.py:201`), manufacturer part (`:273`) and supplier part (`:576`).
+- **One save, validated before it:** parameter (`common/models.py:2876-2890`), parameter template (`:2819-2834`) and category link (`part/models.py:352-429`).
+- **Two saves, but nothing that answers 400 after the first:** category and location (`InvenTree/models.py:904` and `1124-1148`). Plugin validation runs before the first save only.
+- **A 400 can follow a saved row and file:** attachments (`common/models.py:2005-2047`, `common/tasks.py:210-224`). The row is saved again for its size and thumbnail, each time through plugin validation, with no transaction.
+
+### Surprises
+
+- **The page already overstates a refused upload.** `refusalText` says nothing was created for any 400, which InvenTree doesn't guarantee for an attachment. Pre-existing. PR-M fixes it.
+- **A refused lot can't be prepared again** even once its run settles: approval refuses any lot an earlier run approved, and `executor_operation` is unique on it. Settling alone frees the source, not the value, so D11 has a second task.
+- **`requirePriorPart` compares the stored `remote_pks`,** not the derived state, so a Part whose ID the operator named would fail there. `selectContributionApprovals` (`processing/match/local-reads.repository.ts`) reads stored certainty the same way.
+- **Before `/5`, only a new location rules out what needs it** (`neverMade` in `state-rules.ts`). A refused Part on `/4` would otherwise leave its values and stock shown as resumable.
+
+### Open items
+
+- D11 is approved (2026-12-24). Tasks 14 and 15 build it, and #1251 and #1328 are planned with #1244 in task 14.
+- A 400 whose body is a JSON list isn't accepted as a refusal. None of the recorded 1.5.0 refusals has that shape, and it stays with the operator's answer.
+
+### Added after approval: an item's age
+
+- **Finding.** InvenTree 1.5.0 formats every date and time as `%Y-%m-%d %H:%M` (`InvenTree/settings.py:514`) in the server's zone (`:735`), and no read the app may use gives that zone. So the five-minute age check D11 first had can't be made: an item is proven older only when it is more than about 12 hours older.
+- **Decided.** The operator can overrule a contradicted "Nothing was made" by the exact IDs shown, which the recovery row keeps.
+- **Proof without clocks.** Preparation already keeps the IDs that Match's validation listed for an existing Part's stock (`listReceipt` in `review/match/match-gate.service.ts`), so an ID there is proven older at no new cost.
+- **Stock list.** `creation_date` is an ordering field (`stock/api.py:1344`). A list returns whole items, notes included (`StockItemSerializer`, `stock/serializers.py:315-398`), so a page can pass the journal's 64 KiB. The list therefore only says which items to read, and each item's own retained read is the evidence.
+
+## Settling a create with no record ID: task 14 (2026-12-24)
+
+### Departures from D11 as first approved
+
+- **A contradicted "Nothing was made" can be overruled.** The second answer names exactly the IDs shown, and the recovery row keeps them with every ID ruled out before (at most 1,000). Decided by the coordinator, since the clocks can't prove an item older.
+- **Two proofs of age.** An ID that the run's own preparation read is older whatever the clocks say. InvenTree's creation time proves it only past 12 hours.
+- **The stock list only picks what to read.** A page is kept by digest, because it can pass 64 KiB. Each item's own read is the evidence.
+- **`stock_unread`** says a look through the stock didn't finish, so the answer settled nothing.
+- **`effect_answers` replaces `manual_inspection`.** It carries every answer the run takes, the wait and the last check.
+- **Match reads the derived state only for approvals the operator may read.** Another actor's run, or one under an earlier target context, stays "approved" with no detail. The API role gains `SELECT` on the journal tables that state needs. `approvedStock` doesn't check the deployment, since a finished run of an earlier build must still be readable.
+- **The page doesn't say an answer was lost.** A 500 or a 403 did answer. A lost and a refused upload share one text, because the operator's choice is the same.
+- **Links** go to InvenTree's own API list for records whose page shows no ID.
+- **Scenario wording** in `changes-commit` follows the page: the runner may still be sending, and a refused upload may have kept its file.
+
+### Issues
+
+- [#1244](https://github.com/MitchReyno/InvenTree-Importer/issues/1244), [#1251](https://github.com/MitchReyno/InvenTree-Importer/issues/1251) and [#1328](https://github.com/MitchReyno/InvenTree-Importer/issues/1328): their TODOs are gone. Every unknown create now settles and frees its source. Sending a corrected value for the same lot is task 15's.
+- [#1417](https://github.com/MitchReyno/InvenTree-Importer/issues/1417) and [#1252](https://github.com/MitchReyno/InvenTree-Importer/issues/1252) close with it too ("Refused updates" below).
+
+### Limits
+
+- Only a Part's newest 100 stock items are looked through. An item deleted between two pages can shift one out of view.
+- A create can still finish in InvenTree after "Nothing was made" settled it. The page says so.
+- After a cutover, an earlier run's answers may be offered and then refused by `requireEarlierWriteOpen`.
+- A create reply naming two records has no answer. InvenTree 1.5.0 never gives one for the stock this app sends.
+- A link to InvenTree under another address isn't read as an ID. The page asks for the ID instead.
+- An attachment whose file InvenTree answers 404 for can be kept as it is, though the 404 may pass. "Check again" stays beside it.
+
+### Pre-review impact check
+
+Searches ran over `intake-server/src`, leaving out tests: `certainty`, `rejected\b`, `executor_supported_effect|supportedEffects\b`, and `settle_without_link|own_record_missing|verify_effect|'part_missing'` (also over `contracts/src` and `frontend/src`).
+
+**Reads stored rows, so each was decided:**
+
+| Reader                                                 | Decision                                                                                        |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `effects-state.service.ts`                             | The one derivation: refusals, answers, the named record, what is ruled out                      |
+| `supported-journal.repository.ts` (four reads)         | Feed that derivation, or ask only whether a write was sent                                      |
+| `effects-index.service.ts`, `identities.repository.ts` | Were comparing the stored IDs of a prior Part. Now ask the derived state                        |
+| `match/local-reads.repository.ts`                      | Was reading stored certainty. Now asks the derived state through `approvedStock`                |
+| `lost-creates.repository.ts`                           | Asks who already has a record: a write's own reply, a matching check, or a record kept as found |
+| `grants.ts` (execution and processing), `schema.ts`    | Grants and constraints. The API role gained what `approvedStock` reads                          |
+
+**Reads the derived state, so it follows by itself:** `authority.service.ts`, `cutover.service.ts`, `apply.service.ts`, `verification.service.ts`, `effects-apply`, `stage-effects-apply`, `effects-body`, `effects-output`, `effects-recovery`, `deleted-parent`, `stock-attribution`, `stock-tags`, `link-recovery`, `tags-recovery`, `link-facts`, `tags-facts`, `state-rules`, `part-attachment-index`, `part-attachment-apply` and `stock-attachment-apply` under `execution/`; `runs.service.ts` and `supported-effect-result.ts` under `review/`; `attention/projection.ts`; `header/imports.service.ts`.
+
+**Not about supported effects:** `stock-journal.repository.ts`, `attachments/model.ts`, `attachment-journal`, `attachments.repository.ts`, `attachment-state`, `attachment-apply` and `attachment-recovery` keep the journal of plans before `/1`. `credential-command.ts`, `session-runner.service.ts`, `access/`, `child-lifecycle.ts`, `database.ts`, `server.ts`, `ownership.service.ts`, `transaction.ts`, `image-stage-tools.service.ts`, `drain.ts` and `figure-renders.service.ts` use the words for something else.
+
+**`rejected`** is read in `state-rules.ts` (`waiting`, `settledWithout`, `resumable`), `effects-apply.service.ts`, `supported-effect-result.ts` and `runs.service.ts`. All read the derived flag.
+
+**Recovery kinds and conflict reasons** reach the migration's constraints, `schema.ts`, `effects-recovery`, `effects-journal`, `effects-apply`, `stage-effects-apply`, `run-commands.service.ts`, `verification-entry.service.ts`, `supported-effect-result.ts`, `contracts/src/effects.ts`, and `EffectOutcome.tsx` and `RoundOutcome.tsx` on the page. The two maps over kinds (`REFUSAL_SAYS`, `MODELS`) don't compile without every kind.
+
+### Adversarial pass
+
+| Tried                                                                               | Result                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| An equal item added by hand, before or after the send, now or days old              | Contradicts "Nothing was made" once, unless proven older. The operator then uses it or rules it out                           |
+| Another equal item landing between the contradiction and the second answer          | Contradicts again, by the new item. A stale set of IDs is refused as `matching_stock_changed`                                 |
+| The real item landing between the stock read and the settle, or after it            | Settles as not made and the item stays in InvenTree: the accepted limit. Nothing is sent again                                |
+| Naming the item another line's create made                                          | Refused when selected, and again under the target lock when recorded                                                          |
+| A cancellation, stop or crash between any two calls of an answer                    | Settles nothing, or settles once. The same answer can be given again                                                          |
+| "Keep #1", then a check of #2, then the first answer dispatched                     | Found no test proving it does nothing; added one                                                                              |
+| A 400 with a list, a page, a cut-off body or over 64 KiB                            | Stays unknown and takes an answer                                                                                             |
+| An upload whose file InvenTree answers 404 for                                      | Can be kept or checked again. A file gone for good would otherwise leave no answer                                            |
+| Match searching for a lot approved by a run of an earlier build, or as the API role | Failed: the state read checked the deployment and a table that role can't read. `approvedStock` replaces it, with a role test |
+| An approved item whose check differed                                               | Not reported as the lot's confirmed stock                                                                                     |
+| A plan from before `/1` in Match                                                    | Reads its own journal, through the same function as the run's snapshot                                                        |
+| A `/3` or `/4` Part refused, with values, uploads and stock after it                | Every later step is ruled out by "not made", and the run frees its source                                                     |
+
+**Guards.** 22 guards were removed one at a time, and each removal failed at least one unit test. They cover the refusal's three conditions, the five-minute wait, a lost record, a differing check, "already attributed" at selection and at recording, both proofs of age, the exact set shown, the IDs ruled out before, unread items, the settle's fresh look, the cancellation version, the record a "keep" names (twice), and the rules for refused, ruled-out and earlier-version steps and Match's approvals. Two had no failing test at first ("keep" at recording and an unconfirmed approved item), so tests were added.
+
+**Seed search.** 270 seeds past the default ones for each of the answers sequence (37 to 306) and the catalogue sequence (137 to 406). It found one gap in the tests, not the code, by seeds 89 and 396: a link sent just after its item was deleted gets the fake's 501, since nobody recorded InvenTree's reply. The `/5` stock sequence already allowed for that, and the three now share the reason. Seeds 396 to 406 were then run again.
+
+**Fake.** An item now keeps its real creation time, so the three recorded-reply tests of the `/4` fake compare that field by its form. Nothing else that reads the fake's items uses the time.
+
+### Refused updates (#1417)
+
+The review of the existing-Part branch found that D11 left updates out: a 400 to one stayed unknown for good, since each check read the old value and reported a difference.
+
+**What a 400 to each kind means in 1.5.0.** Read from the source, not run. `exception_handler` (`InvenTree/exceptions.py:136-138`) turns a `ValidationError` into a 400.
+
+- **Parameter fill or change:** `run_validation` runs the model's `full_clean`, with the template's choices and units and the plugins (`common/models.py:2897-2946`). `save` checks a locked Part and the plugins before it stores the row (`InvenTree/models.py:148-154`).
+- **Part image:** `Part.save` (`part/models.py:606-641`) runs `full_clean` before the save that writes the file. Nothing after it raises a validation error, so the image stays as it was.
+- **Stock tags:** `StockItem.save` (`stock/models.py:494-567`) validates before it saves. The tags are set after that save (`InvenTree/serializers.py:867-881`), and nothing raises once they are.
+- **Barcode link:** the view refuses a known barcode first (`plugin/base/barcodes/api.py:268-325`), and `assign_barcode` raises before it saves (`InvenTree/models.py:1494-1525`). The serializer refuses a deleted item.
+
+**Decisions**
+
+- `effects/write-refusals.ts` replaces `create-outcomes.ts`. Its record covers every kind, and the state asks it once, as before.
+- An update keeps the ID it was sent to, so the page can say "wasn't changed" and not "nothing was created".
+- A refused link or tags step no longer offers a resend. InvenTree would refuse it again.
+- A refused link is still read back. That names the other item holding the barcode, as before.
+- `refused_fields` names an update's fields. A link's refusal lists its reply's own headings, so none are shown.
+- A refused parameter or image links to its Part record, and a refused barcode or tags step to its lot.
+- What a refused link rules out says the item was never linked to its intake barcode.
+
+The existing-Part branch's three kinds follow the same rule since [the merge](#merge-of-the-existing-part-changes-2026-12-24).
+
+**Limit.** A tags update that is lost and then refused stays unknown, since the first send may have landed. It offers another read or resend. It needs both to happen to one step.
+
+**Impact check.** Searched `rejected\b`, `refusedFields|refused_fields`, `remotePks|remote_pks`, `createRefused|canLoseRecord` and `OWN_MODELS|kindsOfModel` over `intake-server/src`, `contracts/src` and `frontend/src`:
+
+- `rejected` with an ID attached is new. `state-rules.ts` (`waiting`, `settledWithout`, `resumable`), `supported-effect-result.ts`, `effects-apply.service.ts`, `stock-attribution` and `runs.service.ts` ask `rejected` or certainty first, so none treats the ID as a made record.
+- `verifyPartImage` and the tags step read back straight after a send. Both now stop at a refusal.
+- `lost-creates.repository.ts` asks who made a record. Kinds that only change one are left out by `{ changes }`, not by name.
+- On the page, "Attributed IDs" and "Latest inspection" aren't shown for a refused step.
+
+**Adversarial pass**
+
+| Tried                                                               | Result                                                                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| A lost update, then a refused resend                                | Stays unknown, since the first may have landed                                                                 |
+| A refused link whose barcode is on another item, or on its own      | A conflict naming that item, or confirmed. Without a test for the first, removing its guard went unseen; added |
+| Someone tagging the item just after a refused tags update           | The step stays refused, and isn't blamed on their tags                                                         |
+| A refused step met again by a later attempt or an old recovery      | Skipped, and a check of it is refused                                                                          |
+| A 400 that names a record                                           | Not a refusal; it stays unknown                                                                                |
+| A lost parameter create named as the row a refused fill was sent to | Refused as already taken. The row was there before the run, so it isn't that create's                          |
+| A photo or tags step a refused link stopped, on the page            | Said "a record it needs was never made" though the item exists. Now names the item and its barcode             |
+| A refused parameter or image's link on the page                     | Led to Capture, where nothing can be fixed (#1252). Now leads to the Part record                               |
+
+**Guards.** 12 were removed one at a time. Nine failed a unit test at once. Three had none: a conflict before a refusal, no read-back of a refused image, and no answer offered for tags. Each now has a test that fails without it.
+
+**Sequence tests.** Every effect sequence test now checks, after each step, that a write answered only with refusals is over and offers nothing. The deleted-Part sequence refuses fills and images, and the `/5` stock sequence refuses tags updates, resends included.
+
+**Seed search.** Seeds 351 to 460 of the `/5` stock sequence and 13 to 122 of the deleted-Part sequence, on `/3`, `/4` and `/5`. Seeds 73 (`/5`) and 95 (`/4`) found two gaps in the deleted-Part test, not in the code:
+
+- it edited a parameter that had gone with its Part;
+- it expected one check to settle a link, which can also need a resend and then a read-back.
+
+**Fakes.** A link to a deleted item is now refused as 1.5.0's source says, where the fake answered 501. New faults refuse a parameter update, a Part image and a tags update. The three are read from the source, not recorded.
+
+### Merge of the existing-Part changes (2026-12-24)
+
+Task 11's branch (`3e59ff058`) merged into task 14's, with everything past the conflicts in a second commit. Its last unit tests (`c524b1087`) followed.
+
+**A 400 to each new kind stores nothing.** Read from 1.5.0's source, not run.
+
+- **`parameter_change`:** `run_validation` runs `full_clean`, whose `Parameter.clean` checks choices, units, uniqueness and plugins (`common/models.py:2896-2946`). `Parameter.save` calls `check_save`, which refuses a locked Part (`part/models.py:579-582`), before `super().save()` (`common/models.py:2876-2889`), which runs the plugins before it stores the row (`InvenTree/models.py:148-154`).
+- **`add_manufacturer_part`:** the serializer's `create` is atomic (`company/serializers.py:273-274`), and `ManufacturerPart` has no `save` of its own (`company/models.py:489`).
+- **`add_supplier_part`:** `SupplierPart.save` runs `clean` and `validate_unique` first, and after the save only updates other rows (`company/models.py:717-760`). Its `create` is atomic too (`company/serializers.py:576-577`), so a later failure undoes the row.
+- **Signals:** the only receivers in `company/models.py` are for price breaks (`:1042`, `:1070`). The general one queues an event (`plugin/base/event/events.py:293-309`).
+
+**Found by the merge**
+
+- **Migration 0099 dropped 0098's conflict reasons.** Each rewrites the same constraint, and 0099 was written before 0098 existed on its branch. No existing-Part conflict could have been recorded. Fixed in 0099, which no database outside the tests has run. A test now compares the migrated constraints with the contract's effect kinds and conflicts.
+- **A run of refusals was titled "A run needs recovery"** in the needs-you list. Pre-existing for conflicts, and common now that refusals settle. It says "Some changes weren’t made", unless a step can be resumed, a check found a record changed or unreadable, or the run still waits for an answer.
+
+**Decisions**
+
+- **One rule for what is ruled out.** `dependencyConflict`, its pass and the result field `dependency_conflict` are gone. `ruledOutBy` covers them: any create that settled without a record rules out what needs it, whatever settled it.
+- **It reaches one more case.** A `/4` or `/5` stock line whose barcode is already taken now rules out its own link, tags and photos. They were held as unconfirmed for good, so nothing is sent or offered that wasn't before, but the result now says why.
+- **`existing-part-changes.md`** is a new guide. Together the two branches took `effects.md` past its 5,000 words, so its section on existing Parts moved out.
+- **The page's text goes by kind.** A supplier part blames its manufacturer part, and a manufacturer part its manufacturer.
+- **No read level** for the new kinds, conflicts and `existing_record`: no `/5` target is provisioned, so no open tab can be sent one. Task 8's list of what needs a level before the switch now names them.
+
+**Impact check.** Searched `dependencyConflict|dependency_conflict|withDependencyConflicts`, `neverSent|ruledOutBy|not_sent_because`, `rejected\b` and `A run needs recovery` over `intake-server`, `contracts/src` and `frontend/src`, and `#1417|#1244|#1328` over the whole tree.
+
+- **Every reader of the dropped field** was in `state-rules.ts`, `effects-state.service.ts`, `effects-apply.service.ts`, `supported-effect-result.ts`, the contract and their tests. None is left.
+- **`neverSent`** now decides apply's skip, `resumable` and the hold on a waiting step. `resumable` is the only reader of `dependencyUnconfirmed`, and refuses a ruled-out step first, so no longer setting it on one changes nothing else. `linkRecovery` and `tagsRecovery` take only unknown steps.
+- **The page's readers** of `not_sent_because` are `EffectOutcome.tsx`, `RoundOutcome.tsx`, and `catalogue-results.ts`, whose `ruledOut` `catalogue-holds.ts` asks. A line's step whose stock was ruled out still says its stock item can't be added.
+- **Order.** `withDeletedTargets`, then `withUnmadeNeeds`, then the hold. A step both ruled out and on a deleted record says it was deleted, as before.
+- **The title** is only text: the item's group, route and the tab's counts are the same.
+
+**Adversarial pass**
+
+| Tried                                                                             | Result                                                                                        |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The Part locked, or a company's role or the Part's flag lost, just before a write | Refused and settled; the stock is still added and a later round is accepted                   |
+| A lost manufacturer part named, kept as another number, or answered as never made | Its supplier part is made on the named record, or ruled out for that reason                   |
+| A drafted manufacturer refused                                                    | Rules out its manufacturer part and, through it, the supplier part                            |
+| A value edited after its update's reply was lost                                  | The check shows the difference, and the operator keeps it. The test no longer deletes the row |
+| A deleted create (`own_record_missing` with its ID)                               | Left to the deletion rule, not called "never made"                                            |
+| A confirmed record's optional check beside refusals                               | Still nothing to recover                                                                      |
+
+**Guards.** 13 were removed one at a time: the three parts of the ruled-out rule, the hold and `resumable` asking `neverSent`, apply's skip, the refusal entry of a new kind, the five conditions of the title, and a reason in 0099. Each failed a unit test, or the migration test for 0099. One had no failing test at first (only a create can have made nothing, so a link's conflict still holds its photo), so a test was added.
+
+**Sequence test.** The existing-Part sequence no longer deletes a row to get past an unknown.
+
+- **It gives each answer,** between attempts and once events stop, with other events landing while an answer is applied. It checks that an answer's outcome is one the operator gave.
+- **It ends with nothing unknown** and a later round accepted, for every seed.
+- **It must reach** a refusal of each of the three kinds, a named, a not made and a kept record, and a supplier part made on a named manufacturer part.
+
+**Seed search.** Seeds 101 to 210 of that sequence passed, giving answers throughout. None found a new problem.
+
+**Unit coverage.** Measured with `written-lines.cjs` after main was merged: unit tests run 97.4% of the lines task 14 writes, and over 80% of each file it adds.
+
+**`uncertain()` in `RoundOutcome.tsx`** was suspected of counting a stock photo twice, as a result and as an attachment. It doesn't: `attachmentOperations` gives none for `/4` and `/5`, the only plans whose photos are effects, and earlier plans' photos are attachments alone.
+
+**Main's tests of a refused round (#1422)** merged without a conflict but failed. They were written for the page before refusals settled, and gave a refused result as still unknown in a round that needs checking. The server no longer sends that. Five tests now use a settled round. Their expected text changed only where this change removed it: the round is summed up as stopped, with no banner. The case of a refused upload went, since an upload is never refused.
+
+### Merge of the existing-Part pages (2026-12-25)
+
+Task 13's branch (`1bccff19e`) merged into task 14's. The merge moves its readers to `not_sent_because`, and a second commit holds the round's heading and the sequence test's cost.
+
+**Every way a change to an existing Part can end,** and what its Added row says. Each row is a test in `Added.test.tsx` or `existing-part-results.test.ts`.
+
+| Ending                          | New value                                                                                             | Manufacturer part                                                         | Supplier part                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Made                            | Changed from the old to the new value                                                                 | Added, with its number                                                    | The same                                                                       |
+| Refused by a 400                | The value wasn't changed. Change it on the Part in InvenTree                                          | This manufacturer part was refused. Add it to the Part in InvenTree       | The same, as a supplier part                                                   |
+| Stopped by the re-read          | What InvenTree held, or the lock, or that the value would be refused                                  | The part the Part had, the lost role, or that the Part isn't purchaseable | The same                                                                       |
+| Lost, not checked yet           | It isn't known whether it changed. An inspection reads it, and entering the value yourself settles it | Look on the Part for this manufacturer part number                        | The same, by its supplier part number                                          |
+| Checked, and differs            | The parameter differs in its value. Keep it as it is                                                  | It may have been added. Keep the record as it is                          | The same                                                                       |
+| Named by the operator           | Can't be: its row is known                                                                            | Added, with its number and when it was answered                           | The same                                                                       |
+| Kept as it is                   | You kept it as it is                                                                                  | The same                                                                  | The same                                                                       |
+| Nothing was made                | Can't be: its row is known                                                                            | You said nothing was made                                                 | The same                                                                       |
+| What it needs isn't known yet   | Needs nothing                                                                                         | It waits until it is known whether the manufacturer was added             | The same, naming the manufacturer part, or its manufacturer                    |
+| What it needs was never made    | Needs nothing                                                                                         | Never sent: its manufacturer was never added                              | Never sent: the manufacturer part, by name, was never added                    |
+| What it needs was kept as it is | Needs nothing                                                                                         | Never sent: its manufacturer was kept as it is                            | Never sent: the manufacturer part was kept as it is, or was itself never added |
+| The Part or a record deleted    | The Part, or its template, was deleted                                                                | The Part, or the company, was deleted                                     | The Part, its manufacturer part, or a company was deleted                      |
+
+A row that is over links to the choice in Review. One that is lost, or waits, doesn't.
+
+**What the reading changed.**
+
+- **A lost value** said "no create retry is allowed". Nothing was being created.
+- **A refused value** said to add it to the Part, which already has the parameter. A refused company part was called "this value".
+- **A supplier part held by a lost record** said "No effect confirmed". It now says what it waits for.
+- **A supplier part of a kept manufacturer part** said the manufacturer part was never added.
+- **The check of a value** said "record" and "data". It says "parameter" and "value".
+
+**The round itself.** In the running app, a round with one change stopped by the re-read was headed "Stopped before every record was added", over "0 uncertain" and "0 refused by InvenTree". Nothing in the summary said a change wasn't made.
+
+- **The heading and Activity** say "Some changes weren’t made" when nothing is left to recover. The rule, `recoverable`, moved from the needs-you list to the contracts package, so the two can't differ. A cancelled round that can be resumed keeps the old heading.
+- **A "not made" pill** counts every change that is over without being made: refused, stopped, ruled out or said never to have been made. A record the operator kept isn't one. "Refused by InvenTree" stays, and counts those among them.
+- **The header still says "Import failed" (#1433).** It is left: the header read sends only a run's state, and `header-workflow-status` requires those words for any run settled incomplete. Pre-existing (#255, required since #1333).
+
+**Fixtures.** `partRun` now works out what is ruled out and offered with the same helper as `catalogueRun`, refuses a refusal that is unknown, and adds the stock once every change is made or over.
+
+**Sequence test cost.** CI took 162 s for #1416's 42 seeds, the fifth longest of 214 files, in a shard that ended after 6 of its 20 minutes. Task 14 adds two seeds, and answers to each. Locally, fixture setup is about 1 s of a seed's 7 s and the rest is its own attempts, so only fewer seeds saves much.
+
+- **CI runs 26 seeds:** the 22 whose focus is inside a run, and four that reach the outcomes those miss. It must still reach every listed outcome.
+- **What it leaves out** is a change made before the run, which the scenario tests cover.
+- **Local runs keep all 44,** and the seed variables still widen the search.
+
+**Impact check.** Searched `dependency_conflict|manual_inspection|PART_VALUES`, `recoverable\(|BAD_CHECKS`, `settled_incomplete`, `roundStatus|roundSummary|notMade`, `neverSentBecause|neededPart|awaitedRecord` and `partRun\(` over `frontend`, `contracts` and `intake-server`.
+
+- **The dropped fields** have no reader left.
+- **`recoverable`** has two callers, the needs-you title and the round's state text.
+- **`neverSentBecause`** is also asked for a stock line, which passes no manufacturer part and reads as before.
+- **`settled_incomplete`** is also read by the header, the tab counts and `needsAttention`. None of them changes.
+
+**Adversarial pass**
+
+| Tried                                                                | Result                                                                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A drafted manufacturer kept, so its manufacturer part was never sent | The supplier part says its manufacturer part was never added, not that it was kept           |
+| A drafted manufacturer lost                                          | Both company parts wait for the manufacturer, not for each other                             |
+| A link with a conflict that a sent request may still overturn        | Unknown, so counted as uncertain and not as not made                                         |
+| A stopped round whose optional checks are still offered              | "Some changes weren’t made": a check of a record last seen as made recovers nothing          |
+| A stopped round whose check found a record changed                   | Keeps "Stopped before every record was added", and the needs-you list says it needs recovery |
+| A waiting catalogue create                                           | Reads as before; only changes to an existing Part gained the waiting text                    |
+
+**Guards.** 16 were removed one at a time from the row texts. Fourteen failed a test. One was redundant and is gone, and the other, which keeps catalogue rows as they were, has a test now. Eight more, on the heading, the summary and the pill, each failed a test.
+
+### Second merge of the existing-Part pages (2026-12-25)
+
+Task 13's branch at `8c556cdbf`, with its round 3 and the fixes from the first look in a browser, then its last two fixes, `afd7740f7` and `0d7722f0b`. Only these notes conflicted.
+
+**After the coordinator's read of the pages**
+
+- **A lost record on a Part with no known name or number** read "on Part it is for". It now reads "the Part it is for".
+- **A kept record was counted as not made,** though it is in InvenTree and the operator chose to leave it. It no longer is. What it rules out still is.
+- **A round short only of kept records** would then have said "Some changes weren’t made" over "0 not made". Its heading is now "Finished; you kept what InvenTree had", and the needs-you list says "You kept what InvenTree had". `notMade` and `onlyKept` sit beside `recoverable`, so the pill, the heading and the list can't differ.
+
+**The new outcomes beside Records' pill and sentence,** which `changeStanding` works out from what InvenTree has now.
+
+| Outcome in Added                | Records then says                                    | Reads well together |
+| ------------------------------- | ---------------------------------------------------- | ------------------- |
+| Made                            | InvenTree has this already                           | Yes                 |
+| Stopped, since the value moved  | Needs confirming again, with what InvenTree has now  | Yes                 |
+| Kept as it is, with other data  | Needs confirming or choosing again, or clearing      | Yes                 |
+| Refused, or said not to be made | Confirmed. One approval changes it, or adds the part | No                  |
+
+**Open item, introduced by task 13's pages.** The last row: the Added row says the change isn't sent again and to make it in InvenTree, while its "See in Review" link leads to a green "Confirmed" that promises one approval will do it. Records isn't told what a round did, so this needs a fact added to its contract. It is the same gap as #1432's second point, for changes instead of fills. Task 15 owns it: it changes what follows a refusal, and merges before anything turns `/5` on, so no operator can meet it before then.
+
+**Impact check.** Searched `partOf\(`, `notMade|onlyKept|recoverable\(`, `Some changes weren` and `record_kept_as_found` over `frontend`, `contracts` and `intake-server`.
+
+- **`notMade`** is read by the pill and `onlyKept`. **`onlyKept`** is read by the heading, Activity's line and the needs-you title.
+- **`partOf`** in `lost-records.ts` gives text to four sentences, all "on" or "of" the Part, and its number to the list link, which is unchanged.
+- **The needs-you item's** group, route and count are the same; only its title differs.
+
+**Adversarial pass.** Tried a kept record beside a refused change, one that rules out its supplier part, one beside a step to resume, a round still running, and an older plan with no results for its effects. Only a round with nothing else unmade or left to do says it finished.
+
+**Guards.** Nine were removed one at a time, and each failed a test.
+
+**Coordinator's pass before round 1 (2026-12-25).** Read the server half, then the pages, over the whole diff from task 13's head. Two things were wrong, and are the first two points of this section. Also looked for:
+
+- **A result the pages can't name:** a kept manufacturer beside a supplier part it ruled out is still short, since the supplier part counts as not made.
+- **A finished round that still asks for something:** one short only of kept records stays in the needs-you list, as every stopped round does. Its title no longer says that anything failed.
+- **A dead end:** the refused row above, now task 15's.
+
+### Review round 1 (2026-12-25)
+
+On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/1434)). Three blocking findings and one minor.
+
+| Finding                                                                                                                | Origin                                                                                      | What was done                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🟠 A lost stock create whose Part is then deleted could never settle. InvenTree refuses its stock list for good.       | Introduced                                                                                  | When the list isn't a 200, the Part is read. Its own deleted-record 404 finishes the look with nothing found. Anything else is still `stock_unread`.       |
+| 🟠 A lot with no location: InvenTree puts its item in the Part's default location, so the answers called it different. | Introduced for the answers. Pre-existing for the create: its own 201 never confirmed (`/4`) | From `/4`, a null location is met by any the reply gives. Added says where InvenTree has the item, and what to look for names the Part's default location. |
+| 🟠 "Nothing was made" stayed disabled past the time the page gives.                                                    | Introduced                                                                                  | The page reads the run again just after that time, and retries while the server says not yet. Only the server's answer opens the button.                   |
+| 🟡 100 items with no creation date could hide the new one.                                                             | Introduced                                                                                  | The list asks for items created since the day before the send. That leaves out only items the create can't have made, so it adds no limit.                 |
+
+**The class.** The first two share one cause: the comparison and the fakes both assumed InvenTree's replies and lists echo what was sent. So every write was read against 1.5.0's source for what it can change, and every list for how it answers when the record it names is gone. All text also goes through `CleanMixin.clean_data` (`InvenTree/mixins.py:91`), which trims it, drops control characters and refuses HTML: that is [#1377](https://github.com/MitchReyno/InvenTree-Importer/issues/1377), pre-existing, and not repeated below.
+
+| Write                                                   | What InvenTree 1.5.0 may change                                                                                                         | Our comparison                                                                                                          | The fake                                     | Source                                                       |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
+| `create_stock`                                          | A null location becomes the Part's own default one, not its category's                                                                  | Was exact. **Fixed**                                                                                                    | Kept null. **Fixed**                         | `stock/api.py:1150`                                          |
+| `create_stock`                                          | A null expiry becomes today plus the Part's default; a missing batch is generated. Tags are echoed and not stored                       | None is sent, or is compared: tags are their own step                                                                   | Doesn't add an expiry                        | `stock/api.py:1156`                                          |
+| `create_stock`                                          | Quantity and price come back as numbers                                                                                                 | Compared as decimals; only six places are ever planned                                                                  | As recorded                                  | `sequence_stock_create_details.json`                         |
+| `parameter`, `parameter_fill`, `parameter_change`       | A checkbox's value is stored as `True` or `False`, and any word it doesn't know as `False`                                              | Was exact. **Fixed**, and a word it doesn't know still differs. `/5` refuses that word before it sends (`valueRefusal`) | Answered 501 for other words. **Fixed**      | `common/models.py:2884`, `InvenTree/helpers.py:343`          |
+| `parameter`, `parameter_fill`, `parameter_change`       | Units and choices never change the value: a poor one is refused ([#1380](https://github.com/MitchReyno/InvenTree-Importer/issues/1380)) | Exact                                                                                                                   | As InvenTree                                 | `common/models.py:2878`                                      |
+| `create_part`                                           | A tag takes the spelling of one that exists, matched in upper case, so the micro sign finds Greek mu                                    | Folded ASCII only. **Fixed**: one key for Part and stock tags                                                           | Answered 501 for another spelling. **Fixed** | `InvenTree/settings.py:1207`, `InvenTree/serializers.py:867` |
+| `create_part`                                           | `copy_category_parameters` is never answered                                                                                            | Skipped                                                                                                                 | As InvenTree                                 | `part/serializers.py:1001`                                   |
+| `stock_tags`                                            | As a Part's tags, in any order                                                                                                          | As sets, by the same key, from a read-back                                                                              | Compared lower case. **Fixed** to upper      | `InvenTree/settings.py:1207`                                 |
+| `create_company`, `create_manufacturer`                 | The image is renamed; a currency is filled in                                                                                           | Any image will do; the currency isn't sent                                                                              | As recorded                                  | `company/models.py:34`                                       |
+| `create_location`, `create_category`                    | A path is worked out from the name and parent, which are kept                                                                           | Name, description and parent, exactly                                                                                   | As recorded                                  | `InvenTree/models.py:1251`                                   |
+| `create_template`                                       | Choices are trimmed at both ends, and none becomes empty text                                                                           | Exact: the app sends them joined and trimmed already                                                                    | As recorded                                  | `common/models.py:2700`                                      |
+| `create_category_link`                                  | Nothing that is sent                                                                                                                    | Exact                                                                                                                   | As recorded                                  | `part/models.py`                                             |
+| `manufacturer`, `add_manufacturer_part`                 | Nothing that is sent                                                                                                                    | Exact                                                                                                                   | As recorded                                  | `company/models.py`                                          |
+| `supplier`, `add_supplier_part`                         | A pack size of 1 and its native quantity are filled in; the first may become the primary one                                            | None of these is sent                                                                                                   | Leaves them out                              | `company/models.py:703`                                      |
+| `part_attachment`, `datasheet_fill`, `stock_attachment` | The file name loses some characters. A suffix is added when the Part or item already has that name                                      | The app's names have no such character and hold a new key, so no name repeats. Task 15 can change that                  | A name already taken gets 501                | `common/models.py:1920`                                      |
+| `part_image`                                            | The file may be renamed                                                                                                                 | By the bytes downloaded, never the name                                                                                 | Its own name                                 | `part/models.py:336`                                         |
+| `link_stock_barcode`                                    | Nothing; only a hash is kept                                                                                                            | By a scan                                                                                                               | As recorded                                  | `barcode_scan_miss.json`                                     |
+
+| List that names a record                      | When the record is gone                                                                                                      | What the app does                                                                                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A Part's stock                                | 400 for good (`stock/api.py:644`)                                                                                            | **Fixed** above. It was the only list whose refusal could hold a run                                                                                    |
+| A Part's manufacturer and supplier parts      | 400, also for a Part that isn't purchaseable or a company without the role (`company/models.py:530`, `:539`, `:766`, `:774`) | The Part and the company are read first, and settle the step. Match's own list is [#1419](https://github.com/MitchReyno/InvenTree-Importer/issues/1419) |
+| A Part's or item's parameters and attachments | 200 with whatever rows still name it                                                                                         | The Part or item is read first                                                                                                                          |
+| A category's template links                   | Not filtered at all when the category is gone                                                                                | Each row's own category is checked                                                                                                                      |
+
+**Surprises.**
+
+- The no-location lot never needed a lost reply to go wrong. On a Part with a default location, an ordinary create on `/4` or `/5` ended unknown. No test met it, since no fake Part had one.
+- A checkbox word such as `Yes`, and a tag whose micro sign InvenTree holds as Greek mu, left a new Part's create unknown in the same way.
+- InvenTree reads a checkbox word it doesn't know as `False` and answers 201. That is still called a difference, since it isn't what was approved.
+- InvenTree's `created_after` takes a day in its own zone, which it never names. The day before the send, in UTC, starts before the send in every zone.
+
+**An earlier run's retained replies.** Certainty is kept as it was judged when the reply arrived, so a create left unknown by these rules stays so until **Check again**, which now matches. What a kept check says differs is worked out from its retained bytes, so a location or checkbox it called different no longer is, and the row offers the check or the ID again. A record already kept as found stays kept. The bytes and digests of `/1` to `/5` plans and the review fingerprints didn't change: their tests pass untouched, and `/1` to `/3` still compare a create exactly. Their check of a filled value knows the checkbox words too, which no row of the owned fake meets.
+
+**Impact check.** Searches over `contracts/src`, `intake-server/src` and `frontend/src`, leaving out tests.
+
+- **The comparison** (`differingFields|fieldsMatch|supportedResponseEvidence|mayBeSent`): the create's reply, a check, an answer's check, the stock list's rows and each item's own read all pass the same rules, so they can't disagree.
+- **A written value** (`holdsValue`, `\.data (=|!)==`): two of the six comparisons are of a value sent with one read back, and both use the rule now. The others compare two of InvenTree's own replies, or the operator's own two values.
+- **Tags** (`approvedTagsPresent|tagSetsMatch|asciiTagKey`): a Part's create, its later identity check and the tags step share `tagKey`. `asciiTagKey` only refuses a repeated tag in Review, before anything is sent.
+- **A gone record's 404** (`recordGone\(`): six callers, all with the record's own model. The new one asks about the Part.
+- **The list** (`listNewestStock|list_newest_stock`): one caller. Its retained request gains the day; nothing reads that request back but its bytes.
+- **Order:** the Part is read only after its list failed, and nothing is sent after either. The settle still judges from a fresh read of the run under its locks.
+- **The run's `unplaced`** has two readers, both pages, and joins read level 11, which this change adds.
+- **The page's timed read** adds no request to a batch with no lost create.
+
+**Adversarial pass.**
+
+| Tried                                                                                        | Result                                                                       |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| The Part deleted before the list, between two pages, or before the items' own reads          | Settles, since its stock went with it                                        |
+| The Part's read failing, or a proxy's own 404 for it                                         | Settles nothing, and the answer is offered again                             |
+| A location that was sent, answered as another; and a reply with no location at all           | Still differ                                                                 |
+| An equal item in any other location, for a lot with none                                     | Contradicts "Nothing was made" once, and the operator rules it out           |
+| The default location given, changed or deleted between the send and the check                | Matches, and the page names where the check read the item                    |
+| An item found changed or deleted by a later check                                            | The page had still said where it was. It now says nothing of its location    |
+| A page left open past the time, with the browser's clock right, an hour slow or an hour fast | The button opens within 3, 61 and 11 seconds. The reads stop once it is open |
+| A page whose read fails at that time                                                         | Reads again ten seconds later                                                |
+| The time given to the minute, for an answer that opens at 10:05:30                           | Said 10:05. It now says 10:06                                                |
+
+**Guards.** 30 were removed one at a time. Five removals failed no test. Three were of guards that nothing needed, which are gone, and two gained a test: a filled checkbox read back, and a later check of a placed item.
+
+**Seed search.** 300 seeds of the answers sequence past its default 36 (37 to 336) pass. The default ones reach every outcome. The first run of the other PostgreSQL files then found one fault in the round's own fixtures: a deleted location clears the Parts that default to it, and `/3`'s fake had no table for that. Every effects fake makes the table now.
+
+**Coordinator's pass before round 2**, on `6ab30d501`, reading the fixes against InvenTree's source:
+
+| Tried                                                                                             | Result                                                                                                                    |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| The date filter hiding the item the send made: `created_after` is `gt` from midnight in its zone  | At UTC-12 that midnight is noon UTC on the day before the send at the latest, so the item is after                        |
+| The page's timed read never stopping                                                              | An effect that waits is one whose answer is held back by time alone, so the server ends it                                |
+| The page saying where an item is after a check found it moved to another Part, changed or deleted | Says nothing of its location                                                                                              |
+| The Part's own page and preview for such a lot                                                    | The preview still says "No location": pre-existing, [#1449](https://github.com/MitchReyno/InvenTree-Importer/issues/1449) |
+| `TimeoutOverflowWarning` in the page tests                                                        | In runs before this change too. It counts down to a fixed date in test data                                               |
+
+### Review round 2 (2026-12-27)
+
+On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted. Confirming that fix found the sibling: an item whose Part was deleted, which takes its stock with it (`parentDeleted`). It is left out too.
+
+**Impact check.** `recordDeleted` and `parentDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) ask `recordDeleted` already, and the effect rows say `parentDeleted`. `placedStock` was the one that asked neither, and `runs.service.ts` is its only caller.

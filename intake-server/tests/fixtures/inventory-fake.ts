@@ -1,10 +1,12 @@
 import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
 import {
   commitDeferredLinks,
+  addItem,
   deleteItem,
   deletePart,
   dropDeferredLinks,
   keyItem,
+  setDefaultLocation,
   takeFromItem,
   initializeInventreeFake,
   inventreeFakeRequest,
@@ -324,9 +326,17 @@ export async function inventoryFake(
     async takeFromItem(pk: string) {
       await change(() => takeFromItem(pool, pk))
     },
+    /** Adds an item, as someone doing so in InvenTree would, now unless `created` says when. */
+    async addItem(item: Parameters<typeof addItem>[1]) {
+      return change(() => addItem(pool, item))
+    },
     /** Deletes an item, as someone removing it in InvenTree would. */
     async deleteItem(pk: string) {
       await change(() => deleteItem(pool, pk))
+    },
+    /** Gives a Part a default location, for the InvenTree 1.5.0 behaviours. */
+    async setDefaultLocation(part: string, location: string) {
+      await change(() => setDefaultLocation(pool, part, location))
     },
     /** Deletes a Part, as someone removing it in InvenTree would. */
     async deletePart(pk: string) {
