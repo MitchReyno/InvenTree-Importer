@@ -97,15 +97,11 @@ describe('a changed value, by what a round did with it', () => {
       ['warn', 'Not changed in round 2', 'You said nothing was made. Prepare again to set 1%.'],
     ],
     [
-      'locked then',
+      'locked then, and not now',
       { conflict: 'part_locked' },
       has('5%'),
       undefined,
-      [
-        'warn',
-        'Not changed in round 2',
-        'The Part was locked. Unlock the Part in InvenTree, then prepare again.',
-      ],
+      ['warn', 'Not changed in round 2', 'The Part was locked. Prepare again.'],
     ],
     [
       'moved then and now',
@@ -283,6 +279,26 @@ describe('a changed value, by what a round did with it', () => {
     expect(value(facts, found, claim).shown).toEqual(shown)
   })
 
+  it('stopped by the Part’s own setting asks for that until InvenTree shows it changed', () => {
+    const locked = { conflict: 'part_locked' } as const
+    const unlock = 'The Part was locked. Unlock the Part in InvenTree, then prepare again.'
+    expect(value(locked, { kind: 'blocked' }).shown[2]).toBe(unlock)
+    expect(value(locked, { kind: 'reading' }).shown[2]).toBe(unlock)
+    expect(value(locked, { kind: 'unchecked' }).shown[2]).toBe(unlock)
+  })
+
+  it('ruled out by another record says the same as the round’s page', () => {
+    const by = (reason: object) =>
+      value({ ruled_out_by: { kind: 'create_manufacturer', ...reason } }, has('5%')).shown[2]
+
+    expect(by({ rejected: true })).toMatch(
+      /Preparing again sends this too, once what it needs can be made\.$/,
+    )
+    expect(by({ conflict: 'record_kept_as_found' })).toMatch(
+      /Check the record it needs in Review, then prepare again\.$/,
+    )
+  })
+
   it('can be confirmed again, unchanged, only when undone and its lot can be approved', () => {
     expect(value({ outcome: 'made' }, has('5%')).rest).toMatchObject({ moved: true, again: true })
     for (const { rest } of [
@@ -388,6 +404,7 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     const recheck = fill({ outcome: 'made' }, { state: 'needs_recheck' })
     expect(recheck?.text).toMatch(/since, check Match again, then confirm it again\.$/)
     expect(recheck).not.toHaveProperty('again')
+    expect(fill({ outcome: 'made' }, { claimed_by: HAS })).toMatchObject({ tone: 'ok', text: null })
     const added = fill({ outcome: 'made' }, { claimed_by: ADDED })
     expect(added?.text).toMatch(/since, change it on the Part there\.$/)
     expect(added).not.toHaveProperty('again')
@@ -420,7 +437,7 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       'Round 2 set the image, and InvenTree no longer has it. The next round sets it again.',
     )
     expect(file('datasheet', { outcome: 'gone' })?.text).toBe(
-      'Round 2 added the datasheet, and InvenTree no longer has it.',
+      'Round 2 added the datasheet, and InvenTree no longer has it. The next round adds it again unless the Part has another by then.',
     )
     expect(file('datasheet', { rejected: true })?.text).toBe(
       'InvenTree refused the datasheet. Prepare again if you fixed it there.',
@@ -429,6 +446,16 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     expect(file('datasheet', { outcome: 'kept' })?.text).toBeNull()
     expect(file('part_image', { rejected: true }, { claimed_by: ADDED })?.text).toBe(
       'InvenTree refused the image, and every lot it could go with is in a round already. Change it on the Part in InvenTree.',
+    )
+    // A round may still give one of its lots back, so nothing is asked of InvenTree yet.
+    expect(file('part_image', { rejected: true }, { claimed_by: HAS })?.text).toBe(
+      'InvenTree refused the image, and every lot it could go with is in a round already.',
+    )
+    expect(file('datasheet', { outcome: 'gone' }, { claimed_by: HAS })?.text).toBe(
+      'Round 2 added the datasheet, and InvenTree no longer has it.',
+    )
+    expect(file('part_image', null, { claimed_by: HAS })?.text).toBe(
+      'Every lot it could go with is in a round already.',
     )
     expect(file('part_image', null, { claimed_by: ADDED })).toMatchObject({
       pill: 'Can’t be sent now',

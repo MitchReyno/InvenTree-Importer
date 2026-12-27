@@ -15,7 +15,7 @@ import {
   groundBehindOnField,
   PageStack,
 } from '#/components/ui'
-import { leftOutLots, readyLotIds } from '#/changes/model'
+import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
 import { notMade } from '@invimport/contracts'
 import { fileNames } from '#/changes/file-effects'
 import type {
@@ -94,9 +94,10 @@ export function Added({
   const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
   const unmade = runs.reduce((total, run) => total + notMade(run).length, 0)
   const refusals = runs.reduce((total, run) => total + refused(run).length, 0)
-  // Lots neither added by a round nor waiting in a prepared selection.
+  const claimed = claimedLotIds(workspace)
+  // The rest are in no prepared selection, and no round added them or still can.
   const placed = new Set([
-    ...runs.flatMap((run) => run.operations.map((value) => value.lot_id)),
+    ...claimed,
     ...workspace.preparations.flatMap((value) => value.effects.map((effect) => effect.lot_id)),
   ])
   const notIncluded = batch.lots.filter((lot) => !lot.retired && !placed.has(lot.id))
@@ -163,6 +164,7 @@ export function Added({
               batch={batch}
               run={run}
               runs={runs}
+              claimed={claimed}
               files={names}
               busy={busy}
               command={command}

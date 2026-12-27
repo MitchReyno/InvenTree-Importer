@@ -5,7 +5,7 @@ import type {
   SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { partNeverMade, ruledOut, stockNeverAdded } from './catalogue-results'
-import { beforeAgain, canGoInByHand, type Advice, type StepKind } from './round-words'
+import { beforeAgain, canGoInByHand, onceNeeded, type Advice, type StepKind } from './round-words'
 
 type Effect = SupportedEffectResultDto
 
@@ -103,15 +103,7 @@ export function wayOn(
     effect.not_sent_because === 'not_made' ||
     partNeverMade(effect, effects) ||
     stockNeverAdded(effect, effects)
-  if (held) {
-    return { text: 'Preparing again sends this too, once what it needs can be made.' }
-  }
-  return effect.not_sent_because
-    ? {
-        text: 'Check the record it needs in Review, then prepare again.',
-        place: 'Review',
-      }
-    : beforeAgain(effect)
+  return held || effect.not_sent_because ? onceNeeded(!held) : beforeAgain(effect)
 }
 
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
@@ -125,13 +117,14 @@ function lotsOf(effect: Effect, { operations }: Pick<ManualRunDto, 'operations'>
 }
 
 /**
- * `wayOn` for the batch as it is now. The server's fact doesn't count a lot the operator left out,
- * nor an archived batch, and neither can be prepared.
+ * `wayOn` for the batch as it is now. The server's fact counts a lot the operator left out, and an
+ * archived batch, though neither can be prepared. `claimed` are the lots a round added or still has.
  */
 export function wayOnNow(
   effect: Effect,
   run: Pick<ManualRunDto, 'operations' | 'supported_effects'>,
   batch: Lots,
+  claimed: ReadonlySet<string>,
   roundOver: boolean,
 ): WayOn | null {
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
@@ -142,15 +135,24 @@ export function wayOnNow(
     return null
   }
   const lots = lotsOf(effect, run, batch)
-  if (!lots.length || lots.some((lot) => !lot.excluded)) {
+  const open = lots.filter((lot) => !lot.retired && !claimed.has(lot.id))
+  if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }
-  return {
-    text:
-      lots.length === 1
-        ? 'Its lot is excluded, so it isn’t sent unless you include the lot again.'
-        : 'Every lot it was for is excluded, so it isn’t sent unless you include one again.',
+  return { text: leftOutText(lots.length, open.length) }
+}
+
+/** What a step says when each lot that could still send it is excluded: `open` of its `all` lots. */
+function leftOutText(all: number, open: number) {
+  if (all === 1) {
+    return 'Its lot is excluded, so it isn’t sent unless you include the lot again.'
   }
+  if (all === open) {
+    return 'Every lot it was for is excluded, so it isn’t sent unless you include one again.'
+  }
+  return open === 1
+    ? 'The only lot that could still send it is excluded, so it isn’t sent unless you include that lot again.'
+    : 'Every lot that could still send it is excluded, so it isn’t sent unless you include one again.'
 }
 
 /** The browser's reading of `neverMade` (`intake-server/src/execution/effects/state-rules.ts`). */

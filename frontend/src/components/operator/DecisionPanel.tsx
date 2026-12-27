@@ -17,6 +17,7 @@ import {
 } from '#/components/ui'
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+import { alreadyAdded } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
@@ -27,7 +28,6 @@ import type {
 } from '@invimport/contracts'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
-import { alreadyAdded } from '#/changes/round-words'
 import {
   blockingIssues,
   countsEach,

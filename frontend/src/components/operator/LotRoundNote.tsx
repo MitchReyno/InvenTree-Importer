@@ -1,5 +1,5 @@
-import type { LotRoundDto } from '@invimport/contracts'
-import { alreadyAdded, lotRoundText } from '#/changes/round-words'
+import { alreadyAdded, type LotRoundDto } from '@invimport/contracts'
+import { lotRoundText } from '#/changes/round-words'
 import { RoundText } from '#/components/changes/RoundText'
 import { Banner, Paragraph } from '#/components/ui'
 

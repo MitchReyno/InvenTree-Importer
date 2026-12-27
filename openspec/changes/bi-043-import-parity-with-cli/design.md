@@ -656,7 +656,11 @@ Today the unique keys stop a second claim even if the code is wrong. Putting onl
 
 **"It isn’t sent again"** and "never will be" are left out where the step has either fact. While the round isn't over, whether a lot is freed isn't known yet, so the words are "This round doesn’t send it again." and "Not sent by this round".
 
-The stock line's own row gives the same: "InvenTree refused this stock item’s currency, so it was not created. Correct it in Review, then prepare again." The step's own row links to the lot.
+The stock line gives the way on for its step: "InvenTree refused this stock item’s currency, so it was not created. Correct it in Review, then prepare again." The step's own row says what happened and links to the lot, so the way on is said once.
+
+"Every lot" leaves out lots that a round added or still has, and retired ones. When only some of the step's lots are left and they are excluded: "The only lot that could still send it is excluded, so it isn’t sent unless you include that lot again."
+
+**Not included,** beside the rounds, lists every lot that no round added or still has and no preparation holds. A lot its round never added is listed once it is released.
 
 **2. Records.** The first row that fits gives the pill. A parameter change reads "Changed", an added company part or datasheet "Added", a fill "Filled" and an image "Set". The facts are `last_planned`, `claimed_by` and, for changes, the page's read of InvenTree. With `confirmed_since`, the rows about a planned round don't apply.
 
@@ -682,7 +686,10 @@ The stock line's own row gives the same: "InvenTree refused this stock item’s 
 - **InvenTree has it already** reads as now, whatever a round that never made it says.
 - **While the field is off,** since InvenTree wasn't read or the Part takes no change, a refusal says only "Prepare again if you fixed it there."
 - **A fill Match must check again** says that instead of "confirm it again".
-- **An image or datasheet** is for every lot that uses the Part. Its pill is "Can’t be sent now", and its sentence says every lot it could go with is in a round already.
+- **An image or datasheet** is for every lot that uses the Part. Its pill is "Can’t be sent now", and its sentence says every lot it could go with is in a round already. `claimed_by` is then a round that may still give a lot back, if there is one. "Change it on the Part in InvenTree." is said only once every lot is added.
+- **A deleted datasheet** says "The next round adds it again unless the Part has another by then." Preparing plans the selected PDF for any lot that fills what its Part lacks while the Part has none, and needs no new confirmation. A deleted image says the next round sets it again.
+- **A record it needs** gives the same way on as in Added, for one never made and for one kept as found.
+- **A Part that was locked or not purchaseable** says only "Prepare again." once the page's read shows it isn't now.
 - **Another reason** takes the refusal's place: "You said nothing was made. Prepare again to send 5%."
 - **A round that has the lot but didn't add it** changes "already added this lot" to "has this lot". It doesn't send the operator to InvenTree, since the round may still give the lot back.
 - **With `claimed_by`,** a made value has no "confirm it again", since no round could send it. It says to change it on the Part in InvenTree. The page disables confirming there, and offers no other parameter to change. The server takes it today, and it does nothing.
@@ -691,22 +698,25 @@ The stock line's own row gives the same: "InvenTree refused this stock item’s 
 
 **3. Lot page,** above the decision, from `last_round`:
 
-| Outcome                           | Sentence                                                                                                                                                    |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `made`                            | "Round 2 added this lot to InvenTree as stock item #60."                                                                                                    |
-| `gone`                            | "Round 2 added this lot, and its stock item was deleted in InvenTree. It’s never added again."                                                              |
-| `kept`                            | "You kept stock item #60 for this lot in round 2."                                                                                                          |
-| `unknown`                         | "It isn’t known yet whether round 2 added this lot. That round shows what can settle it."                                                                   |
-| `waiting`                         | "Round 2 has this lot and can still add it."                                                                                                                |
-| `not_made`, still live            | "Round 2 didn’t add this lot, but isn’t finished. Once it is, the lot can be prepared again."                                                               |
-| `not_made`, released              | "Round 2 didn’t add this lot: InvenTree refused its currency. Correct it if you need to, then prepare it again."                                            |
-| `not_made`, `earlier_stock_found` | "Round 3 didn’t add this lot: stock item #60 may be this lot’s already. If it is this lot’s, exclude the lot. If it isn’t, add the lot again as a new one." |
+| Outcome                             | Sentence                                                                                                                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `made`                              | "Round 2 added this lot to InvenTree as stock item #60."                                                                                                                                          |
+| `gone`                              | "Round 2 added this lot, and its stock item was deleted in InvenTree. It’s never added again."                                                                                                    |
+| `kept`                              | "You kept stock item #60 for this lot in round 2."                                                                                                                                                |
+| `unknown`                           | "It isn’t known yet whether round 2 added this lot. That round shows what can settle it."                                                                                                         |
+| `waiting`                           | "Round 2 has this lot and can still add it."                                                                                                                                                      |
+| `not_made`, still live              | "Round 2 didn’t add this lot, but isn’t finished. Once it is, the lot can be prepared again."                                                                                                     |
+| `not_made`, released                | "Round 2 didn’t add this lot: InvenTree refused its currency. Correct it if you need to, then prepare it again."                                                                                  |
+| `not_made`, `earlier_stock_found`   | "Round 3 didn’t add this lot: stock item #60 may be this lot’s already. If it is this lot’s, exclude the lot. If it isn’t, add the lot again as a new one."                                       |
+| `not_made`, `attribution_key_taken` | "Round 2 didn’t add this lot: stock item #60 already has its intake barcode. If that item is this lot’s, exclude the lot. If it isn’t, take the barcode off it in InvenTree, then prepare again." |
+
+The last two are by rule. Each reason's row says whether preparing misses what stopped it, so that a new round would stop there again unless its advice is followed. The lot page and Ready to add give that advice, also when another step with such a reason ruled the lot out.
 
 An excluded lot, and any lot of an archived batch, has the sentence without what to do next.
 
 The review button's reason follows: "Already added" only for `made`, `gone` and `kept`, else "Round 2 has this lot".
 
-**4. Ready to add.** A released lot is listed with a warning pill "Not added in round 2" and the reason under it. The pill isn't a link, since the row is a checkbox's label. Nothing is blocked, since the cause may have been fixed in InvenTree. `ManualWorkspace` passes the operator review's `last_round`.
+**4. Ready to add.** A released lot is listed with a warning pill "Not added in round 2" and the reason under it, with the same advice as the lot page. The pill isn't a link, since the row is a checkbox's label. Nothing is blocked, since the cause may have been fixed in InvenTree. `ManualWorkspace` passes the operator review's `last_round`.
 
 **5. Match.** No visit is needed: preparation accepts the Part the lot's own round made. If the operator checks Match again, it is found by its number, and "Add stock" is the answer. One text changes: "Its stock was never created." becomes "Its stock hasn’t been created.", since only a live claim is shown there now, and its round may still add it. `match_stock_not_covered` already says to decide again there.
 
@@ -727,6 +737,8 @@ The review button's reason follows: "Already added" only for `made`, `gone` and 
 
 - Records can't tell that a fill was undone, since that section doesn't read InvenTree. The sentence says what to do if it was, and preparation blocks it.
 - If the runner's process dies, its dispatch stays `running` until it is settled, so the round reads as working until then.
+- A dispatch that a fault leaves `running` for good ([#1352](https://github.com/MitchReyno/InvenTree-Importer/issues/1352), Low, Pre-existing) reads as working too, and is no longer listed as needing attention.
+- Review offers Split and Merge for a lot released on the operator's word. The server refuses each with the reason, before anything changes.
 - "Prepared again in round 3." doesn't say what came of round 3. That round's page does.
 
 **The facts the pages need,** all added by task 15:

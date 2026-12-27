@@ -233,6 +233,39 @@ describe('ParameterChangeEditor', () => {
     )
   })
 
+  it('can confirm again after a refusal, which changes nothing it shows', async () => {
+    const save = vi.fn<Save>(async () => false)
+    render(editor({ change: changed(), rows: held('5%'), save }))
+
+    const button = () => screen.getByRole('button', { name: 'Confirm Tolerance again' })
+
+    await userEvent.click(button())
+    expect(field()).toHaveValue('1%')
+    expect(screen.getByText('Undone in InvenTree')).toBeVisible()
+    save.mockResolvedValue(true)
+    await userEvent.click(button())
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0])
+  })
+
+  it('keeps a typed value through a refusal, and while InvenTree is read again', async () => {
+    const save = vi.fn<Save>(async () => false)
+    const props = { change: changed(), rows: held('5%'), save }
+    const { rerender } = render(editor(props))
+    await userEvent.clear(field())
+    await userEvent.type(field(), '2%')
+    await userEvent.click(confirm())
+    expect(field()).toHaveValue('2%')
+    // The rows go while they are read, then come back as they were.
+    rerender(editor({ ...props, rows: null, ready: false }))
+    expect(field()).toHaveValue('2%')
+    expect(confirm()).toBeDisabled()
+    rerender(editor(props))
+    expect(field()).toHaveValue('2%')
+    expect(screen.queryByRole('group', { name: /changed since you started/ })).toBeNull()
+    expect(confirm()).toBeEnabled()
+  })
+
   it('offers another value for a refused one, and confirms nothing for an added lot', () => {
     const refused = changed({ outcome: 'not_made', rejected: true })
     const { unmount } = render(editor({ change: refused }))

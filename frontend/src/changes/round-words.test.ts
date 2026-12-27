@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { LotRoundDto } from '@invimport/contracts'
-import { schemas } from '@invimport/contracts'
+import { alreadyAdded, schemas } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import {
   KINDS,
   REASONS,
-  alreadyAdded,
   beforeAgain,
   canGoInByHand,
   lotRoundText,
+  notAddedReason,
   sentenceCase,
   whyNotMade,
   type KindTable,
@@ -30,7 +30,10 @@ describe('the word tables', () => {
     const kindTable: KindTable = fewerKinds
     // @ts-expect-error a reason has no row
     const reasonTable: ReasonTable = fewerReasons
-    expect([kindTable, reasonTable]).toHaveLength(2)
+    const { stopsAgain: _fact, ...unanswered } = REASONS.create_not_made
+    // @ts-expect-error a row doesn't say whether it stops the next round too
+    const rowTable: ReasonTable = { ...REASONS, create_not_made: unanswered }
+    expect([kindTable, reasonTable, rowTable]).toHaveLength(3)
   })
 
   it('give every kind a reason that reads as a clause, whatever stopped it', () => {
@@ -228,6 +231,23 @@ describe('what became of a lot in its last round', () => {
     ],
   ])('%o', (facts, text) => {
     expect(lotRoundText(round(facts))).toBe(text)
+  })
+
+  it('says what to do first for whatever would stop its next round the same way', () => {
+    for (const conflict of conflicts) {
+      const first = beforeAgain({ kind: 'create_stock', conflict })?.text
+      const said = REASONS[conflict].stopsAgain
+      const facts = [
+        round({ conflict }),
+        // The same where another step of the round ruled the lot out.
+        round({ ruled_out_by: { kind: 'create_stock', conflict } }),
+      ]
+      for (const each of facts) {
+        for (const text of [lotRoundText(each), notAddedReason(each)]) {
+          expect(first !== undefined && text.endsWith(first), conflict).toBe(said)
+        }
+      }
+    }
   })
 
   it('is added only when InvenTree has, or had, its item', () => {

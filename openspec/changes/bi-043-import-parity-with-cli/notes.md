@@ -2915,3 +2915,42 @@ On `ac9b511b9`, by reading the whole change.
 | A stock item that may be the lot's already, in a round that isn't over | Its advice waits until the round is over. The row still names the item                       |
 | A lot added by an older review and released in the newest              | The newest decides, so the Map unlocks it                                                    |
 | A stock item that wasn't added                                         | Its step and its line both give the way on, in the same words. To be judged on screen        |
+
+### Review round 1 of the pages (2026-12-27)
+
+On `095599eba`, Codex's findings on [#1500](https://github.com/MitchReyno/InvenTree-Importer/pull/1500).
+
+| Finding                                                                | Severity  | Origin       | Fix                                                                                                                                    |
+| ---------------------------------------------------------------------- | --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `attribution_key_taken` had no way on, or ran into one, on three pages | Important | Introduced   | Each reason's row says whether it stops the next round too, and the lot page and Ready to add read that. Added's line names the reason |
+| An added lot counted as open when the others were excluded             | Minor     | Introduced   | `wayOnNow` leaves out lots a round added or still has, and retired ones                                                                |
+| An image or datasheet sent the operator to InvenTree too soon          | Minor     | Introduced   | Said only once every lot is added. `claimed_by` was the newest round, not one that may give a lot back, so `withRounds` changed        |
+| A dispatch left `running` by #1352 reads as working                    | Minor     | Introduced   | In D12's limits. The fault itself is Pre-existing                                                                                      |
+| Records and Added differed for a record kept as found                  | Minor     | Introduced   | `onceNeeded` gives both                                                                                                                |
+| "Unlock the Part" after it was unlocked                                | Nitpick   | Introduced   | "Prepare again." once the page's read shows it                                                                                         |
+| A deleted datasheet had no way on                                      | Nitpick   | Introduced   | The next round adds it again. A server test covers it                                                                                  |
+| "Not included" left out released lots                                  | Not given | Pre-existing | Uses the workspace's own issue for a claimed lot, from the same read as the rounds                                                     |
+
+**Checked, and right as they are.**
+
+- **Drafts.** A refused confirm-again leaves the value, the sentence and the button as they were, and the second press sends the same. A typed value survives a refusal and a new read of InvenTree. If the value there moved, the operator is asked which to keep. Tests cover all but the last, which had one.
+- **"Approved"** in the lot's chips and the table is the server's `approved`, a live claim. A lot whose round hasn't added it was approved, so the word is true. A released lot has no such mark.
+- **Split and Move** stay on for a lot released on the operator's word. The server takes a move. It refuses a split or merge with `lot_said_not_made`, in words that say why. The page can't tell every such lot, since `last_round` is only the last of its rounds.
+
+**Impact.**
+
+- **Readers.** `sameItemAdvice`, `earlier_stock_found` and `attribution_key_taken` over `frontend/src`: the words module, `EffectOutcome`'s own sentences, which name the item, and Added's line. `claimed_by` over `contracts/src`, `intake-server/src` and `frontend/src`: the server fills it for each lot, `withRounds` joins it, and Records reads it. Outside tests, only `RoundOutcome` calls `wayOnNow`, and only Added renders `RoundOutcome`.
+- **Siblings.** `ON_THE_PART` and "on the Part there" over `frontend/src/records`: a filled value for a lot its round may still give back also sent the operator to InvenTree, and now doesn't. `alreadyAdded` was about to be written twice, so it moved to the contracts.
+- **Order.** The claimed lots and the rounds come from one read of the workspace. The batch is another read, so where they differ for a moment the server's fact stands.
+
+**Adversarial pass.**
+
+| Tried                                                              | Result                                                      |
+| ------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Every conflict as a stock step's own, and as what ruled it out     | Advice on both lot pages exactly where the row says so      |
+| A new reason with no answer for the next round                     | Doesn't compile                                             |
+| Two lots of one Part: one added in round 3, one waiting in round 2 | Round 2 speaks for both, so InvenTree isn't named           |
+| An excluded lot of a Part whose other lots are added               | Records never counts excluded lots, so the added ones speak |
+| A Part whose lock the page couldn't read                           | Still says to unlock it                                     |
+| A deleted datasheet whose PDF was since cleared                    | Its choice is newer than the round, which then says nothing |
+| A step row without a stock line                                    | Keeps its own way on                                        |

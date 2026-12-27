@@ -65,3 +65,8 @@ export const PlannedRound = object({
 export type LotRoundDto = Static<typeof LotRound>
 export type PlannedRoundDto = Static<typeof PlannedRound>
 export type RoundOutcomeDto = LotRoundDto['outcome']
+
+/** Outcomes after which the lot is in InvenTree, or was, so no round adds it again. */
+const ADDED: ReadonlySet<RoundOutcomeDto> = new Set(['made', 'gone', 'kept'])
+
+export const alreadyAdded = ({ outcome }: Pick<LotRoundDto, 'outcome'>) => ADDED.has(outcome)

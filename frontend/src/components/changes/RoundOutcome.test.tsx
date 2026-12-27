@@ -126,6 +126,7 @@ function show(
       batch={batch}
       run={run}
       runs={[run]}
+      claimed={new Set()}
       files={files}
       busy={busy}
       command={command}
@@ -441,7 +442,7 @@ const stockStep = (extra: Partial<SupportedEffectResultDto>) =>
   effect({ kind: 'create_stock', operation_key: LOT, part_subject_id: LOT, ...extra })
 
 test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
-  ['not sent yet', [], {}, 'Not added yet'],
+  ['not sent yet', [], {}, 'Not added yet.'],
   [
     'refused',
     [stockStep({ rejected: true })],
@@ -583,12 +584,12 @@ test('a stock item deleted before it was confirmed is never made again', () => {
 })
 
 test('stock held back by an item an earlier round may have made isn’t waiting', () => {
-  const step = stockStep({ certainty: 'none', conflict: 'earlier_stock_found' })
+  const step = stockStep({ conflict: 'earlier_stock_found' })
   show(round({ state: 'settled_incomplete', supported_effects: [step], operations: [line()] }))
   expect(
-    screen.getByText('Not added: InvenTree has an item that may be this lot’s already.'),
+    screen.getByText('Not added: an item InvenTree has may be this lot’s already.'),
   ).toBeVisible()
-  expect(screen.queryByText('Not added yet')).not.toBeInTheDocument()
+  expect(screen.queryByText(/Not added yet/)).not.toBeInTheDocument()
 })
 
 test('without an address for InvenTree its records are named, not linked', () => {

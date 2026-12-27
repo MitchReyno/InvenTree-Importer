@@ -72,6 +72,11 @@ interface ReasonWords {
   why: (step: Stopped) => string
   /** What to do before preparing again; null for a reason after which nothing can be. */
   first: ((step: Stopped) => Advice) | null
+  /**
+   * Preparing doesn't find what stopped it, so a new round stops here again unless `first` is done.
+   * Every page that says a lot can be prepared again says so.
+   */
+  stopsAgain: boolean
   /** What was to be written can be entered in InvenTree instead. */
   byHand: boolean
 }
@@ -97,11 +102,17 @@ const checkIt = (kind: StepKind): Advice => ({
 const present = (why: ReasonWords['why']): ReasonWords => ({
   why,
   first: ({ kind }) => checkIt(kind),
+  stopsAgain: false,
   byHand: false,
 })
 
 /** What became of a record that was made, or of one it was on, which no later round makes again. */
-const over = (why: string): ReasonWords => ({ why: () => why, first: null, byHand: false })
+const over = (why: string): ReasonWords => ({
+  why: () => why,
+  first: null,
+  stopsAgain: false,
+  byHand: false,
+})
 
 function companyPartPresent({ existing_record: found }: Stopped) {
   return `the Part already had ${found?.value || 'one'} from this company`
@@ -133,6 +144,7 @@ export const REASONS: ReasonTable = {
             text: 'Preparing again sends this only once the other datasheet is gone from InvenTree.',
           }
         : checkIt(kind),
+    stopsAgain: false,
     byHand: false,
   },
   parameter_present: present(() => 'the Part already had a value'),
@@ -146,6 +158,7 @@ export const REASONS: ReasonTable = {
       kind === 'parameter_change'
         ? { text: `Clear it in Review, ${THEN}`, place: 'Review' }
         : checkIt(kind),
+    stopsAgain: false,
     byHand: true,
   },
   existing_value_changed: {
@@ -154,32 +167,38 @@ export const REASONS: ReasonTable = {
       text: `Confirm it again or clear it in Review, ${THEN}`,
       place: 'Review',
     }),
+    stopsAgain: false,
     byHand: true,
   },
   part_locked: {
     why: () => 'the Part was locked',
     first: () => ({ text: `Unlock the Part in InvenTree, ${THEN}` }),
+    stopsAgain: false,
     byHand: true,
   },
   part_not_purchaseable: {
     why: () => 'the Part wasn’t purchaseable',
     first: () => ({ text: `Mark the Part purchaseable in InvenTree, ${THEN}` }),
+    stopsAgain: false,
     byHand: true,
   },
   parameter_value_refused: {
     why: () => 'InvenTree wouldn’t keep this value as it is',
     first: ({ kind }) => correct(kind),
+    stopsAgain: false,
     byHand: true,
   },
   company_role_missing: {
     why: ({ kind }) =>
       `the company was no longer a ${SUPPLIER_KINDS.has(kind) ? 'supplier' : 'manufacturer'}`,
     first: ({ kind }) => chooseAnother(kind),
+    stopsAgain: false,
     byHand: true,
   },
   create_not_made: {
     why: () => 'you said nothing was made',
     first: () => ({ text: 'Prepare the lot again to send it in a new round.' }),
+    stopsAgain: false,
     byHand: true,
   },
   attribution_key_taken: {
@@ -188,15 +207,16 @@ export const REASONS: ReasonTable = {
     first: () => ({
       text: `If that item is this lot’s, exclude the lot. If it isn’t, take the barcode off it in InvenTree, ${THEN}`,
     }),
+    stopsAgain: true,
     byHand: false,
   },
   earlier_stock_found: {
     why: ({ existing_record: item }) =>
       `${item ? `stock item #${item.pk}` : 'an item InvenTree has'} may be this lot’s already`,
-    // Prepared again, it would stop at the same item.
     first: () => ({
       text: 'If it is this lot’s, exclude the lot. If it isn’t, add the lot again as a new one.',
     }),
+    stopsAgain: true,
     byHand: false,
   },
   attribution_conflict: over('another stock item has its intake barcode'),
@@ -260,6 +280,12 @@ export function beforeAgain(step: Stopped): Advice | null {
   return step.target_deleted ? chooseAnother(step.kind) : null
 }
 
+/** The way on for a step that waits on another its round didn't make, or found and `kept`. */
+export const onceNeeded = (kept: boolean): Advice =>
+  kept
+    ? { text: `Check the record it needs in Review, ${THEN}`, place: 'Review' }
+    : { text: 'Preparing again sends this too, once what it needs can be made.' }
+
 /** Whether what a stopped step was to write can be entered in InvenTree instead. */
 export const canGoInByHand = ({ conflict }: StepReason) => !conflict || REASONS[conflict].byHand
 
@@ -291,9 +317,11 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
 
 const stockStep = (round: LotRoundDto) => ({ ...round, kind: 'create_stock' as const })
 
-/** Prepared again it would stop at the same item, so only this reason has a way on of its own. */
-const sameItemAdvice = (round: LotRoundDto) =>
-  round.conflict === 'earlier_stock_found' ? beforeAgain(stockStep(round))?.text : undefined
+/** What must be done before the lot is prepared again, or its next round stops at the same thing. */
+function neededFirst(round: LotRoundDto) {
+  const step = round.ruled_out_by ?? stockStep(round)
+  return step.conflict && REASONS[step.conflict].stopsAgain ? beforeAgain(step)?.text : undefined
+}
 
 function notMadeText(name: string, round: LotRoundDto, closed: boolean) {
   if (round.live) {
@@ -301,17 +329,12 @@ function notMadeText(name: string, round: LotRoundDto, closed: boolean) {
     return closed ? waits : `${waits} Once it is, the lot can be prepared again.`
   }
   const why = `${name} didn’t add this lot: ${whyNotMade(stockStep(round))}.`
-  const next = sameItemAdvice(round) ?? 'Correct it if you need to, then prepare it again.'
+  const next = neededFirst(round) ?? 'Correct it if you need to, then prepare it again.'
   return closed ? why : `${why} ${next}`
 }
 
 /** Why a round didn't add a lot that is ready to be prepared again. */
 export function notAddedReason(round: LotRoundDto) {
-  const next = sameItemAdvice(round)
+  const next = neededFirst(round)
   return `${sentenceCase(whyNotMade(stockStep(round)))}.${next ? ` ${next}` : ''}`
 }
-
-/** Outcomes after which the lot is in InvenTree, or was, so no round adds it again. */
-const ADDED: ReadonlySet<LotRoundDto['outcome']> = new Set(['made', 'gone', 'kept'])
-
-export const alreadyAdded = (round: LotRoundDto) => ADDED.has(round.outcome)

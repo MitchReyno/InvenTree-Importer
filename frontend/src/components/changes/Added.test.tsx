@@ -1286,6 +1286,17 @@ describe('Added', () => {
     ).toEqual([expect.stringMatching(/^Round 3/), expect.stringMatching(/^Round 4/)])
   })
 
+  it('lists as not included a lot its round never added, once no round has it', () => {
+    const over = run(6, {
+      state: 'settled_incomplete',
+      operations: [operation(lotA, 'confirmed', '7101'), operation(lotC, 'none', null)],
+    })
+    setup([over])
+    const notIncluded = screen.getByRole('region', { name: 'Not included' })
+    const names = within(notIncluded).getAllByRole('link')
+    expect(names.map((link) => link.textContent)).toEqual(['Packet C', 'Packet D'])
+  })
+
   it('lists pending changes, lots not included and the activity log', () => {
     const pending = {
       id: id(900),

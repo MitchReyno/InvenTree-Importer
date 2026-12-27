@@ -1,5 +1,10 @@
-import type { BatchRecordDto, LotRoundDto, PlannedRoundDto } from '@invimport/contracts'
-import { alreadyAdded, beforeAgain, sentenceCase, whyNotMade } from '#/changes/round-words'
+import {
+  alreadyAdded,
+  type BatchRecordDto,
+  type LotRoundDto,
+  type PlannedRoundDto,
+} from '@invimport/contracts'
+import { beforeAgain, onceNeeded, sentenceCase, whyNotMade } from '#/changes/round-words'
 import type { StepKind } from '#/changes/round-words'
 import type { Found, Standing } from './change-standing'
 import type { PartChange } from './part-lots'
@@ -79,6 +84,8 @@ const FILLS: Record<Fill['kind'], ItemWords> = {
     it: 'the datasheet',
     // A kept file stays the lot's own, so no round sends it again.
     keptNext: null,
+    // A selected PDF is added to a Part with no datasheet, whatever became of an earlier one.
+    goneNext: 'The next round adds it again unless the Part has another by then.',
   },
 }
 
@@ -122,12 +129,12 @@ function takenUp({ claim, ofLot }: Item) {
 }
 
 /** The way on for a lot that can send nothing: none while its round may still give it back. */
-const byHand = ({ claim, ofLot }: Item) => (!ofLot || alreadyAdded(claim!) ? ` ${ON_THE_PART}` : '')
+const byHand = ({ claim }: Item) => (alreadyAdded(claim!) ? ` ${ON_THE_PART}` : '')
 
 function notSendable(item: Item): Standing {
   const { claim, ofLot } = item
   if (!ofLot) {
-    return standing('warn', 'Can’t be sent now', `${sentenceCase(takenUp(item))}. ${ON_THE_PART}`)
+    return standing('warn', 'Can’t be sent now', `${sentenceCase(takenUp(item))}.${byHand(item)}`)
   }
   const text = alreadyAdded(claim!)
     ? `${nameOf(claim!)} already added this lot. ${ON_THE_PART}`
@@ -142,16 +149,32 @@ function whyNot({ words }: Item, round: PlannedRoundDto) {
     : sentenceCase(whyNotMade({ ...round, kind: words.step }))
 }
 
-/**
- * What to do before the lot is prepared again. `editable` is whether this page's field for it is
- * on, which it isn't until InvenTree has been read, nor on a Part that takes no change.
- */
-function nextFor({ words }: Item, round: PlannedRoundDto, editable: boolean) {
+/** Settings of the Part itself that keep this page's fields off until they are changed there. */
+const PART_SETTINGS: ReadonlySet<PlannedRoundDto['conflict']> = new Set([
+  'part_locked',
+  'part_not_purchaseable',
+])
+
+interface Field {
+  /**
+   * This page's field for it is on, which it isn't until InvenTree has been read, nor on a Part that
+   * takes no change.
+   */
+  editable: boolean
+  /** InvenTree was read here, and the Part takes the change. */
+  open: boolean
+}
+
+/** What to do before the lot is prepared again. */
+function nextFor({ words }: Item, round: PlannedRoundDto, { editable, open }: Field) {
   const { rejected, conflict } = round
   if (rejected || conflict === 'parameter_value_refused' || conflict === 'company_role_missing') {
     const again = 'prepare again if you fixed it there.'
     const instead = conflict === 'company_role_missing' ? 'Choose another company' : words.instead
     return editable && instead ? `${instead}, or ${again}` : sentenceCase(again)
+  }
+  if (open && PART_SETTINGS.has(conflict)) {
+    return 'Prepare again.'
   }
   const advice = beforeAgain({ ...round, kind: words.step })
   if (advice && !advice.place) {
@@ -160,7 +183,7 @@ function nextFor({ words }: Item, round: PlannedRoundDto, editable: boolean) {
       : advice.text
   }
   if (round.ruled_out_by) {
-    return 'Preparing again sends this too, once what it needs can be made.'
+    return onceNeeded(round.ruled_out_by.conflict === 'record_kept_as_found').text
   }
   return advice ? REREAD : null
 }
@@ -213,7 +236,7 @@ function notMade(
   if (found?.kind === 'moved') {
     return { ...standing('warn', pill, `${why}. ${found.text}`), moved: true }
   }
-  const next = nextFor(item, round, editable)
+  const next = nextFor(item, round, { editable, open: found !== null })
   return standing('warn', pill, `${why}.${next ? ` ${next}` : ''}`)
 }
 
@@ -369,7 +392,7 @@ function madeFill(item: Item, round: PlannedRoundDto, recheck: boolean): Standin
     return standing('ok', pill)
   }
   const next = item.claim
-    ? 'change it on the Part there'
+    ? alreadyAdded(item.claim) && 'change it on the Part there'
     : recheck
       ? 'check Match again, then confirm it again'
       : 'confirm it again'
@@ -377,7 +400,9 @@ function madeFill(item: Item, round: PlannedRoundDto, recheck: boolean): Standin
     ...standing(
       'ok',
       pill,
-      `${nameOf(round)} set ${round.planned}. If it’s been taken out in InvenTree since, ${next}.`,
+      next
+        ? `${nameOf(round)} set ${round.planned}. If it’s been taken out in InvenTree since, ${next}.`
+        : null,
       round,
     ),
     ...(!item.claim && !recheck ? { again: true as const } : {}),

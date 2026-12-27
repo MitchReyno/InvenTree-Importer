@@ -452,6 +452,16 @@ describe('stage-plan.service', () => {
       assert.isEmpty((await plan([facts()], { files: [pdf], madeBefore })).codes)
     })
 
+    test('of a datasheet is sent again once InvenTree has none, with nothing confirmed', async () => {
+      const gone = facts({ datasheet: 'absent' })
+      const again = await plan([gone], { files: [pdf], madeBefore })
+      assert.isEmpty(again.codes)
+      assert.deepEqual(
+        again.gapsFills.map(({ kind }) => kind),
+        ['datasheet'],
+      )
+    })
+
     test('is asked about once it is gone, and sent again only when confirmed since', async () => {
       const gone = [holding('expected', missing('5'))]
       const undone = await plan(gone, { confirmed, madeBefore })

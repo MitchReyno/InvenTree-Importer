@@ -103,6 +103,7 @@ describe('the one way on for a step a round never made', () => {
 describe('the way on for the batch as it is now', () => {
   const PART = testId('b', 9)
   const [A, B, C] = [1, 2, 3].map((n) => testId('b', n))
+  type Batch = { archived?: boolean; claimed?: readonly string[]; retired?: readonly string[] }
   const effect = {
     ...catalogueRun({ ...madeBefore(LOT), [LOT]: refusal() }).supported_effects!.find(
       (item) => item.operation_key === LOT,
@@ -114,7 +115,12 @@ describe('the way on for the batch as it is now', () => {
     supported_effects: [effect],
   } as unknown as Parameters<typeof wayOnNow>[1]
 
-  const now = (subject: string, out: readonly string[], facts: object = {}, archived = false) =>
+  const now = (
+    subject: string,
+    out: readonly string[],
+    facts: object = {},
+    { archived = false, claimed = [], retired = [] }: Batch = {},
+  ) =>
     wayOnNow(
       { ...effect, part_subject_id: subject, ...facts },
       run,
@@ -123,11 +129,13 @@ describe('the way on for the batch as it is now', () => {
         lots: [A, B, C].map((id) => ({
           id,
           part_subject_id: PART,
+          retired: retired.includes(id),
           ...(out.includes(id)
             ? { excluded: { reason: 'Damaged', at: '2026-12-27T00:00:00Z' } }
             : {}),
         })),
       } as unknown as Parameters<typeof wayOnNow>[2],
+      new Set(claimed),
       true,
     )?.text
 
@@ -140,11 +148,35 @@ describe('the way on for the batch as it is now', () => {
     expect(now(PART, [A, B])).toMatch(/^Every lot it was for is excluded/)
     // A shared record goes with any lot of the round.
     expect(now(testId('b', 77), [A])).toBe(open)
-    expect(now(A, [], {}, true)).toBeUndefined()
+    expect(now(A, [], {}, { archived: true })).toBeUndefined()
+  })
+
+  it('leaves out a lot no round can take, when it asks which are excluded', () => {
+    const one = /^The only lot that could still send it is excluded/
+    expect(now(PART, [B], {}, { claimed: [A] })).toMatch(one)
+    expect(now(testId('b', 77), [B], {}, { claimed: [A] })).toMatch(one)
+    expect(now(PART, [B], {}, { retired: [A] })).toMatch(one)
+    expect(now(PART, [], {}, { claimed: [A] })).toMatch(/^Correct it in Review/)
+    // Where the two reads differ for a moment, the server's fact stands.
+    expect(now(PART, [B], {}, { claimed: [A, B] })).toMatch(/^Correct it in Review/)
+  })
+
+  it('counts more than one lot that could still send it', () => {
+    const three = { ...run, operations: [A, B, C].map((lot_id) => ({ lot_id })) } as typeof run
+    const lots = [A, B, C].map((id) => ({
+      id,
+      part_subject_id: PART,
+      ...(id === A ? {} : { excluded: { reason: 'Damaged', at: '2026-12-27T00:00:00Z' } }),
+    }))
+    const batch = { archived: false, lots } as unknown as Parameters<typeof wayOnNow>[2]
+    const shared = { ...effect, part_subject_id: PART }
+    expect(wayOnNow(shared, three, batch, new Set([A]), true)?.text).toMatch(
+      /^Every lot that could still send it is excluded/,
+    )
   })
 
   it('still names the later round that took it, whatever became of its lot', () => {
-    expect(now(A, [A], taken, true)).toBe('Prepared again in round 3.')
+    expect(now(A, [A], taken, { archived: true })).toBe('Prepared again in round 3.')
   })
 })
 

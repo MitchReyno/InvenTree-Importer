@@ -29,7 +29,7 @@ import {
 import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/existing-part-results'
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
-import { refusedFields } from '#/changes/round-words'
+import { refusedFields, whyNotMade } from '#/changes/round-words'
 import { wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
@@ -47,6 +47,8 @@ interface Props {
   run: ManualRunDto
   /** Every round of the batch, since one can use what another made. */
   runs: readonly ManualRunDto[]
+  /** The batch's lots that a round added or still has. */
+  claimed: ReadonlySet<string>
   /** The batch's files by version, which name what the round sent. */
   files: FileNames
   busy: boolean
@@ -292,13 +294,17 @@ function notAdded(run: ManualRunDto, operation: StockLine, held: readonly string
   if (effect?.conflict === 'own_record_missing') {
     return `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
   }
-  if (effect?.conflict === 'earlier_stock_found') {
-    return 'Not added: InvenTree has an item that may be this lot’s already.'
-  }
   if (effect?.target_deleted) {
     return stockRuledOut(run)
   }
-  return overBecause(effect) ?? (held ? waitingText(held, 'Not added') : 'Not added yet')
+  const over = overBecause(effect)
+  if (over) {
+    return over
+  }
+  if (effect?.conflict) {
+    return `Not added: ${whyNotMade(effect)}.`
+  }
+  return held ? waitingText(held, 'Not added') : 'Not added yet.'
 }
 
 /** Results not known yet, counting each stock create once. */
@@ -471,6 +477,7 @@ export function RoundOutcome({
   batch,
   run,
   runs,
+  claimed,
   files,
   busy,
   command,
@@ -513,14 +520,18 @@ export function RoundOutcome({
 
   const over = roundOver(run)
 
-  /** The way on for a line whose create made nothing; its step's own row links to the lot. */
+  const lines = new Set(run.operations.map((operation) => operation.operation_key))
+
+  /** The way on for a line whose create made nothing; its step's own row only links to the lot. */
   function lineWay(operation: StockLine) {
     const effect = effectOf(run, operation.operation_key)
-    return effect && operation.certainty === 'none' ? wayOnNow(effect, run, batch, over) : null
+    return effect && operation.certainty === 'none'
+      ? wayOnNow(effect, run, batch, claimed, over)
+      : null
   }
 
   const steps = effects.map((effect) => {
-    const way = wayOnNow(effect, run, batch, over)
+    const way = wayOnNow(effect, run, batch, claimed, over)
     return { effect, way, fix: fixPlace(batch, effect, way) }
   })
 
@@ -581,7 +592,9 @@ export function RoundOutcome({
           busy={busy}
           unstarted={unstarted}
           fix={fix}
-          way={<WayOnText batchId={batch.id} way={way} />}
+          way={
+            lines.has(effect.operation_key) ? undefined : <WayOnText batchId={batch.id} way={way} />
+          }
           roundOver={over}
           recover={() =>
             command(run, 'recover', {
