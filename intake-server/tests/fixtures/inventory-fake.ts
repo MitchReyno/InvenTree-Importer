@@ -319,19 +319,22 @@ export async function inventoryFake(
     async itemTags(pk: string) {
       return change(() => itemTags(pool, pk))
     },
-    /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
+    /** The notes the `/5` behaviour holds, read without a request. */
     async notes() {
       return change(() => storedNotes(pool))
     },
 
+    /** Changes a note's text, as someone doing so in InvenTree would. */
     async editNote(pk: string, content: string) {
       await change(() => editNote(pool, pk, content))
     },
 
+    /** Deletes a note, as someone doing so in InvenTree would. */
     async deleteNote(pk: string) {
       await change(() => deleteNote(pool, pk))
     },
 
+    /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
     async holdTag(name: string) {
       await change(() => holdTag(pool, name))
     },

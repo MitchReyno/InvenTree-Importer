@@ -22,7 +22,7 @@ useSystemClock()
  */
 describe('fifth-effects-sequence', () => {
   // Twelve seeds from here reach every kind of outcome.
-  const FIXED_SEED = 164
+  const FIXED_SEED = 339
   const SEEDS = Number(process.env.FIFTH_SEQUENCE_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
   const FIRST_SEED = Number(process.env.FIFTH_SEQUENCE_FIRST_SEED ?? FIXED_SEED)
@@ -120,6 +120,8 @@ describe('fifth-effects-sequence', () => {
     taggedAt: number | null
     partialReads: boolean
     deleted: boolean
+    /** How many requests the fake had answered when the item was deleted. */
+    deletedAt: number | null
     /** Someone changed the item's quantity, so a check of its create can never match again. */
     taken: boolean
     edits: number
@@ -250,8 +252,12 @@ describe('fifth-effects-sequence', () => {
         world.taken ||= Boolean(item)
         return item && fake.takeFromItem(item.pk)
       case 'delete_stock':
-        world.deleted ||= Boolean(item)
-        return item && fake.deleteItem(item.pk)
+        if (item) {
+          world.deleted = true
+          world.deletedAt = (await fake.records()).length
+          await fake.deleteItem(item.pk)
+        }
+        return
       case 'cancel':
         return void (await transaction(f.fixture.db.pool, (client) =>
           cancelRun(client, runId, f.fixture.identity.actor),
@@ -281,7 +287,7 @@ describe('fifth-effects-sequence', () => {
    *   settles as `own_record_missing`, one never sent is ruled out with no conflict and no offer, and
    *   confirmed tags stay confirmed and say their item went. None of these changes later;
    * - the note is sent at most once, with exactly the approved text, to the confirmed item and only
-   *   once its link is proven, and nothing changes how it ended;
+   *   once its link is proven and a read just before found it, and nothing changes how it ended;
    * - a write InvenTree refused is over (`assertRefusalsSettled`);
    * - a run holds at most one unknown effect, which leaves it requiring recovery.
    */
@@ -373,6 +379,12 @@ describe('fifth-effects-sequence', () => {
         content: noteHtml(NOTES!),
       })
       assert.deepEqual([stock!.certainty, link!.certainty], ['confirmed', 'confirmed'])
+      const at = records.indexOf(create)
+      const before = records[at - 1]!
+      const path = `/api/stock/${stock!.remotePks[0]}/`
+      assert.deepEqual([before.method, before.path], ['GET', path], 'a read precedes the note')
+      // One deleted between that read and the note is #1339.
+      assert.ok(world.deletedAt === null || world.deletedAt >= at, 'no note for a deleted item')
     }
     const stored = await f.fixture.fake.notes()
     const over = note!.rejected || note!.conflict !== null || note!.certainty === 'confirmed'
@@ -650,6 +662,7 @@ describe('fifth-effects-sequence', () => {
         taggedAt: null,
         partialReads: false,
         deleted: false,
+        deletedAt: null,
         taken: false,
         edits: 0,
         ended: null,

@@ -41,6 +41,7 @@ import {
   fifthUpload,
   fifthUploadRefusal,
 } from './inventree-1.5.0-uploads.ts'
+import { deleteItemNotes } from './inventree-1.7.8-notes.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
 
@@ -277,6 +278,7 @@ export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
     await deleteOwnedStockAttachments(client, [item])
     await deleteAttachments(client, 'stockitem', item)
+    await deleteItemNotes(client, [item])
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
   })
 }
@@ -312,10 +314,9 @@ export async function deletePart(pool: Pool, part: string) {
     const stock = await client.query<{ pk: string }>('SELECT pk FROM fake_stock WHERE part = $1', [
       part,
     ])
-    await deleteOwnedStockAttachments(
-      client,
-      stock.rows.map((row) => row.pk),
-    )
+    const items = stock.rows.map((row) => row.pk)
+    await deleteOwnedStockAttachments(client, items)
+    await deleteItemNotes(client, items)
     for (const table of [
       'fake_match_manufacturer_part',
       'fake_match_supplier_part',

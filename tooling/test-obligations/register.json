@@ -295,6 +295,7 @@
       "process": true,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
+        "intake-server/src/execution/apply.service.stock-notes.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
         "intake-server/src/review/manual.functional.test.ts"
       ],
@@ -309,7 +310,8 @@
         "e2e/journeys/review-apply.spec.ts",
         "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
-        "intake-server/src/review/manual.functional.test.ts"
+        "intake-server/src/review/manual.functional.test.ts",
+        "intake-server/src/review/prepare-selection.service.integration.test.ts"
       ],
       "ui": ["e2e/journeys/review-apply.spec.ts"]
     },
@@ -322,6 +324,7 @@
         "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual.functional.test.ts",
         "intake-server/src/review/manual.integration.test.ts",
+        "intake-server/src/review/prepare-selection.service.catalogue.integration.test.ts",
         "intake-server/src/review/routes.preparation-tree.integration.test.ts",
         "intake-server/src/review/stage-preparation.integration.test.ts"
       ],

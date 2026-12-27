@@ -101,7 +101,7 @@ The `/5` tables live in a test's own database:
 | `fake_stock_tag`                     | A tags `PATCH`, a deferred one when it lands                                              | The next tags `PATCH` on the item, the item's deletion | Tags reads, tag spelling                               |
 | `fake_tag` (every tag name ever put) | A tags `PATCH`, a deferred one when it lands, `holdTag` (marks it held by another record) | Never                                                  | Tag spelling                                           |
 | `fake_deferred_tags`                 | A tags `PATCH` under `stock_tags_deferred`                                                | `commitDeferredTags`, `dropDeferredTags`               | `commitDeferredTags`                                   |
-| `fake_note`                          | A note create, `editNote`                                                                 | `deleteNote`                                           | Note reads, `fake.notes()`                             |
+| `fake_note`                          | A note create, `editNote`                                                                 | `deleteNote`, the item's deletion                      | Note reads, `fake.notes()`                             |
 | `fake_locked_part`                   | `fake.lockPart(pk)`                                                                       | `fake.lockPart(pk, false)`                             | Part detail reads, parameter creates and `PATCH`       |
 | `fake_unpurchaseable_part`           | `fake.setPurchaseable(pk, false)`                                                         | `fake.setPurchaseable(pk, true)`                       | Part detail reads, company part lists and creates      |
 | `fake_deleted_catalogue`             | `fake.deleteCatalogue`                                                                    | Never                                                  | Catalogue reads and lists, creates that name one       |
@@ -139,7 +139,7 @@ After the attempts it clears faults, lands every lost link and applies offered r
 
 ## Recorded InvenTree 1.7.8
 
-`inventree-1.7.8/` holds every request recorded from 1.5.0, sent again, and the requests 1.7 adds. Template creates, attachment deletes and the scan history are now sent by a superuser, and stock details no longer include `notes`. No fake answers from it yet. `src/inventory/inventree-1.7.8-recordings.test.ts` pins what the app has to follow.
+`inventree-1.7.8/` holds every request recorded from 1.5.0, sent again, and the requests 1.7 adds. Template creates, attachment deletes and the scan history are now sent by a superuser, and stock details no longer include `notes`. The `/5` behaviour answers from it. `src/inventory/inventree-1.7.8-recordings.test.ts` pins what the app has to follow.
 
 - `minimal` is a non-staff writer with the roles designation asks for, plus add and change on part categories, and nothing else. Record a new write with it, so any other missing permission shows.
 - `docs/InvenTree API.yaml` is 1.7.8's schema. The 1.5.0 tests read the statuses its schema declared from `inventree-1.5.0-statuses.json`.

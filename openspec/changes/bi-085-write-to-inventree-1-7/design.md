@@ -63,7 +63,7 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 - **Confirming:** the reply must name one note on that item, with the title and HTML that were sent. The encoding is chosen so that cleaning leaves it unchanged, which makes an exact comparison safe.
 - **Size:** no character encodes to more than six, so the longest notes the app allows (`STOCK_ITEM_NOTES_MAX_CHARACTERS`, about 8,220) stay under 49,500. That fits InvenTree's 50,000 characters and the runner's 64 KiB reply limit.
 - **Refused or lost:** BI-043's D11 applies unchanged. A 400 settles the note as refused once its entry in the "what a 400 means" record is proven. A lost reply takes the operator's answer: "I found it", checked by reading that note, or "Nothing was made". No search adopts a note. The row links InvenTree's own list of the item's notes, where the ID can be read, as D11 does for templates.
-- **Item deleted:** it settles as the other effects on a deleted record do. InvenTree saves a note for an item that doesn't exist, as it does an attachment, so a 201 doesn't prove the item is there.
+- **Item deleted:** it settles as the other effects on a deleted record do. InvenTree saves a note for an item that doesn't exist, as it does an attachment, so a 201 doesn't prove the item is there. The item is read just before the note, and its 404 rules the note out.
 - **Database:** the operation kind is limited by a CHECK, so a migration adds `stock_note`, after BI-043's 0099.
 
 InvenTree marks an item's first note as its primary one, so the note shows on the item's Notes tab without the app choosing.
@@ -133,9 +133,9 @@ Its CHECK allows only lower-case letters and underscores, which both new reasons
 
 Core flows touched:
 
-- `apply-run`: gains the version check and the note effect. The check is covered from waiting to applied once by `runner.service.functional.test.ts`, since the flow's own fixture has no designated server. Task 3 extends the flow test for the note.
-- `apply-cancel-recover`: a lost note takes the operator's answer. Its flow test is extended.
-- `approval-prepare`: gains the template issue. Its flow test covers the blocked path.
+- `apply-run`: gains the version check and the note effect. The check is covered from waiting to applied once by `runner.service.functional.test.ts`, since the flow's own fixture has no designated server. For the note, `prepare-selection.service.integration.test.ts` goes from the operator's notes to the stored one, and joins the flow's tests.
+- `apply-cancel-recover`: a lost note takes the operator's answer. `apply.service.stock-notes.integration.test.ts` covers it and joins the flow's tests.
+- `approval-prepare`: gains the template issue. `prepare-selection.service.catalogue.integration.test.ts` covers the blocked path and joins the flow's tests.
 - `target-protection`: gains the version rule. `designation.functional.test.ts` covers it against an upgraded server.
 - `access-sign-in`: unchanged in code, and proven on 1.7.x by the sign-in check.
 

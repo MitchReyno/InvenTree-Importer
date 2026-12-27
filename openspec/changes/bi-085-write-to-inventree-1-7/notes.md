@@ -120,4 +120,22 @@ Adversarial pass: a server upgraded between two attempts, a version with no text
 
 Adversarial pass: notes with leading, trailing and repeated breaks and spaces, entities, line separators and InvenTree's non-ASCII spellings of `expression(`; the longest notes; a line with notes but no tags; a note named on another item; one rewritten, deleted or never stored after its reply was lost; a template created in InvenTree between two preparations; a second lot that needs no template. The seeded sequence ran 180 seeds beyond its default ones. It found the test gap noted above and no fault in the app.
 
-Accepted: a note sent just after its item was deleted is confirmed on nothing, as an attachment is (#1339). `/5` reads the item with its tags just before a note only when the line has tags.
+**Round 1 (PR-C, `91fc7d1c0`, Opus).** Two blocking findings, both introduced here and both fixed:
+
+- A note resumed after its item was deleted was sent without a read, so it was confirmed on nothing and the run called complete. My pass had taken this for #1339, which is only the gap of one request. The item is now read before every note, as it is before an attachment, and its 404 rules the note out.
+- The `/5` fake kept an item's notes when the item, or its Part, was deleted. InvenTree deletes them.
+
+Smaller findings, fixed: two comments that sat on the wrong function, stale lines in the guides and in BI-043's plan, and one page that called a note's text its "content". The planned flow tests weren't extended. The tests that already go from the operator's notes to the stored one, from a drafted parameter to the block, and through each answer now belong to those flows.
+
+Impact of the fixes:
+
+- Every other step that writes to a stock item reads it first: the link, the tags and the attachment. Searched for `readSupported` and `sendSupported`; no other kind returns early from `cataloguePreconditions`.
+- The read's request is a `get_stock`, which `deletedRecords` and the answers' stock reads already know. An item that can't be read stops the run with the note unsent, and it can be resumed.
+- The sequence test now checks that a read comes straight before each note, and that no note follows a deletion the read could have seen.
+- Anything that deletes an item in the fake goes through `deleteItem` or `deletePart`. Both now take the notes.
+
+Accepted:
+
+- A note whose item is deleted between that read and the send is confirmed on nothing (#1339).
+- InvenTree answers the same 404 for a deleted note and for one the token may not view. If the writer loses its stock role while a note's result is unknown, a check would call the note deleted. The designation check requires that role.
+- Three or more line breaks in a row become one paragraph break, as design V4 decides.

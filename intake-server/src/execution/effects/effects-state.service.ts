@@ -270,11 +270,11 @@ function takesAnswer({ kind }: SupportedState) {
   return kind !== 'link_stock_barcode' && kind !== 'stock_tags'
 }
 
-/** A link names a record too, but its refusal lists the reply's own headings, not sent fields. */
 function namesRefusedFields(kind: string) {
   return kind === 'stock_note' || isCatalogueCreateKind(kind)
 }
 
+/** A link names a record too, but its refusal lists the reply's own headings, not sent fields. */
 function sentUpdate({ requestBytes, requestDigest }: CreateAttempt) {
   verifyBytes(requestBytes, requestDigest)
   return isUpdate(strictJson(requestBytes.toString('utf8')))

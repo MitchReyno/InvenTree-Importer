@@ -112,6 +112,20 @@ export async function editNote(pool: Pool, pk: string, content: string) {
   await pool.query('UPDATE fake_note SET content = $2 WHERE pk = $1', [pk, content])
 }
 
+/**
+ * Deletes the notes of deleted items. InvenTree 1.7.8 deletes an item's own notes first
+ * (`InvenTreeNoteMixin.delete`, InvenTree/models.py), and Django's cascade from a Part does too,
+ * since they are a `GenericRelation`. Neither is recorded. A behaviour before `/5` has no notes.
+ */
+export async function deleteItemNotes(client: Pick<Client, 'query'>, items: string[]) {
+  const table = await client.query<{ held: boolean }>(
+    "SELECT to_regclass('fake_note') IS NOT NULL AS held",
+  )
+  if (table.rows[0]!.held) {
+    await client.query('DELETE FROM fake_note WHERE item = ANY($1::bigint[])', [items])
+  }
+}
+
 /** Someone deletes a note in InvenTree. */
 export async function deleteNote(pool: Pool, pk: string) {
   await pool.query('DELETE FROM fake_note WHERE pk = $1', [pk])

@@ -130,6 +130,43 @@ describe('apply.service stock notes', () => {
     assert.include(found.answerFacts!.check!.fields, 'model_id')
   })
 
+  test('a note resumed after its item was deleted is ruled out, not sent', async (t) => {
+    const { f, runId, key, state, sent } = await noted(t)
+    let creates = 0
+    const crash = async (phase: string, kind: string) => {
+      // The run's creates are the item, its link and its note.
+      if (phase === 'before_authorize' && kind === 'create' && ++creates === 3) {
+        throw new Error('crash')
+      }
+    }
+    await expect(f.apply(runId, { checkpoint: crash })).rejects.toThrow('crash')
+    const [item] = await f.fixture.fake.items()
+    await f.fixture.fake.deleteItem(item!.pk)
+
+    const recoveryIds = [await f.recover(runId, key, 'resume_effect')]
+    assert.strictEqual((await f.apply(runId, { recoveryIds })).state, 'settled_incomplete')
+
+    assert.deepInclude(await state(), { certainty: 'none', conflict: null, targetDeleted: true })
+    assert.strictEqual((await state(f.capture.a.id)).recordDeleted, true)
+    assert.deepEqual(await sent(), [])
+    await expect(f.recover(runId, key, 'resume_effect')).rejects.toThrow()
+    await assertModelled(f, runId)
+  })
+
+  test('a lost note goes with its item, so naming it finds nothing', async (t) => {
+    const { f, runId, key, pk, state } = await lostNote(t)
+    const [item] = await f.fixture.fake.items()
+    await f.fixture.fake.deleteItem(item!.pk)
+
+    await answerEffect(f, runId, key, { kind: 'name_record', remotePk: pk })
+
+    const found = await state()
+    assert.strictEqual(found.certainty, 'unknown')
+    assert.strictEqual(found.answerFacts!.check!.found, 'missing')
+    await answerEffect(f, runId, key, { kind: 'settle_not_made', shownPks: [] })
+    assert.strictEqual((await state()).conflict, 'create_not_made')
+  })
+
   test('a note that never arrived settles as not made', async (t) => {
     const { f, runId, key, pk, assertOver } = await lostNote(t)
     await f.fixture.fake.deleteNote(pk)

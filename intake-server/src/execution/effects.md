@@ -215,9 +215,9 @@ A deleted item, in either read, follows [Effects on a deleted record](#effects-o
 An unknown step stops the run's later steps. `effects/tags-recovery.ts`'s `tagsRecovery` offers `resend_tags` once a read-back newer than the latest update found no tags, and `verify_effect` otherwise. A resend starts again from the read.
 `effects/step-recovery.ts`'s `stepRecovery` joins this rule with `linkRecovery`, and Review's offer, recovery selection, the runner and the journal all ask it.
 
-**Notes.** A line with notes has a `stock_note` step after its tags and before its photos: one note on the item, titled `Import notes`, settled as any other create is. No search adopts one.
-InvenTree cleans a note's HTML on save. `inventory/note-html.ts` encodes the text so that cleaning changes nothing, and the reply must hold exactly that HTML. It holds that digest, so long notes count once towards the plan's 256 KiB. Preparation blocks `expression(`, which InvenTree always removes.
-InvenTree saves a note even for a deleted item, as an attachment (#1339).
+**Notes.** A line with notes has a `stock_note` step after its tags and before its photos: one note on the item, titled `Import notes`, settled as any create is. No search adopts one.
+InvenTree cleans a note's HTML on save. `inventory/note-html.ts` encodes the text so cleaning changes nothing, and the reply must hold exactly that HTML. The step holds the HTML's digest, so long notes count once towards the plan's 256 KiB. Preparation blocks `expression(`, which InvenTree removes.
+InvenTree saves a note even for a deleted item (#1339), so the item is read first.
 
 Migration `0100` admits the note's kind. Migration `0092` admits the tags' kind, `tags_conflict` and the recovery, and raises the journal's limits on a step and its request to 64 KiB, which the longest notes need.
 
