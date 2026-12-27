@@ -10,6 +10,11 @@ const { appStateRoot } = require('./wipe-batches.cjs')
 
 const repository = resolve(__dirname, '../..')
 
+/** Only the local stack is qualified, so its app is looked for whatever `.env` chooses. */
+function qualificationSettings(settings) {
+  return { ...settings, INTAKE_USE_LOCAL_INVENTREE: 'true' }
+}
+
 /** What the program is given: where the app's private state is, and no other setting. */
 function qualificationEnvironment(settings, root) {
   const names = ['PATH', 'HOME', 'INTAKE_DEV_STATE', 'DOCKER_BIN', 'DOCKER_HOST', 'DOCKER_CONTEXT']
@@ -18,7 +23,7 @@ function qualificationEnvironment(settings, root) {
 }
 
 async function main() {
-  const settings = await developmentEnvironment(repository)
+  const settings = qualificationSettings(await developmentEnvironment(repository))
   const env = qualificationEnvironment(settings, await appStateRoot(settings))
   const args = ['--import', 'tsx', 'src/dev/qualification/qualify-main.ts']
   const cwd = join(repository, 'intake-server')
@@ -34,4 +39,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { qualificationEnvironment }
+module.exports = { qualificationEnvironment, qualificationSettings }

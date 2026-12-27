@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { qualificationEnvironment } = require('../dev/qualify-local.cjs')
+const { qualificationEnvironment, qualificationSettings } = require('../dev/qualify-local.cjs')
 
 test('the qualification is given where the state is, and no other setting or credential', () => {
   const settings = {
@@ -17,5 +17,12 @@ test('the qualification is given where the state is, and no other setting or cre
     HOME: '/home/owner',
     DOCKER_HOST: 'unix:///docker.sock',
     INTAKE_APP_STATE: '/state/app',
+  })
+})
+
+test('the local stack’s app is looked for, whatever inventory the settings choose', () => {
+  assert.deepEqual(qualificationSettings({ INTAKE_USE_LOCAL_INVENTREE: 'false', HOME: '/h' }), {
+    INTAKE_USE_LOCAL_INVENTREE: 'true',
+    HOME: '/h',
   })
 })

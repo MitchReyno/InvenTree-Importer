@@ -19,8 +19,10 @@ import {
   ensureLocalWriter,
   localRoleName,
   removeLocalRunnerConfig,
+  saveDevState,
   startLocalWriter,
 } from '#/dev/local-writer.ts'
+import { requireLocalApp } from '#/dev/qualification/local-app.ts'
 import { setupRefusal } from '#/dev/setup-refusal.ts'
 import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
@@ -183,6 +185,16 @@ describe('local-writer', () => {
           stockDetails: true,
         },
       )
+
+      // The qualification takes what setup leaves, under the names a real namespace has.
+      const apiUrl = writable.schedulerUrl
+      const named = JSON.stringify({ ...writable, apiUrl, processingUrl: apiUrl, mediaUrl: apiUrl })
+        .replaceAll(db.name, `intake_dev_${'a'.repeat(32)}`)
+        .replaceAll('@localhost:', '@127.0.0.1:')
+      await saveDevState(root, JSON.parse(named) as LocalDevState)
+      const running = { origin: INPUT.publicOrigin, children: [{ name: 'apply', pid: 700 }] }
+      await writeFile(join(root, 'running.json'), JSON.stringify(running))
+      assert.deepEqual(await requireLocalApp(root), { origin: INPUT.publicOrigin, runnerPid: 700 })
 
       // The next start reuses the designation and roles, and writes the reissued token.
       const again = localStack()

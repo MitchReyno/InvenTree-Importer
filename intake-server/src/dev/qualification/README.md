@@ -13,9 +13,14 @@
 The local InvenTree must already be on 1.7.8 or a later 1.7, and seeded. This neither makes nor resets one. The app must be writing to it, with mock agents:
 
 ```sh
-INTAKE_USE_LOCAL_INVENTREE=true INTAKE_INVENTREE_READ_ONLY=false INTAKE_USE_MOCK_AI_AGENTS=true pnpm dev
+INTAKE_USE_LOCAL_INVENTREE=true INTAKE_INVENTREE_READ_ONLY=false \
+  INTAKE_USE_MOCK_AI_AGENTS=true INTAKE_ACCESS_MODE=development-key pnpm dev
 pnpm dev:qualify | tee qualification.txt   # in a second terminal
 ```
+
+The second command looks for the local stack's app by itself. If you set `INTAKE_APP_STATE` or `INTAKE_DEV_STATE` for the first, set it for both.
+
+The app must be in development-key mode. The program can't sign in, so it stops with `qualification_needs_development_key` in sign-in mode.
 
 It refuses anything but the local development stack, before it sends anything:
 
@@ -43,6 +48,8 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 - **A new Part, then a change to it.** Every `/5` kind the writer may send is confirmed and read back, stock notes and provenance files included.
 - **An unsupported version.** An approved run waits, says why and sends nothing, then starts by itself once the server is right again.
 - **A crash while files are sent.** **Try again** completes them, and each record ends with one file. If the files were all sent before the crash, the check says it wasn't made. Run it again.
+
+An edit by Match or the media worker that lands between a read and a send is refused, and the program reads and sends again. It never does so for an approval or a run's command, so an edit just then fails the section. Run it again.
 
 A failed check is a finding, not a fault in the run. Say what InvenTree did in the change's notes, and fix the app or its recordings before calling that behaviour qualified.
 

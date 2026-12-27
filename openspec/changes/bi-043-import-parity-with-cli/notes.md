@@ -4058,9 +4058,40 @@ None was run here. `tests/execution/designation.functional.test.ts` and `src/dev
 - An empty list for a reason other than permission: each kind is shown first with the permission.
 - A failed section: the rest still run, and what needed it says it wasn't made. A token in an error never reaches the output.
 
+### Coordinator's pass before the first review of PR-H (2026-12-28)
+
+On `3676f5625`. Three faults in the program, all Introduced. The first two stopped it on every real stack, or on one set up for signing in.
+
+1. **It refused every app.** It read `profile.capability` from the runner's file, where setup writes `profile.effectsCapability`. Its test wrote the same wrong name.
+   - **Fix:** the program reads the file with the runner's own `readRunnerConfig`, and the test's file is a `ManualRunnerConfig`. The local writer's PostgreSQL test hands the program what `ensureLocalWriter` wrote, and fails with the old read.
+2. **Sign-in mode.** With `INTAKE_ACCESS_MODE=inventree-login` its first request failed with `sign_in_required`. It now stops at bootstrap with `qualification_needs_development_key`, and the command sets the mode.
+3. **An edit in between.** It read a revision and then sent, and Match's sweep or the media worker could edit first. A 412 `revision_conflict` has it read and send again, five times at most (`atRevision`), and nothing else does. Approvals and run commands are sent once.
+
+**Every file and reply the program reads, against what writes it.**
+
+| Read                                          | Written by                                                        | Found                                                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `retained/runner.json`                        | `ensureLocalWriter` (`src/dev/local-writer.ts`)                   | The wrong name above. A start made read-only again removes the file, which was called another server. It now says read-only       |
+| `app.json`                                    | `saveDevState`, from setup                                        | The same. Read with the app's own `readDevState`, and the test's file is now a `LocalDevState`                                    |
+| `running.json`                                | `publishRunning` (`tooling/dev.cjs`)                              | The same: `origin`, and `name` and `pid` of each child. `apply` is the runner itself, with no process between                     |
+| `inventree-dev.json`                          | `ensureState` and init's tokens (`tooling/inventree-dev/lib.cjs`) | The same names. The tokens now come from `readLocalWriter`, as setup's do, since the test's weren't tokens a real stack has       |
+| `/bootstrap`                                  | `bootstrap` and `signInBootstrap`, `BootstrapDto`                 | Its mode wasn't read: fault 2                                                                                                     |
+| `/connection-status`                          | `connectionStatus` (`src/header/connection.ts`)                   | The same. The first read probes, so it isn't `unknown` on a new app. The test named a target the contract doesn't have            |
+| Batches, observations, preparations, approval | Capture and Review routes                                         | The same, each through the real app in the round tests. Two reply types written by hand are now the contract's                    |
+| `/runs/:id`                                   | `runs.service.ts`, `ManualRunDto`                                 | The same, `dispatch_waiting` and `record_files` included                                                                          |
+| `/batches/:id/media` and its receipts         | Media routes, `MediaSnapshotDto`                                  | The same. What it sends was untyped, and is now `MediaEditDto`. No test sends it to the real media routes, which need the decoder |
+
+The in-memory app now holds each request to the contract its route does, and refuses a revision that moved.
+
+**Found while checking.** The documented second command looked for the mock's app unless its terminal had the first one's settings. It now always looks for the local stack's.
+
+**Searches.** `capability` and `effectsCapability` over `src/dev`; `running.json` and `inventree-dev.json` over the repository; `revision_conflict` over the server, for each route that answers it; and every `app.get`, `app.send` and `app.upload` in the program. Each send that names a revision goes through `atRevision`, but approvals and run commands.
+
+**Tried.** A 409 of the same code, a 412 of another, and an answer that isn't JSON: sent once. An edit under a preparation: the lots are reviewed again too, since the review was of the earlier revision. A batch that never holds still: stops after five. Each request has its own idempotency key, so one sent again isn't taken for the refused one.
+
 ### Merge of the local InvenTree on 1.7
 
-BI-085's branch was merged at `0f127f34c`. The only conflict was the guide's paragraph on old mock namespaces, which keeps this change's plan 5 and BI-085's warning about the reset. Its sentence about `INTAKE_DEV_ADMIN_URL` comes from the branch's next commit, word for word.
+BI-085's branch was merged at `0f127f34c`, then at its head `d02da84b8`. The only conflict was the guide's paragraph on old mock namespaces, which keeps this change's plan 5 and BI-085's warning about the reset. Main and the provenance files' pages came in at `cd197f7e4`, with a conflict in these notes only.
 
 ### Open items
 

@@ -2,11 +2,15 @@ import type {
   CaptureEditDto,
   CaptureObservationDto,
   CaptureSnapshotDto,
+  ApprovalDto,
+  ManualAcceptedDto,
   ManualIssueDto,
+  ManualPreparationResultDto,
   ManualPreviewDto,
+  ManualRunCommandDto,
   ManualRunDto,
 } from '@invimport/contracts'
-import type { AppApi } from './app-api.ts'
+import { atRevision, type AppApi } from './app-api.ts'
 import { until } from './wait.ts'
 
 export type Observable = CaptureObservationDto['model']
@@ -31,12 +35,15 @@ export async function openBatch(
   await app.send(`/batches/${batch.id}/agents/pause`, { paused: true }, 'PUT')
 
   const edit = async (change: object) => {
-    // Read afresh, because Match's sweep edits the batch too.
-    const { revision } = await app.get<CaptureSnapshotDto>(`/batches/${batch.id}`)
-    batch = await app.send(`/batches/${batch.id}/edits`, {
-      expected_revision: revision,
-      change: change as CaptureEditDto['change'],
-    })
+    const { id } = batch
+    batch = await atRevision(
+      () => app.get<CaptureSnapshotDto>(`/batches/${id}`),
+      (revision) =>
+        app.send<CaptureSnapshotDto>(`/batches/${id}/edits`, {
+          expected_revision: revision,
+          change: change as CaptureEditDto['change'],
+        }),
+    )
   }
 
   const observe = async (model: Observable, pk: string) => {
@@ -67,10 +74,6 @@ export async function openBatch(
   return { id: batch.id, partId, lotIds: batch.lots.map(({ id }) => id), edit, observe }
 }
 
-type Preparation =
-  | { status: 'prepared'; preparation: ManualPreviewDto }
-  | { status: 'blocked'; issues: ManualIssueDto[] }
-
 /**
  * Reviews and prepares the batch's lots until `wanted`: Match and the photo decoder work on their
  * own time, and preparation is blocked while they do.
@@ -79,16 +82,19 @@ async function prepare(
   app: AppApi,
   batch: QualificationBatch,
   what: string,
-  wanted: (result: Preparation) => boolean,
+  wanted: (result: ManualPreparationResultDto) => boolean,
 ) {
   return until(
     what,
-    async () => {
-      const { revision } = await app.get<CaptureSnapshotDto>(`/batches/${batch.id}`)
-      const scope = { expected_batch_revision: revision, selected_lot_ids: batch.lotIds }
-      await app.send(`/batches/${batch.id}/reviews`, scope)
-      return app.send<Preparation>(`/batches/${batch.id}/preparations`, scope)
-    },
+    () =>
+      atRevision(
+        () => app.get<CaptureSnapshotDto>(`/batches/${batch.id}`),
+        async (revision) => {
+          const scope = { expected_batch_revision: revision, selected_lot_ids: batch.lotIds }
+          await app.send(`/batches/${batch.id}/reviews`, scope)
+          return app.send<ManualPreparationResultDto>(`/batches/${batch.id}/preparations`, scope)
+        },
+      ),
     wanted,
     { everyMs: 2000 },
   )
@@ -114,15 +120,16 @@ export async function approve(app: AppApi, batch: QualificationBatch): Promise<s
     (each) => each.status === 'prepared',
   )
   const { preparation } = result as { preparation: ManualPreviewDto }
-  const { run_id } = await app.send<{ run_id: string }>(
+  const approval: ApprovalDto = {
+    preparation_id: preparation.id,
+    expected_plan_sha256: preparation.plan_sha256,
+    expected_review_fingerprint: preparation.review_fingerprint,
+    selected_lot_ids: preparation.selected_lot_ids,
+    expected_target_revision: preparation.target_revision,
+  }
+  const { run_id } = await app.send<ManualAcceptedDto>(
     `/preparations/${preparation.id}/approvals`,
-    {
-      preparation_id: preparation.id,
-      expected_plan_sha256: preparation.plan_sha256,
-      expected_review_fingerprint: preparation.review_fingerprint,
-      selected_lot_ids: preparation.selected_lot_ids,
-      expected_target_revision: preparation.target_revision,
-    },
+    approval,
   )
   return run_id
 }
@@ -132,7 +139,8 @@ export const readRun = (app: AppApi, runId: string) => app.get<ManualRunDto>(`/r
 /** Sends one of the run's commands at the revision it has now. */
 export async function command(app: AppApi, runId: string, action: 'start' | 'attach-record-files') {
   const { revision } = await readRun(app, runId)
-  await app.send(`/runs/${runId}/${action}`, { expected_run_revision: revision })
+  const at: ManualRunCommandDto = { expected_run_revision: revision }
+  await app.send(`/runs/${runId}/${action}`, at)
 }
 
 const SETTLED = new Set(['settled_complete', 'settled_incomplete', 'recovery_required'])

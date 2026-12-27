@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import type { TestHooks } from '@invimport/test-kit'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -8,6 +9,7 @@ import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
 import { selectDatasheet, settle } from '#test/support/stage-preparation.ts'
 import { appApi, type AppApi } from './app-api.ts'
+import { openBatch } from './batch.ts'
 import { inventreeUser, token } from './inventree-user.ts'
 import { qualificationReport } from './report.ts'
 import { existingPartRound, newPartRound, type RoundTools } from './rounds.ts'
@@ -75,5 +77,24 @@ describe('rounds', () => {
     const wrong = given.report.findings().filter(({ outcome }) => outcome !== 'passed')
     assert.deepEqual(wrong, [])
     assert.isAbove(given.report.findings().length, 40)
+  })
+
+  test('an edit that lands first has the app refuse the next, which is sent again', async (t) => {
+    const { app } = await tools(t)
+    let overtaken = false
+    const raced: AppApi = {
+      ...app,
+      async send(path, body, method) {
+        if (path.endsWith('/edits') && !overtaken) {
+          overtaken = true
+          await app.send(path, body)
+        }
+        return app.send(path, body, method)
+      },
+    }
+    const { id, lotIds } = await openBatch(raced, { title: 'Raced', location: '43' })
+    assert.strictEqual(lotIds.length, 1)
+    // The one that landed first, and the one sent again.
+    assert.strictEqual((await app.get<CaptureSnapshotDto>(`/batches/${id}`)).parts.length, 2)
   })
 })

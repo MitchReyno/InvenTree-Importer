@@ -1,9 +1,10 @@
 import { assert, describe, expect, test } from 'vitest'
 import sharp from 'sharp'
-import type { MediaVersionDto } from '@invimport/contracts'
+import type { MediaSnapshotDto, MediaVersionDto } from '@invimport/contracts'
 import { useClock } from '#test/support/clocks.ts'
-import { instantClock } from '#test/support/qualification-world.ts'
+import { instantClock, qualificationWorld } from '#test/support/qualification-world.ts'
 import type { AppApi } from './app-api.ts'
+import { openBatch } from './batch.ts'
 import { lotFiles, onePagePdf, picture } from './lot-files.ts'
 
 describe('lot-files', () => {
@@ -54,6 +55,16 @@ describe('lot-files', () => {
       subject_id: 'part',
       version_id: 'v-Datasheet 1',
     })
+  })
+
+  test('a file and a choice the media worker’s edit overtook are sent again', async (t) => {
+    for (const on of [/originals$/, /commands$/]) {
+      const { tools } = qualificationWorld(t, { races: { on, times: 1 } })
+      const batch = await openBatch(tools.app, { title: 'One', location: '4' })
+      await tools.files.images(batch.id, batch.lotIds[0]!, true)
+      const { evidence } = await tools.app.get<MediaSnapshotDto>(`/batches/${batch.id}/media`)
+      assert.strictEqual(evidence.length, 2)
+    }
   })
 
   test('a file the decoder can’t read stops the round', async (t) => {

@@ -1,6 +1,11 @@
 import sharp from 'sharp'
-import type { MediaLitViewRecipeDto, MediaReceiptDto, MediaSnapshotDto } from '@invimport/contracts'
-import type { AppApi } from './app-api.ts'
+import type {
+  MediaEditDto,
+  MediaLitViewRecipeDto,
+  MediaReceiptDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
+import { atRevision, type AppApi } from './app-api.ts'
 import { until } from './wait.ts'
 
 /** Puts a round's photos and PDF in its batch and confirms them, as the operator does. */
@@ -15,15 +20,20 @@ export function lotFiles(app: AppApi): LotFiles {
 
   const media = (batchId: string) => app.get<MediaSnapshotDto>(`/batches/${batchId}/media`)
 
-  const command = async (batchId: string, change: object) => {
-    const { revision } = await media(batchId)
-    await app.send(`/batches/${batchId}/media/commands`, { expected_revision: revision, change })
-  }
+  const command = (batchId: string, change: MediaEditDto['change']) =>
+    atRevision(
+      () => media(batchId),
+      async (expected_revision) => {
+        await app.send(`/batches/${batchId}/media/commands`, { expected_revision, change })
+      },
+    )
 
   /** An original of the batch once it is decoded, linked to the lot. */
   async function original(batchId: string, lotId: string, label: string, bytes: Buffer) {
-    const { revision } = await media(batchId)
-    const receipt = await app.upload<MediaReceiptDto>(batchId, revision, label, bytes)
+    const receipt = await atRevision(
+      () => media(batchId),
+      (revision) => app.upload<MediaReceiptDto>(batchId, revision, label, bytes),
+    )
     const { version } = await until(
       `${label} being decoded`,
       async () => {

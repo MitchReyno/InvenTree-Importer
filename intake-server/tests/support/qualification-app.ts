@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { AppApi } from '#/dev/qualification/app-api.ts'
+import { schemas, validate } from '@invimport/contracts'
+import { AppRefusal, type AppApi } from '#/dev/qualification/app-api.ts'
 import { sha256 } from '#/digest.ts'
 import type { QualificationInventree } from './qualification-inventree.ts'
 
@@ -8,6 +9,7 @@ type Fields = Record<string, any>
 interface Batch {
   id: string
   revision: number
+  mediaRevision: number
   parts: { id: string }[]
   lots: { id: string; label: string }[]
   /** The changes that say what the round writes. */
@@ -26,7 +28,21 @@ export interface AppOptions {
   crashAfter?: number
   /** Whether a killed child leaves a second copy on the record it was sending. */
   duplicate?: boolean
+  /** Requests naming a revision that find another edit landed since it was read, by path. */
+  races?: { on: RegExp; times: number }
 }
+
+/** The contract the app's routes hold each request to. */
+const BODIES: [RegExp, keyof typeof schemas][] = [
+  [/^\/batches$/, 'BatchCreate'],
+  [/\/agents\/pause$/, 'AgentPauseUpdate'],
+  [/\/edits$/, 'CaptureEdit'],
+  [/\/observations$/, 'CaptureObserve'],
+  [/\/media\/commands$/, 'MediaEdit'],
+  [/\/(reviews|preparations)$/, 'ManualScope'],
+  [/\/approvals$/, 'Approval'],
+  [/^\/runs\/[^/]+\/(start|attach-record-files)$/, 'ManualRunCommand'],
+]
 
 /**
  * The app as the qualification drives it, writing a started round to the in-memory InvenTree. Only
@@ -38,8 +54,22 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
   const requests: { path: string; body: unknown }[] = []
   const blocked = [...(options.blocked ?? [])]
   let killed = false
+  let races = options.races?.times ?? 0
+
+  /** Refuses a revision that isn't the one held now: `lockedCapture`, `lockMediaBatch`. */
+  const requireRevision = (path: string, batch: Batch, expected: unknown, media = false) => {
+    const held = media ? 'mediaRevision' : 'revision'
+    if (races && options.races!.on.test(path)) {
+      races -= 1
+      batch[held] += 1
+    }
+    if (String(batch[held]) !== expected) {
+      throw new AppRefusal(path, 412, JSON.stringify({ code: 'revision_conflict' }))
+    }
+  }
 
   const media = (batch: Batch, bytes: Buffer, kind: string) => {
+    batch.mediaRevision += 1
     const file = { id: randomUUID(), digest: sha256(bytes).toString('hex'), bytes, kind }
     batch.media.push(file)
     return file
@@ -47,7 +77,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
 
   const snapshot = (batch: Batch) => ({
     batch_id: batch.id,
-    revision: '1',
+    revision: String(batch.mediaRevision),
     evidence: batch.media.map((file) => ({
       id: file.id,
       versions: [
@@ -77,6 +107,14 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     }
     return { ...batch, revision: String(batch.revision) }
   }
+
+  const preview = (id: string, { selected_lot_ids }: Fields) => ({
+    id,
+    selected_lot_ids,
+    plan_sha256: 'a'.repeat(64),
+    review_fingerprint: 'b'.repeat(64),
+    target_revision: '1',
+  })
 
   /** Writes the batch's round, and returns its effects. */
   const apply = (batch: Batch) => {
@@ -201,9 +239,11 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
   }
 
   const post = (path: string, body: Fields): unknown => {
+    const [, contract] = BODIES.find(([route]) => route.test(path))!
+    validate(contract, body)
     const [, kind, id, action] = /^\/(\w+)(?:\/([\w-]+)\/(.+))?$/.exec(path)!
     if (!id) {
-      const batch = { id: randomUUID(), revision: 1, parts: [], lots: [] }
+      const batch = { id: randomUUID(), revision: 1, mediaRevision: 1, parts: [], lots: [] }
       batches.set(batch.id, { ...batch, drafts: [], existing: [], media: [] })
       return batch
     }
@@ -226,14 +266,23 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     const batch = batches.get(id)!
     switch (action) {
       case 'edits':
+        requireRevision(path, batch, body.expected_revision)
         return edit(batch, body.change)
       case 'observations':
-        return { id: randomUUID(), target_context_id: 'context', ...body }
+        return { id: randomUUID(), target_context_id: randomUUID(), ...body }
+      case 'reviews':
+        requireRevision(path, batch, body.expected_batch_revision)
+        return { reviewed_subject_ids: [] }
+      case 'media/commands':
+        requireRevision(path, batch, body.expected_revision, true)
+        batch.mediaRevision += 1
+        return snapshot(batch)
       case 'preparations': {
+        requireRevision(path, batch, body.expected_batch_revision)
         const codes = blocked.shift()
         return codes
           ? { status: 'blocked', issues: codes.map((code) => ({ code })) }
-          : { status: 'prepared', preparation: { id, selected_lot_ids: body.selected_lot_ids } }
+          : { status: 'prepared', preparation: preview(id, body) }
       }
       default:
         return snapshot(batch)
@@ -257,7 +306,8 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       requests.push({ path, body })
       return post(path, body as Fields) as T
     },
-    async upload<T>(batchId: string, _revision: string, label: string, bytes: Buffer) {
+    async upload<T>(batchId: string, revision: string, label: string, bytes: Buffer) {
+      requireRevision('/media/originals', batches.get(batchId)!, revision, true)
       const kind = label.startsWith('Datasheet') ? 'pdf' : 'photo'
       const { id } = media(batches.get(batchId)!, bytes, kind)
       return { evidence_id: id, version: { id } } as T
