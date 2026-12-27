@@ -1068,6 +1068,19 @@ for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
   })
 }
 
+test.each([
+  [500, 'internal_error', 'The command outcome is not confirmed.'],
+  [409, 'source_reserved', 'The command was not accepted.'],
+])('a command answered %i %s says “%s”', async (status, code, message) => {
+  const client = fakeClient()
+  const user = userEvent.setup()
+  render(<ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="review" />)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+  vi.mocked(client.review).mockRejectedValue(new IntakeRequestError(status, code))
+  await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+})
+
 test('a command refused for access says so and doesn’t wait for a read', async () => {
   const client = fakeClient()
   const user = userEvent.setup()

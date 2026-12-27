@@ -88,10 +88,12 @@ function commandMessage(error: unknown) {
       run_writes_unavailable:
         'This server isn’t set up to start or recover runs while you sign in with InvenTree. It needs a deployment ID.',
     }
-    return (
-      messages[error.code] ??
-      'The command was not accepted. Inspect current review or original-run results.'
-    )
+    if (messages[error.code]) {
+      return messages[error.code]
+    }
+    if (classifyFailure(error).kind !== 'uncertain') {
+      return 'The command was not accepted. Inspect current review or original-run results.'
+    }
   }
   return 'The command outcome is not confirmed. Refresh retained results before deciding what to do next.'
 }
