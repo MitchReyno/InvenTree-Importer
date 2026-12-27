@@ -45,6 +45,7 @@ Changes, fills and added company parts have no claim. `review/earlier-rounds.ser
 
 - One that is still there counts as done and is left out of the plan.
 - One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it. Every plan version reads the Part for this, not only those that change existing Parts.
+- A value whose parameter is gone or empty can't be confirmed again. It stops with `existing_value_gone` until it is cleared.
 - A value someone has set to something else is confirmed over like any other.
 - A manufacturer part's datasheet isn't confirmed by itself, so nothing can say it is wanted again. One an earlier round attached isn't sent again, even if InvenTree no longer has it, and blocks nothing.
 

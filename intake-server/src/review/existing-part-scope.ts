@@ -99,7 +99,8 @@ export function parameterStateIssues(
   const named = (templates: readonly string[]) => namedParameters(templates, nameOf)
 
   const changed = states.filter(({ state }) => state === 'changed')
-  const [locked, deleted, refused, unknown] = [
+  const [gone, locked, deleted, refused, unknown] = [
+    of('gone'),
     of('locked'),
     of('template_deleted'),
     of('refused'),
@@ -108,6 +109,15 @@ export function parameterStateIssues(
   const issues: ManualIssueDto[] = []
   if (changed.length) {
     issues.push(issue('existing_value_changed', changedMessage(changed, nameOf), lotId))
+  }
+  if (gone.length) {
+    issues.push(
+      issue(
+        'existing_value_gone',
+        `InvenTree has no value for ${named(gone)} that a new one could replace. Clear ${gone.length > 1 ? 'them' : 'it'} in Records.`,
+        lotId,
+      ),
+    )
   }
   if (locked.length) {
     issues.push(
@@ -141,8 +151,8 @@ export function parameterStateIssues(
 
 /**
  * What earlier rounds of a lot made and InvenTree no longer has: someone took it out, so only a
- * later confirmation sends it again. Records confirms a value again only once it is cleared, and
- * offers a fill only while Match's last search found it missing.
+ * later confirmation sends it again. Records takes a fill only while Match's last search found it
+ * missing.
  */
 export function undoneIssue(
   lotId: string,
@@ -155,14 +165,12 @@ export function undoneIssue(
   }
   const more = others.length ? `, with ${others.length} more` : ''
   const it = others.length ? 'them' : 'it'
-  const confirm = offeredByMatch
-    ? `check Match again, then confirm ${it}`
-    : `confirm ${it} after that`
-  const again = `Clear ${it} in Records. To add ${it} again, ${confirm}.`
+  const recheck = offeredByMatch ? ' If it isn’t offered, check Match again.' : ''
+  const again = `Confirm ${it} again in Records, or clear ${it}.${recheck}`
   return [
     issue(
       'made_change_undone',
-      `Round ${first.made.round} added ${first.name} to this lot’s Part, and it’s gone from InvenTree${more}. ${again}`,
+      `Round ${first.made.round} added ${first.name} to the Part, and it’s gone from InvenTree${more}. ${again}`,
       lotId,
     ),
   ]

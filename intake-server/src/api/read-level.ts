@@ -19,8 +19,10 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
  * lot to the operator review and the records read, and what can be prepared again to the run reads;
  * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
- * the preparation and run reads; level 16 added what was established about a new category's name to
- * the Processing, session history and records reads.
+ * the preparation and run reads; level 15 added which create lost the record a step needs to the run
+ * reads, and that a step it ruled out was for one to the operator review and the records read;
+ * level 17 added what was established about a new category's name to the Processing, session history
+ * and records reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -59,7 +61,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   prepared_again: 13,
   record_file_counts: 14,
   record_files: 14,
-  category_check: 16,
+  deleted_need: 15,
+  category_check: 17,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -100,10 +103,13 @@ const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_descript
  * The read level that added each later field of an InvenTree record read into a batch. A stock
  * location has fields of the same names, one of which it can't go without, so these go by holder.
  */
-const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 15, structural: 15 }
+const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 16, structural: 16 }
+
+/** The read level that gave the step that ruled another out a deleted record as its reason. */
+const RULED_OUT_BY_DELETION = 15
 
 /** The read level that added a category's place to a brief's vocabulary, gated by holder as above. */
-const VOCABULARY_PATH_LEVEL = 16
+const VOCABULARY_PATH_LEVEL = 17
 
 const LATEST = Math.max(
   VOCABULARY_PATH_LEVEL,
@@ -111,6 +117,7 @@ const LATEST = Math.max(
   ...Object.values(BASE_LEVEL),
   ...Object.values(OBSERVATION_LEVEL),
   ...Object.values(RECIPE_LEVEL),
+  RULED_OUT_BY_DELETION,
   ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
     Object.values(fields).flatMap((values) => Object.values(values)),
   ),
@@ -126,6 +133,9 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if (key === 'path' && 'kind' in holder && holder.kind === 'vocabulary') {
     return VOCABULARY_PATH_LEVEL
+  }
+  if (key === 'ruled_out_by' && value && typeof value === 'object' && 'target_deleted' in value) {
+    return RULED_OUT_BY_DELETION
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

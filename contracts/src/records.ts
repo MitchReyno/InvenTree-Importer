@@ -610,7 +610,10 @@ export const RecordFill = object({
    * from any lot that uses the Part, and what it did.
    */
   last_planned: Type.Optional(PlannedRound),
-  /** Set when no lot it could go with can be approved again: the round that has the lot. */
+  /**
+   * Set when no lot it could go with can be approved again: the round that has the lot. Of several
+   * lots, one a round may still give back speaks for all, so an added one means every lot is.
+   */
   claimed_by: Type.Optional(LotRound),
 })
 

@@ -1131,7 +1131,7 @@ test('away from any batch, “Import queued” draws the queued run, not an earl
   expect(barsOf(trigger)).toEqual(['Approval: done', 'Dispatch: queued', 'Inventory: not started'])
 })
 
-test('inside a batch, a failed import’s bars are its own while another import runs', async () => {
+test('inside a batch, an import at work leads one that failed, with its own bars', async () => {
   const api = client()
   const settled = { ...quietStep, jobs: 1, ready: 1, ready_lots: 1 }
   const read = clearVerdict()
@@ -1146,12 +1146,10 @@ test('inside a batch, a failed import’s bars are its own while another import 
   render(<HeaderStatus client={api} batchId={batchId} />)
 
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import failed · 1/))
-  expect(barsOf(trigger)).toEqual([
-    'Approval: done',
-    'Dispatch: done',
-    'Inventory: waiting for you',
-  ])
+  await waitFor(() =>
+    expect(trigger).toHaveAccessibleDescription(/^Import working Import failed · 1/),
+  )
+  expect(barsOf(trigger)).toEqual(['Approval: done', 'Dispatch: working', 'Inventory: working'])
   expect(trigger).toHaveAccessibleDescription(/1 more job/)
 })
 

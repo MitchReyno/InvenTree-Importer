@@ -55,7 +55,7 @@ describe('BatchState', () => {
     expect(screen.getByText('Needs recovery')).toBeInTheDocument()
 
     rerender(<BatchState workflow={{ ...approved, latest_round: round('running') }} />)
-    expect(screen.getByText('Adding to InvenTree')).toBeInTheDocument()
+    expect(screen.getByText('Working in InvenTree')).toBeInTheDocument()
   })
 })
 

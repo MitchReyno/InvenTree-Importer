@@ -17,6 +17,7 @@ import {
 } from '#/components/ui'
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+import { alreadyAdded } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
@@ -30,6 +31,7 @@ import { display } from '#/capture/display'
 import {
   blockingIssues,
   countsEach,
+  toSettle,
   lotLocationFact,
   lotProvenance,
   partProvenance,
@@ -41,6 +43,7 @@ import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer
 import { CompareMatches } from './CompareMatches'
 import { ProvenanceChip } from './ProvenanceChip'
 import { partFacts, type PartFacts } from '#/operator/part-facts'
+import { LotRoundNote } from './LotRoundNote'
 import { SharedTagsChoice } from './SharedTagsChoice'
 import { IssuePanel } from './IssuePanel'
 import { QuickLotEdit } from './QuickLotEdit'
@@ -110,7 +113,10 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
     return 'Include it again to review it'
   }
   if (lot.approved) {
-    return 'Already added'
+    const round = lot.last_round
+    return round && !alreadyAdded(round)
+      ? `Round ${round.round_number} has this lot`
+      : 'Already added'
   }
   if (lot.review_state === 'reviewed') {
     return 'Already reviewed'
@@ -129,6 +135,10 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   }
   return null
 }
+
+/** A round that has the lot may not have added it yet; without `last_round` it isn't known. */
+const isAdded = (lot: OperatorLotDto | undefined) =>
+  Boolean(lot?.approved && (!lot.last_round || alreadyAdded(lot.last_round)))
 
 /** The InvenTree records this lot becomes, each opening Review › Records. */
 export function recordLinks(
@@ -154,7 +164,7 @@ export function recordLinks(
     {
       kind: 'Stock item',
       label: lot.label,
-      state: operatorLot?.approved ? 'exists' : 'new',
+      state: isAdded(operatorLot) ? 'exists' : 'new',
       href: records,
     },
     {
@@ -171,6 +181,7 @@ function partValue(batch: CaptureSnapshotDto, part: Part | undefined) {
     return 'No Part proposal'
   }
   if (part.choice.mode === 'create') {
+    // TODO(#1503): also said of a Part an earlier round made.
     return `Create shared Part: ${part.choice.spec.name}`
   }
   if (part.choice.mode !== 'set') {
@@ -312,6 +323,7 @@ export function DecisionPanel({
     <>
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
+      <LotRoundNote batch={batch} lot={lot} round={operatorLot?.last_round} on="Lots" />
       <AgentLine batchId={batch.id} status={agent} />
       <AgentQuestion
         batchId={batch.id}
@@ -401,7 +413,7 @@ export function DecisionPanel({
       {operatorLot ? (
         <IssuePanel
           batch={batch}
-          issues={operatorLot.issues}
+          issues={toSettle(operatorLot)}
           partLotLabels={[lot.id, ...operatorLot.shared_lot_ids].map(
             (id) => batch.lots.find((value) => value.id === id)?.label ?? id,
           )}

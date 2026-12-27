@@ -136,6 +136,24 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before a create that lost its record gets what the step itself says of it', () => {
+    const deleted = { target_deleted: true }
+    const round = { round_number: '1', run_id: 'r', outcome: 'not_made' }
+    const value = {
+      lots: [
+        { last_round: { ...round, ...deleted, ruled_out_by: { kind: 'create_part', ...deleted } } },
+        { last_round: { ...round, ruled_out_by: { kind: 'create_part', rejected: true } } },
+      ],
+      effects: [{ certainty: 'none', ...deleted, deleted_need: 'create' }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('15'), value), value)
+    assert.deepEqual(forReadLevel(at('14'), value) as unknown, {
+      lots: [{ last_round: { ...round, ...deleted } }, value.lots[1]],
+      effects: [{ certainty: 'none', ...deleted }],
+    })
+  })
+
   test('an older level gets no item of a group it doesn’t know', () => {
     const value = {
       items: [
@@ -222,8 +240,8 @@ describe('read-level', () => {
       ],
       results: [{ kind: 'location', path: 'Shelf/Bin', structural: true }],
     }
-    assert.deepEqual(forReadLevel(at('15'), read), read)
-    assert.deepEqual(forReadLevel(at('14'), read) as unknown, {
+    assert.deepEqual(forReadLevel(at('16'), read), read)
+    assert.deepEqual(forReadLevel(at('15'), read) as unknown, {
       observations: [{ id: 'a', model: 'category', observed_at: 'now' }],
       results: read.results,
     })
@@ -234,8 +252,8 @@ describe('read-level', () => {
       draft_offers: [{ field: 'category', name: 'Diodes', category_check: 'checked' }],
       entries: [{ kind: 'vocabulary', label: 'Memory', path: 'ICs/Memory' }],
     }
-    assert.deepEqual(forReadLevel(at('16'), read), read)
-    assert.deepEqual(forReadLevel(at('15'), read) as unknown, {
+    assert.deepEqual(forReadLevel(at('17'), read), read)
+    assert.deepEqual(forReadLevel(at('16'), read) as unknown, {
       draft_offers: [{ field: 'category', name: 'Diodes' }],
       entries: [{ kind: 'vocabulary', label: 'Memory' }],
     })

@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import type { TestContext } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { existingPartBatch } from './existing-part-batch.ts'
 import { importRounds, type REFUSED_PRICE, type TAKEN_PRICE } from './rounds.ts'
-import { snapshot } from './stage-preparation.ts'
+import { observe, snapshot } from './stage-preparation.ts'
 
 /** Two lots for Part 144, whose price decides whether InvenTree takes their stock. */
 export async function releasedBatch(
@@ -28,5 +29,30 @@ export async function releasedBatch(
   const planned = async () =>
     (await batch.plan(await batch.prepared())).effects!.map(({ kind }) => kind)
   const made = async () => (await fixture.fake.items()).length
-  return { ...batch, ...rounds, price, review, planned, made }
+  const shelf = randomUUID()
+  /** Puts the batch's lots in one new location, inside the one InvenTree has as `parent`. */
+  const inNewLocation = async (parent: string) =>
+    accepted({
+      kind: 'batch_settings',
+      title: 'Two packets',
+      default_location: { mode: 'draft', draft_id: shelf },
+      intent: {
+        supplier: { absent: false, selection: { mode: 'unset' } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      notes: { batch: null, order: null },
+      drafts: [
+        {
+          draft_id: shelf,
+          kind: 'location',
+          value: {
+            name: 'Shelf',
+            description: '',
+            parent: await observe(fixture, batchId, 'location', parent),
+          },
+        },
+      ],
+    })
+  return { ...batch, ...rounds, price, review, planned, made, inNewLocation }
 }

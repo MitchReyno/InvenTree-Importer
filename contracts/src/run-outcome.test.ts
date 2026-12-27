@@ -1,6 +1,13 @@
 import { expect, test } from 'vitest'
 import type { ManualRunDto } from './manual.ts'
-import { notMade, onlyKept, recoverable } from './run-outcome.ts'
+import {
+  needsSomebody,
+  neverStarted,
+  notMade,
+  onlyKept,
+  recoverable,
+  unanswered,
+} from './run-outcome.ts'
 
 type Run = Parameters<typeof recoverable>[0]
 type Effect = NonNullable<ManualRunDto['supported_effects']>[number]
@@ -83,4 +90,59 @@ test('a run fell short only in what was kept when nothing else is unmade or left
   expect(onlyKept(run(kept, outcome({ not_sent_because: 'kept_as_found' })))).toBe(false)
   expect(onlyKept(run(kept, outcome({ recovery_action: 'resume_effect' })))).toBe(false)
   expect(onlyKept({ ...run(kept), state: 'running' })).toBe(false)
+})
+
+const LATER = { round_number: '3', run_id: null }
+const finished = (
+  dispatch_state: ManualRunDto['dispatch_state'],
+  ...supported_effects: Effect[]
+) => ({
+  ...stopped({ supported_effects }),
+  dispatch_state,
+})
+
+test('a step a later round took up is that round’s to answer for', () => {
+  const taken = outcome({ rejected: true, prepared_again: LATER })
+  const left = outcome({ rejected: true })
+  expect(unanswered({ supported_effects: [taken, left, kept] })).toEqual([left])
+  expect(notMade({ supported_effects: [taken, left] })).toEqual([taken, left])
+  expect(unanswered({})).toEqual([])
+})
+
+test('a round needs somebody for anything not taken up, unknown or recoverable', () => {
+  const taken = outcome({ rejected: true, prepared_again: LATER })
+  const made = outcome({ certainty: 'confirmed' })
+  const needs = (...effects: Effect[]) => needsSomebody(finished('finished', ...effects))
+
+  expect(needs(made, taken)).toBe(false)
+  expect(needs(taken, kept)).toBe(false)
+  expect(needs(taken, outcome({ rejected: true }))).toBe(true)
+  expect(needs(taken, outcome({ certainty: 'unknown' }))).toBe(true)
+  expect(needs(taken, outcome({ recovery_action: 'resume_effect' }))).toBe(true)
+  // Not over, though nothing says why.
+  expect(needs(taken, outcome({}))).toBe(true)
+  expect(needs(made, kept)).toBe(true)
+  expect(needs()).toBe(true)
+})
+
+test('an approved round needs somebody until it is queued', () => {
+  const approved = (dispatch_state: ManualRunDto['dispatch_state']) => ({
+    ...finished(dispatch_state, outcome({ certainty: 'none' })),
+    state: 'queued' as const,
+  })
+  expect(neverStarted(approved('not_requested'))).toBe(true)
+  expect(needsSomebody(approved('not_requested'))).toBe(true)
+  expect(neverStarted(approved('queued'))).toBe(false)
+  expect(needsSomebody(approved('queued'))).toBe(false)
+  expect(neverStarted(finished('finished'))).toBe(false)
+})
+
+test('a round needs nobody while its dispatch runs, nor once it did all it was for', () => {
+  const unknown = outcome({ certainty: 'unknown' })
+  expect(needsSomebody({ ...finished('running', unknown), state: 'running' })).toBe(false)
+  expect(needsSomebody({ ...finished('interrupted', unknown), state: 'recovery_required' })).toBe(
+    true,
+  )
+  const complete = { ...finished('finished'), state: 'settled_complete' as const }
+  expect(needsSomebody(complete)).toBe(false)
 })

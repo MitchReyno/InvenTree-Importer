@@ -35,7 +35,7 @@ A browsed list is cached for five minutes, so a category whose kind changed twic
 **Code review, round 1**, at `b6d57f753`: three blocking findings, all introduced by the picker and all fixed.
 
 - A save during the read used the earlier category. The picker now tells its form while a pick is being read, and the form can't save until that ends. Capture's form was already locked, because the batch's own reads lock it.
-- An older open tab refused a batch with the new `path` and `structural`. Both are read level 15, taken out by the record holding them, because a stock location has fields of the same names.
+- An older open tab refused a batch with the new `path` and `structural`. Both are read level 16, taken out by the record holding them, because a stock location has fields of the same names.
 - A category the batch holds disappeared from a search that InvenTree matched by description, near spelling or a path the batch didn't know. InvenTree's match now keeps it listed.
 
 **Impact of those fixes.** `git grep '<CategoryPicker'` gives six uses: five pass `onReading`, and Capture's is locked by `Batch.observe`. The reading state ends when the read settles, a later choice replaces it, or the picker goes, so a form can't stay locked. An unsaved identity answer counts a pick being read; in the other forms, leaving during that second drops a pick the form never held, as before. Every other holder of `path` or `structural` was checked for `observed_at`: only an observation has it.
@@ -64,6 +64,8 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Code review, round 5**, at `3afc2ff40`: nothing blocks. One smaller finding is filed as #1516.
 
+**Code review, round 6**, at `a336998b1`, for the merge that made the picker's fields read level 16: nothing blocks. Its one suggestion, a level 15 assertion for main's own field, is added with task 2.
+
 ## Task 2
 
 **2.1, call sites.** `readVocabulary` has one caller, the tool; `catalogueVocabulary` three, the brief, the tool and its lookup. `addProposal` has one caller, `propose`. A pack change needs a migration for both profiles and the digests in `stage-policy.service.ts`. The host text parity test passed without an edit, because no changed line is one the host text rewrites.
@@ -72,7 +74,7 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 - The mark shows in three places, not four. A lot's category field holds existing categories only, so a new one never reaches it. D6 is corrected.
 - The runner's insert is written as SQL. Drizzle names every column, which the runner's column grant refuses, and that grant keeps it from storing an outcome.
-- `category_check`, and the path on a brief's category, need read level 16, because an older tab's schemas refuse an unknown field.
+- `category_check`, and the path on a brief's category, need read level 17, because an older tab's schemas refuse an unknown field.
 - `deep.yml` gains the sequence test's file.
 
 **Impact check before review.** Every reader of a proposal row was followed: the Processing read, the session's history, and Review's records, which share one projection. The operator review and preparation don't read the check. Leaving a parent-only category out of `catalogueVocabulary` also leaves it out of the brief, as D4 asks. The session page's brief read returns the vocabulary, so its new `path` has a read level too.

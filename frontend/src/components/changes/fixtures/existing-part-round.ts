@@ -317,7 +317,8 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const unknown = supported.some(({ certainty }) => certainty === 'unknown')
   const complete = supported.every(({ certainty }) => certainty === 'confirmed')
   // The stock is added once every change is made or over (`existing-part-changes.md`).
-  const added = !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
+  const added =
+    !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
   const stock = added ? 'confirmed' : 'none'
   const stockPks = added ? ['7101'] : []
   return {
@@ -372,6 +373,18 @@ export const partIssues: ManualIssueDto[] = [
   issue(
     'existing_value_changed',
     'InvenTree now has “2%” for Tolerance, not the value Review showed. Confirm it again in Records, or clear it.',
+  ),
+  issue(
+    'existing_value_gone',
+    'InvenTree has no value for Tolerance that a new one could replace. Clear it in Records.',
+  ),
+  issue(
+    'parameter_fill_no_longer_missing',
+    'The target no longer lists Dielectric as missing. Clear the stale fill confirmation in Records before preparing stock.',
+  ),
+  issue(
+    'invalid_parameter_fill',
+    'Edit or clear the confirmed parameter value before preparation.',
   ),
   issue(
     'part_locked',
