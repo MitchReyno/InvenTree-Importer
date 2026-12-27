@@ -11,7 +11,8 @@ const SAID: Record<ProvenanceFileFact, string> = {
   steps: 'each step and how it ended',
   values: 'each value sent, stock notes included',
   replaced: 'any value that one replaced',
-  givers: 'who set each value (you, an agent or the app), its sources, how sure an agent was of it',
+  givers:
+    'who each value came from (you, an agent or the app), its sources, how sure an agent was of it',
   sources: 'its sources',
   files: 'the names and web addresses of the photos and documents behind it',
   batch: 'the names of the batch',
