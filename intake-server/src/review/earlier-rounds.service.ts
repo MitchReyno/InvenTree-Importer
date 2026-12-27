@@ -138,7 +138,12 @@ function madeSteps(plan: EffectsPlan, states: readonly SupportedState[]): MadeSt
   return [...plannedKeys(plan), ...makerDatasheets(plan, states)].flatMap(
     ({ key, operationKey }) => {
       const state = states.find((item) => item.operationKey === operationKey)
-      return state?.certainty === 'confirmed' && !state.conflict && state.createIntentId
+      if (!state?.createIntentId) {
+        return []
+      }
+      // A kept file is there, though its comment may no longer say it is a datasheet.
+      const kept = key.kind === 'maker_datasheet' && state.conflict === 'record_kept_as_found'
+      return kept || (state.certainty === 'confirmed' && !state.conflict)
         ? [{ ...key, intentId: state.createIntentId }]
         : []
     },

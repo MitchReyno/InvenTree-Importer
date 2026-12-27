@@ -29,8 +29,16 @@ const PART = '144'
 const SENT = new Date('2026-01-02T10:00:00.000Z')
 const minutes = (count: number) => new Date(SENT.getTime() + count * 60_000)
 
-/** Round 3 of a lot, which made these steps of its plan, and the times the lot's fields were confirmed. */
-async function rounds(plan: EffectsPlan, made: string[], confirmed: Record<string, Date> = {}) {
+/**
+ * Round 3 of a lot, which made these steps of its plan, and the times the lot's fields were
+ * confirmed. The `kept` ones lost their reply, and the operator kept the differing record found.
+ */
+async function rounds(
+  plan: EffectsPlan,
+  made: string[],
+  confirmed: Record<string, Date> = {},
+  kept: string[] = [],
+) {
   const { client, tables } = await effectsRun(plan, undefined, {
     routes: [
       { match: /from "manual_run"/, reply: () => [[RUN.runId, '3']] },
@@ -58,12 +66,13 @@ async function rounds(plan: EffectsPlan, made: string[], confirmed: Record<strin
       created_at: SENT,
       sequence: index,
     })
+    const keptAsFound = kept.includes(operation_key)
     tables.executor_supported_effect!.push({
       intent_id: id,
       run_id: RUN.runId,
       operation_key,
-      certainty: 'confirmed',
-      remote_pks: [String(900 + index)],
+      certainty: keptAsFound ? 'unknown' : 'confirmed',
+      remote_pks: keptAsFound ? [] : [String(900 + index)],
     })
     // An upload is confirmed only by a check that read the file back.
     const file = fileExpectation(
@@ -77,11 +86,20 @@ async function rounds(plan: EffectsPlan, made: string[], confirmed: Record<strin
         create_intent_id: id,
         run_id: RUN.runId,
         operation_key,
-        outcome: 'matches',
+        outcome: keptAsFound ? 'missing_or_changed' : 'matches',
         remote_pk: String(900 + index),
         metadata_intent_id: testId('e', index + 1),
         verified_digest: Buffer.from(file.blobDigest, 'hex'),
         observed_model_id: file.part ?? String(900 + made.indexOf(file.partOperationKey!)),
+        created_at: SENT,
+      })
+    }
+    if (keptAsFound) {
+      tables.executor_supported_conflict!.push({
+        intent_id: testId('e', index + 1),
+        run_id: RUN.runId,
+        operation_key,
+        reason: 'record_kept_as_found',
         created_at: SENT,
       })
     }
@@ -143,6 +161,7 @@ describe('earlier-rounds.service', () => {
     assert.isDefined(of(LOT).datasheet(PART, blobDigest))
     assert.isUndefined(of(LOT).datasheet(PART, sha256('another').toString('hex')))
   })
+
   test('a manufacturer part’s datasheet is found by its record, whichever way the plan named it', async () => {
     for (const on of ['held', 'added'] as const) {
       const { plan } = datasheetPlan(on)
@@ -160,5 +179,16 @@ describe('earlier-rounds.service', () => {
       const without = await rounds(plan, adds)
       assert.isFalse(without(LOT).makerDatasheet(pk, PAGES.blobDigest), on)
     }
+  })
+
+  test('a datasheet kept as found is on its manufacturer part, whatever its comment says now', async () => {
+    const { plan } = datasheetPlan('held')
+    const [datasheet] = placedKeys('held')
+    const { manufacturerPart } = ON.held
+
+    const of = await rounds(plan, [datasheet!], {}, [datasheet!])
+
+    assert('pk' in manufacturerPart)
+    assert.isTrue(of(LOT).makerDatasheet(manufacturerPart.pk, PAGES.blobDigest))
   })
 })

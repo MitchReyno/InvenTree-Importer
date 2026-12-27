@@ -497,6 +497,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - **Records:** the pill and sentence of each change, fill and added part, from what a round did with it.
   - **Lot page and Ready to add:** the round that claimed the lot, what became of it, and the "Not added in round 2" mark with its reason.
   - **Match:** the Part an earlier round made is offered as one to add stock to.
+  - **A datasheet left alone for another** (`datasheet_present`): it is sent only once the other one is gone, and so is the whole document it rules out. The step has `may_prepare_again`, so the page says that condition with it.
   - **Records while reading:** a neutral state while InvenTree is read, and no green "Confirmed" when the page's read failed.
   - It uses the facts task 15 added, and changes no server code.
 

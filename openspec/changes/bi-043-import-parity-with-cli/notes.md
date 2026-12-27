@@ -2808,7 +2808,7 @@ Main at `c48fc74ce`, with 20 files in conflict. The branch had no datasheets cod
 
 **A datasheet and earlier rounds.** Decided as the new table in D12 says, and tested in `prepare-selection.service.released-datasheets.integration.test.ts`: attached, refused, landed after "Nothing was made", left alone for another, and each on a new Part. Nothing is attached twice, and none of them blocks the lot. Sending one again after someone deleted it would undo what they did, and nothing in Records can confirm it again, so it isn't sent.
 
-**The version check.** A round it holds is `queued` and holds its source, so every claim is live and no other round can be prepared. Stopping it settles it with nothing sent. Its lots then wait to be resumed, as those of any round that never started, so they can't be left out or prepared again. Resuming is held by the same check until InvenTree runs a supported version. A finished round that is only checked again holds the lots it had released while it waits, and releases them once stopped. Tested in `runner.service.released.integration.test.ts`. No code changed.
+**The version check.** A round it holds is `queued` and holds its source, so every claim is live and no other round can be prepared. Stopping it settles it with nothing sent. Its lots then wait to be resumed, as those of any round that never started, so they can't be left out or prepared again. Resuming is held by the same check until InvenTree runs a supported version. So is an answer such as "Nothing was made", since the runner settles it, so a lot with an unknown step can't be released until then. A finished round that is only checked again holds the lots it had released while it waits, and releases them once stopped. Tested in `runner.service.released.integration.test.ts`. No code changed.
 
 **Pass to break the merge.** Tried:
 
@@ -2833,3 +2833,15 @@ I read the round 2 fixes, the merge of the datasheets PR and its three fixes on 
 | A manufacturer part's ID equal to some Part's ID                         | `partOf` uses the datasheet's own Part, so no other lot is taken for one that needs it      |
 | A reader at level 12                                                     | Gets none of the round facts, and `earlier_stock_found` is hidden from it                   |
 | A round held by the version check, then stopped                          | Keeps its claims, as any round that can still be sent. **Limit**, and so before this change |
+
+### Round 3 of released claims (2026-12-27)
+
+On `b23438b42`. Nothing blocking. All three are Introduced, and all are fixed.
+
+| Finding                                                                                      | Severity | Result                                                                                                   |
+| -------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| A manufacturer part's datasheet kept as found, whose comment was edited, could be sent again | Minor    | It counts as given. D12 has the row, and a test fails without the rule                                   |
+| One left alone for another datasheet says it may be prepared again, with no condition        | Nitpick  | Task 16 says it goes only once the other is gone. The fact stays, since the next round does send it then |
+| The version check also holds answers                                                         | Nitpick  | Stated above                                                                                             |
+
+**Impact check.** `madeSteps` has one caller, `madeByEarlierRounds`. The other kinds keep their rule: `NOTHING_MADE`, `parameter`, `company` and `datasheet` are as they were. A changed or added value kept as found is still sent again while it is confirmed and InvenTree lacks it, as D12's table says. A file on a Part has its own claim, which a kept one keeps live.
