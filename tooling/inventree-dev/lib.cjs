@@ -10,13 +10,14 @@ const {
   writeFile,
 } = require('node:fs/promises')
 const { join } = require('node:path')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, createHmac, randomBytes } = require('node:crypto')
 
 const PROJECT = 'bench-inventree-dev'
 const OWNER_LABEL = 'bench-intake.owner'
 const OWNER = 'inventree-dev'
+// InvenTree 1.7.8 (API 570), the release `inventree-1.7.8/` was recorded from.
 const IMAGE =
-  'inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53'
+  'inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7'
 const ORIGIN = 'http://127.0.0.1:4320'
 // Where the app receives sign-ins: `pnpm dev`'s default origin and the API's own.
 const REDIRECT_URIS = [
@@ -129,7 +130,10 @@ async function privateDirectory(path) {
 }
 
 const HEX = (length) => new RegExp(`^[a-f0-9]{${length}}$`)
-const TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
+/** An API token since InvenTree 1.7: the identifier it stores, the secret it doesn't, and a date. */
+const TOKEN = /^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$/
+/** An API token from before 1.7, which only an instance made by an earlier image has. */
+const EARLIER_TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
 
 function validSignIn(signIn) {
   return (
@@ -185,6 +189,13 @@ async function readState(ctx) {
     state = JSON.parse(text)
   } catch {
     throw refuse('invalid_inventree_dev_state')
+  }
+  // The stack is wiped for 1.7, never upgraded in place, and only a person decides that.
+  if (EARLIER_TOKEN.test(state?.tokens?.reader ?? '')) {
+    ctx.log(
+      'This local InvenTree was made by an earlier image, and is not upgraded. To wipe it and start again, run `pnpm inventree:dev reset --yes`; add `--database-server` to wipe the intake databases too.',
+    )
+    throw refuse('inventree_dev_reset_required')
   }
   if (!validState(state)) throw refuse('invalid_inventree_dev_state')
   return state
@@ -354,6 +365,12 @@ async function readReadyStamp(ctx) {
   }
 }
 
+/** The identifier and the digest of its secret, which are all InvenTree keeps of a token. */
+function storedToken(token, secretKey) {
+  const [, identifier, secret] = TOKEN.exec(token)
+  return [identifier, createHmac('sha256', secretKey).update(secret).digest('hex')]
+}
+
 /**
  * The same check bootstrap uses before it reuses a token. A lookup failure means that
  * state is gone, so init runs again rather than starting the server on it.
@@ -368,10 +385,16 @@ async function tokensStillValid(ctx, state) {
          AND NOT token.revoked
          AND token.expiry > CURRENT_DATE
          AND (
-           (owner.username = 'intake-reader' AND token.key = $1)
-           OR (owner.username = 'intake-writer' AND token.key = $2)
+           (owner.username = 'intake-reader' AND token.key = $1 AND token.hmac_digest = $2)
+           OR (owner.username = 'intake-writer' AND token.key = $3 AND token.hmac_digest = $4)
          )`,
-      { database: 'inventree', values: [state.tokens.reader, state.tokens.writer] },
+      {
+        database: 'inventree',
+        values: [
+          ...storedToken(state.tokens.reader, state.secret_key),
+          ...storedToken(state.tokens.writer, state.secret_key),
+        ],
+      },
     )
     const names = new Set((result.rows ?? []).map((row) => row.username))
     return names.has('intake-reader') && names.has('intake-writer')

@@ -148,20 +148,20 @@ To run real provider sessions, follow [VM setup](development-vm.md) first. Check
 
 ## Local development InvenTree
 
-`pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest.
+`pnpm inventree:dev up` starts a full InvenTree 1.7.8 (API 570) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned by digest to the release the app's replies were recorded from.
 A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token.
 The `inventree-server`, `inventree-worker` and `inventree-proxy` containers start only after init succeeds. Every port binds to loopback only.
 
-`inventree-proxy` is the stack's front door at port 4320, as in InvenTree's own deployment: Caddy (`proxy/Caddyfile`) serves `/media/` once InvenTree's `/auth/` accepts the request's token or session, and passes everything else to gunicorn, which publishes no port.
-Any valid token, the reader's included, can download an attachment or Part image; no token gets 401. A stack started before the proxy existed gets it at the next `up`, which recreates `inventree-server` and then starts the proxy to take port 4320 over.
+`inventree-proxy` is the stack's front door at port 4320, as in InvenTree's own deployment: Caddy (`proxy/Caddyfile`) serves `/media/` once InvenTree's `/auth/` accepts the request's token or session, and passes the rest to gunicorn, which publishes no port.
+Any valid token, the reader's included, can download an attachment or Part image; no token gets 401.
 
-**Warning:** adopting the proxy recreates `inventree-server`, which briefly interrupts every other session using the stack. Agree a time with them before the first `pnpm inventree:dev up` after updating.
+**A stack made before InvenTree 1.7** isn't upgraded. `up` stops with `inventree_dev_reset_required` and changes nothing. Wipe it with `pnpm inventree:dev reset --yes`.
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded.
 Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
 The file holds the image digest, a hash of the bootstrap script, the migration count and the sign-in return addresses, and no secrets.
 
-A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, private state without a sign-in client, or changed sign-in return addresses also runs init.
+A new image version within 1.7 still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, private state without a sign-in client, or changed sign-in return addresses also runs init.
 
 ```bash
 pnpm inventree:dev up           # start, make ready and seed (idempotent)
@@ -177,6 +177,7 @@ pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state.
 Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused.
 The app only reads from the instance unless it is made writable (below). For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+That user isn't staff, and InvenTree lets only staff create parameter templates. For `invimport parameters`, leave `INVENTREE_TOKEN` unset and set `INVENTREE_URL`, `INVENTREE_USER=admin` and `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials` instead.
 
 ### Signing in with the local development InvenTree
 
@@ -188,6 +189,8 @@ To sign in to the app with `intake-owner`, follow [Set up Bench Intake](sign-in.
 
 ### Writing to the local development InvenTree
 
+**Not available yet.** The app writes to this stack only with `bench-effects-plan/5`, and designation still offers `/4`, which is for InvenTree 1.5. Until BI-043's task 8, a writable start is refused (`designation_version_unsupported`). Reading and signing in work.
+
 Set `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false` to let approvals add records to the instance.
 At startup, setup designates the local stack for the local app namespace, as `pnpm apply:designate` would: it checks the server version and that `intake-writer` is a separate user with the permissions approvals need, then records the deployment and publishes its gate under the namespace's `retained/gate`.
 It does this once; later starts reuse the designation. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
@@ -198,7 +201,7 @@ It never reaches the API's environment, `app.json`, the logs or the browser. A d
 
 Approvals write real records to the instance, which other sessions may share; nothing in the app deletes them.
 
-Seeding first runs `invimport parameters --write` and `categories --write` with `--env-file /dev/null`, so the instance matches `backend/config/` and the root `.env` is never read.
+Seeding first runs `invimport parameters --write` and `categories --write` with `--env-file /dev/null`, so the instance matches `backend/config/` and the root `.env` is never read. Both run as `admin`, since the first creates parameter templates; the fixtures below use the writer token.
 A dry-run check then fails seeding if anything is still pending. Finally it loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock.
 Each seeded record carries `metadata.bench_intake_seed`, so re-runs create nothing and records seeded under another key are left alone.
 An untagged record that matches a fixture's natural key (name, IPN, MPN, SKU, or part and location) is adopted and tagged, which recovers from a run interrupted between create and tag.

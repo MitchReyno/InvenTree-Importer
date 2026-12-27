@@ -640,18 +640,18 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Outcome:
   - `pnpm dev`'s mock is provisioned on `owned-fake-effects/5` in a new namespace, and designation grants `inventree-effects/2`.
-  - A local qualification on InvenTree 1.5.0 shows every new kind applied, read back, and a round whose provenance files a crash cut short, completed by **Try again**.
+  - A local qualification on InvenTree 1.7.8, the version BI-085 moved the local stack to, shows every new kind applied, read back, and a round whose provenance files a crash cut short, completed by **Try again**.
   - Documentation states what is qualified.
 
 - Scope and approach (no cutover and no compatibility path, as BI-042's D8 decides: development data is wiped, not migrated):
   - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` in a fresh namespace, so an older mock namespace, `/4` included, fails normal validation with `invalid_dev_profile`.
-  - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with `pnpm inventree:dev reset --yes --database-server` and designated again.
+  - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is designated afresh after BI-085's task 4 wipes it.
   - No `/4`→`/5` switch is built, so BI-042's limit on `earlierRunFinding` (a `resend_link` offer isn't counted as a pending write) stays unreachable. A later change that does switch a target from `/4` must count it.
   - Before `/5` is switched on, either give `catalogue`, `catalogue_notes`, `choices`, `refused_fields`, `existing_record`, and the `/5` effect kinds and conflicts a level in `intake-server/src/api/read-level.ts`, or say that open tabs must be reloaded at the switch.
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
-- Prerequisites: tasks 6, 7, 13, 14, 15 and 17; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
+- Prerequisites: tasks 6, 7, 13, 14, 15 and 17; BI-042 PR-E, PR-F and PR-G merged; BI-085's task 4, whose PR-D moves the local stack to InvenTree 1.7.8 and wipes it. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
 
 - Acceptance: listed in the task map.
 
@@ -663,9 +663,12 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [ ] 8.1 RED: add the `/5` setup and earlier-capability validation tests, and the designation tests for a new target and a target already on `/4`.
 
-- [ ] 8.2 GREEN: provision the mock and designation on `/5`, then wipe the local stack and designate it again on `/5`.
+- [ ] 8.2 GREEN: provision the mock and designation on `/5`, then designate the local stack, which BI-085's task 4 has wiped, on `/5`.
 
 - [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
+  - Stock notes (BI-085): a line with notes ends with one note titled `Import notes` on its item, holding the approved text.
+  - A run waits with nothing sent, saying why, while the server answers with a version `/5` doesn't support, and starts by itself once the version is right again (BI-085).
+  - No template is created. A drafted parameter template is blocked before approval (`template_needs_staff`), since the writer isn't staff; the qualification uses templates the seed made (BI-085).
   - On InvenTree 1.7, as a writer that may not view one record type: its attachment list must answer empty with a 200 while the record's own read is a 403. Check it for a Part, a manufacturer part, a stock item and a company, since `send` relies on the record's read to trust an empty list (D7).
   - On InvenTree 1.7, what provenance files rely on and nobody recorded there: a file on each of the five models found again in its list ordered by `-upload_date`, a JSON file downloaded with the bytes that were sent, a second file under a taken name on a manufacturer part with a long ID, and the 404 of a deleted manufacturer part and supplier part.
 
