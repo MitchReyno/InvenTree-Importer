@@ -755,7 +755,9 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Before round 9.** Merged `main` for #1468. It merged without conflicts but would not have compiled: its new `startup-timeouts` test used `lotSession`, which this change had replaced throughout that file. The test now uses `leadSession`, as its siblings do. Searched the rest of what #1468 adds for names and versions this change removed: none.
 
-- **Round 9** (`d20dad02f`, the same reviewer, for this merge). No runtime fault and the merge is sound. One blocking finding, a wrong count of test files in the round 8 entry above, now corrected. Only these notes changed afterwards.
+- **Round 9** (`d20dad02f`, the same reviewer, for this merge). No runtime fault and the merge is sound. One blocking finding, a wrong count of test files in the round 8 entry above, now corrected.
+
+- **Before round 10.** Merged `main` for #1453, which moves every non-functional server test into `src`. The one conflict was `tests/placement.json`, where `main`'s side stands. This change's two new tests moved by the same rules: the migration's to `src/processing/`, beside `0088`'s, and the simulated batch's to `src/agents/`. Compared this change's added and removed lines file by file, by name, before and after the merge: all 419 files are identical outside the register and these notes.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 

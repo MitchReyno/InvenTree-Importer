@@ -72,7 +72,7 @@ Statements on a table live in its owner's `*.repository.ts` files, and other mod
 
 The map has no list of statements still to move: every module's statements are in its repositories, and the check refuses a map that carries one.
 
-`tests/db/table-ownership.policy.test.ts` checks the map against `src` and the migrations, using the TypeScript compiler.
+`src/db/table-ownership.policy.test.ts` checks the map against `src` and the migrations, using the TypeScript compiler.
 It fingerprints each statement: raw SQL by its text with whitespace collapsed and interpolations as placeholders, and Drizzle builder chains by their syntax.
 It fails when a table has no owner or the map names one nothing creates, when a statement sits outside its owner's repositories with no matching entry, when a file imports another module's repository or table constant without one, statically or with a literal `import()`, when a repository imports a service, a route, `transaction` or a `db/authority.ts` value, when an entry matches a different number of statements, or when a repository writes a value that is neither a parameter nor a storage shape the guidelines name.
 Privilege commands (`GRANT`, `REVOKE`, `ALTER DEFAULT PRIVILEGES`, `ALTER … OWNER TO`, `COMMENT ON`), table names passed as strings to catalogue functions, and command-line arguments need no entries.

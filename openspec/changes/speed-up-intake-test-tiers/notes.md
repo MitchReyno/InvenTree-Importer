@@ -388,8 +388,8 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 2`. Confirmed all 229 base test calls preserved with exact titles and loops plus the new `vm-pairing.test.ts`, both impostor sites using `'b'`, zero `openssl` in intake tests, and all Round 2 code/doc fixes.
 - **Finding 1 (blocking) — #1313 and #1314 lacked Type, Priority, Effort, module labels, and required headings, failing CI's live known-issue check:**
   - **Fix:** Updated #1313 (Testing, Medium, S, `tooling`) and #1314 (Tech Debt, Low, S, `intake-server`) with the required GraphQL fields, labels, and headings.
-- **Finding 2 (non-blocking) — Missing `TODO(#1313)` at `tooling/test-placement/check.cjs:512`:**
-  - **Fix:** Added `TODO(#1313)` above the `tests/support` check in `isSupportModule`.
+- **Finding 2 (non-blocking) — Missing TODO marker for #1313 at `tooling/test-placement/check.cjs:512`:**
+  - **Fix:** Added the marker above the `tests/support` check in `isSupportModule`.
 - **Finding 3 (non-blocking) — `TOOL_GUEST_GREETING` in `stale-slots.integration.test.ts` drifted from `stale-slots.functional.test.ts`:**
   - **Fix:** Restored the exact `TOOL_GUEST_GREETING` constant from `stale-slots.functional.test.ts`.
 - **Pre-round-4 impact check:** Ran `node tooling/known-issues/check.cjs` (0 findings for #1313 and #1314; exited 1 on `9f15aa14f` due to 28 unrelated pre-existing closed-issue TODOs resolved on newer `main`), `stale-slots.integration.test.ts` (1/1), `pnpm lint:tests`, Prettier, and `remark`.

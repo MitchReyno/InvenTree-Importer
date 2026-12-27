@@ -16,7 +16,7 @@ import {
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
 import { assert, describe, expect, test } from 'vitest'
 import { queryDatabase } from '#/db/database.ts'
-import { fakeTables } from './fake-tables.ts'
+import { fakeTables } from '#test/support/fake-tables.ts'
 
 const lots = pgTable('lot', { id: integer().primaryKey(), label: text().notNull(), bag: integer() })
 const bags = pgTable('bag', { id: integer().primaryKey(), label: text().notNull() })

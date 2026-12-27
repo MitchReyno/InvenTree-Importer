@@ -12,7 +12,7 @@ It never approves anything, and the development app uses the fake inventory targ
 
 `chat.ts` decides whether a chat was handled. A reply counts when it names the chat. A question or status counts only when the same session posts it after reading the chat and it takes up two of the chat's words that the session had not used before the chat.
 A shared number or single word, or any match without an observed read time, is reported as unverified and needs a reviewer's confirmation.
-Matched terms are listed so a reviewer can confirm them. Observations, proposals and lots never count. `tests/agents/qualification-chat.test.ts` covers both a missed question and unrelated activity.
+Matched terms are listed so a reviewer can confirm them. Observations, proposals and lots never count. `src/agents/qualification-chat.test.ts` covers both a missed question and unrelated activity.
 
 ## Running it
 

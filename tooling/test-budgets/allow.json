@@ -132,7 +132,7 @@
     "issue": 1101
   },
   {
-    "file": "intake-server/tests/agents/qualification-trace.test.ts",
+    "file": "intake-server/src/agents/qualification-trace.test.ts",
     "issue": 1101
   },
   {
