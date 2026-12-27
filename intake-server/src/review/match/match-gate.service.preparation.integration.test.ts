@@ -1,11 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, systemClock } from '#/time/clock.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { assert, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { assert, test, describe } from 'vitest'
 import type {
   BatchMatchDto,
-  CaptureObservationDto,
   CaptureSnapshotDto,
   ManualIssueDto,
   ManualPreviewDto,
@@ -16,56 +14,28 @@ import { strictJson } from '@invimport/contracts/json'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
-import { systemClock } from '#/time/clock.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
-import {
-  validationFindings,
-  validationSearch,
-  type ValidationStanding,
-} from '#/processing/match/validation.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { validationSearch } from '#/processing/match/validation.service.ts'
 import { journalledReader } from '#/review/match/match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { manualFixture } from '#test/support/manual.ts'
 import { approveContribution } from '#test/support/contribution-approval.ts'
+import {
+  type Fixture,
+  MPN,
+  MAKER,
+  RES_0144,
+  processing,
+  matchFixture,
+  observe,
+  draftLots,
+  requestFor,
+} from '#test/support/match-validation-lots.ts'
 
 useSystemClock()
 
-describe('match-validation', () => {
-  type Fixture = Awaited<ReturnType<typeof manualFixture>>
-
-  const MPN = 'RC0603FR-0710KL'
+describe('pass 3 in preparation and approval', () => {
   const OTHER_MPN = '1N4148W-7-F'
-  const MAKER = '61'
-
-  /** RES-0144 under the lot's MPN and maker; its category isn't one a draft uses. */
-  const RES_0144: MatchFakeRecords = {
-    categories: [{ pk: 90, name: 'Passives' }],
-    parts: [
-      { pk: 144, name: '10k resistor 0603', ipn: 'RES-0144', category: 90, image: '/m/r.png' },
-    ],
-    manufacturerParts: [
-      { pk: 501, part: 144, mpn: MPN, manufacturer: 61, manufacturer_name: 'Company 61' },
-    ],
-    categoryParameters: [{ pk: 311, category: 90, template: 201 }],
-  }
-
-  function processing(fixture: Fixture) {
-    return fixture.config as unknown as ProcessingConfig
-  }
-
-  /** A `/7` manual fixture whose fake also serves Match's reads, holding the records given. */
-  async function matchFixture(
-    t: TestContext,
-    records: MatchFakeRecords = {},
-    wrapMatchReader?: (reader: MatchReader) => MatchReader,
-  ) {
-    const fixture = await manualFixture({ effects: true, match: true, wrapMatchReader })
-    testCleanup(t).after(() => fixture.dispose())
-    await fixture.fake.seedMatch(records)
-    return fixture
-  }
 
   /** Settles every committed Match search as the API's sweep would. */
   async function settle(fixture: Fixture) {
@@ -83,57 +53,6 @@ describe('match-validation', () => {
       }
       outcomes.push(...settled)
     }
-  }
-
-  async function observe<M extends 'category' | 'company' | 'part'>(
-    fixture: Fixture,
-    batchId: string,
-    model: M,
-    pk: string,
-  ) {
-    const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.strictEqual(response.status, 201, JSON.stringify(response.value))
-    const observed = response.value as CaptureObservationDto
-    return {
-      observation_id: observed.id,
-      target_context_id: observed.target_context_id,
-      model,
-      pk: observed.pk,
-    }
-  }
-
-  /**
-   * The fixture's two operator lots, each on a draft Part the operator confirms with an MPN and
-   * maker (or only a name when the MPN is null). Lots given the same MPN share one draft.
-   */
-  async function draftLots(fixture: Fixture, mpns: { a: string | null; b: string | null }) {
-    const capture = await fixture.seedCapture()
-    const batchId = capture.batch.id
-    const category = await observe(fixture, batchId, 'category', '81')
-    const company = await observe(fixture, batchId, 'company', MAKER)
-    const spec = (mpn: string | null, name: string) => ({
-      mode: 'create' as const,
-      spec: {
-        name,
-        category,
-        parameters: [],
-        manufacturer: mpn ? { company, mpn } : null,
-        supplier: null,
-        tags: [],
-      },
-    })
-    await capture.edit({
-      kind: 'part',
-      id: capture.partId,
-      choice: spec(mpns.a, mpns.a ?? 'Mystery'),
-    })
-    if (mpns.b !== mpns.a) {
-      await capture.edit({ kind: 'add_part', label: 'Second draft' })
-      const second = capture.batch.parts.find((part) => part.label === 'Second draft')!
-      await capture.edit({ kind: 'part', id: second.id, choice: spec(mpns.b, mpns.b ?? 'Unknown') })
-      await capture.edit({ kind: 'lot', id: capture.b.id, part_subject_id: second.id })
-    }
-    return capture
   }
 
   async function snapshot(fixture: Fixture, batchId: string) {
@@ -996,113 +915,6 @@ describe('match-validation', () => {
     )
   })
 
-  /** A search request for a lot of the batch with the keys given, as a settled one would hold. */
-  function requestFor(batchId: string, lotId: string, keys: unknown[]) {
-    return {
-      schema_version: 'bench-intake-match-request/1' as const,
-      batch_id: batchId,
-      lot_id: lotId,
-      generation: '1',
-      identity: { kind: 'operator' as const, revision: '1' },
-      keys: keys as never,
-      reason: 'operator' as const,
-    }
-  }
-
-  const NSN = '5961-01-123-4567'
-
-  test('stock found only by its canonical nsn: tag resolves its Part in pass 3', async (t) => {
-    const fixture = await matchFixture(t, {
-      parts: [{ pk: 300, name: 'Diode, military' }],
-      stock: [{ pk: 9300, part: 300, quantity: '40', tags: [`nsn:${NSN}`] }],
-    })
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const found = await validationSearch(
-      fixture.api.pool,
-      processing(fixture),
-      fixture.matchReader,
-      {
-        lotId: capture.a.id,
-        targetPartPk: null,
-        request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'nsn', nsn: NSN }]),
-      },
-      clock.now() + 30_000,
-    )
-    assert.notStrictEqual(found.candidates, 'unavailable')
-    const parts = (found.candidates as Exclude<typeof found.candidates, string>).filter(
-      (candidate) => candidate.kind === 'part',
-    )
-    assert.deepEqual(
-      parts.map((candidate) => [candidate.part.pk, candidate.matched_by[0].reason]),
-      [['300', 'nsn_stock_tag']],
-    )
-    const clear: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> = {
-      outcome: {
-        schema_version: 'bench-intake-match-outcome/1',
-        lot_id: capture.a.id,
-        revision: '1',
-        basis: { kind: 'clear' },
-        research: { stage: 'research', mode: 'full' },
-        images: { stage: 'images', mode: 'full' },
-      },
-      targetPartPk: null,
-      covered: new Map(),
-    }
-    assert.deepEqual(validationFindings(clear, found), [
-      { kind: 'part_not_covered', part_pk: '300', name: 'Diode, military' },
-    ])
-  })
-
-  test('stock a decision covered passes unchanged, while stock appearing or changing after it blocks', async (t) => {
-    const fixture = await matchFixture(t, {
-      ...RES_0144,
-      stock: [{ pk: 900, part: 144, batch: 'B1', quantity: '5' }],
-    })
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const keys = [
-      { kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER },
-      { kind: 'batch_code', batch_code: 'B1' },
-    ]
-    const standing = {
-      lotId: capture.a.id,
-      targetPartPk: '144',
-      request: requestFor(capture.batch.id, capture.a.id, keys),
-    }
-    const decided: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> = {
-      outcome: {
-        schema_version: 'bench-intake-match-outcome/1',
-        lot_id: capture.a.id,
-        revision: '2',
-        basis: { kind: 'decision', decision: 'add_stock' },
-        research: { stage: 'research', mode: 'skipped' },
-        images: { stage: 'images', mode: 'stock', part_image: false },
-      },
-      targetPartPk: '144',
-      covered: new Map([['144', { stock: new Map([['900', '5']]) }]]),
-    }
-    const search = () =>
-      validationSearch(
-        fixture.api.pool,
-        processing(fixture),
-        fixture.matchReader,
-        standing,
-        clock.now() + 30_000,
-      )
-    assert.deepEqual(validationFindings(decided, await search()), [])
-    // More stock with the batch code, and the covered item's quantity changing, both block.
-    await fixture.fake.seedMatch({ stock: [{ pk: 901, part: 144, batch: 'B1', quantity: '2' }] })
-    await fixture.db.pool.query("UPDATE fake_match_stock SET quantity='3' WHERE pk=900")
-    assert.deepEqual(validationFindings(decided, await search()), [
-      { kind: 'stock_not_covered', part_pk: '144', stock_pk: '900' },
-      { kind: 'stock_not_covered', part_pk: '144', stock_pk: '901' },
-    ])
-    // The target no longer found under the lot's identifiers is the identity no longer fitting.
-    await fixture.db.pool.query('DELETE FROM fake_match_manufacturer_part')
-    assert.deepEqual(validationFindings(decided, await search()), [
-      { kind: 'target_not_found', part_pk: '144' },
-    ])
-  })
-
   test('the preparation read budget running out makes pass 3 unavailable, with the cut read retained', async (t) => {
     const fixture = await matchFixture(t)
     const capture = await draftLots(fixture, { a: MPN, b: MPN })
@@ -1150,107 +962,6 @@ describe('match-validation', () => {
     assert.strictEqual(reads.length, 1)
     assert.strictEqual(reads[0].outcome, 'unavailable')
     assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
-  })
-
-  /** A decided add-stock standing for `target`, covering the Parts and stock given. */
-  function decidedFor(
-    lotId: string,
-    target: string,
-    covered: [string, [string, string][]][],
-  ): Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> {
-    return {
-      outcome: {
-        schema_version: 'bench-intake-match-outcome/1',
-        lot_id: lotId,
-        revision: '2',
-        basis: { kind: 'decision', decision: 'add_stock' },
-        research: { stage: 'research', mode: 'skipped' },
-        images: { stage: 'images', mode: 'stock', part_image: false },
-      },
-      targetPartPk: target,
-      covered: new Map(covered.map(([pk, stock]) => [pk, { stock: new Map(stock) }])),
-    }
-  }
-
-  test('pass 3 compares every Part its search finds, not only the five a question shows', async (t) => {
-    // Six Parts under the lot's MPN and maker; the decision covered the first five.
-    const parts = [401, 402, 403, 404, 405, 406].map((pk) => ({ pk, name: `Resistor ${pk}` }))
-    const fixture = await matchFixture(t, {
-      parts,
-      manufacturerParts: parts.map((part) => ({
-        pk: part.pk + 200,
-        part: part.pk,
-        mpn: MPN,
-        manufacturer: 61,
-        manufacturer_name: 'Company 61',
-      })),
-    })
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const keys = [{ kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER }]
-    const found = await validationSearch(
-      fixture.api.pool,
-      processing(fixture),
-      fixture.matchReader,
-      {
-        lotId: capture.a.id,
-        targetPartPk: null,
-        request: requestFor(capture.batch.id, capture.a.id, keys),
-      },
-      clock.now() + 30_000,
-    )
-    // The question still shows five.
-    const question = await matchSearch(
-      fixture.api.pool,
-      processing(fixture),
-      fixture.matchReader,
-    )(requestFor(capture.batch.id, capture.a.id, keys))
-    assert.strictEqual(question.candidates.length, 5)
-    const covered = parts
-      .slice(0, 5)
-      .map((part): [string, [string, string][]] => [`${part.pk}`, []])
-    assert.deepEqual(validationFindings(decidedFor(capture.a.id, '401', covered), found), [
-      { kind: 'part_not_covered', part_pk: '406', name: 'Resistor 406' },
-    ])
-  })
-
-  test('pass 3 compares all of a covered Part’s stock with the batch code, past the question’s five', async (t) => {
-    const stock = [900, 901, 902, 903, 904, 905].map((pk) => ({
-      pk,
-      part: 144,
-      batch: 'B1',
-      quantity: '5',
-    }))
-    const fixture = await matchFixture(t, { ...RES_0144, stock })
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const keys = [
-      { kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER },
-      { kind: 'batch_code', batch_code: 'B1' },
-    ]
-    const found = await validationSearch(
-      fixture.api.pool,
-      processing(fixture),
-      fixture.matchReader,
-      {
-        lotId: capture.a.id,
-        targetPartPk: null,
-        request: requestFor(capture.batch.id, capture.a.id, keys),
-      },
-      clock.now() + 30_000,
-    )
-    const question = await matchSearch(
-      fixture.api.pool,
-      processing(fixture),
-      fixture.matchReader,
-    )(requestFor(capture.batch.id, capture.a.id, keys))
-    const shownStock = question.candidates.flatMap((item) =>
-      item.kind === 'part' ? item.stock : [],
-    )
-    assert.strictEqual(shownStock.length, 5)
-    // The decision covered the five stock items its question showed; the sixth is new.
-    const shown = stock.slice(0, 5).map((item): [string, string] => [`${item.pk}`, '5'])
-    assert.deepEqual(validationFindings(decidedFor(capture.a.id, '144', [['144', shown]]), found), [
-      { kind: 'stock_not_covered', part_pk: '144', stock_pk: '905' },
-    ])
   })
 
   test('a lot with more findings than a blocked response holds gets one issue per kind, and its replay is the same', async (t) => {
@@ -1364,95 +1075,5 @@ describe('match-validation', () => {
     assert.strictEqual(reads.length, 1)
     assert.strictEqual(reads[0].outcome, 'unavailable')
     assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
-  })
-
-  test('Match counts as a datasheet only an attachment whose comment starts “Datasheet”, as the executor does', async (t) => {
-    const fixture = await matchFixture(t, {
-      ...RES_0144,
-      attachments: [
-        {
-          pk: 801,
-          model_type: 'part',
-          model_id: 144,
-          comment: 'Not a datasheet — inspection notes',
-        },
-        {
-          pk: 802,
-          model_type: 'part',
-          model_id: 144,
-          attachment: '/media/attachments/part/144/datasheet-scan.pdf',
-          comment: 'Inspection photo',
-        },
-      ],
-    })
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const keys = [{ kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER }]
-    const missingDatasheet = async () => {
-      const found = await validationSearch(
-        fixture.api.pool,
-        processing(fixture),
-        fixture.matchReader,
-        {
-          lotId: capture.a.id,
-          targetPartPk: '144',
-          request: requestFor(capture.batch.id, capture.a.id, keys),
-        },
-        clock.now() + 30_000,
-      )
-      const target = (found.candidates as Exclude<typeof found.candidates, string>).find(
-        (candidate) => candidate.kind === 'part' && candidate.part.pk === '144',
-      )
-      assert.ok(target && target.kind === 'part')
-      return target.missing.some((missing) => missing.kind === 'datasheet')
-    }
-    // A comment or file name merely mentioning a datasheet isn't one.
-    assert.strictEqual(await missingDatasheet(), true)
-    await fixture.fake.seedMatch({
-      attachments: [
-        { pk: 803, model_type: 'part', model_id: 144, comment: 'datasheet (manufacturer)' },
-      ],
-    })
-    assert.strictEqual(await missingDatasheet(), false)
-  })
-
-  test('a search whose pages shift under it at the same total is unavailable, never clear', async (t) => {
-    // 101 Parts whose IPN contains the lot's, none exactly it.
-    const parts = Array.from({ length: 101 }, (_, index) => ({
-      pk: 2000 + index,
-      name: `Assembly ${2000 + index}`,
-      ipn: `ASM-77-${String(index).padStart(3, '0')}`,
-    }))
-    const fixture = await matchFixture(t, { parts })
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    // Between the pages an exact ASM-77 Part sorts in before them and the last hit goes: the
-    // total stays 101, and the second page repeats the hundredth row.
-    let firstPage: Awaited<ReturnType<MatchReader['list']>> | undefined
-    const shifting: MatchReader = {
-      ...fixture.matchReader,
-      list: (async (operation, timeoutMs) => {
-        const read = await fixture.matchReader.list(operation, timeoutMs)
-        if (operation.kind !== 'search_parts' || read.kind !== 'found') {
-          return read
-        }
-        if ((operation as { offset?: number }).offset === 0) {
-          firstPage = read
-          return read
-        }
-        const page = firstPage as Extract<typeof read, { kind: 'found' }>
-        return { kind: 'found', count: read.count, rows: [page.rows[page.rows.length - 1]] }
-      }) as MatchReader['list'],
-    }
-    const found = await validationSearch(
-      fixture.api.pool,
-      processing(fixture),
-      shifting,
-      {
-        lotId: capture.a.id,
-        targetPartPk: null,
-        request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'ipn', ipn: 'ASM-77' }]),
-      },
-      clock.now() + 30_000,
-    )
-    assert.strictEqual(found.candidates, 'unavailable')
   })
 })

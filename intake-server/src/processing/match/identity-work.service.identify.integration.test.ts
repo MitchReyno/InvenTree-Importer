@@ -1,216 +1,41 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { UNPACED } from '#test/support/claim-pacing.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
-import type {
-  BatchMatchDto,
-  FieldQuestionsDto,
-  CaptureSnapshotDto,
-  MatchQuestionDto,
-  ProcessingInputV7Dto,
-} from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+import type { FieldQuestionsDto, MatchQuestionDto } from '@invimport/contracts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { identityHoldsStages } from '#/processing/field-questions.service.ts'
 import { validationStanding } from '#/processing/match/validation.service.ts'
-import {
-  matchOwningStage,
-  readMatchWork,
-  researchOwnedLots,
-} from '#/processing/match/work.service.ts'
-import { setBatchPause } from '#/agents/pause.service.ts'
+import { readMatchWork } from '#/processing/match/work.service.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { sha256 } from '#/db/authority.ts'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
+import {
+  REEL,
+  UNKNOWN,
+  fakeReader,
+  matchOf,
+  lotMatch,
+  openQuestion,
+  stages,
+  research,
+  wake,
+  readGroupPage,
+  acknowledgePage,
+  noteSource,
+  amendment,
+  propose,
+  snapshot,
+  identifying,
+} from '#test/support/identify-lots.ts'
 
 useSystemClock()
 
-describe('identify', () => {
-  /** A reel the label names only by the distributor's house number, which the note resolves. */
-  const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
-  /** A reel with nothing on it that names the part. */
-  const UNKNOWN = 'Reel TK-0000'
-
-  /** An InvenTree read over the owned fake, holding the records given. */
-  async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords = {}) {
-    const fake = await inventoryFake(fixture.db.pool)
-    testCleanup(t).after(() => fake.close())
-    await fake.seedMatch(records)
-    const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
-    const transport = inventoryTransport({
-      kind: 'protected-read-only',
-      origin: fake.origin,
-      ...binding,
-      protectedOrigins: [fake.origin],
-      credential: 'fake-only',
-    })
-    return matchReader({
-      matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
-      read: (operation) => transport.read(binding, operation),
-      targetContextId: fixture.config.targetContextId,
-    })
-  }
-
-  async function matchOf(fixture: Fixture, batchId: string) {
-    const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-    return read.value as BatchMatchDto
-  }
-
-  async function lotMatch(fixture: Fixture, batchId: string, lotId: string) {
-    return (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)!
-  }
-
-  function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | undefined {
-    return match.questions.find(
-      (question) => question.lot_id === lotId && question.state === 'open',
-    )
-  }
-
-  /** Every lot stage's job and current attempt, with what its input sealed. */
-  async function stages(fixture: Fixture, lotId: string) {
-    // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
-    const rows = await fixture.db.pool.query<{
-      stage: string
-      job_id: string
-      attempt_id: string
-      attempt_state: string
-      manifest_bytes: Buffer
-      manifest_digest: Buffer
-    }>(
-      `SELECT j.stage, j.id AS job_id, a.id AS attempt_id, a.state AS attempt_state,
-       i.manifest_bytes, i.manifest_digest
-     FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-     JOIN processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
-     JOIN processing_input i ON i.id=m.input_id
-     WHERE j.subject_id=$1 AND j.stage IN ('research','images') ORDER BY j.stage`,
-      [lotId],
-    )
-    return rows.rows.map((row) => {
-      const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-      return {
-        stage: row.stage,
-        jobId: row.job_id,
-        attemptId: row.attempt_id,
-        state: row.attempt_state,
-        input: input as ProcessingInputV7Dto,
-        mode: 'match' in input ? input.match?.mode.mode : undefined,
-      }
-    })
-  }
-
-  async function research(fixture: Fixture, lotId: string) {
-    return (await stages(fixture, lotId)).find((row) => row.stage === 'research')!
-  }
-
-  /** Requeues idle sessions with pending input, as the worker's wake sweep does. */
-  async function wake(fixture: Fixture) {
-    const scheduler = {
-      getWorkflow: async () => ({ status: 'SUCCESS' }),
-      enqueue: async () => undefined,
-    }
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-  }
-
-  /** The tool handlers, called with a session's capability as its tool server would. */
-  function tools(fixture: Fixture) {
-    return sessionTools({
-      pool: fixture.runner.pool,
-      writerPool: fixture.writer.pool,
-      config: fixture.config,
-      statusIntervalMs: 0,
-      imageBudget: new Map(),
-      deliveredMedia: new Map(),
-      figurePreviewWaitMs: 0,
-    })
-  }
-
-  async function readGroupPage(fixture: Fixture, token: string) {
-    const { result } = await tools(fixture).read_inbox(token, { after_seq: '0' })
-    assert.ok(result.ok && result.read_token, JSON.stringify(result))
-    return result.read_token
-  }
-
-  async function acknowledgePage(fixture: Fixture, token: string, readToken: string) {
-    const { result } = await tools(fixture).read_inbox(token, {
-      after_seq: '0',
-      read_token: readToken,
-    })
-    assert.ok(result.ok, JSON.stringify(result))
-  }
-
-  /** The note a lot session was sealed with, as a source it may cite. */
-  function noteSource(input: ProcessingInputV7Dto) {
-    const note = evidenceNotes(input.notes, input.batch_id)[0]
-    return {
-      kind: 'note' as const,
-      note_id: note.id,
-      text_sha256: sha256(Buffer.from(note.text, 'utf8')).toString('hex'),
-    }
-  }
-
-  function evidenceFor(values: Record<string, unknown>, source: object) {
-    const evidence = { confidence: 'high', sources: [source] }
-    return {
-      ...(values.mpn && !values.mpn_evidence ? { mpn_evidence: evidence } : {}),
-      ...(values.manufacturer && !values.manufacturer_evidence
-        ? { manufacturer_evidence: evidence }
-        : {}),
-      ...(Array.isArray(values.aliases)
-        ? {
-            aliases: values.aliases.map((alias: Record<string, unknown>) => ({
-              confidence: 'high',
-              ...alias,
-            })),
-          }
-        : {}),
-    }
-  }
-
-  /** A `research-identity/1` for the session's lot, relying on its note and pinned identity. */
-  function amendment(input: ProcessingInputV7Dto, values: Record<string, unknown>) {
-    const source = noteSource(input)
-    return {
-      schema_version: 'research-identity/1',
-      subject_id: input.subject_id,
-      summary: 'Research amends the identity.',
-      sources: [source],
-      relies_on: {
-        fields: ['identity'],
-        sources: [
-          source,
-          ...input.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
-        ],
-      },
-      ...values,
-      // Each value carries its level and sources, as the contract requires.
-      ...evidenceFor(values, source),
-    }
-  }
-
-  async function propose(fixture: Fixture, token: string, proposal: Record<string, unknown>) {
-    const published = (await tools(fixture).propose(token, { proposal })) as {
-      result: { ok: boolean; error?: string; id?: string; message?: string }
-    }
-    return published.result
-  }
-
+describe('merging what identify mode found', () => {
   /** The inbox items a lineage was sent, oldest first. */
   async function inbox(fixture: Fixture, lineageId: string) {
     const rows = await fixture.db.pool.query<{ kind: string; payload: Record<string, unknown> }>(
@@ -230,18 +55,6 @@ describe('identify', () => {
       [proposalId],
     )
     return rows.rows[0]
-  }
-
-  async function snapshot(fixture: Fixture, batchId: string) {
-    return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  }
-
-  /** A batch whose one lot Match is identifying, with its Research session's first turn run. */
-  async function identifying(t: TestContext, note: string) {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
-    const { fixture, batchId } = batch
-    const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
-    return { batch, fixture, batchId, lot }
   }
 
   test('a house-numbered reel is identified first, then searched and researched in full by the same session', async (t) => {
@@ -997,47 +810,6 @@ describe('identify', () => {
     )
   })
 
-  test('a held identify lot’s chat stays pending, and a second identity change before the resume holds it', async (t) => {
-    const { batch, fixture, batchId, lot } = await identifying(t, REEL)
-    const session = await research(fixture, lot.id)
-    const parked = await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
-    const sessionState = async () =>
-      (
-        await fixture.db.pool.query<{ state: string }>(
-          'SELECT session_state AS state FROM agent_session WHERE attempt_id=$1',
-          [session.attemptId],
-        )
-      ).rows[0].state
-    // While the amendment waits, the operator writes to the session.
-    const chat = await fixture.http(`/batches/${batchId}/processing/${session.jobId}/inbox`, {
-      idempotency_key: randomUUID(),
-      text: 'Is it the W variant?',
-    })
-    assert.strictEqual(chat.status < 300, true, JSON.stringify(chat.value))
-    await wake(fixture)
-    // The chat alone doesn't run a turn: the lot waits for Match.
-    assert.strictEqual(await sessionState(), parked)
-    assert.notStrictEqual(parked, 'queued')
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
-    const reader = await fakeReader(t, fixture)
-    assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
-    await wake(fixture)
-    // Before the session resumes, Check again on a changed binding requests another search.
-    const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
-    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
-    assert.strictEqual(
-      await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
-      'queued',
-    )
-    assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
-    await wake(fixture)
-    // Now it resumes, with the chat delivered and its mode applied.
-    assert.notStrictEqual(
-      await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
-      'queued',
-    )
-  })
-
   test('an amendment that went stale before the writer ran is superseded, not merged', async (t) => {
     const { fixture, lot } = await identifying(t, REEL)
     const session = await research(fixture, lot.id)
@@ -1069,41 +841,6 @@ describe('identify', () => {
       ).rows[0].r,
       '1',
     )
-  })
-
-  test('a session that acknowledged its mode and then crashed is woken to continue', async (t) => {
-    const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
-    const session = await research(fixture, lot.id)
-    const token = await running(fixture, session.attemptId)
-    const unresolved = await propose(
-      fixture,
-      token,
-      amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
-    )
-    assert.strictEqual(unresolved.ok, true, JSON.stringify(unresolved))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
-    const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
-    const answered = await fixture.http(
-      `/batches/${batchId}/match/questions/${question.id}/answers`,
-      {
-        expected_question_revision: question.revision,
-        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
-      },
-    )
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    // The session acknowledges everything through read_inbox, then its worker dies mid-turn.
-    await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
-    await fixture.db.pool.query(
-      "UPDATE agent_session SET session_state='interrupted' WHERE attempt_id=$1",
-      [session.attemptId],
-    )
-    // Nothing is left in its inbox, but the mode it applied is owed a turn.
-    await wake(fixture)
-    const state = await fixture.db.pool.query<{ session_state: string }>(
-      'SELECT session_state FROM agent_session WHERE attempt_id=$1',
-      [session.attemptId],
-    )
-    assert.strictEqual(state.rows[0].session_state, 'queued')
   })
 
   test('an amendment published before Capture rebound the lot is superseded, not merged', async (t) => {
@@ -1426,88 +1163,6 @@ describe('identify', () => {
     )
   })
 
-  test('a turn Match stops holding between its claim and its dispatch is put back unsent', async (t) => {
-    const { batch, fixture, batchId, lot } = await identifying(t, REEL)
-    const reader = await fakeReader(t, fixture)
-    const session = await research(fixture, lot.id)
-    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
-    assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
-    const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
-    // The lot's identity moves on as Images is claimed, after the claim's own gate passed.
-    await fixture.db.pool.query(`
-    CREATE FUNCTION identity_moves_on_claim() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
-    BEGIN
-      IF NEW.session_state = 'running' AND OLD.session_state <> 'running' THEN
-        UPDATE public.processing_match SET identity_revision = identity_revision + 1
-        WHERE lot_id = '${lot.id}';
-      END IF;
-      RETURN NEW;
-    END $$`)
-    await fixture.db.pool.query(
-      `CREATE TRIGGER identity_moves AFTER UPDATE ON public.agent_session FOR EACH ROW
-     WHEN (NEW.attempt_id = '${images.attemptId}') EXECUTE FUNCTION identity_moves_on_claim()`,
-    )
-    let dispatched = 0
-    const deps = {
-      ...batch.deps,
-      drivers: { [images.input.profile_id]: async () => void dispatched++ },
-    }
-    const settled = await runSessionTurn(deps, images.attemptId, new AbortController().signal)
-    assert.strictEqual(dispatched, 0)
-    assert.strictEqual(settled, 'queued')
-    const row = await fixture.db.pool.query<{ session_state: string; turn_count: string }>(
-      'SELECT session_state, turn_count FROM agent_session WHERE attempt_id=$1',
-      [images.attemptId],
-    )
-    assert.deepEqual(row.rows[0], { session_state: 'queued', turn_count: '0' })
-    assert.ok(batchId)
-  })
-
-  test('a turn that started but never ran keeps its acknowledged mode owed', async (t) => {
-    const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
-    const session = await research(fixture, lot.id)
-    const token = await running(fixture, session.attemptId)
-    const unresolved = await propose(
-      fixture,
-      token,
-      amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
-    )
-    assert.strictEqual(unresolved.ok, true, JSON.stringify(unresolved))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
-    const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
-    await fixture.http(`/batches/${batchId}/match/questions/${question.id}/answers`, {
-      expected_question_revision: question.revision,
-      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
-    })
-    await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
-    await fixture.db.pool.query(
-      "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
-      [session.attemptId],
-    )
-    // The provider reports the turn started, then dies before it was sent, as Codex can.
-    const deps = {
-      ...batch.deps,
-      drivers: {
-        [session.input.profile_id]: async (turn: SessionTurn) => {
-          await turn.onStarted({ providerSessionId: 'thread-1', actualModel: 'model' })
-          throw new Error('worker died before turn/start')
-        },
-      },
-    }
-    await runSessionTurn(deps, session.attemptId, new AbortController().signal)
-    const owed = await fixture.db.pool.query<{ continued: boolean }>(
-      'SELECT continued FROM processing_attempt_mode WHERE attempt_id=$1 AND applied',
-      [session.attemptId],
-    )
-    assert.deepEqual(
-      owed.rows.map((row) => row.continued),
-      [false],
-    )
-  })
-
   test('a match note from an earlier identity gives no keys to the next identity’s search', async (t) => {
     const { fixture, batchId, lot } = await identifying(t, REEL)
     const session = await research(fixture, lot.id)
@@ -1616,33 +1271,5 @@ describe('identify', () => {
       (change) => change.kind === 'identity',
     )
     assert.strictEqual(told.length, 2)
-  })
-
-  test('a lot Match routed to identify stays Research’s through Check again, before Research is claimed', async (t) => {
-    // Paused before Match settles, so the claim leaves Research unclaimed, as a paused batch does.
-    const { fixture, batchId } = await formedBatch(t, {
-      stageInputs: true,
-      identify: true,
-      note: REEL,
-      beforeMatch: (pausing, id) =>
-        setBatchPause(pausing.db.pool, pausing.config, id, true).then(() => undefined),
-    })
-    const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
-    assert.strictEqual((await lotMatch(fixture, batchId, lot.id)).state, 'identifying')
-    const claimed = await fixture.db.pool.query(
-      `SELECT 1 FROM processing_attempt_lot m JOIN processing_job j ON j.id=m.job_id
-     WHERE j.subject_id=$1 AND j.stage='research'`,
-      [lot.id],
-    )
-    assert.strictEqual(claimed.rowCount, 0, 'Research hasn’t been claimed for the lot yet')
-
-    const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
-    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
-    const searching = await lotMatch(fixture, batchId, lot.id)
-    assert.strictEqual(searching.state, 'searching')
-
-    const owned = await transaction(fixture.db.pool, (client) => researchOwnedLots(client, batchId))
-    assert.ok(owned.has(lot.id), 'the identify routing keeps the lot Research’s')
-    assert.strictEqual(matchOwningStage(searching, owned), 'research')
   })
 })
