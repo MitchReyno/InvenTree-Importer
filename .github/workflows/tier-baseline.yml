@@ -33,7 +33,7 @@ jobs:
   fast:
     if: ${{ inputs.fast }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       TEST_PROFILE: ci
       # A commit whose fast suite runs on the built-in runner reads the first pair, and one

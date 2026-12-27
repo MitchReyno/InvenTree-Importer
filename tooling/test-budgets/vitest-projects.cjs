@@ -20,7 +20,7 @@ const { join, resolve } = require('node:path')
 
 const { COVERAGE_DIRECTORY } = require('../test-coverage/config.cjs')
 const { readKindList } = require('../test-coverage/kinds.cjs')
-const { FRONTEND_DEADLINES, MEASURED, partDirectory } = require('../test-coverage/runs.cjs')
+const { MEASURED, partDirectory } = require('../test-coverage/runs.cjs')
 const { DECLARED_EMPTY, PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
 // Each run's projects; every project in PROJECTS is in exactly one.
@@ -28,16 +28,13 @@ const RUNS = [['unit'], ['unit-dom'], ['policy'], ['scripts'], ['component'], ['
 
 const FRONTEND = join(__dirname, '../../frontend')
 
-/** The Vitest arguments for one run of one or more projects, with coverage's deadlines if measured. */
-function projectArguments(projects, reportFile, { measured = false } = {}) {
+/** The Vitest arguments for one run of one or more projects. */
+function projectArguments(projects, reportFile) {
   const args = ['run']
   for (const project of projects) {
     args.push('--project', project)
   }
   args.push('--reporter=dot', '--reporter=json', `--outputFile.json=${reportFile}`)
-  if (measured) {
-    args.push(...FRONTEND_DEADLINES)
-  }
   return args
 }
 
@@ -191,7 +188,7 @@ function main(outputDirectory, collectionList, coverage, kinds = null, runs = RU
     const env = measured
       ? { ...process.env, [COVERAGE_DIRECTORY]: coveragePart(coverage, projects) }
       : process.env
-    const run = spawnSync(vitest, projectArguments(projects, reportFile, { measured }), {
+    const run = spawnSync(vitest, projectArguments(projects, reportFile), {
       cwd: FRONTEND,
       env,
       stdio: 'inherit',

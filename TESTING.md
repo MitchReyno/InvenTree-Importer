@@ -107,7 +107,8 @@ Run `pnpm lint:tests`. Static checks enforce placement and runtime guards check 
 
 ## Speed budgets
 
-Check the job summary and [current budgets](tooling/test-budgets/budgets.json) for case, file and elapsed gates. Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost.
+The **Test speed** job compares every test job's timings with the [current budgets](tooling/test-budgets/budgets.json) for cases, files and whole runs, once they have all finished. It does not block a merge: see [what to do when it fails](docs/workspace-checks.md#before-merging).
+Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost, and [hang limits](docs/test-runners.md#hang-limits) for the only time limits that fail a test job.
 
 ## Run profiles and the test kit
 

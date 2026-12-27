@@ -2,7 +2,7 @@
 
 // Times whole runs, start to finish, for the elapsed gates of the Node packages: JUnit times
 // cases only, so import and startup cost spread across files shows only here. Runs each command
-// in turn from the repository root, writes `{ gate: seconds }` for `report.cjs --elapsed-file`,
+// in turn from the repository root, writes `{ gate: seconds }` for `timings.cjs --elapsed-file`,
 // and fails when any command fails. See TESTING.md, "Speed budgets".
 //
 // Usage: node tooling/test-budgets/time-runs.cjs <elapsed.json> <gate>=<command>...

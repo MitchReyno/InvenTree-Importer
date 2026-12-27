@@ -23,7 +23,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 - With `--name-pattern` the placement guard still refuses what the file's kind may not do, but a functional file is not required to start a process, because one selected case may rightly start nothing. The run fails when the pattern ran no case.
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 
-CI reports every kind under **Intake Tests**. **Unit** and **Policy** are one job each, with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts; the unit job times the same command that produces its report.
+CI reports every kind under **Intake Tests**. **Unit** and **Policy** are one job each, with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts that the **Test speed** job reads; the unit job times the same command that produces its report.
 **Integration** and **Functional** run in shards named for the kind, such as **Integration (2/4)** and **Functional (serial)**.
 Use the failed job to rerun just that kind or shard. The checks named **Integration** and **Functional** alone are the rollups, and they are the required ones.
 

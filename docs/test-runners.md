@@ -18,7 +18,7 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
   It fails when a file is run twice, by no script or by the runner that does not own it, when a workflow leaves out a shard, and when Vitest collects a different set from the list.
   A script argument it does not know could narrow a run, so it fails on that too: add the argument to the check's list once it is shown to leave the file selection alone.
   The one argument it reads in a workflow is a case deadline (`--testTimeout`) after a script that is a single Vitest run.
-  The check proves the scripts, not the workflows. That CI ran every file is shown by the runs: the packages job hands the check's list to the speed report, which fails a file missing from its runner's report.
+  The check proves the scripts, not the workflows. That CI ran every file is shown by the runs: the packages job hands the check's list to its timings step, which fails a file missing from its runner's report.
 - In a Vitest file, import `describe`, `test`, `expect` and `vi` from `vitest`, and register cleanup with `onTestFinished`. Vitest runs those hooks last-registered first. A test whose cleanup must run in the order it was registered uses `testCleanup(t).after(...)` instead.
 - A helper that takes the test context registers cleanup through `testCleanup(t).after(...)` from [`@invimport/test-kit`](../test-kit/README.md). It accepts either runner's context and runs the hooks in the order they were registered, as the built-in runner's `t.after` does.
 - A timeout on a Vitest `describe` is each case's deadline, not the suite's.
@@ -66,25 +66,42 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 
 ## Speed budgets
 
-`tooling/test-budgets/report.cjs` puts each file's time against its kind's budget, and each run's elapsed time against its gate, on the CI job summary.
+No test job fails for being slow. Each one measures: `tooling/test-budgets/timings.cjs` writes its files' and runs' times to `speed.json` in the job's `test-speed-*` artifact.
+When they have all finished, passed or not, the **Test speed** job runs `tooling/test-budgets/report.cjs` over those artifacts. It puts each file's time against its kind's budget and each run's elapsed time against its gate, in one report on its job summary.
+Then it fails if an enforced budget was exceeded, or if a selected job left no timings. It is not a required check.
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
   Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. Each frontend project runs on its own.
   CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
-  Each gate is twice the run's time measured on CI, and at least 10 s where it is enforced. The unit-dom gate is higher, 60 s, because slow CI runners took up to 35 s with every test passing. The `test:unit` runs and the unit, unit-dom and policy projects fail CI over their gates; the scripts, component and feature runs report only, since their time depends on the machine.
-- The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
+  Each gate is twice the run's time measured on CI, and at least 10 s where it is enforced. The unit-dom gate is higher, 60 s, because slow CI runners took up to 35 s with every test passing. The `test:unit` runs and the unit, unit-dom and policy projects fail Test speed over their gates; the scripts, component and feature runs report only, since their time depends on the machine.
+- The report shows each job's spread by kind and its slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
-  Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
+  Both are enforced in every package that has the kind, where a file over its budget fails Test speed. Other kinds report only.
 - A feature test has a budget of its own: 15 s per test. Passing tests took up to 9.8 s on CI runners nearly three times slower than the reference, with coverage on.
-  It is enforced and does not scale with the run's speed, so a feature test that waits on real time fails CI rather than slowing the suite.
+  It is enforced and does not scale with the run's speed, so a feature test that waits on real time shows rather than slowing the suite unseen.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
-- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed, never below 1. The other Node packages' budgets do not scale, and neither do elapsed gates.
+- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with their own job's speed, never below 1. The other Node packages' budgets do not scale, and neither do elapsed gates.
   A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
 - **The frontend's factor** is the median, over the files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there, so files added or removed leave it alone. A run needs 20 of them, and its summary says so when it has fewer.
   Refresh the reference when a tooling test says too few are left: download several CI runs' `test-speed-frontend` and `test-speed-frontend-component` artifacts, and run `node tooling/test-budgets/update-reference.cjs frontend <speed.json>...`. It keeps the budgets as strict as they were.
 - **The intake server's factor** is the median time of its unit files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), with at least 20 such files. Its slower tiers do not count, so they cannot loosen a budget.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
+
+## Hang limits
+
+The time limits inside the test jobs only stop a run that is stuck. They are the same for every kind of test, and `tooling/tests/ci-time-limits.test.mjs` holds them equal.
+
+| Limit                  | Value      | Set in                                                                                                                         |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| One case or hook       | 2 minutes  | `tooling/test-placement/node-projects.cjs`, `frontend/vite.config.ts`, `e2e/playwright.config.ts`, `--test-timeout` in scripts |
+| A step that runs tests | 20 minutes | The workflow. The job goes on to upload its reports                                                                            |
+| A job that runs tests  | 30 minutes | The workflow. GitHub cancels the job, so no report is kept                                                                     |
+
+- A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check.
+- Contracts' deep comparison is one case of about 13 minutes on CI and has 18, so that Vitest names it before its step is stopped.
+- `pytest` has no limit for one case. `pnpm test:tooling` stops a file after five minutes.
+- `deep.yml` does ten times the work and sets its own limits.
 
 ## Run profiles and the test kit
 
@@ -181,7 +198,6 @@ Set it in the repository's settings under Secrets and variables, Actions, Variab
 **Measuring makes a run slower**, by 30 to 50 percent when measured locally, so the elapsed gates and the feature tests' budget were measured on CI with coverage on.
 The unit and component file budgets are kept from before it: every file outside `allow.json` passed them with coverage on.
 A test that depends on real time can fail under it: give it a controlled clock ([good tests anywhere](../TESTING.md#good-tests-anywhere)).
-A measured frontend run also gets two-minute case and hook deadlines.
 
 What the figures leave out:
 

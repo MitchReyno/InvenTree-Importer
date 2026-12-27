@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
 const require = createRequire(import.meta.url)
-const { evaluate, nodeTestKind, readJunit, readVitest, run } = require('../test-budgets/report.cjs')
+const { SUITES, evaluate, run } = require('../test-budgets/report.cjs')
+const {
+  measure,
+  nodeTestKind,
+  parseArguments,
+  readJunit,
+  readVitest,
+} = require('../test-budgets/timings.cjs')
 const { nextReference } = require('../test-budgets/update-reference.cjs')
 
 // The paths each producer really writes: absolute in reports, frontend-relative in the list.
@@ -195,57 +203,140 @@ test('the summary suggests twice the 95th percentile per kind', () => {
   assert.equal(row.suggested, 38)
 })
 
-test('the command prints Markdown and fails only on an enforced violation', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'test-budgets-'))
-  try {
-    const junit = join(directory, 'intake.xml')
-    const budgetsFile = join(directory, 'budgets.json')
-    const allowFile = join(directory, 'allow.json')
-    writeFileSync(junit, JUNIT)
-    writeFileSync(allowFile, '[]')
-    writeFileSync(budgetsFile, JSON.stringify(NO_BUDGETS))
-    const quiet = run([
-      '--junit',
-      `intake-server=${junit}`,
-      '--budgets',
-      budgetsFile,
-      '--allow',
-      allowFile,
-    ])
-    assert.equal(quiet.failed, false)
-    assert.match(quiet.text, /^## Test speed/)
-    assert.match(quiet.text, /\| unit \| 1 \|/)
+/** Runs the report over a directory holding each named artifact's speed.json. */
+function reportOn(t, artifacts, { suites = ['frontend'], ...inputs } = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'test-speed-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  for (const [artifact, timings] of Object.entries(artifacts)) {
+    mkdirSync(join(directory, artifact))
     writeFileSync(
-      budgetsFile,
-      JSON.stringify({
-        ...NO_BUDGETS,
-        perFileSeconds: { unclassified: 1 },
-        enforced: ['file:unclassified'],
-      }),
+      join(directory, artifact, 'speed.json'),
+      JSON.stringify({ files: [], elapsed: {}, missing: [], unreported: [], ...timings }),
     )
-    const failing = run([
-      '--junit',
-      `intake-server=${junit}`,
-      '--budgets',
-      budgetsFile,
-      '--allow',
-      allowFile,
-    ])
-    assert.equal(failing.failed, true)
-    assert.match(failing.text, /Over budget \(fails\)/)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
   }
+  const given = { budgets: NO_BUDGETS, allow: [], reference: {}, ...inputs }
+  const flags = Object.entries(given).flatMap(([name, value]) => {
+    const path = join(directory, `${name}.json`)
+    writeFileSync(path, JSON.stringify(value))
+    return [`--${name}`, path]
+  })
+  return run([directory, ...suites.flatMap((suite) => ['--suite', suite]), ...flags])
+}
+
+test('one report covers every job, and one job over budget hides no other', (t) => {
+  const slow = (pkg, name) => ({
+    file: `${pkg}/src/${name}.test.ts`,
+    package: pkg,
+    kind: 'unit',
+    seconds: 3,
+    tests: [{ name: 'a case', seconds: 3 }],
+  })
+  const artifacts = {
+    'test-speed-frontend': { files: [slow('frontend', 'a')], elapsed: { 'frontend unit': 40 } },
+    'test-speed-frontend-component': { files: [{ ...slow('frontend', 'b'), kind: 'component' }] },
+    'test-speed-intake-packages': { files: [slow('contracts', 'c')] },
+    'test-speed-intake-unit': { files: [slow('intake-server', 'd')] },
+    'test-speed-intake-policy': { files: [{ ...slow('intake-server', 'e'), kind: 'policy' }] },
+    'test-speed-intake-pg': { files: [{ ...slow('intake-server', 'f'), kind: 'integration' }] },
+    'test-speed-intake-functional': {
+      files: [{ ...slow('intake-server', 'g'), kind: 'functional' }],
+    },
+  }
+  const suites = ['frontend', 'intake']
+  const met = reportOn(t, artifacts, { suites })
+  assert.deepEqual([met.violations, met.absent], [[], []])
+  assert.match(met.text, /^## Test speed\n\nEvery enforced budget was met\.\n/)
+  assert.deepEqual(
+    [...met.text.matchAll(/^### (.+)$/gm)].map(([, job]) => job),
+    suites.flatMap((suite) => Object.values(SUITES[suite])),
+  )
+
+  const over = reportOn(t, artifacts, {
+    suites,
+    budgets: {
+      ...NO_BUDGETS,
+      perFileSeconds: { unit: 1 },
+      elapsedSeconds: { 'frontend unit': 26 },
+      enforced: ['file:frontend:unit', 'file:intake-server:unit', 'elapsed:frontend unit'],
+    },
+  })
+  assert.deepEqual(over.violations, [
+    'frontend/src/a.test.ts: 3.00 s over the unit budget of 1 s',
+    'frontend unit: 40.00 s elapsed over its gate of 26 s',
+    'intake-server/src/d.test.ts: 3.00 s over the unit budget of 1 s',
+  ])
+  assert.match(over.text, /^\*\*3 over an enforced budget\.\*\*$/m)
+  assert.match(over.text, /Over budget \(not failing\):\n\n- contracts\/src\/c\.test\.ts/)
+  assert.equal([...over.text.matchAll(/^### /gm)].length, 7)
+})
+
+test('timings a selected job did not leave are named and fail, and the rest is still reported', (t) => {
+  const unit = { files: readVitest(VITEST, 'frontend', VITEST_PROJECTS) }
+  const result = reportOn(t, { 'test-speed-frontend': { ...unit, missing: ['reports/a.json'] } })
+  assert.deepEqual(result.absent, [
+    'Frontend other: no report `reports/a.json`',
+    'Frontend component: no timings; see that job for why',
+  ])
+  assert.deepEqual(result.violations, [])
+  assert.match(result.text, /^\*\*2 with no timings\.\*\*$/m)
+  assert.match(result.text, /^### Frontend other$/m)
+  assert.match(result.text, /App\.feature\.test\.tsx/)
+})
+
+test('each job is scaled by its own runner’s speed', (t) => {
+  const names = Array.from({ length: 25 }, (_, index) => `frontend/src/f${index}.test.tsx`)
+  const at = (seconds) => ({
+    files: names.map((file) => ({
+      file,
+      package: 'frontend',
+      kind: 'component',
+      seconds,
+      tests: [],
+    })),
+  })
+  const { violations, text } = reportOn(
+    t,
+    { 'test-speed-frontend': at(1), 'test-speed-frontend-component': at(3) },
+    {
+      budgets: SCALED_BUDGETS,
+      reference: { frontend: Object.fromEntries(names.map((n) => [n, 1])) },
+    },
+  )
+  assert.deepEqual(violations, [])
+  assert.match(text, /### Frontend other[^]*\| frontend \| 1\.00 \|[^]*### Frontend component/)
+  assert.match(text, /### Frontend component[^]*\| frontend \| 3\.00 \|/)
+})
+
+test('the report needs a suite it knows', () => {
+  assert.throws(() => run(['reports']), /usage: report\.cjs/)
+  assert.throws(() => run(['reports', '--suite', 'backend']), /unknown suite: backend/)
+  assert.throws(() => run(['reports', '--suite', 'intake', '--title', 'x']), /unknown argument/)
+})
+
+test('the report expects the artifacts the workflows upload, no more and no fewer', () => {
+  const uploads = (file) =>
+    [
+      ...readFileSync(join(ROOT, '.github/workflows', file), 'utf8').matchAll(
+        /name: (test-speed-[\w-]+)$/gm,
+      ),
+    ].map(([, name]) => name)
+  assert.deepEqual(
+    [...uploads('test.yml'), ...uploads('intake-tests.yml')].sort(),
+    Object.values(SUITES).flatMap(Object.keys).sort(),
+  )
 })
 
 test('a Vitest report without its package, or a frontend one without its project list, is refused', () => {
-  assert.throws(() => run(['--vitest', 'report.json']), /--vitest needs <package>=<report\.json>/)
   assert.throws(
-    () => run(['--vitest-projects', 'list.json']),
+    () => parseArguments(['speed.json', '--vitest', 'report.json']),
+    /--vitest needs <package>=<report\.json>/,
+  )
+  assert.throws(
+    () => parseArguments(['speed.json', '--vitest-projects', 'list.json']),
     /--vitest-projects needs <package>=<list\.json>/,
   )
   assert.throws(
-    () => run(['--vitest', 'frontend=report.json']),
+    () => parseArguments(['speed.json', '--vitest', 'frontend=report.json']),
     /--vitest frontend=… needs --vitest-projects frontend=…/,
   )
 })
@@ -315,10 +406,6 @@ test('a run names each of its projects', () => {
     '--project',
     'feature',
   ])
-  // A measured run gets the longer deadlines that instrumented tests need.
-  const plain = projectArguments(['feature'], 'r.json')
-  const measured = projectArguments(['feature'], 'r.json', { measured: true })
-  assert.deepEqual(measured, [...plain, '--testTimeout=120000', '--hookTimeout=120000'])
 })
 
 test('every Vitest project is in exactly one CI run', () => {
@@ -348,24 +435,65 @@ test('a CI job can run one project subset from the full collection list', () => 
   assert.throws(() => parseCli(['out', 'list.json', '--only']), /needs a project name/)
 })
 
-test('a missing report is noted, not fatal', () => {
-  const result = run(['--junit', 'contracts=/nonexistent/contracts.xml'])
-  assert.equal(result.failed, false)
-  assert.match(result.text, /Missing report: `\/nonexistent\/contracts\.xml`/)
+/** What timings.cjs reads for these flags. */
+function timingsOf(flags) {
+  return measure(parseArguments(['speed.json', ...flags]))
+}
+
+test('a missing report is named without the runner’s path, and is not a file that did not run', () => {
+  const { files, missing, unreported } = timingsOf([
+    ...['--junit', 'intake-server=/nonexistent/intake-shard-pg-2/junit.xml'],
+    ...['--elapsed-file', '/nonexistent/test-reports/elapsed.json'],
+  ])
+  assert.deepEqual(missing, ['intake-shard-pg-2/junit.xml', 'test-reports/elapsed.json'])
+  assert.deepEqual([files, unreported], [[], []])
 })
 
-test('the full per-file data comes back for the artifact', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'speed-json-'))
-  try {
-    const junit = join(directory, 'contracts.xml')
-    writeFileSync(junit, JUNIT)
-    const result = run(['--junit', `intake-server=${junit}`, '--title', 'Intake integration speed'])
-    assert.match(result.text, /^## Intake integration speed$/m)
-    assert.equal(result.data.files.length, 3)
-    assert.ok(result.data.files.every((file) => Array.isArray(file.tests)))
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+test('the command writes every file and test, and fails only for a collected file with no row', (t) => {
+  const paths = writeInputs(t, {
+    'speed.json': '',
+    'collection.json': COLLECTION,
+    'test-kit.json': vitestReport([[`test-kit/${VITEST_FILE}`, 500]]),
+    'elapsed.json': { 'test-kit test:unit': 900 },
+  })
+  const command = (...flags) =>
+    spawnSync(
+      process.execPath,
+      [join(ROOT, 'tooling/test-budgets/timings.cjs'), paths['speed.json'], ...flags],
+      { encoding: 'utf8' },
+    )
+  const read = () => JSON.parse(readFileSync(paths['speed.json'], 'utf8'))
+  const reports = [
+    ...['--vitest', `test-kit=${paths['test-kit.json']}`],
+    ...['--elapsed-file', paths['elapsed.json']],
+  ]
+  const slow = command(...reports)
+  assert.equal(slow.status, 0, slow.stderr)
+  assert.deepEqual(read().elapsed, { 'test-kit test:unit': 900 })
+  assert.deepEqual(read().files[0].tests, [{ name: 'a case', seconds: 500 }])
+
+  const short = command(
+    ...reports,
+    '--collection',
+    paths['collection.json'],
+    '--package',
+    'test-kit',
+  )
+  assert.equal(short.status, 1)
+  assert.match(short.stderr, /not in the reports: test-kit: no node:test JUnit report/)
+  assert.equal(read().unreported.length, 1)
+
+  // An earlier step's failure skips the one that writes the list; the timings are still kept.
+  const unlisted = command(
+    ...reports,
+    '--collection',
+    '/nonexistent/x/list.json',
+    '--package',
+    'test-kit',
+  )
+  assert.equal(unlisted.status, 1)
+  assert.deepEqual(read().missing, ['x/list.json'])
+  assert.equal(read().files.length, 1)
 })
 
 test('a JUnit case whose name holds XML punctuation keeps its file and time', () => {
@@ -403,12 +531,6 @@ test('a test case quoted in a JUnit diagnostic comment is not counted', () => {
     files.map((file) => file.file),
     ['intake-server/src/logs.test.ts'],
   )
-})
-
-test('a missing elapsed file is reported as missing, not thrown', () => {
-  const missing = join(tmpdir(), `no-elapsed-${process.pid}.json`)
-  const { data } = run(['--elapsed-file', missing])
-  assert.deepEqual(data.missing, [missing])
 })
 
 test('every allow entry names a file that exists and the issue that tracks it', () => {
@@ -487,25 +609,16 @@ test('a package with reference times is judged by the same files, whatever else 
   assert.equal(factor(files.map((file) => ({ ...file, seconds: 0.1 }))), 1)
 })
 
-test('the report judges the frontend by the checked-in reference, or the one it is given', (t) => {
-  const names = Array.from({ length: 25 }, (_, index) => `src/f${index}.test.tsx`)
-  const paths = writeInputs(t, {
-    'vitest.json': vitestReport(names.map((name) => [`frontend/${name}`, 30])),
-    'projects.json': names.map((file) => ({ file, projectName: 'component' })),
-    'reference.json': { frontend: Object.fromEntries(names.map((n) => [`frontend/${n}`, 10])) },
-  })
-  const report = (...more) =>
-    run([
-      ...['--vitest', `frontend=${paths['vitest.json']}`],
-      ...['--vitest-projects', `frontend=${paths['projects.json']}`],
-      ...more,
-    ])
+test('the report judges the frontend by the reference it is given', (t) => {
+  const files = timedFiles('frontend', 25, 30)
+  const reference = { frontend: Object.fromEntries(files.map(({ file }) => [file, 10])) }
+  const artifacts = { 'test-speed-frontend': { files }, 'test-speed-frontend-component': {} }
 
-  const given = report('--reference', paths['reference.json'])
-  assert.equal(given.failed, false)
+  const given = reportOn(t, artifacts, { budgets: SCALED_BUDGETS, reference })
+  assert.deepEqual(given.violations, [])
   assert.match(given.text, /\| frontend \| 3\.00 \|/)
-  // The checked-in reference names none of these files.
-  assert.equal(report().failed, true)
+  const unscaled = { ...SCALED_BUDGETS, runSpeed: {} }
+  assert.equal(reportOn(t, artifacts, { budgets: unscaled }).violations.length, 25)
 })
 
 test('a new reference keeps the budgets as strict, and takes in new files', () => {
@@ -653,8 +766,7 @@ function junitReport(files) {
 function writeInputs(t, inputs) {
   const directory = mkdtempSync(join(tmpdir(), 'test-budgets-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const paths = { 'allow.json': join(directory, 'allow.json') }
-  writeFileSync(paths['allow.json'], '[]')
+  const paths = {}
   for (const [name, content] of Object.entries(inputs)) {
     paths[name] = join(directory, name)
     writeFileSync(paths[name], typeof content === 'string' ? content : JSON.stringify(content))
@@ -701,43 +813,35 @@ test("with several Vitest reports, a file over budget fails under its own packag
   const paths = writeInputs(t, {
     'test-kit.json': vitestReport([['test-kit/src/slow.test.ts', 3]]),
     'media-decoder.json': vitestReport([['media-decoder/src/slow.test.ts', 3]]),
-    'budgets.json': {
-      ...NO_BUDGETS,
-      perFileSeconds: { unit: 1 },
-      enforced: ['file:test-kit:unit'],
-    },
   })
-  const result = run([
-    '--vitest',
-    `test-kit=${paths['test-kit.json']}`,
-    '--vitest',
-    `media-decoder=${paths['media-decoder.json']}`,
-    '--budgets',
-    paths['budgets.json'],
-    '--allow',
-    paths['allow.json'],
+  const { files } = timingsOf([
+    ...['--vitest', `test-kit=${paths['test-kit.json']}`],
+    ...['--vitest', `media-decoder=${paths['media-decoder.json']}`],
   ])
-  assert.equal(result.failed, true)
-  assert.match(
-    result.text,
-    /Over budget \(fails\):\n\n- test-kit\/src\/slow\.test\.ts: 3\.00 s over the unit budget of 1 s\n/,
-  )
-  assert.match(
-    result.text,
-    /Over budget \(not failing\):\n\n- media-decoder\/src\/slow\.test\.ts: .* \(report only\)/,
-  )
   assert.deepEqual(
-    result.data.files.map((file) => [file.package, file.runner]),
+    files.map((file) => [file.package, file.runner]),
     [
       ['test-kit', 'vitest'],
       ['media-decoder', 'vitest'],
     ],
   )
+  const budgets = {
+    ...NO_BUDGETS,
+    perFileSeconds: { unit: 1 },
+    enforced: ['file:test-kit:unit'],
+  }
+  const result = evaluate(files, {}, budgets, [])
+  assert.deepEqual(result.violations, [
+    'test-kit/src/slow.test.ts: 3.00 s over the unit budget of 1 s',
+  ])
+  assert.deepEqual(result.notices, [
+    'media-decoder/src/slow.test.ts: 3.00 s over the unit budget of 1 s (report only)',
+  ])
 })
 
 function reconcile(t, inputs, reports) {
   const paths = writeInputs(t, { 'collection.json': COLLECTION, ...inputs })
-  return run([
+  return timingsOf([
     ...reports.flatMap(([flag, packageName, name]) => [
       flag,
       `${packageName}=${paths[name] ?? join(tmpdir(), `absent-${process.pid}-${name}`)}`,
@@ -748,8 +852,6 @@ function reconcile(t, inputs, reports) {
     'test-kit',
     '--package',
     'media-decoder',
-    '--allow',
-    paths['allow.json'],
   ])
 }
 
@@ -765,27 +867,23 @@ test('every collected file of a covered package with a row in its own runner’s
     ['--junit', 'test-kit', 'test-kit.xml'],
     ['--vitest', 'media-decoder', 'media-decoder.json'],
   ])
-  assert.equal(result.failed, false, result.text)
-  assert.doesNotMatch(result.text, /Not in the reports/)
-  assert.deepEqual(result.data.unreported, [])
+  assert.deepEqual(result.unreported, [])
 })
 
-test('a covered package with no report fails, though nothing ran over budget', (t) => {
+test('a covered package with no report is named, given or not written', (t) => {
   const notGiven = reconcile(t, ALL_REPORTS, [
     ['--vitest', 'test-kit', 'test-kit.json'],
     ['--junit', 'test-kit', 'test-kit.xml'],
   ])
-  assert.equal(notGiven.failed, true)
-  assert.match(notGiven.text, /- media-decoder: no Vitest report, for 1 collected file\n/)
+  assert.deepEqual(notGiven.unreported, ['media-decoder: no Vitest report, for 1 collected file'])
 
   const notWritten = reconcile(t, ALL_REPORTS, [
     ['--vitest', 'test-kit', 'test-kit.json'],
     ['--junit', 'test-kit', 'test-kit.xml'],
     ['--vitest', 'media-decoder', 'never-written.json'],
   ])
-  assert.equal(notWritten.failed, true)
-  assert.match(notWritten.text, /- media-decoder: no Vitest report, for 1 collected file\n/)
-  assert.match(notWritten.text, /Missing report: /)
+  assert.deepEqual(notWritten.unreported, ['media-decoder: no Vitest report, for 1 collected file'])
+  assert.equal(notWritten.missing.length, 1)
 })
 
 test('a kept node:test file with no row fails by name, though the package’s Vitest report is there', (t) => {
@@ -793,8 +891,9 @@ test('a kept node:test file with no row fails by name, though the package’s Vi
     ['--vitest', 'test-kit', 'test-kit.json'],
     ['--vitest', 'media-decoder', 'media-decoder.json'],
   ])
-  assert.equal(noJunit.failed, true)
-  assert.match(noJunit.text, /- test-kit: no node:test JUnit report, for 1 collected file\n/)
+  assert.deepEqual(noJunit.unreported, [
+    'test-kit: no node:test JUnit report, for 1 collected file',
+  ])
 
   const otherRowsOnly = reconcile(
     t,
@@ -808,12 +907,7 @@ test('a kept node:test file with no row fails by name, though the package’s Vi
       ['--vitest', 'media-decoder', 'media-decoder.json'],
     ],
   )
-  assert.equal(otherRowsOnly.failed, true)
-  assert.match(
-    otherRowsOnly.text,
-    /Not in the reports \(fails\):\n\n- test-kit\/src\/owned\.test\.ts: no row in test-kit’s node:test JUnit report\n/,
-  )
-  assert.deepEqual(otherRowsOnly.data.unreported, [
+  assert.deepEqual(otherRowsOnly.unreported, [
     'test-kit/src/owned.test.ts: no row in test-kit’s node:test JUnit report',
   ])
 })
@@ -833,7 +927,7 @@ test('a row in the other runner’s report, or under another package’s label, 
       ['--vitest', 'media-decoder', 'media-decoder.json'],
     ],
   )
-  assert.deepEqual(wrongRunner.data.unreported, [
+  assert.deepEqual(wrongRunner.unreported, [
     'test-kit/src/profile.test.ts: no row in test-kit’s Vitest report',
     'test-kit/src/owned.test.ts: no row in test-kit’s node:test JUnit report',
   ])
@@ -843,44 +937,38 @@ test('a row in the other runner’s report, or under another package’s label, 
     ['--junit', 'test-kit', 'test-kit.xml'],
     ['--vitest', 'test-kit', 'media-decoder.json'],
   ])
-  assert.deepEqual(wrongLabel.data.unreported, [
-    'media-decoder: no Vitest report, for 1 collected file',
-  ])
+  assert.deepEqual(wrongLabel.unreported, ['media-decoder: no Vitest report, for 1 collected file'])
 })
 
 test('reconciliation needs the collection list and the packages it covers, and a covered package needs files', (t) => {
-  assert.throws(() => run(['--package', 'test-kit']), /--package needs --collection/)
+  assert.throws(() => timingsOf(['--package', 'test-kit']), /--package needs --collection/)
   const paths = writeInputs(t, { 'collection.json': COLLECTION })
   assert.throws(
-    () => run(['--collection', paths['collection.json']]),
+    () => timingsOf(['--collection', paths['collection.json']]),
     /--collection needs --package/,
   )
-  const unknown = run(['--collection', paths['collection.json'], '--package', 'contracts'])
-  assert.equal(unknown.failed, true)
-  assert.match(unknown.text, /- contracts: no file in the collection list\n/)
+  const unknown = timingsOf(['--collection', paths['collection.json'], '--package', 'contracts'])
+  assert.deepEqual(unknown.unreported, ['contracts: no file in the collection list'])
 })
 
 test('the frontend still takes its kinds from its projects and scales, and a Node package under Vitest does not scale', (t) => {
   const paths = writeInputs(t, { 'vitest.json': VITEST, 'projects.json': VITEST_PROJECTS })
-  const result = run([
-    '--vitest',
-    `frontend=${paths['vitest.json']}`,
-    '--vitest-projects',
-    `frontend=${paths['projects.json']}`,
-    '--allow',
-    paths['allow.json'],
+  const { files: frontend } = timingsOf([
+    ...['--vitest', `frontend=${paths['vitest.json']}`],
+    ...['--vitest-projects', `frontend=${paths['projects.json']}`],
   ])
   assert.deepEqual(
-    result.data.files.map((file) => [file.file, file.package, file.project, file.kind]),
+    frontend.map((file) => [file.file, file.package, file.project, file.kind]),
     [
       ['frontend/src/lifecycle/write-gate.dom.test.ts', 'frontend', 'unit-dom', 'unit'],
       ['frontend/src/App.feature.test.tsx', 'frontend', 'feature', 'feature'],
     ],
   )
-  assert.equal(result.failed, true)
-  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 16\.00 s over the feature/)
-
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
+  assert.deepEqual(evaluate(frontend, {}, budgets, []).violations, [
+    'frontend/src/App.feature.test.tsx > renders the app: 16.00 s over the feature per-test budget of 15 s',
+  ])
+
   const slowRun = Array.from({ length: 25 }, (_, index) => [`test-kit/src/f${index}.test.ts`, 2])
   const files = readVitest(vitestReport([...slowRun, ['test-kit/src/slow.test.ts', 3]]), 'test-kit')
   const evaluated = evaluate(files, {}, budgets, [])

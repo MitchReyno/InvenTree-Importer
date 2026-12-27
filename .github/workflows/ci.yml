@@ -341,6 +341,35 @@ jobs:
           overwrite: true
           retention-days: 14
 
+  # Holds every test job's timings to the budgets, in one report, once those jobs have finished
+  # and whatever their results were. It runs no tests. It is not a required check, so a slow run
+  # does not block a merge. See docs/test-runners.md, "Speed budgets".
+  test-speed:
+    name: Test speed
+    needs: [changes, test, intake-tests]
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.draft != 'true'
+      && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      # A job that left no timings, or a download that fails, shows in the report as missing.
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: test-speed-*
+          path: .temp/test-speed
+      - name: Test speed report
+        env:
+          FRONTEND: ${{ needs.changes.outputs.frontend == 'true' && '--suite frontend' || '' }}
+          INTAKE: ${{ needs.changes.outputs.intake == 'true' && '--suite intake' || '' }}
+        # Unquoted, so each splits into a flag and its value.
+        run: node tooling/test-budgets/report.cjs .temp/test-speed $FRONTEND $INTAKE >> "$GITHUB_STEP_SUMMARY"
+
   lint:
     name: Lint
     needs: changes
@@ -359,7 +388,7 @@ jobs:
   # the others, so any such rerun repeats it, and it fails when the pull request is not a draft.
   draft-check:
     name: Draft check
-    needs: [changes, test, intake-tests, coverage, lint]
+    needs: [changes, test, intake-tests, coverage, test-speed, lint]
     if: ${{ !cancelled() && needs.changes.outputs.draft == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

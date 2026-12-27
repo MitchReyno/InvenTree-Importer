@@ -306,6 +306,7 @@ class SelectionTests(unittest.TestCase):
             "tooling/test-placement/vitest-guard.mjs",
             "tooling/tests/test-placement.test.mjs",
             "tooling/test-budgets/report.cjs",
+            "tooling/test-budgets/timings.cjs",
             "tooling/tests/test-budgets.test.mjs",
         ):
             with self.subTest(path=path):
