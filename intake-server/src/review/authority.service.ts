@@ -84,12 +84,9 @@ export async function createsCatalogueDrafts(client: PoolClient, config: ManualC
   return catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
-/**
- * Whether Capture and Review offer catalogue drafts. `testSwitch` is `catalogueCreationSwitch`,
- * which only the owned test fake takes.
- */
-export function catalogueDraftsDeployed(config: ManualConfig, testSwitch = false) {
-  return async (client: PoolClient) => testSwitch || createsCatalogueDrafts(client, config)
+/** Whether Capture and Review offer catalogue drafts. */
+export function catalogueDraftsDeployed(config: ManualConfig) {
+  return (client: PoolClient) => createsCatalogueDrafts(client, config)
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {

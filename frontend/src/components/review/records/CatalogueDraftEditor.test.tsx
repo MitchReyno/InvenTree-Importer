@@ -59,12 +59,12 @@ function detail(batch: CaptureSnapshotDto, save = vi.fn(async () => true)) {
 }
 
 describe('CatalogueDraftEditor', () => {
-  it('says the deployment can’t create it yet, and saves a change with the value it started from', async () => {
+  it('says the deployment can’t create it, and saves a change with the value it started from', async () => {
     const user = userEvent.setup()
     const save = vi.fn(async () => true)
     render(detail(batchWith({}, '4'), save))
     const card = screen.getByRole('region', { name: 'Tolerance (new)' })
-    expect(card).toHaveTextContent('Not created by this deployment yet')
+    expect(card).toHaveTextContent('Not created by this deployment')
     const units = within(card).getByRole('textbox', { name: 'Units' })
     await user.clear(units)
     await user.type(units, 'ppm')

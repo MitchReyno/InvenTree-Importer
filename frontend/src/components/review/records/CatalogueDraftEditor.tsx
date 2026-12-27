@@ -109,8 +109,8 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
 
   const unappliedNote = unapplied && (
     <Small>
-      Not created by this deployment yet: creating a {kind} needs the fifth effects version, which
-      isn’t provisioned yet. The draft is kept with this batch.
+      Not created by this deployment: it isn’t set up to add catalogue records to InvenTree. The
+      draft is kept with this batch.
     </Small>
   )
   const retire = (

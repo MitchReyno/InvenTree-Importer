@@ -853,21 +853,21 @@ test('values the executor cannot create are listed on the Part as not supported 
     {
       field: 'category',
       value: 'Thin-film resistors',
-      why: 'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
+      why: 'This deployment can’t create categories: it isn’t set up to add catalogue records to InvenTree.',
       reason: 'The packet says thin film',
       nearest: 'Choose one of the existing categories.',
     },
     {
       field: 'parameter',
       value: 'Tolerance: 1%',
-      why: 'This deployment can’t create parameter templates: that needs the fifth effects version, which isn’t provisioned yet.',
+      why: 'This deployment can’t create parameter templates: it isn’t set up to add catalogue records to InvenTree.',
       reason: null,
       nearest: 'Use an existing parameter template, or leave the value out.',
     },
     {
       field: 'parameter',
       value: 'Resistance: 10 kΩ',
-      why: 'This deployment can’t link a template to a category: that needs the fifth effects version, which isn’t provisioned yet.',
+      why: 'This deployment can’t link a template to a category: it isn’t set up to add catalogue records to InvenTree.',
       reason: null,
       nearest: 'Map the template to the category in InvenTree, then read it again.',
     },
@@ -929,14 +929,14 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
       [
         'category',
         'Thin-film resistors',
-        'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
+        'This deployment can’t create categories: it isn’t set up to add catalogue records to InvenTree.',
         'The packet says thin film',
       ],
       ['parameter', 'Resistance: 10 kΩ', 'This parameter waits for an existing category.', null],
       [
         'manufacturer',
         'GCT · R-10',
-        'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet.',
+        'This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree.',
         'The reel label reads GCT',
       ],
       ['supplier', 'Yageo', 'A supplier part needs a SKU.', null],
@@ -1615,7 +1615,7 @@ test('without catalogue creation, a new manufacturer decision says this deployme
   assert.strictEqual(gct?.proposed?.can_create, undefined)
   assert.strictEqual(
     gct?.decision?.detail,
-    'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another.',
+    'This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree. Use an existing company or pick another.',
   )
 })
 

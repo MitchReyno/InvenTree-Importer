@@ -14,7 +14,16 @@ import type { manualFixture } from '#test/support/manual.ts'
 import { readRun } from '#test/support/manual-dispatch.ts'
 import { appliedRound, sendFiles } from '#test/support/record-files-pass.ts'
 import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
-import { observe, selectDatasheet } from '#test/support/stage-preparation.ts'
+import {
+  MPN,
+  answer,
+  matchOf,
+  observe,
+  prepare,
+  selectDatasheet,
+  settle,
+  snapshot,
+} from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
@@ -216,6 +225,14 @@ describe('mock-catalogue', () => {
       await seedOriginal(fixture, batchId, 'application/pdf'),
     )
 
+    // Review says of nothing here that this deployment can't add it.
+    const read = await fixture.http(`/batches/${batchId}/records`)
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+    const unapplied = (read.value as { records: object[] }).records.flatMap((record) =>
+      Object.keys(record).filter((key) => key.endsWith('_unapplied')),
+    )
+    assert.deepEqual(unapplied, [])
+
     const { runId } = await appliedRound(fixture, { capture })
     const run = await readRun(fixture, runId)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
@@ -248,5 +265,95 @@ describe('mock-catalogue', () => {
     assert.deepInclude(files, { state: 'ended', ended: 'done', attached: files.total })
     // The Part, its manufacturer part, its supplier part and the stock item.
     assert.isAtLeast(files.total, 4)
+  })
+
+  test('the Part a round made is found again, and the next round changes what it has', async (t) => {
+    const { fixture } = await devMock(t)
+    /** A batch whose first lot is a new Part from the mock's records, with its files. */
+    const lotOfNewPart = async () => {
+      const capture = await fixture.seedCapture()
+      const batchId = capture.batch.id
+      const company = await observe(fixture, batchId, 'company', '601')
+      await capture.edit({
+        kind: 'part',
+        id: capture.partId,
+        choice: {
+          mode: 'create',
+          spec: {
+            name: MPN,
+            category: await observe(fixture, batchId, 'category', '81'),
+            parameters: [
+              {
+                template: await observe(fixture, batchId, 'parameter_template', '201'),
+                category_mapping: await observe(fixture, batchId, 'category_parameter', '301'),
+                value: '10 kΩ',
+              },
+            ],
+            manufacturer: { company, mpn: MPN },
+            supplier: null,
+            tags: [],
+          },
+        },
+      } as never)
+      await settle(fixture)
+      const [partImage, stockImage] = await crops(fixture, batchId, capture.a.id, 2)
+      return {
+        capture,
+        batchId,
+        lotId: capture.a.id,
+        partImage: partImage!,
+        stockImage: stockImage!,
+      }
+    }
+    const first = await lotOfNewPart()
+    await confirmImages(fixture, first.batchId, first.lotId, first.partImage, [first.stockImage])
+    await approveAndApply(fixture, await prepare(fixture, first.batchId, [first.lotId]))
+
+    const second = await lotOfNewPart()
+    const { batchId, lotId } = second
+    await answer(fixture, batchId, lotId, 'add_stock_1')
+    await confirmImages(fixture, batchId, lotId, null, [second.stockImage])
+    const { target } = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)!
+    const edit = async (change: object) => {
+      const edited = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: (await snapshot(fixture, batchId)).revision,
+        change: { lot_id: lotId, part_pk: target!.part_pk, base: null, ...change },
+      })
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
+    }
+    const held = async () => {
+      const page = { limit: 50, offset: 0 }
+      const operation = { kind: 'list_part_parameters', part: target!.part_pk, ...page } as const
+      const found = await fixture.matchReader.list(operation)
+      assert.strictEqual(found.kind, 'found', JSON.stringify(found))
+      return (found as { rows: { pk: string; template: string; data: string }[] }).rows
+    }
+    const [row] = await held()
+    await edit({
+      kind: 'confirm_fill',
+      template_pk: '201',
+      value: '22 kΩ',
+      source: { kind: 'operator' },
+      expected: { row_pk: row!.pk, data: '10 kΩ' },
+    })
+    for (const [role, pk] of [
+      ['manufacturer', '603'],
+      ['supplier', '602'],
+    ] as const) {
+      const company = await observe(fixture, batchId, 'company', pk)
+      await edit({ kind: 'confirm_company_part', role, choice: { company, number: `${role}-1` } })
+    }
+    assert.deepEqual(await approveAndApply(fixture, await prepare(fixture, batchId, [lotId])), [
+      ['add_manufacturer_part', 'confirmed'],
+      ['add_supplier_part', 'confirmed'],
+      ['create_stock', 'confirmed'],
+      ['link_stock_barcode', 'confirmed'],
+      ['parameter_change', 'confirmed'],
+      ['stock_attachment', 'confirmed'],
+    ])
+    assert.deepEqual(
+      (await held()).map(({ data }) => data),
+      ['22 kΩ'],
+    )
   })
 })

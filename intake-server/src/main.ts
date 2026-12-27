@@ -22,7 +22,7 @@ import { compatibleSchema } from './operations/compatibility.service.ts'
 import { readHistoryId } from './operations/history-identity.service.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.service.ts'
-import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
+import { devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/sessions/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -161,8 +161,6 @@ function bindReadOnlyTarget(
 async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
   const access = accessSettings(process.env, config)
-  // Checked at startup, so the switch outside the owned test fake refuses to start.
-  const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)
   // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
   // projections and, below, one for status fences, so neither a stalled projection nor a fence
@@ -329,7 +327,7 @@ async function main(configure: typeof processingConfig) {
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
         stockDetails: stockDetailsDeployed(manualConfig),
-        catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
+        catalogueCreation: catalogueDraftsDeployed(manualConfig),
         existingPartChanges: existingPartChangesDeployed(manualConfig),
       })
       registerAttention(

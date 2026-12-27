@@ -633,7 +633,7 @@ export async function stageScope(
     issues.push(
       ...changesUnavailable(
         material,
-        'This target can’t change what an existing Part already has: it needs the fifth effects version.',
+        'This target can’t change what an existing Part already has: it isn’t set up to write those changes.',
       ),
     )
   }
