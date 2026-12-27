@@ -12,8 +12,11 @@ import {
   requireDecoderLabel,
   requireRegionInPage,
   type ToolPage,
-} from './image-tools.service.ts'
-import { ToolRefusal } from './refusal.ts'
+} from '#/agents/tools/image-tools.service.ts'
+import { ToolRefusal } from '#/agents/tools/refusal.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+
+useSystemClock()
 
 describe('the photos an image tool may read', () => {
   const [BATCH, PHOTO] = [testId('b', 1), testId('e', 1)]
@@ -248,5 +251,35 @@ describe('the photos an image tool may read', () => {
     const { pool } = fakePool([{ match: 'evidence_id', reply: () => rows }])
     const ids = await lotEvidenceIds(await pool.connect(), BATCH, testId('4', 1))
     assert.deepEqual(ids, new Set([PHOTO, testId('e', 2)]))
+  })
+
+  describe('a session worker’s image tools', () => {
+    test('a session worker never launches decoders itself for its image tools', () => {
+      const image = 'sha256:' + 'a'.repeat(64)
+      // Deployment: the dispatcher's socket. Locally: the host's shared owner, which the media
+      // worker's decodes also use. Either way through an owner of the host's decoder slots.
+      assert.ok(
+        configuredImageOperations({
+          INTAKE_MEDIA_DECODER_IMAGE: image,
+          INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock',
+        }),
+      )
+      assert.ok(
+        configuredImageOperations({
+          INTAKE_MEDIA_DECODER_IMAGE: image,
+          INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared',
+        }),
+      )
+      // Without the pinned image, or with neither a socket nor the local owner selected, they are refused.
+      assert.strictEqual(
+        configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }),
+        undefined,
+      )
+      assert.strictEqual(
+        configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock' }),
+        undefined,
+      )
+      assert.strictEqual(configuredImageOperations({}), undefined)
+    })
   })
 })
