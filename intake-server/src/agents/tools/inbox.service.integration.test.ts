@@ -1,8 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import {
-  call,
-  withSessions,
   choiceStep,
   ask,
   question,
@@ -11,6 +9,7 @@ import {
   ackLog,
   full,
 } from '#test/support/answered-questions.ts'
+import { call, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 

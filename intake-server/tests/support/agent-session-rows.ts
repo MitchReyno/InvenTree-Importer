@@ -4,8 +4,8 @@ import type {
   ProcessingStateDto,
   SessionStateDto,
 } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { processingFixture } from './processing.ts'
+import { lotSession } from './sessions.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 
 export type Fixture = Awaited<ReturnType<typeof processingFixture>>

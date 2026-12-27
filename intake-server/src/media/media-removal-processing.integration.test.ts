@@ -24,10 +24,9 @@ import { mediaContent } from '#/media/content.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { validate } from '@invimport/contracts'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
-
 useSystemClock()
 
-describe('what a removed photo changes', () => {
+describe('media-removal-processing', () => {
   interface Job {
     id: string
     stage: string

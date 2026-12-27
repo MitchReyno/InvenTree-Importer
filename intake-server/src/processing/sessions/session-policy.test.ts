@@ -8,14 +8,11 @@ import {
   webAccess,
   hostAgentProfile,
 } from '#/processing/sessions/session-policy.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
 import type { SessionInputDto } from '@invimport/contracts'
 import { stageOnlyProfile } from '#/processing/stage-policy.service.ts'
 import { turnPolicy } from '#/agents/shared-vm/turns/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { catalogRoute } from '#/agents/model-catalog/readers.ts'
-
-useSystemClock()
 
 describe('session-policy', () => {
   test('only the VM profile runs in a guest and reaches the web', () => {

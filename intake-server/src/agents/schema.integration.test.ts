@@ -10,7 +10,7 @@ import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { testCleanup } from '@invimport/test-kit'
-import { withSessions } from '#test/support/answered-questions.ts'
+import { withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 

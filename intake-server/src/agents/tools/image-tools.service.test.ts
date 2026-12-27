@@ -14,9 +14,6 @@ import {
   type ToolPage,
 } from '#/agents/tools/image-tools.service.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
-
-useSystemClock()
 
 describe('the photos an image tool may read', () => {
   const [BATCH, PHOTO] = [testId('b', 1), testId('e', 1)]

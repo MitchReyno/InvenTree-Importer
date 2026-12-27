@@ -4,7 +4,7 @@ import type {
   AgentSettingsUpdateDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
+import { processingFixture } from './processing.ts'
 import { transaction } from '#/db/database.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
@@ -43,7 +43,11 @@ export async function queueLotAttempt(
   lotId: string,
   stage: 'research' | 'images',
   settings?: AgentSettingsDto,
-  profileId: 'native-agent/2' | 'shared-vm-agent/1' | 'shared-vm-agent/4' = 'native-agent/2',
+  profileId:
+    | 'native-agent/2'
+    | 'synthetic-session/1'
+    | 'shared-vm-agent/1'
+    | 'shared-vm-agent/4' = 'native-agent/2',
 ) {
   // The VM stage profile seals `/7`, and only under a configuration that runs it.
   const stageProfile = profileId === 'shared-vm-agent/4'

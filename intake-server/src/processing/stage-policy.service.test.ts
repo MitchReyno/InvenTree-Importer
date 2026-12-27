@@ -12,7 +12,6 @@ import {
   STAGE_TOOL_PROFILE,
   stageOnlyProfile,
 } from '#/processing/stage-policy.service.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 
 const BATCH = testId('a', 1)
@@ -30,8 +29,6 @@ function client(version?: string) {
     },
   ]).pool as unknown as PoolClient
 }
-useSystemClock()
-
 describe('stage-policy.service', () => {
   test('new batches use the stage pipeline on the VM stage profile and the local route', () => {
     for (const [config, version] of [

@@ -8,8 +8,6 @@ import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbo
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { answerMemberBytes } from '#/processing/questions/answer-summary.ts'
 import {
-  call,
-  withSessions,
   choiceStep,
   numberStep,
   textStep,
@@ -20,6 +18,7 @@ import {
   ackLog,
   full,
 } from '#test/support/answered-questions.ts'
+import { call, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 

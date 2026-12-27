@@ -14,15 +14,8 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import {
-  call,
-  withSessions,
-  numberStep,
-  textStep,
-  ask,
-  question,
-  answer,
-} from '#test/support/answered-questions.ts'
+import { numberStep, textStep, ask, question, answer } from '#test/support/answered-questions.ts'
+import { call, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 

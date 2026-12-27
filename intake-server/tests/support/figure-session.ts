@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { PoolClient } from 'pg'
 import { validate } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { processingFixture } from './processing.ts'
+import { lotSession } from './sessions.ts'
 import {
   figure,
   linkToLot,
@@ -13,7 +12,7 @@ import {
   patternedPage,
   seedPages,
   type FigureSpec,
-} from '#test/support/question-figures.ts'
+} from './question-figures.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -263,11 +262,6 @@ export async function untilBlockedBy(setup: Setup, pid: number, what: string) {
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   throw new Error(`${what} never waited`)
-}
-
-export async function backendPid(client: PoolClient) {
-  const rows = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
-  return rows.rows[0]!.pid
 }
 
 /** Resolves with `value` after `ms`, with a cancel that clears the timer. */

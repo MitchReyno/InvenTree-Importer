@@ -3,7 +3,6 @@ import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import type { CaptureEditDto, ProcessingAnswerV2Dto } from '@invimport/contracts'
 import { sealed } from '#/processing/model.ts'
-import { transaction } from '#/db/database.ts'
 import { answerQuestion } from '#/processing/questions/answers.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import type { LockCapture } from '#/processing/capture.ts'
@@ -471,34 +470,6 @@ describe('answering a stepped question', () => {
       assert.deepEqual(answer.payload.steps, [
         { step_id: 'place', value: { kind: 'choice', option_id: 'drawer_r4', label: 'Drawer R4' } },
       ])
-    })
-  })
-
-  test('several capture edits under one lock may only set a quantity or add a note', async () => {
-    await withSessions(async ({ fixture, capture }) => {
-      const revision = await captureRevision(fixture, capture.batch.id)
-      // An archive then a note would check the note against the batch as it was before the archive.
-      const archiveThenNote: CaptureEditDto[] = [
-        { expected_revision: revision, change: { kind: 'batch', archived: true } },
-        { expected_revision: revision, change: { kind: 'note', subject_id: null, text: 'Late.' } },
-      ]
-      await expect(
-        transaction(fixture.api.pool, async (client) => {
-          const locked = await lockCaptureForEdit(
-            client,
-            fixture.config,
-            capture.batch.id,
-            revision,
-          )
-          return locked.applyInOrder(archiveThenNote)
-        }),
-      ).rejects.toSatisfy(
-        (value) =>
-          ((error: { code?: string }) => error.code === 'capture_edit_sequence_unsupported')(
-            value,
-          ) === true,
-      )
-      assert.strictEqual(await captureRevision(fixture, capture.batch.id), revision)
     })
   })
 

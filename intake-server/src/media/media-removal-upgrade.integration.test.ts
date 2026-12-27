@@ -10,12 +10,12 @@ import { mediaSnapshot } from '#/media/read.service.ts'
 
 useSystemClock()
 
-describe('upgrading media to removals', () => {
+describe('media-removal-upgrade', () => {
   const REMOVAL_MIGRATION = '0031_media_evidence_removal.sql'
 
   /** Applies the reviewed migrations before the removal one, as a database deployed before it. */
   async function migrateBeforeRemoval(pool: import('pg').Pool) {
-    const directory = new URL('../../../migrations/', import.meta.url)
+    const directory = new URL('../../migrations/', import.meta.url)
     await pool.query(
       'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
     )

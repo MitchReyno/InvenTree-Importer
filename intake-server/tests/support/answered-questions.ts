@@ -1,82 +1,9 @@
 import { assert } from 'vitest'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { ProcessingAnswerDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { snapshot, type Capture, type Fixture, type Session } from './session-questions.ts'
 import { sealed } from '#/processing/model.ts'
-import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
-
-export type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
-
-export type Session = Awaited<ReturnType<typeof lotSession>> & { token: string }
 
 export type Question = ProcessingSnapshotDto['jobs'][number]['questions'][number]
-
-export interface ToolResult {
-  ok: boolean
-  id?: string
-  error?: string
-  issues?: { path: string }[]
-  items?: { seq: string; kind: string }[]
-}
-
-export async function call(
-  url: string,
-  token: string,
-  name: string,
-  args: Record<string, unknown>,
-) {
-  const client = new Client({ name: 'answered-questions-test', version: '1' })
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  )
-  try {
-    const result = await client.callTool({ name, arguments: args })
-    return result.structuredContent as unknown as ToolResult
-  } finally {
-    await client.close()
-  }
-}
-
-export async function withSessions(
-  run: (context: {
-    fixture: Fixture
-    capture: Capture
-    url: string
-    a: Session
-    b: Session
-  }) => Promise<void>,
-) {
-  const fixture = await processingFixture()
-  const server = await startSessionToolServer({
-    pool: fixture.runner.pool,
-    config: fixture.config,
-    statusIntervalMs: 60_000,
-  })
-  try {
-    const capture = await fixture.seedCapture()
-    const a = await lotSession(fixture, capture, capture.packetA)
-    const b = await lotSession(fixture, capture, capture.packetB)
-    const issue = (attemptId: string) =>
-      transaction(fixture.runner.pool, (client) => issueSessionCapability(client, attemptId))
-    await run({
-      fixture,
-      capture,
-      url: server.url,
-      a: { ...a, token: await issue(a.attempt) },
-      b: { ...b, token: await issue(b.attempt) },
-    })
-  } finally {
-    await server.close()
-    await fixture.dispose()
-  }
-}
 
 export const choiceStep = {
   id: 'labels',
@@ -116,12 +43,6 @@ export function ask(subjectId: string, steps: unknown[], extra: Record<string, u
     steps,
     ...extra,
   }
-}
-
-export async function snapshot(fixture: Fixture, batchId: string) {
-  const read = await fixture.http(`/batches/${batchId}/processing`)
-  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-  return read.value as ProcessingSnapshotDto
 }
 
 export async function question(fixture: Fixture, batchId: string, questionId: string) {

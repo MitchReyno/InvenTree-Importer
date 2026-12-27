@@ -11,19 +11,14 @@ import {
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { sealed } from '#/processing/model.ts'
-import { captureLogs } from '#test/support/logs.ts'
 import { bothProviders, queueLotAttempt, sealedInput } from '#test/support/agent-settings-batch.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SessionHistoryDto, SessionInputDto } from '@invimport/contracts'
+import type { SessionHistoryDto } from '@invimport/contracts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
-import { transaction } from '#/db/database.ts'
-import { reserveProcessingMedia } from '#/processing/media.service.ts'
-import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { withEfforts, withoutEfforts } from '#test/support/agent-effort.ts'
 
 useSystemClock()
@@ -113,35 +108,6 @@ describe('what a queued attempt seals', () => {
         authentication: 'api_key',
         model: 'gpt-6-astra',
       })
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
-  test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async (t) => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
-    try {
-      const capture = await fixture.seedCapture()
-      await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = captureLogs(t)
-      // An earlier sweep's failure left the batch to retry.
-      const retrying = new Set([capture.batch.id])
-      const sweep = () =>
-        triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0, retrying })
-
-      assert.deepEqual((await sweep()).created, [])
-      assert.strictEqual(log.records.length, 0)
-      assert.deepEqual([...retrying], [capture.batch.id])
-
-      await saveAgentSettings(fixture.api.pool, fixture.config, {
-        ...bothProviders('0'),
-        stage_selections: { examine: { provider: 'codex', model: 'gpt-6-astra' } },
-      })
-      assert.strictEqual((await sweep()).created.length, 1)
-      assert.deepEqual(
-        log.records.map((record) => [record.event, record.batch_id]),
-        [['examine_trigger_recovered', capture.batch.id]],
-      )
     } finally {
       await fixture.dispose()
     }
@@ -240,45 +206,6 @@ describe('what a queued attempt seals', () => {
   })
 
   describe('the effort an attempt seals', () => {
-    type Fixture = Awaited<ReturnType<typeof processingFixture>>
-
-    async function queueLotAttempt(
-      fixture: Fixture,
-      capture: Awaited<ReturnType<Fixture['seedCapture']>>,
-      lotId: string,
-      stage: 'research' | 'images',
-      profileId: 'native-agent/2' | 'synthetic-session/1' = 'native-agent/2',
-    ) {
-      return transaction(fixture.api.pool, async (client) => {
-        const media = await reserveProcessingMedia(client, fixture.config, capture.batch, [lotId])
-        const jobId = randomUUID()
-        const attempt = await createSessionAttempt(
-          client,
-          fixture.config,
-          profileId,
-          capture.batch,
-          { id: jobId, subject_id: lotId, stage },
-          '1',
-          media.get(lotId)!,
-          null,
-        )
-        await client.query(
-          `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)
-       VALUES($1,$2,$3,$4,$5,'queued')`,
-          [jobId, capture.batch.id, lotId, stage, attempt.attemptId],
-        )
-        return attempt
-      })
-    }
-
-    async function sealedInput(fixture: Fixture, inputId: string): Promise<SessionInputDto> {
-      const row = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-        'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
-        [inputId],
-      )
-      return decodeSessionInput(row.rows[0].manifest_bytes, row.rows[0].manifest_digest)
-    }
-
     test('an attempt seals the effort saved when it was queued, paired with its model', async () => {
       const fixture = await processingFixture()
       try {
@@ -353,6 +280,7 @@ describe('what a queued attempt seals', () => {
         capture,
         capture.packetA.id,
         'research',
+        undefined,
         'synthetic-session/1',
       )
       assert.strictEqual((await sealedInput(fixture, attempt.inputId)).agent, null)

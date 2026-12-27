@@ -33,10 +33,10 @@ import {
   stripRecipe,
   enqueueOne,
   untilBlockedBy,
-  backendPid,
   timeout,
   whileBatchEdited,
 } from '#test/support/figure-session.ts'
+import { backendPid } from '#test/support/pg-locks.ts'
 
 useSystemClock()
 
