@@ -62,6 +62,10 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Impact of that fix.** `known` replaces `name` and `path` and is read by `closeness` alone. What is shown and what is stored are unchanged.
 
+**Code review, round 6**, at `a336998b1`, for the merge that made these fields read level 16: nothing blocks.
+
+**CI at `a336998b1`** failed one integration test that this change doesn't touch, the known race #659: a late answer to an earlier status request was counted against a replayed one. The test now waits for the requests already sent and counts only its own request's answers, which fixes #659 and #426. Injecting a late answer failed the old test and passes the new one, and a worker that answers replays still fails it.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
