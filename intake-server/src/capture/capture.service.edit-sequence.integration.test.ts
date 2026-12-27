@@ -3,15 +3,11 @@ import { assert, expect, test, describe } from 'vitest'
 import type { CaptureEditDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { type Fixture, withSessions } from '#test/support/session-questions.ts'
+import { captureRevision, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 
-describe('several capture edits under one lock', () => {
-  async function captureRevision(fixture: Fixture, batchId: string) {
-    return ((await fixture.http(`/batches/${batchId}`)).value as { revision: string }).revision
-  }
-
+describe('capture edit sequences', () => {
   test('several capture edits under one lock may only set a quantity or add a note', async () => {
     await withSessions(async ({ fixture, capture }) => {
       const revision = await captureRevision(fixture, capture.batch.id)

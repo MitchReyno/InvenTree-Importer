@@ -137,3 +137,7 @@ export async function snapshot(fixture: Fixture, batchId: string) {
   assert.strictEqual(read.status, 200, JSON.stringify(read.value))
   return read.value as ProcessingSnapshotDto
 }
+
+export async function captureRevision(fixture: Fixture, batchId: string) {
+  return ((await fixture.http(`/batches/${batchId}`)).value as { revision: string }).revision
+}

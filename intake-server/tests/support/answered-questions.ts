@@ -1,6 +1,12 @@
 import { assert } from 'vitest'
 import type { ProcessingAnswerDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import { snapshot, type Capture, type Fixture, type Session } from './session-questions.ts'
+import {
+  captureRevision,
+  snapshot,
+  type Capture,
+  type Fixture,
+  type Session,
+} from './session-questions.ts'
 import { sealed } from '#/processing/model.ts'
 
 export type Question = ProcessingSnapshotDto['jobs'][number]['questions'][number]
@@ -51,10 +57,6 @@ export async function question(fixture: Fixture, batchId: string, questionId: st
     .find((item) => item.id === questionId)
   assert.ok(found, 'question in the read')
   return found
-}
-
-export async function captureRevision(fixture: Fixture, batchId: string) {
-  return ((await fixture.http(`/batches/${batchId}`)).value as { revision: string }).revision
 }
 
 export async function answer(

@@ -11,6 +11,7 @@ import {
   type Capture,
   type Session,
   call,
+  captureRevision,
   withSessions,
   numberStep,
   placeStep,
@@ -21,10 +22,6 @@ import {
 useSystemClock()
 
 describe('answering a stepped question', () => {
-  async function captureRevision(fixture: Fixture, batchId: string) {
-    return ((await fixture.http(`/batches/${batchId}`)).value as { revision: string }).revision
-  }
-
   async function lotQuantity(fixture: Fixture, batchId: string, lotId: string) {
     const batch = (await fixture.http(`/batches/${batchId}`)).value as {
       lots: { id: string; quantity: unknown }[]
