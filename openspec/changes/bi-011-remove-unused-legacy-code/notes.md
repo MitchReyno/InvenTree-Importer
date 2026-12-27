@@ -745,6 +745,8 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 6** (`9734b4fb0`, one fresh Opus 5.6 reviewer). No runtime fault and the merge is sound; it also ran four integration files where `main`'s new code meets this change (102 tests, all passed). Two false records, both fixed: these round 5 and 6 entries had gone into PR-B's list, and the PR text said nothing but tests, comments and guides had changed since an earlier CI run.
 
+- **Before round 7.** Merged `main` again for #1463, which reads a batch's profile from any of its sessions when it has no Examine lead. Its fix stays. Its `/6` branches and the version check go, because every input is `/7`, and the lead's profile and the batch's now share one reader. Start still asks for the lead's profile, since it checks whether Examine has yet to run. #1463's own two integration tests pass here, as do the unit tests of both readers.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

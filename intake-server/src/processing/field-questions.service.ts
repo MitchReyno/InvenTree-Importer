@@ -40,7 +40,7 @@ import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { batchSessionBlocks } from './flags/session-blocks.service.ts'
 import type { SessionBlocks } from './flags/session-blocks.ts'
 import { batchMatchIn } from './match/read.service.ts'
-import { leadInputProfile } from './stage-policy.service.ts'
+import { batchInputProfile } from './stage-policy.service.ts'
 
 /**
  * Every asked field's question in a batch, worked out from the field model over this read's
@@ -300,15 +300,16 @@ export async function identityHoldsStages(
 }
 
 /**
- * A batch's Processing read config: its binding and its lead's profile. The read uses the runner
- * channel's secret only to report the runner's status, which these reads don't look at.
+ * A batch's Processing read config: its binding and its sessions' profile; none for a batch no
+ * session has worked on, which has no agent values. The read uses the runner channel's secret only
+ * to report the runner's status, which these reads don't look at.
  */
 export async function batchReadConfig(
   client: PoolClient,
   binding: CaptureBinding,
   batchId: string,
 ): Promise<ProcessingConfig | undefined> {
-  const profileId = await leadInputProfile(client, batchId)
+  const profileId = await batchInputProfile(client, batchId)
   return profileId ? { ...binding, profileId, channelSecret: '' } : undefined
 }
 
@@ -322,8 +323,8 @@ export interface PartAgentUse {
 /**
  * Each lot's agent values with their outcomes, read as Records reads them: the batch's
  * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
- * first, so a save waits for the transaction that plans with it. Values are empty for
- * a batch with no Examine lead; `blocks` is read for every batch.
+ * first, so a save waits for the transaction that plans with it. Values are empty for a batch no
+ * session has worked on; `blocks` is read for every batch.
  */
 export async function lotAgentOutcomes(
   client: PoolClient,
@@ -344,11 +345,9 @@ export async function lotAgentOutcomes(
 }> {
   const outcomes = new Map<string, FieldOutcome[]>()
   const parts = new Map<string, PartAgentUse>()
-  // A batch with no Examine lead has lot sessions too, so its blocks don't wait on a lead.
   const blocks = await batchSessionBlocks(client, binding, capture)
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    // TODO(#1368): a batch with no lead has Research values too, and the plan leaves them out.
     return { outcomes, parts, blocks }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })

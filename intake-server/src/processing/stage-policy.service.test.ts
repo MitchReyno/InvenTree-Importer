@@ -4,19 +4,24 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import { sealed } from './model.ts'
 import { sessionProfiles } from './sessions/session-policy.ts'
-import { leadInputProfile, stageGuides, stagePacks } from './stage-policy.service.ts'
+import {
+  batchInputProfile,
+  leadInputProfile,
+  stageGuides,
+  stagePacks,
+} from './stage-policy.service.ts'
 
 const BATCH = testId('a', 1)
 
-/** A database whose batch has a lead sealed for `profile`, or none. */
+/** A database whose batch has an input sealed for `profile`, or none. */
 function client(profile?: string) {
-  const lead = profile === undefined ? undefined : sealed({ profile_id: profile })
+  const input = profile === undefined ? undefined : sealed({ profile_id: profile })
   return fakePool([
     {
       match: 'processing_input',
       reply: ([batch]) =>
-        lead && batch === BATCH
-          ? [{ manifest_bytes: lead.bytes, manifest_digest: lead.digest }]
+        input && batch === BATCH
+          ? [{ manifest_bytes: input.bytes, manifest_digest: input.digest }]
           : [],
     },
   ]).pool as unknown as PoolClient
@@ -35,19 +40,18 @@ describe('stage-policy.service', () => {
     }
   })
 
-  test("a batch's profile is the one its lead was sealed for", async () => {
-    for (const profile of Object.keys(sessionProfiles)) {
-      assert.strictEqual(await leadInputProfile(client(profile), BATCH), profile)
-    }
-  })
-
-  test('a batch with no lead, or one sealed for a profile that is not listed, has none', async () => {
-    assert.isNull(await leadInputProfile(client(), BATCH))
-    assert.isNull(await leadInputProfile(client('native-agent/3'), testId('a', 2)))
-    for (const profile of ['native-agent/2', 'toString']) {
-      assert.isNull(await leadInputProfile(client(profile), BATCH), profile)
-    }
-  })
+  for (const profileOf of [leadInputProfile, batchInputProfile]) {
+    test(`${profileOf.name} is the profile the input was sealed for, and none without one`, async () => {
+      for (const profile of Object.keys(sessionProfiles)) {
+        assert.strictEqual(await profileOf(client(profile), BATCH), profile)
+      }
+      assert.isNull(await profileOf(client(), BATCH))
+      assert.isNull(await profileOf(client('native-agent/3'), testId('a', 2)))
+      for (const profile of ['native-agent/2', 'toString']) {
+        assert.isNull(await profileOf(client(profile), BATCH), profile)
+      }
+    })
+  }
 
   test('a lead whose bytes changed is refused', async () => {
     const { bytes } = sealed({ profile_id: 'native-agent/3' })

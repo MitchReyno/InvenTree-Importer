@@ -1,8 +1,8 @@
 import type { PoolClient } from 'pg'
 import type { BriefStageDto } from '@invimport/contracts'
 import { unseal } from './model.ts'
-import { sessionProfiles, type SessionProfileId } from './sessions/session-policy.ts'
-import { selectLeadInput } from './attempts/attempts.repository.ts'
+import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
+import { selectBatchInput, selectLeadInput } from './attempts/attempts.repository.ts'
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090` and `0096`
@@ -51,18 +51,30 @@ export const stageGuides: Record<SessionProfileId, Record<BriefStageDto, string>
   },
 }
 
-/** The profile the batch's lead input was sealed for, or null with no lead or an unknown one. */
-export async function leadInputProfile(
-  client: PoolClient,
-  batchId: string,
-): Promise<SessionProfileId | null> {
-  const lead = (await selectLeadInput(client, batchId)).rows[0]
-  if (!lead) {
+interface SealedInput {
+  manifest_bytes: Buffer
+  manifest_digest: Buffer
+}
+
+/** The profile an input was sealed for, or null with no input or an unknown one. */
+function sealedProfile(input: SealedInput | undefined): SessionProfileId | null {
+  if (!input) {
     return null
   }
-  const sealed = unseal(lead.manifest_bytes, lead.manifest_digest) as { profile_id?: unknown }
+  const sealed = unseal(input.manifest_bytes, input.manifest_digest) as { profile_id?: unknown }
   const profile = sealed.profile_id
-  return typeof profile === 'string' && Object.hasOwn(sessionProfiles, profile)
-    ? (profile as SessionProfileId)
-    : null
+  return typeof profile === 'string' && isSessionProfile(profile) ? profile : null
+}
+
+/** The profile the batch's lead input was sealed for, or null with no lead or an unknown one. */
+export async function leadInputProfile(client: PoolClient, batchId: string) {
+  return sealedProfile((await selectLeadInput(client, batchId)).rows[0])
+}
+
+/**
+ * The profile the batch's sessions were sealed for: its lead's, or a lot's when it has no lead.
+ * Null for a batch no session has worked on, or an unknown profile.
+ */
+export async function batchInputProfile(client: PoolClient, batchId: string) {
+  return sealedProfile((await selectBatchInput(client, batchId)).rows[0])
 }

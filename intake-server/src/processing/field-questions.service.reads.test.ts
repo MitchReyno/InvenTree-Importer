@@ -121,7 +121,7 @@ describe('field questions service reads', () => {
     assert.match(settings[0].text, /for share/)
   })
 
-  test('a batch with no lead input has no agent outcomes but keeps its blocks', async () => {
+  test('a batch no session has worked on has no agent outcomes but keeps its blocks', async () => {
     const lots = [TEST_IDS.lot]
     const options = { lock: false, ...NO_FILLS }
     const reader = await client([
@@ -202,7 +202,7 @@ describe('field questions service reads', () => {
       held: false,
       settings: true,
     })
-    // An undetermined one holds whatever the setting; with no lead input there is nothing to hold.
+    // An undetermined one holds whatever the setting; with no session's input there is nothing to hold.
     assert.deepEqual(await holds({ undetermined: true, low: false }), {
       held: false,
       settings: false,
