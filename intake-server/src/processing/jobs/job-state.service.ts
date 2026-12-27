@@ -105,7 +105,7 @@ export interface EffectiveJob {
 
 /**
  * Each job's state as the Processing read shows it, with its current attempt. No state depends on
- * the profile, so a batch with no Examine lead to name one has them too.
+ * the profile, so a batch no session has worked on has them too.
  */
 export async function effectiveJobStates(
   client: PoolClient,
