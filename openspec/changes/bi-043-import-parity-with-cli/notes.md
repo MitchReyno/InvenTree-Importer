@@ -3920,19 +3920,19 @@ On `288b12a3f`. Every finding is fixed in one commit.
 
 **What a file holds, field by field.** `FIELD_FACTS` has the path of each. In short:
 
-| Field                                                                                                                            | Fact            | The page's words                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------ |
-| `format`, `note`, `claims_policy`, `record`                                                                                      | `record`        | "a JSON file that says what the round did to the record"                             |
-| `changes`: kind, outcome, ID, refused fields, reason, who said so, when sent                                                     | `steps`         | "each step and how it ended"                                                         |
-| `changes.values`, with the names of the records and photos a value names; `cut`                                                  | `values`        | "each value sent, stock notes included"                                              |
-| `changes.replaced`                                                                                                               | `replaced`      | "any value that one replaced"                                                        |
-| `values`: field, giver, stage, confidence, estimate, agreeing proposals; `values_left_out`                                       | `givers`        | "who each value came from (you, an agent or the app)", "how sure an agent was of it" |
-| `values.sources`, `sources_left_out`                                                                                             | `sources`       | "its sources"                                                                        |
-| `files`: name, sha256, size, type, where and when the app fetched it                                                             | `files`         | "the names and web addresses of the photos and documents behind it"                  |
-| `import.batch_name`, `lots.name`                                                                                                 | `batch`, `lots` | "the names of the batch and of the record’s lots"                                    |
-| `import.round`, `approved_at`, `values_read_at`                                                                                  | `round`         | "the round’s number and times"                                                       |
-| `created_with`, `related`, `related_note`                                                                                        | `related`       | "the other records made or changed for those lots"                                   |
-| The IDs of the batch, run, approval, lots, steps, proposals and notes; the digests of the plan and of an earlier file it follows | `ids`           | "the app’s IDs for these"                                                            |
+| Field                                                                                                                            | Fact            | The page's words                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------- |
+| `format`, `note`, `claims_policy`, `record`                                                                                      | `record`        | "a JSON file that says what the round did to the record"                        |
+| `changes`: kind, outcome, ID, refused fields, reason, who said so, when sent                                                     | `steps`         | "each step and how it ended"                                                    |
+| `changes.values`, with the names of the records and photos a value names; `cut`                                                  | `values`        | "each value sent, stock notes included"                                         |
+| `changes.replaced`                                                                                                               | `replaced`      | "any value that one replaced"                                                   |
+| `values`: field, giver, stage, confidence, estimate, agreeing proposals; `values_left_out`                                       | `givers`        | "who gave each value (you, an agent or the app)", "how sure an agent was of it" |
+| `values.sources`, `sources_left_out`                                                                                             | `sources`       | "its sources"                                                                   |
+| `files`: name, sha256, size, type, where and when the app fetched it                                                             | `files`         | "the names and web addresses of the photos and documents behind it"             |
+| `import.batch_name`, `lots.name`                                                                                                 | `batch`, `lots` | "the names of the batch and of the record’s lots"                               |
+| `import.round`, `approved_at`, `values_read_at`                                                                                  | `round`         | "the round’s number and times"                                                  |
+| `created_with`, `related`, `related_note`                                                                                        | `related`       | "the other records made or changed for those lots"                              |
+| The IDs of the batch, run, approval, lots, steps, proposals and notes; the digests of the plan and of an earlier file it follows | `ids`           | "the app’s IDs for these"                                                       |
 
 **Can a new deployment leave a request behind?** Not by provisioning one:
 
@@ -3978,8 +3978,8 @@ On `3c8d077e8`. Every finding of the first review is closed, and nothing blocks.
 
 **The states nobody had seen,** on the same kit: files behind another round, a lost reply, a stop, a cancelled round, a round being worked on again and an archived batch. Each reads as it should. Three questions came of it:
 
-- **"Who set each value"** could mislead: a proposal the operator confirms stays the agent's in the file. It now says who each value came from.
-- **A round worked on again** can go from every file attached to one fewer, with "Not sent.", as a newer file is due for a record it changed. The count is right and the runner sends it by itself, so it is left.
+- **"Who set each value"** could mislead: a proposal the operator confirms stays the agent's in the file. It now says who gave each value. "Came from" was tried, and says too much for a value the operator gave that an agent had proposed too.
+- **A round worked on again** can go from every file attached to one fewer, as a newer file is due for a record it changed. The count is right, so it is left. The runner sends that file by itself, unless the round was cancelled. If sending has ended, the page lists it as "Not sent." with **Try again**.
 - **An archived batch** offers **Try again**, which is meant, and `record-files.md` now says so.
 
 **Impact check.** `filesUnattached`, `recordShown` and `plannedFiles` are used by the two components alone, and no state, button or line depends on the list. `PROVENANCE_FILE_FACTS` and `FIELD_FACTS` are read by the two tests alone.
