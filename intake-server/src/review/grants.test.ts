@@ -35,6 +35,16 @@ describe('grants', () => {
     assert.deepEqual(writes(held('apply'), 'manual_dispatch'), [])
   })
 
+  test('the runner takes up and ends requests for provenance files, and writes none', () => {
+    assert.deepEqual(writes(held('runner'), 'executor_record_file'), [
+      'INSERT executor_record_file_request',
+      'UPDATE executor_record_file_request(dispatch_sequence)',
+      'UPDATE executor_record_file_request(state)',
+      'UPDATE executor_record_file_request(end_code)',
+      'UPDATE executor_record_file_request(ended_at)',
+    ])
+  })
+
   test('no purpose may delete, and each can read what was approved', () => {
     for (const purpose of ['api', 'runner', 'apply'] as const) {
       const privileges = held(purpose)

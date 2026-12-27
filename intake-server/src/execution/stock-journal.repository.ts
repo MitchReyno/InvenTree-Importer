@@ -260,7 +260,12 @@ export function selectSentCreates(
      SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
        LEFT JOIN executor_supported_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create' AND ${sentFilter}`,
+     WHERE a.deployment_id=$1 AND i.kind='create' AND ${sentFilter}
+     UNION ALL
+     SELECT i.id,i.request_digest,a.plan_digest FROM executor_record_file_intent i
+       LEFT JOIN executor_record_file_result x ON x.intent_id=i.id
+       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
+     WHERE a.deployment_id=$1 AND i.kind='upload' AND ${sentFilter}`,
     [deploymentId],
   )
 }
@@ -294,7 +299,12 @@ export function selectWitnessedCreate(
       SELECT i.request_digest,a.deployment_id,a.plan_digest
       FROM executor_supported_intent i JOIN executor_run r ON r.id=i.run_id
       JOIN executor_approval a ON a.id=r.approval_id
-      WHERE i.id=$1 AND i.kind='create'`
+      WHERE i.id=$1 AND i.kind='create'
+      UNION ALL
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_record_file_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='upload'`
   const query = families.rows[0].supported
     ? effectsWitness
     : families.rows[0].media
