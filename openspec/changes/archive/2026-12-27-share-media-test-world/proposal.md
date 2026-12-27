@@ -39,11 +39,11 @@ Non-goals:
 
 No external package applies. The helper calls this server's services, grants and test database, and a published package cannot own that.
 
-| Option | Goal fit and strengths | Limitations | Evidence | Unknowns |
-| --- | --- | --- | --- | --- |
-| New `mediaWorld` in `tests/support/`, same pattern as `mediaScopeFixture` | One import replaces the preamble. Callers keep the grants and limits they already used. | A test with a different database shape does not use it. | `mediaScopeFixture` and `manualFixture` on `main`, 2026-12-15 | None |
-| Extend `mediaScopeFixture` | Reuses a fixture that already opens a database and a binding | That fixture also seeds lots and scope evidence the other tests do not want | `tests/support/media-input-scopes.ts` | — |
-| A barrel that re-exports the production modules | Fewer import lines, no shared setup | The code guidelines forbid a barrel of server modules. A unit test that imported it would reach PostgreSQL. | `CODE_GUIDELINES.md` import paths | — |
+| Option                                                                    | Goal fit and strengths                                                                  | Limitations                                                                                                 | Evidence                                                      | Unknowns |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
+| New `mediaWorld` in `tests/support/`, same pattern as `mediaScopeFixture` | One import replaces the preamble. Callers keep the grants and limits they already used. | A test with a different database shape does not use it.                                                     | `mediaScopeFixture` and `manualFixture` on `main`, 2026-12-15 | None     |
+| Extend `mediaScopeFixture`                                                | Reuses a fixture that already opens a database and a binding                            | That fixture also seeds lots and scope evidence the other tests do not want                                 | `tests/support/media-input-scopes.ts`                         | —        |
+| A barrel that re-exports the production modules                           | Fewer import lines, no shared setup                                                     | The code guidelines forbid a barrel of server modules. A unit test that imported it would reach PostgreSQL. | `CODE_GUIDELINES.md` import paths                             | —        |
 
 Recommended: `mediaWorld`. It matches the existing support fixtures and removes the setup rather than hiding the imports.
 

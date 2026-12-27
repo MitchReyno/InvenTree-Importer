@@ -20,7 +20,7 @@ An extra login on a world that already exists uses `openMediaRole` and `dropMedi
 
 ### `close()` drops roles, then the database, then the directory
 
-The caller ends pools it opened on a role first. `close()` then runs `DROP OWNED BY` and `DROP ROLE`, disposes the database, and removes the directory. If one of those steps fails, the later steps still run, and `close()` throws the first error. A failed role drop must not leave the isolated database behind. Setup failures drop any roles already created, dispose the database and remove the directory, then rethrow the original error.
+The caller ends pools it opened on a role first. `close()` then runs `DROP OWNED BY` and `DROP ROLE`, disposes the database, and removes the directory. If one of those steps fails, the later steps still run, and `close()` throws the first error. A failed role drop must not leave the isolated database behind. Failures after the directory is made drop any roles already created, dispose the database and remove the directory, then rethrow the original error. A failure to make the directory leaves the database behind (#1460).
 
 Rejected: leaving each test to drop its own role. That is the duplication this change removes, and a missed `DROP ROLE` leaks a cluster-wide role after the database is gone.
 
@@ -28,11 +28,11 @@ Rejected: leaving each test to drop its own role. That is the duplication this c
 
 No persisted product state. The helper's resources live for one test:
 
-| Resource | Set by | Cleared by | Read by |
-| --- | --- | --- | --- |
-| Isolated database | `mediaWorld` | `close()` | The test, through `db` |
-| Blob store directory | `mediaWorld` | `close()` | The test, through `store` and `root` |
-| Restricted role | `mediaWorld` or `openMediaRole` | `close()` or `dropMediaRoles` | The test, through the role url |
+| Resource             | Set by                          | Cleared by                    | Read by                              |
+| -------------------- | ------------------------------- | ----------------------------- | ------------------------------------ |
+| Isolated database    | `mediaWorld`                    | `close()`                     | The test, through `db`               |
+| Blob store directory | `mediaWorld`                    | `close()`                     | The test, through `store` and `root` |
+| Restricted role      | `mediaWorld` or `openMediaRole` | `close()` or `dropMediaRoles` | The test, through the role url       |
 
 `close()` does not end pools the caller opened. A pool left open on a role makes `DROP ROLE` fail; the database and directory are still removed, and the error surfaces.
 
