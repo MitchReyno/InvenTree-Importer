@@ -39,9 +39,9 @@
 | 15. Releasing what a settled run never made               | Behaviour, migration, UI      | Task 14                                                                                                              | "Claims released by an earlier run", "Preparation cumulative contribution history"                                                                                                                                                                                                                                                                                                                                                     |
 | 6. Datasheets: extracts, fetched copies and placement     | Behaviour, dependency, UI     | Task 11                                                                                                              | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "A datasheet nobody can get doesn't hold a lot", "Whole documents InvenTree can't take", "Datasheet fills are attachments", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads)                                                            |
 | 7. Provenance files                                       | Behaviour, migration          | Tasks 11, 15                                                                                                         | "Provenance in the plan", "Provenance names only known sources", "Apply generated provenance files", "Apply provenance files beside the run", "Target effect capability gating" for provenance files, "Target semantic read allowlist" (newest attachments of one record)                                                                                                                                                              |
-| 16. Provenance files in Changes                           | UI                            | Task 7                                                                                                               | "Provenance files in Changes"                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 17. The import archive (needs the maintainer's decision)  | Behaviour, UI                 | Task 16                                                                                                              | "Import archive in the plan", "Apply the import archive", "Target effect capability gating" for the archive                                                                                                                                                                                                                                                                                                                            |
-| 8. `/5` provisioning, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7, 13, 14, 15, 16, and 17 if it is built; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                            |
+| 17. Provenance files in Changes                           | UI                            | Task 7                                                                                                               | "Provenance files in Changes"                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 18. The import archive (needs the maintainer's decision)  | Behaviour, UI                 | Task 17                                                                                                              | "Import archive in the plan", "Apply the import archive", "Target effect capability gating" for the archive                                                                                                                                                                                                                                                                                                                            |
+| 8. `/5` provisioning, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7, 13, 14, 15, 17, and 18 if it is built; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                            |
 | 9. Sync specs and archive                                 | Lifecycle                     | Every other bundle merged; BI-022 and BI-042 archived                                                                | –                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## PR delivery map
@@ -61,12 +61,12 @@
 | PR-N   | What a settled run never made can be prepared and approved again                                                                                                          | Task 15                 | Changes who may claim a lot, apart from how a run settles                                          | PR-M                                                           | `main`; `feat/bi-043-import-parity-with-cli-release-claims`; `feat(bi-043-import-parity-with-cli): prepare again what a run never made`             | Preparation, approval and identity PG tests; sequence test extended; review; CI                                                                                                                 |
 | PR-F   | Datasheet extracts, Fetch PDF and placement                                                                                                                               | Task 6                  | Adds a dependency and a fetch path, reviewed apart                                                 | PR-J                                                           | `main`; `feat/bi-043-import-parity-with-cli-datasheets`; `feat(bi-043-import-parity-with-cli): attach datasheets like the CLI`                      | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI                                                                                                                         |
 | PR-G   | Provenance basis, files and their journal, written after a round settles, with the command to try again; no page yet                                                      | Task 7                  | Its own journal and settling rules, which no effect reads                                          | PR-F, PR-N                                                     | `main`; `feat/bi-043-import-parity-with-cli-provenance`; `feat(bi-043-import-parity-with-cli): attach provenance files`                             | Renderer unit tests; PG tests for each reply and crash; sequence test extended; `/1`–`/4` byte stability; review; CI                                                                            |
-| PR-O   | Ready to add and Added show the files in one line each                                                                                                                    | Task 16                 | Display and one action, on data PR-G returns; reviewed with a demo                                 | PR-G                                                           | `main`; `feat/bi-043-import-parity-with-cli-provenance-rows`; `feat(bi-043-import-parity-with-cli): show provenance files`                          | Frontend tests; review; CI                                                                                                                                                                      |
-| PR-P   | The import archive, only if the maintainer wants it in this change                                                                                                        | Task 17                 | Can be dropped without touching PR-G or PR-O                                                       | PR-O                                                           | `main`; `feat/bi-043-import-parity-with-cli-archive`; `feat(bi-043-import-parity-with-cli): attach the import archive`                              | Golden-bytes test; PG tests; frontend tests; review; CI                                                                                                                                         |
-| PR-H   | `/5` provisioning, designation for `inventree-effects/2`, local qualification and docs                                                                                    | Task 8                  | Turns `/5` on and proves it on the real local server                                               | PR-F, PR-L, PR-N, PR-O, PR-P if built; BI-042 PR-E, PR-F, PR-G | `main`; `feat/bi-043-import-parity-with-cli-effects-5-provision`; `feat(bi-043-import-parity-with-cli): provision effects plan 5`                   | Setup and designation tests; qualification evidence on the PR; review; CI                                                                                                                       |
+| PR-P   | Ready to add and Added show the files in one line each                                                                                                                    | Task 17                 | Display and one action, on data PR-G returns; reviewed with a demo                                 | PR-G                                                           | `main`; `feat/bi-043-import-parity-with-cli-provenance-rows`; `feat(bi-043-import-parity-with-cli): show provenance files`                          | Frontend tests; review; CI                                                                                                                                                                      |
+| PR-Q   | The import archive, only if the maintainer wants it in this change                                                                                                        | Task 18                 | Can be dropped without touching PR-G or PR-P                                                       | PR-P                                                           | `main`; `feat/bi-043-import-parity-with-cli-archive`; `feat(bi-043-import-parity-with-cli): attach the import archive`                              | Golden-bytes test; PG tests; frontend tests; review; CI                                                                                                                                         |
+| PR-H   | `/5` provisioning, designation for `inventree-effects/2`, local qualification and docs                                                                                    | Task 8                  | Turns `/5` on and proves it on the real local server                                               | PR-F, PR-L, PR-N, PR-P, PR-Q if built; BI-042 PR-E, PR-F, PR-G | `main`; `feat/bi-043-import-parity-with-cli-effects-5-provision`; `feat(bi-043-import-parity-with-cli): provision effects plan 5`                   | Setup and designation tests; qualification evidence on the PR; review; CI                                                                                                                       |
 | PR-Z   | Sync the delta specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 9                  | Closes the change                                                                                  | Every other bundle merged; BI-022 and BI-042 archived          | `main`; `docs/bi-043-import-parity-with-cli-archive`; `docs(bi-043-import-parity-with-cli): sync specs and archive`                                 | Overlap check, strict validation, no unchecked box, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
-PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in that order, and PR-F and PR-L can proceed in parallel after PR-J. PR-G comes after PR-F and PR-N, whose migrations and claims it follows, then PR-O and PR-P. Tasks 10 to 12 were split from task 5, and task 12 from task 10, so they come before task 6; tasks 6 to 9 keep their numbers. Task 13 was split from task 11 and must merge before task 8. PR-M and PR-N add tasks 14 and 15. They come after PR-J, which adds kinds to the same records, and before PR-H, in that order.
+PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in that order, and PR-F and PR-L can proceed in parallel after PR-J. PR-G comes after PR-F and PR-N, whose migrations and claims it follows, then PR-P and PR-Q. Tasks 10 to 12 were split from task 5, and task 12 from task 10, so they come before task 6; tasks 6 to 9 keep their numbers. Task 13 was split from task 11 and must merge before task 8. PR-M and PR-N add tasks 14 and 15. They come after PR-J, which adds kinds to the same records, and before PR-H, in that order.
 
 ## 1. Record InvenTree 1.5.0 behaviour for the new kinds
 
@@ -524,8 +524,10 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - **Basis:** `review/record-basis.ts` builds it from the material, the accepted outputs' sources and the current proposals. Preparation stores it. Approval checks its digest and that its files are still there.
   - **Plan:** `/5` only. `recordFileTargets(plan)` derives which step belongs to which record. No effect is added.
   - **Renderer:** `execution/record-files/document.ts`, a pure function of the basis and the outcomes, with a list of allowed fields.
-  - **Journal and apply:** migration 0102 and `execution/record-files/`, run by apply after its last snapshot. The apply role's grants, the manifests, transport, multipart builder and named list read gain JSON files and all five models. `selectWitnessedCreate` and `selectSentCreates` read the new intents.
-  - **Command and runner:** a dispatch that only attaches files. It is refused when none is due and dropped if the run was cancelled after it.
+  - **Journal and apply:** migration 0102 and `execution/record-files/`, run in an apply child of its own. The apply role's grants, the manifests, transport, multipart builder and named list read gain JSON files and all five models. `selectWitnessedCreate` and `selectSentCreates` read the new intents.
+  - **Runner:** the runner's loop sends files in their own apply child while no dispatch is queued or running, and stops that child for the next dispatch (D7 "Files give way").
+  - **Commands:** one that sends a round's files again, and one that stops them. Neither touches the run, its source or its effects.
+  - **#1353:** a claimed dispatch found again after a crash settles as finished when its run has nothing left to resume.
   - **Fake:** the newest-first attachment list for all five models, with the source line for each behaviour.
 
 - Prerequisites: tasks 11 and 15. Task 15 changes the claims and takes migration 0101.
@@ -548,19 +550,19 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [ ] 7.5 Journal and apply. PG tests: a second round's gate accepts the first round's file witnesses; each reply (201, 400, 401, 403, 404, 500, a redirect, a lost reply before and after InvenTree kept the file); a crash before the bytes are stored, after them, after the intent, and after the reply; a deleted record; a name InvenTree changed with its suffix; a batch name with HTML in it; a run cancelled before its files; a run answered with "I found it", "Nothing was made" and "Keep it as it is"; a run resumed later.
 
-- [ ] 7.6 Command and runner. Tests: files due and none due; the same command twice; a stale run revision; a cancellation after it; a read-only runner.
+- [ ] 7.6 Commands and runner. Tests: files due and none due; the same command twice, and a second one while files are sent; a stale run revision; Stop before and while files are sent, on a complete and an incomplete round; a round cancelled; a dispatch queued before, between and during files, with the wait measured; a runner stopped, and one killed; a changed capability and a changed target; a read-only runner; and #1353.
 
 - [ ] 7.7 Extend the answers and fifth-effects sequence tests with file replies, crashes and **Try again** between any two calls, and with a second round of the same source. Check that every file sent is true of the journal at that time, its bytes never change, no file is sent twice without a list between, and the effects, source and claims are as they are with no files. An approval can land while files are being sent.
 
-- [ ] 7.8 Measure requests and time for ten new-Part lots against the fake, and record them in `notes.md`.
+- [ ] 7.8 Measure, and record in `notes.md`: requests and time for ten new-Part lots against the fake; the health check with 2,000 and 10,000 witnesses; and how long the next round waits for files being sent.
 
 - [ ] 7.9 Update `execution/ARCHITECTURE.md`, `execution/effects.md` and the intake-server README, and add `execution/record-files.md`.
 
 - [ ] 7.10 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
-## 16. Provenance files in Changes
+## 17. Provenance files in Changes
 
-- PR delivery: PR-O.
+- PR delivery: PR-P.
 
 - Outcome: Ready to add says the files will be attached and what they hold. Added says how many were, why any wasn't, and tries them again.
 
@@ -576,17 +578,17 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: a complete round must still read as complete when a file isn't attached.
 
-- [ ] 16.1 RED: component tests for a preparation with and without files; a round with all, some and none attached; each reason; files being sent; a run cancelled first; plans before `/5`; and that the strip, the round's state and "needs you" don't change.
+- [ ] 17.1 RED: component tests for a preparation with and without files; a round with all, some and none attached; each reason; files being sent; a run cancelled first; plans before `/5`; and that the strip, the round's state and "needs you" don't change.
 
-- [ ] 16.2 GREEN: implement both lines and the action.
+- [ ] 17.2 GREEN: implement both lines and the action.
 
-- [ ] 16.3 Update the frontend guides, and record a demo for the PR.
+- [ ] 17.3 Update the frontend guides, and record a demo for the PR.
 
-- [ ] 16.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [ ] 17.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
-## 17. The import archive
+## 18. The import archive
 
-- PR delivery: PR-P.
+- PR delivery: PR-Q.
 
 - **Not to be started without the maintainer's decision.** D8 recommends leaving it to BI-005. If it is left, remove this task, its rows above and its two requirements, and add it to BI-005's README.
 
@@ -594,7 +596,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Scope and approach: D8's "If it is wanted". It uses task 7's journal, and adds a list to the basis, a store-only zip writer and a checkbox in Ready to add.
 
-- Prerequisites: task 16.
+- Prerequisites: task 17.
 
 - Acceptance: listed in the task map.
 
@@ -604,13 +606,13 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: it uploads notes and photos the operator didn't choose for any record, so the preview must list them.
 
-- [ ] 17.1 RED: a golden-bytes test for the zip; list tests for removed evidence, over the limit, one file over the limit alone, no supplier and two suppliers; PG tests for a second round with the same list, new evidence, and a stored file missing; component tests for the preview and the checkbox.
+- [ ] 18.1 RED: a golden-bytes test for the zip; list tests for removed evidence, over the limit, one file over the limit alone, no supplier and two suppliers; PG tests for a second round with the same list, new evidence, and a stored file missing; component tests for the preview and the checkbox.
 
-- [ ] 17.2 GREEN: implement the list, the writer, the send and the pages.
+- [ ] 18.2 GREEN: implement the list, the writer, the send and the pages.
 
-- [ ] 17.3 Update the docs task 7 and 16 updated.
+- [ ] 18.3 Update the docs tasks 7 and 17 updated.
 
-- [ ] 17.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [ ] 18.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 8. `/5` provisioning, designation and local qualification
 
@@ -629,7 +631,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
 
-- Prerequisites: tasks 6, 7, 13, 14, 15 and 16, and task 17 if it is built; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
+- Prerequisites: tasks 6, 7, 13, 14, 15 and 17, and task 18 if it is built; BI-042 PR-E, PR-F and PR-G merged. BI-042 PR-F builds the local media proxy (BI-042 task 7), which BI-042 PR-C adds to BI-042's plan; attachment confirmation can't be qualified locally without it. Tasks 14 and 15 fix #1244 before `/5` is provisioned: a stock create InvenTree refuses, such as one with a currency it doesn't offer or notes with Markdown it doesn't allow, otherwise leaves the run waiting with no way to settle it. #1363 is fixed (#1371). Creating a category or a category link needs `part_category.add` in InvenTree, so the PR that designates `/5` adds it to `WRITE_ROLES` (`intake-server/src/access/manifest.ts`) and raises `MANIFEST_VERSION`.
 
 - Acceptance: listed in the task map.
 

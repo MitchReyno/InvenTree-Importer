@@ -2270,7 +2270,7 @@ On `91f8793ba`, over the whole change since `48a23de73`.
 
 ## PR-G: provenance and the import archive, design (2026-12-27)
 
-Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten and wait for approval. The archive waits for the maintainer.
+Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten. D7 was approved the same day. The archive waits for the maintainer.
 
 ### What the old D7 and D8 got wrong
 
@@ -2295,7 +2295,8 @@ Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten and wait for ap
   - the size limit, 10 MB unless set (`common/validators.py:81-95`);
   - the list's filters by model and ID, and its order by `upload_date` (`common/api.py:754-761`, and `AttachmentList`). The date has no time, so files of one day have no order among themselves;
   - `change` on the target's model (`common/serializers.py:849`). `part` covers both company parts and `purchase_order` covers companies (`users/ruleset.py`), and `WRITE_ROLES` already asks for both.
-- **Not found:** Django's own rule for a name that is too long isn't in those folders; it is from Django's documentation of `max_length` and its storage class, and task 7 checks it against the local server's recordings or task 8's qualification. No real CLI import folder is in the checkout, so no archive of one was measured.
+- **Django's rule for a taken or long name,** from the source of 5.2.16, which InvenTree 1.5.0 pins (`src/backend/requirements.txt:477`): `db/models/fields/files.py:267` and `:99`, and `core/files/storage/base.py:67-115`.
+- **Not found:** no real CLI import folder is in the checkout, so no archive of one was measured.
 
 ### Measured
 
@@ -2326,7 +2327,7 @@ The last can't be reached in practice, so a file is capped at 256 KiB by leaving
 
 ### Open questions
 
-1. **The archive:** leave it to BI-005 (recommended), or build task 17? For the maintainer.
+1. **The archive:** leave it to BI-005 (recommended), or build task 18? For the maintainer.
 2. **Which records:** all five kinds, as the CLI (recommended), or only Parts, stock items and companies, at half the files? For the maintainer.
 3. **What a confirmed value came from** isn't stored. Is "the operator gave it, and these proposals agree" enough for now? Recommended, with the rest as its own change.
 4. **#1353** gets likelier, since a crash while files are sent is a wider window. Fix it in PR-G, or leave it? Recommended: fix it there if it stays small.
@@ -2348,3 +2349,12 @@ Readers of `snapshot` and `supportedStates` were listed by search in `intake-ser
 | A plan before `/5`                                                 | It has no `recordFiles`, so nothing is written, shown or offered                                                                                       |
 | A new agent proposal between preparing and approving               | A first draft worked the basis out again at approval, so a proposal that merely agreed made the preparation stale. Approval now checks the stored one  |
 | An approval while files are being sent                             | Allowed. The settle is committed before the source is released. D11 and D12 said an active dispatch holds the source, and D7 now says which dispatches |
+
+### Answers, and what changed when building (2026-12-27)
+
+The coordinator approved D7 and D9. The archive (D8) is with the maintainer, and nothing in PR-G depends on it.
+
+- **Questions 2 to 5:** all five kinds. "The operator gave it, and these agree" is enough, with the origin itself a deferred limit. #1353 is fixed here if it stays small. The health check is measured in 7.8.
+- **Files left the round's dispatch.** The first design sent them at its end. There is one worker, so the round approved next would have waited for about 160 requests. The runner now sends them between dispatches, and stops them for the next one (D7 "Files give way"). This also means a crash among them can't leave a round asking for a check, so #1353 gets no likelier.
+- **A web page's read time is left out.** Records doesn't carry it to a value's sources, and it was only the agent's word.
+- **Task numbers.** Task 15's change adds a task 16 and PR-O, so this one's pages are task 17 and PR-P, and the archive task 18 and PR-Q.

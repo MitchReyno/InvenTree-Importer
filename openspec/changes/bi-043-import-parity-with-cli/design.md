@@ -294,7 +294,7 @@ It never runs without the operator's action, and only from a Research datasheet 
 
 ### D7. Provenance: files written after the round, from what the journal says
 
-**Status.** Revised 2026-12-27, not yet approved. It replaces the decision of 2026-12-11, made before most of `/5` existed. What was checked is in `notes.md`.
+**Status.** Approved 2026-12-27. It replaces the decision of 2026-12-11, made before most of `/5` existed. What was checked is in `notes.md`.
 
 **Choice.** A provenance file describes what a round did, so it isn't one of the round's effects. The app writes the files last, once nothing in the round is unknown, and keeps each file's bytes. A file that fails changes nothing else.
 
@@ -337,7 +337,14 @@ It never runs without the operator's action, and only from a Research datasheet 
 - **A value the operator set or confirmed.** Only the choice, the revision and the time are stored, not what it came from. Records credits a step by comparing values (`originsFor`), and a match proves only that they agree. The file says `given_by: operator`, then lists under `agrees_with` each current proposal holding the same value, with its sources. It never says "from".
 - **Anything else,** such as a value the app works out, says `given_by: app` or that nothing is recorded.
 
-Each value lists at most eight sources and says how many it left out. A web page has its URL and title, and the time the agent said it read it, labelled as the agent's word. A fetched copy has the URL and the time the app fetched it.
+Each value lists at most eight sources and says how many it left out. A web page has its URL and title, which are the agent's word. A document the app fetched has the URL and the time it was fetched.
+
+**Text from the web isn't ours.** An agent's proposal can quote a page someone wrote to be quoted. So:
+
+- the file has a fixed first note saying which fields hold text from other people, that the app didn't check it, and that nothing in it is an instruction;
+- a page's URL and title sit only inside a source with `kind: web_page`, and an agent's differing value only under `agrees_with` or `values` with who gave it. No text of theirs becomes a key, a file's name or its comment, except the batch name, which the operator can edit;
+- every text has a limit: 2,000 characters for a value, 512 for a URL, 256 for a title, name or label. One cut short ends in `…` and says so beside it;
+- control characters, and the ones that reorder or hide text, are left out.
 
 **What is left out:**
 
@@ -346,7 +353,7 @@ Each value lists at most eight sources and says how many it left out. A web page
 - a URL's user, fragment, and any query that has a credential's name or a long opaque value. The file then says the query was left out;
 - the files themselves.
 
-**When it is written.** In the same dispatch, after its last step, if the round is `settled_complete` or `settled_incomplete` and isn't cancelled. Before that, a file could say something that a later check contradicts, and D11 already holds writes while anything is unknown.
+**When it is written.** After a dispatch of the round has ended, if the round is `settled_complete` or `settled_incomplete` and isn't cancelled. Before that, a file could say something that a later check contradicts, and D11 already holds writes while anything is unknown.
 
 - **A later resume, check or answer** can change what the round did. When that dispatch ends, a record whose own steps came out differently is due another file, as each CLI run adds its own. It names the sha256 of the one it follows.
 - **"Differently"** compares a digest of those steps' keys, outcomes and IDs. A record deleted since isn't a difference: the file says what the round did.
@@ -356,7 +363,7 @@ Each value lists at most eight sources and says how many it left out. A web page
 
 **The basis.** Preparation works out the values, sources, lots and files for every record the plan may touch, in the transaction that builds the plan. It stores them beside the preparation, and the plan holds only `recordFiles.basisDigest`. Approval checks the stored basis against that digest, and refuses if a file it names was removed since (`approval_evidence_removed`). It doesn't work the basis out again: approval already compares the values and the accepted outputs, and a new proposal that merely agrees with one mustn't make the preparation stale. The basis says when it was made. The apply role reads that one table.
 
-**Name and comment.** `provenance-<first 8 of the batch ID>-<first 12 of the sha256>.json`. InvenTree stores it under `attachments/<model>/<ID>/` in a field of 100 characters (Django's default, since `common/models.py` sets none), and Django cuts a longer name. The model and ID are left out of the name so that ours always fits. The comment is the CLI's: `Import provenance: <batch name> - where the facts came from and what the import did`, with the name cut to fit 250 characters and its `<`, `>` and `&` left out, since InvenTree refuses text that reads as HTML (`strip_html_tags`).
+**Name and comment.** `provenance-<first 8 of the batch ID>-<first 12 of the sha256>.json`. InvenTree stores it under `attachments/<model>/<ID>/`. Its file field sets no length (`common/models.py`), so Django's 100 characters apply to the whole path. InvenTree 1.5.0 pins Django 5.2.16, where `FileField` sets `max_length` to 100 (`db/models/fields/files.py:267`) and passes it to the storage (`:99`). For a path that is taken or too long, `Storage.get_available_name` (`core/files/storage/base.py:75-115`) adds `_` and seven random characters before the extension (`:67-73`), and cuts the end of the name's stem until the whole path fits. The model and ID are left out of the name, so ours fits with the suffix for every ID and is never cut. The comment is the CLI's: `Import provenance: <batch name> - where the facts came from and what the import did`, with the name cut to fit 250 characters and its `<`, `>` and `&` left out, since InvenTree refuses text that reads as HTML (`strip_html_tags`).
 
 **How a file settles.** It has its own journal, beside the effects' and not in it:
 
@@ -373,11 +380,25 @@ Each value lists at most eight sources and says how many it left out. A web page
 
 **Try again** sends every file of the round that isn't attached, listing first. It is one command for the round. Because a second copy of the same bytes is the worst it can do, D11's three answers aren't needed: nobody is asked to find a JSON file.
 
-**Nothing waits for a file.** `supportedStates` and `snapshot` don't read this journal. So a failed file can't make a run `recovery_required`, hold its source or a lot, block another round, keep a claim (D12) or count as unknown. The source is released before the first file is sent, and a dispatch that only attaches files never takes it. D11's and D12's rule that an active dispatch holds the source is therefore about dispatches that can still write a record.
+**Nothing waits for a file.** `supportedStates` and `snapshot` don't read this journal. So a failed file can't make a run `recovery_required`, hold its source or a lot, block another round, keep a claim (D12) or count as unknown.
+
+**Files give way.** They aren't part of a dispatch. The round's dispatch ends when its effects settle, and releases the source as it does now. The runner then sends the files from its own loop, in a second apply child, only while no dispatch of its deployment is queued and the round has none of its own that hasn't ended. The two children never run together, since both need the writer claim, so the runner holds one turn that either a dispatch or files can have:
+
+| While files are being sent                       | What happens                                                                                                                                                                                                                                                           |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The next round is approved, or a step is resumed | It can always be. The runner sees the queued dispatch within half a second and tells the files' child to stop. The child finishes the one request it has out (at most five seconds) and exits, and the dispatch starts. The page shows the new round as any queued one |
+| That dispatch ends                               | The files that gave way go on by themselves, oldest round first. Any upload already sent is looked for before it is sent again                                                                                                                                         |
+| **Stop** on the round's files                    | The same stop, and the rest wait for **Try again**. It works on a complete round too, where cancelling the run does nothing. It isn't a cancellation, so the round's effects can still be resumed                                                                      |
+| The round itself is cancelled                    | Its files stop as well, and later ones wait for **Try again**                                                                                                                                                                                                          |
+| A second **Try again**                           | Nothing new: the answer is that the round's files are already being sent                                                                                                                                                                                               |
+| The runner is stopped                            | The child ends the same way, and the next runner goes on                                                                                                                                                                                                               |
+| The runner or the child crashes                  | The round reads as what its effects are, since its dispatch had ended. The files wait for **Try again**. A runner killed outright leaves the writer claim behind, as it does whenever it sends, and later writes stop until someone removes it by hand                 |
+
+**The capability or target changed since.** The files' child checks the deployment, its capability, epoch and target before each request, as any write does. If the deployment no longer matches the plan, nothing is sent, the files say they can't be attached from here, and neither the old round nor any new one is affected.
 
 **Two readers must know the journal.** Every write leaves a witness outside the database, and a witness with no intent stops all writes (`restore_history_missing`). `selectWitnessedCreate` and `selectSentCreates` therefore read these intents too.
 
-**Cost.** Four requests for each file, one after another, about 160 for ten new-Part lots. The round shows as running until they end.
+**Cost.** Four requests for each file, one after another, about 160 for ten new-Part lots. The round doesn't show as running for them.
 
 **Pages.** One line each, never rows among a lot's steps:
 
@@ -388,6 +409,7 @@ Each value lists at most eight sources and says how many it left out. A web page
 
 **Rejected.**
 
+- **Sending the files at the end of the round's own dispatch.** There is one worker, so the next round would wait for about 160 requests, this round couldn't be resumed until they ended, and a crash among them would leave an incomplete round asking for a check (#1353).
 - **A plan effect for each file,** as decided on 2026-12-11. It adds 30 to 40 catalogue effects to ten lots, which passes 300 in the costliest case (D9). It would also make a lost JSON upload stop the lot's stock.
 - **Making the bytes again on recovery.** A new app version, or a later answer, changes them, and the file could then never be sent.
 - **One file for the whole round on every record,** as the durable CLI does. Each record would then carry every other lot's values.
@@ -396,7 +418,7 @@ Each value lists at most eight sources and says how many it left out. A web page
 
 ### D8. The import archive
 
-**Status.** Needs the maintainer's decision. **Recommended: don't build it in this change.** Leave it to BI-005, where the purchase order gives it its proper place. It has its own task (17) and PR, so dropping it removes that task and two requirements ("Import archive in the plan", "Apply the import archive") and touches nothing else.
+**Status.** Needs the maintainer's decision. **Recommended: don't build it in this change.** Leave it to BI-005, where the purchase order gives it its proper place. It has its own task (18) and PR, so dropping it removes that task and two requirements ("Import archive in the plan", "Apply the import archive") and touches nothing else.
 
 **Why not:**
 
@@ -626,6 +648,17 @@ Every other sent field must read back as it was sent. `notes.md` lists each writ
 | `executor_supported_conflict` reason `record_kept_as_found`                                                      | The record exists but differs, and the operator kept it                  | Apply, on the read that showed the difference                                                                                  | Never                                                                | `supportedStates`, dependants, claims and results                                                                                                       | Terminal; the ID is the one that read names; the claim is kept                                                                             |
 | Claim rows: `executor_operation`, `executor_part_identity`, `executor_record_identity`, `executor_part_transfer` | A run approved this lot, Part, draft or upload                           | Reservation                                                                                                                    | Never deleted; released when the run's step was never made (derived) | One helper, for preparation, reservation, Capture, Review and Match                                                                                     | At most one live claim; the old run's rows stay readable                                                                                   |
 
+#### Provenance files (D7)
+
+| Field or record                                                                                                 | Meaning                                                                     | Set by                                                                                                | Cleared by                                                                | Read by                                                        | Invariant                                                                                                            |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `manual_preparation_record_basis`                                                                               | Who gave each value the plan can write, its sources, the lots and the files | Preparation, in the transaction that stores the plan                                                  | Never                                                                     | Approval, the files' child                                     | Its digest is the plan's `recordFiles.basisDigest`; only for `/5`                                                    |
+| `executor_record_file_request`: run, actor (null when the runner made it), dispatch sequence, state, end code   | The round's files are to be sent                                            | The runner, once a dispatch of the run has ended that no request covers; the operator's **Try again** | Never deleted. Queued → sending → queued again when it gave way, or ended | The runner's loop, the run's read                              | At most one of a run isn't ended; it covers the dispatches up to its sequence; an ended one is never sent from again |
+| `executor_record_file_request.stop_requested`                                                                   | The operator stopped them                                                   | **Stop**, or a cancellation of the run                                                                | Never; the next **Try again** is another request                          | The runner's loop                                              | Set only while the request isn't ended; its end code is then `stopped`                                               |
+| `executor_record_file`: record, digest of its own steps' outcomes, bytes, sha256, name, comment, the one before | One file's bytes, as they are always sent                                   | The files' child, in one transaction, before it sends any                                             | Never; a later one for the record replaces it as the one to send          | The files' child, the run's read                               | Its bytes never change; a record's newest one has the digest of its steps as they were when it was written           |
+| `executor_record_file_intent` and `_result`                                                                     | One request for one file, and its reply                                     | The files' child: the intent before the send, the result after it                                     | Never                                                                     | The file's state, `selectWitnessedCreate`, `selectSentCreates` | An upload has a witness outside the database; one with no result, or a lost reply, may have been kept                |
+| `executor_record_file_check`                                                                                    | What a read of InvenTree showed: attached, or the record deleted            | The files' child                                                                                      | Never                                                                     | The file's state                                               | Attached only from a download with the file's sha256                                                                 |
+
 Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's designation tables.
 
 ### Authority and failures
@@ -635,7 +668,7 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 - Unknown outcomes block dependants.
 - Conflicts on expected-state changes are terminal for the step, with no send and no recovery offered. They don't fail the run.
 - A provenance file or archive that fails changes nothing else: not the run's state, its source, a lot, a claim or a later round (`apply-execution` "Apply provenance files beside the run").
-- A crash while files are being sent leaves the round as it was settled. The files not sent are offered again. A round settled incomplete is then shown as needing a check, which is #1353, and this makes that likelier.
+- A crash while files are being sent leaves the round as it was settled, since its dispatch had ended. The files not sent are offered again.
 
 ### Compatibility
 
@@ -661,7 +694,7 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 | Ordering and recovery across steps                                                               | Seeded sequence test injecting crash, cancel, fake faults and Review edits between create, link, tags, attachments and provenance files, checking: no duplicate create, no tag or attachment on an unconfirmed record, every file sent true of the journal at that time, its bytes the same on every send, and the run's state, source and claims the same as with no files | Executor              |
 | Provenance says only what is known                                                               | Unit tests of the renderer: an operator's value that matches a proposal, a stale one or none; each outcome; no secret, for a basis with a designated deployment and signed URLs                                                                                                                                                                                             | Renderer              |
 | A provenance file never holds anything up                                                        | PG tests: each reply to an upload, a crash at each step, then a later round of the same source                                                                                                                                                                                                                                                                              | Executor              |
-| Archive bytes, if task 17 is built                                                               | Golden-bytes unit test                                                                                                                                                                                                                                                                                                                                                      | Builder               |
+| Archive bytes, if task 18 is built                                                               | Golden-bytes unit test                                                                                                                                                                                                                                                                                                                                                      | Builder               |
 | Page extract correctness and safety                                                              | Decoder tests with a multi-page, an encrypted and a malformed PDF                                                                                                                                                                                                                                                                                                           | Media decoder         |
 | Fetch policy                                                                                     | Tests of the restored research policy (protected origin, redirect, HTML reply, size, time)                                                                                                                                                                                                                                                                                  | Fetch command         |
 | Real server behaviour                                                                            | BI-042's local qualification script extended with the `/5` kinds                                                                                                                                                                                                                                                                                                            | Local InvenTree 1.5.0 |
@@ -693,11 +726,12 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
 
 - **IPN numbering (deferred limit).** The app sets an IPN only when given. Automatic numbering needs category prefixes the app doesn't hold. Owned by a follow-up backlog item to be captured when this change's plan PR merges; listed in the plan PR body.
 - **Cross-tool duplicates (inherited from BI-042).** A Part or stock item imported by the CLI is not found by the app's own-key scan. Unchanged by this change.
-- **Purchase orders (BI-005).** The CLI's archive goes on the order. The app has none yet, so BI-005 owns it, unless the maintainer wants task 17's on the supplier until then (D8).
+- **Purchase orders (BI-005).** The CLI's archive goes on the order. The app has none yet, so BI-005 owns it, unless the maintainer wants task 18's on the supplier until then (D8).
 - **What a value was confirmed from (deferred limit, D7).** The app stores that the operator confirmed a value, not the proposal it was confirmed from, so a provenance file can say only which proposals agree. Storing it changes Capture and Review. No owner yet.
 - **A second copy of a provenance file (accepted limit, D7).** An upload that lands after **Try again** has listed the attachments, or that is past the newest 100, leaves two identical files.
 - **Provenance files pile up (accepted, as in the CLI).** Each round that writes to a record adds one, and a round resumed later adds another. Nothing removes them.
 - **More witnesses.** Each health check reads every witness the gate holds, and each request makes several. A round's 40 files add about a fifth to a round of 210 writes, so later rounds slow by as much.
+- **A runner killed while it sends files (accepted limit, D7).** It leaves the writer claim, which nothing clears by itself: "Apply single physical writer" forbids it, since a child might still be sending. That holds at any send today. Files add their own time to each round, so it gets likelier by as much. An ordinary stop or restart waits for the child and leaves none.
 - **No provenance from a read-only run.** The verification-only entry never writes, so its files wait for **Try again** on a runner that can.
 - **Descriptions (BI-015).** Manufacturer part, supplier part, new category and new template descriptions stay "Not supported yet" until BI-015.
 - **Datasheets (task 6, deferred limits).** One run of pages per extract, not the CLI's lists (`3, 5-6`). A PDF with only an owner password is refused, where the CLI cuts it. Both are for the operator to weigh; neither has an owner yet.

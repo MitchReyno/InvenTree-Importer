@@ -457,7 +457,7 @@ Once a run is settled with nothing unknown, apply SHALL write a provenance file 
 
 ### Requirement: Apply provenance files beside the run
 
-A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only when the operator asks or a later dispatch of the run settles, and only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it.
+A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it.
 
 #### Scenario: Lost reply
 
@@ -470,6 +470,18 @@ A provenance file SHALL be confirmed only by its downloaded bytes. A failed or u
 - **GIVEN** a provenance file proven not sent, and the app restarted on a newer version
 - **WHEN** the operator tries again
 - **THEN** the stored bytes are sent unchanged.
+
+#### Scenario: Next round approved while files are sent
+
+- **GIVEN** a complete round whose provenance files are being sent
+- **WHEN** the next round is approved
+- **THEN** it starts once the one file request that is out has ended, and the first round's other files are sent after it.
+
+#### Scenario: Deployment changed since
+
+- **GIVEN** a settled round with files not attached, on a deployment whose capability has since changed
+- **WHEN** the operator tries again
+- **THEN** nothing is sent, and no round's state changes.
 
 #### Scenario: Refused files hold nothing up
 
