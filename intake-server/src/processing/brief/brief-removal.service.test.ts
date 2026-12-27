@@ -3,6 +3,7 @@ import type { BriefEntryDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
+import { sealed } from '#/processing/model.ts'
 import { identityProposal } from './brief-proposals.ts'
 import { withoutRemovedMedia } from './brief-removal.service.ts'
 
@@ -32,9 +33,28 @@ interface Photo {
   observation: string
 }
 
+const factsOf = ({ version }: Photo) => version.replace(/^./, '6')
+const seen = ({ evidence, version }: Photo) => ({
+  kind: 'media_version',
+  evidence_id: evidence,
+  version_id: version,
+  sha256: SHA,
+})
+
 /** Which entries reach a session once photo 1 was removed, or while nothing was. */
 async function delivered(entries: BriefEntryDto[], removed = true) {
   const { pool, queries } = fakePool([
+    // `selectProposalsWithStale`: the facts records read off each photo
+    {
+      match: 'p.value_bytes,p.value_digest',
+      reply: ([ids]) =>
+        [GONE, KEPT]
+          .filter((photo) => (ids as string[]).includes(factsOf(photo)))
+          .map((photo) => {
+            const { bytes, digest } = sealed({ relies_on: { sources: [seen(photo)] } })
+            return { id: factsOf(photo), value_bytes: bytes, value_digest: digest }
+          }),
+    },
     // `selectCurrentRemovals`
     {
       match: 'from "media_evidence_removal"',
@@ -229,5 +249,21 @@ describe('brief-removal.service', () => {
     ])
 
     assert.deepEqual(kept, [answer(`Photo ${KEPT.evidence}`)])
+  })
+
+  test('a lot’s values go with the facts record they were read from, and the operator’s stay', async () => {
+    const values = (from: object) =>
+      ({
+        kind: 'values',
+        lot_id: LOT,
+        values: [{ field: 'quantity', value: '10', from, used: 'accepted', ref: SHA }],
+      }) as unknown as BriefEntryDto
+    const agent = (photo: Photo) =>
+      values({ kind: 'agent', stage: 'examine', proposal_id: factsOf(photo) })
+    const operator = values({ kind: 'operator' })
+
+    const { kept } = await delivered([agent(GONE), agent(KEPT), operator])
+
+    assert.deepEqual(kept, [agent(KEPT), operator])
   })
 })

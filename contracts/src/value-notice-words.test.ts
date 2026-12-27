@@ -1,5 +1,11 @@
 import { assert, describe, test } from 'vitest'
-import { overrideReason, overrideText, RESPONSE_GUIDANCE } from './value-notice-words.ts'
+import {
+  overrideReason,
+  overrideText,
+  RESPONSE_GUIDANCE,
+  valueReason,
+  valueText,
+} from './value-notice-words.ts'
 
 describe('overrideText', () => {
   const words = (
@@ -80,6 +86,60 @@ describe('overrideReason', () => {
     const reason = overrideReason(many)
     assert.isAtMost([...reason].length, 2048)
     assert.match(reason, /; and \d+ more\. Their values stand\./)
+    assert.isTrue(reason.endsWith(RESPONSE_GUIDANCE))
+  })
+})
+
+describe('valueText', () => {
+  test('a value is its display text, whoever gave it', () => {
+    assert.strictEqual(valueText('quantity', '480', 'agent'), '480')
+    assert.strictEqual(
+      valueText('packaging', { kind: 'reel', seal: 'sealed' }, 'agent'),
+      'reel, sealed',
+    )
+    assert.strictEqual(valueText('condition', 'attention', 'agent'), 'Needs attention')
+    assert.strictEqual(valueText('condition', 'attention', 'operator'), 'Needs attention')
+  })
+
+  test('a state is worded for who gave it, and only a value nobody gave is null', () => {
+    assert.strictEqual(valueText('date_code', { cleared: true }, 'operator'), 'cleared')
+    assert.strictEqual(valueText('date_code', { unknown: true }, 'operator'), 'marked unknown')
+    assert.strictEqual(valueText('date_code', { unknown: true }, 'agent'), 'not determined')
+    assert.isNull(valueText('date_code', null, undefined))
+  })
+})
+
+describe('valueReason', () => {
+  const quantity = { lot: 'Reel A', field: 'quantity' as const, to: '480' }
+
+  test('one value says what it is now, what to do and how to respond', () => {
+    assert.strictEqual(
+      valueReason([quantity]),
+      `This lot's quantity is now 480, so your outputs that used the earlier value are stale. Publish them again from the new value, naming it in relies_on.values with the ref given here. ${RESPONSE_GUIDANCE}`,
+    )
+    assert.include(
+      valueReason([{ ...quantity, field: 'date_code', to: 'cleared' }]),
+      "This lot's date code is now cleared, so",
+    )
+    assert.include(
+      valueReason([{ ...quantity, to: null }]),
+      "This lot's quantity no longer has a value, so",
+    )
+  })
+
+  test('several values are listed by lot, and more than fit are counted', () => {
+    assert.include(
+      valueReason([quantity, { lot: 'Reel B', field: 'packaging', to: null }]),
+      '2 values your outputs used changed: Reel A quantity is now 480; Reel B packaging no longer has a value, so',
+    )
+    const reason = valueReason(
+      Array.from({ length: 80 }, (_, index) => ({
+        ...quantity,
+        lot: `Lot ${index} ${'x'.repeat(200)}`,
+      })),
+    )
+    assert.isAtMost([...reason].length, 2048)
+    assert.match(reason, /; and \d+ more, so/)
     assert.isTrue(reason.endsWith(RESPONSE_GUIDANCE))
   })
 })

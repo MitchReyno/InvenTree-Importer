@@ -17,7 +17,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * rule out, and where InvenTree put stock sent with no location, to the run reads; level 12 added
  * why a page extract failed, and where a fetched file came from, to the media snapshot, and the
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
- * lot to the operator review and the records read, and what can be prepared again to the run reads.
+ * lot to the operator review and the records read, and what can be prepared again to the run reads;
+ * level 15 added the lot values a proposal used, and those in a Research brief, to the Processing read
+ * and the session history.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -76,6 +78,8 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
  */
 const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   group: { problem: 10 },
+  // A Research brief's `values` entry.
+  kind: { values: 15 },
 }
 
 /**
@@ -90,7 +94,11 @@ const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 1
  */
 const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
+/** A proposal's `relies_on` gained `values`, a name older fields of other shapes have too. */
+const RELIED_VALUES_LEVEL = 15
+
 const LATEST = Math.max(
+  RELIED_VALUES_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
   ...Object.values(RECIPE_LEVEL),
@@ -103,6 +111,9 @@ const LATEST = Math.max(
 function levelOf(holder: object, key: string, value: unknown) {
   if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
     return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
+  if (key === 'values' && 'fields' in holder && 'sources' in holder) {
+    return RELIED_VALUES_LEVEL
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

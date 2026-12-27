@@ -26,9 +26,10 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 12 reads page extracts of a PDF, why one failed, where a fetched file came from, and the
  * datasheet a record can fetch;
  * level 13 reads what the last round did with a lot and with each change to an existing Part, what
- * can be prepared again, and that stock wasn't sent because it may be an earlier round's.
+ * can be prepared again, and that stock wasn't sent because it may be an earlier round's;
+ * level 15 reads the lot values a proposal used, and those a Research session's brief gave it.
  */
-export const READ_LEVEL = 13
+export const READ_LEVEL = 15
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

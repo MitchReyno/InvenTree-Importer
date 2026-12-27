@@ -1,5 +1,10 @@
 import type { PoolClient } from 'pg'
-import type { ProcessingFieldDto, RevisionChangeDto, RevisionSourceDto } from '@invimport/contracts'
+import type {
+  ProcessingFieldDto,
+  ReliedField,
+  RevisionChangeDto,
+  RevisionSourceDto,
+} from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { appendSessionInbox, revisionSent } from '#/agents/tools/inbox.service.ts'
 import {
@@ -341,6 +346,29 @@ function byLineage(rows: readonly { id: string; lineage: string }[]) {
 }
 
 /**
+ * Marks proposals stale with everything built on them. Gives, for every lineage relying on any of
+ * them, pinned ones included at any depth, which ones: the caller tells each once, with the change
+ * that caused it.
+ */
+export async function supersede(
+  client: PoolClient,
+  batchId: string,
+  rows: readonly { id: string; lineage: string }[],
+  reason: 'answer_received' | 'operator_correction' | 'source_superseded',
+  context: RevisionContext,
+) {
+  const ids = rows.map((row) => row.id)
+  const relied = byLineage(rows)
+  if (!ids.length) {
+    return { ids, relied }
+  }
+  await insertStaleProposals(client, ids, reason)
+  const cascaded = await cascadeAll(client, ids, reason, context, relied)
+  await addPinned(client, batchId, [...ids, ...cascaded], relied)
+  return { ids, relied }
+}
+
+/**
  * A field of a subject changed (an answer or an operator correction). Every current proposal
  * for that subject relying on one of the fields, and every proposal relying on one of those, is
  * stale in this transaction. Each relying session gets a revision notice: owners of those
@@ -365,6 +393,11 @@ export async function fieldsSuperseded(
      * precedence over a facts record's quantity, so the record is stale and its session told.
      */
     quantityUnset?: boolean
+    /**
+     * The lot's values that changed, when the caller knows them all. An output that names every one
+     * of them is left to `valueNotices`, which knows whether its value really moved.
+     */
+    changed?: readonly ReliedField[]
   },
 ) {
   if (!(await processingVisible(client))) {
@@ -375,19 +408,15 @@ export async function fieldsSuperseded(
     input.batchId,
     input.subjectId,
     input.fields,
-    { factsQuantity: input.quantityUnset },
+    { factsQuantity: input.quantityUnset, changed: input.changed },
   )
-  const ids = affected.rows.map((row) => row.id)
-  if (ids.length) {
-    await insertStaleProposals(client, ids, input.reason)
-  }
-  // Deeper results relying on these are stale too. Every session relying on any of them, pinned
-  // ones included at any depth, is told once below with the change that caused it.
-  const relied = byLineage(affected.rows)
-  const cascaded = ids.length
-    ? await cascadeAll(client, ids, input.reason, input.context, relied)
-    : []
-  await addPinned(client, input.batchId, [...ids, ...cascaded], relied)
+  const { ids, relied } = await supersede(
+    client,
+    input.batchId,
+    affected.rows,
+    input.reason,
+    input.context,
+  )
   relied.delete(input.except ?? '')
   const lineages = [...relied.keys()].sort()
   for (const lineage of lineages) {

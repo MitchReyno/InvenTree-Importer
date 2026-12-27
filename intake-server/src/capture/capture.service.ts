@@ -833,7 +833,9 @@ async function applyLockedCaptureEdit(
         const quantity = await effectiveLotQuantity(c, id, lotId)
         if (after && after !== before) {
           if (quantity.mode === 'set' && Number(quantity.value) === before) {
-            await select(lotId, 'quantity', { mode: 'set', value: String(after) })
+            const [from, to] = [String(before), String(after)]
+            await select(lotId, 'quantity', { mode: 'set', value: to })
+            await quantityFollowedCount(c, id, lotId, { from, to }, nextRevision)
           }
           await followItemCountEstimate(c, lotId, before, after)
         }
@@ -851,6 +853,32 @@ async function applyLockedCaptureEdit(
   b.revision = nextRevision
   await setBatchRevision(c, id, b.revision)
   await retainRevision(c, b, input, false)
+}
+
+/**
+ * A same-item mark moved the operator's quantity with the lot's count, so what relied on it is
+ * stale and told, as after a quantity edit.
+ */
+async function quantityFollowedCount(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  { from, to }: { from: string; to: string },
+  revision: string,
+) {
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
+  await fieldsSuperseded(client, {
+    batchId,
+    subjectId: lotId,
+    fields: ['quantity'],
+    reason: 'operator_correction',
+    message: "This lot's quantity followed its count when the operator marked the same item.",
+    key: `same-item-quantity:${revision}:${lotId}`,
+    changes: [{ kind: 'field', subject_id: lotId, field: 'quantity', from, to }],
+    changed: ['quantity'],
+    context: { origin: { by: 'operator' }, briefRevision: revision },
+  })
 }
 
 /**
@@ -1538,6 +1566,7 @@ async function tellValues(
   await valueNotices(client, config, {
     capture: after,
     lotIds: changedLots(before, after),
+    origin: { by: 'operator' },
     answered,
   })
 }
@@ -1582,6 +1611,8 @@ async function tellChangedLots(
       message: `The operator changed this lot's ${fields.join(' and ')} in Review.`,
       key: `review:${after.revision}:${lot.id}`,
       changes,
+      // No later step looks at a retired lot's outputs.
+      changed: lot.retired ? [] : changedValues(changes),
       context: { origin: { by: 'operator' }, briefRevision: after.revision },
     })
   }
@@ -1637,6 +1668,10 @@ function lotCorrections(
   }
   return changes
 }
+
+/** The values an output may rely on by reference that a correction names. */
+const changedValues = (changes: ReturnType<typeof lotCorrections>) =>
+  changes.some((change) => change.field === 'quantity') ? (['quantity'] as const) : []
 
 /** Work another module does inside an operator's edit, before it publishes. */
 export interface CaptureHooks {
@@ -1717,6 +1752,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
           message: `The operator corrected this lot's ${fields.join(' and ')}.`,
           key: `correction:${key}`,
           changes,
+          changed: changedValues(changes),
           context: { origin: { by: 'operator' }, briefRevision: applied.revision },
         })
       }

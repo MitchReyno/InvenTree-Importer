@@ -58,6 +58,7 @@ import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, principalForLot, type SessionPrincipal } from './capability.service.ts'
 import { hostStageInput } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
+import { refuseMisplacedValues, requireCurrentValues } from './relied-values.service.ts'
 import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
@@ -1590,6 +1591,7 @@ export function sessionTools(context: SessionToolContext) {
     ) {
       refuse('validation_failed', 'A proposal must be for this session’s lot.')
     }
+    await refuseMisplacedValues(client, proposal)
     await requireDeliveredSources(client, context, principal, proposal)
     // A `/7` lot session publishes nothing for a lot Review retired.
     if (
@@ -1611,6 +1613,7 @@ export function sessionTools(context: SessionToolContext) {
       )
     }
     await requireCurrentReliance(client, principal, proposal)
+    await requireCurrentValues(client, capture.snapshot, proposal)
     await refuseHeldLot(client, principal, proposal)
     await requireOwnMarkings(client, principal.batchId, proposal)
     requireOwnObservationSet(principal, proposal)
@@ -1715,6 +1718,10 @@ export function sessionTools(context: SessionToolContext) {
       valueNotices(client, context.config, {
         capture: capture.snapshot,
         lotIds: proposal.schema_version === 'images/1' ? [] : [proposal.subject_id],
+        // Only a facts record gives a value an output can rest on.
+        ...(proposal.schema_version === 'examine-facts/1'
+          ? { origin: { by: 'session' as const, attemptId: principal.attemptId } }
+          : {}),
       })
 
     await tellValues()

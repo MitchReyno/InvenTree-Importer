@@ -24,7 +24,7 @@ For `/7` work, a Research output SHALL name each of its lot's quantity, packagin
 
 ### Requirement: Publishing checks the values relied on
 
-A `/7` Research output SHALL be refused as stale when a value it names has changed since the reference it cites. It SHALL be refused as correctable when it names `quantity` among its fields without naming a value, or cites a facts record as a source. Examine and Images outputs SHALL NOT name values.
+A `/7` Research output SHALL be refused as stale when a value it names has changed since the reference it cites. It SHALL be refused as correctable when it names `quantity` among its fields without naming a value, names another lot's value, or cites a facts record as a source. No other output, an identity amendment included, SHALL name values.
 
 #### Scenario: Changed between a read and a publish
 

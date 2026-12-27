@@ -24,11 +24,28 @@ import {
   type ResearchV1Dto,
   type ValueField,
 } from '@invimport/contracts'
+import type { RevisionContext } from './currentness.service.ts'
+import type { LatestFacts } from './lot-values.ts'
 import { mpnKey } from './match/keys.ts'
 import type { PartIdentity } from './match/outcome.ts'
 
 /** The fields the operator's write set by answering a question; any other it set by an edit. */
 export type AnsweredFields = readonly ValueField[]
+
+/** The change a write made to what the field model reads, and the lots it made it to. */
+export interface ValueWrite {
+  /** Capture as the write left it. */
+  capture: CaptureSnapshotDto
+  lotIds: readonly string[]
+  /** Who changed the values; none for a call that only looks for a change nobody told. */
+  origin?: RevisionContext['origin']
+  /** The fields the write set by answering a question. */
+  answered?: AnsweredFields
+  /** The session whose question was answered: it gets the answer, not a `value` item for it. */
+  asker?: string
+  /** The revision a session sees the change at, when it isn't the capture's own yet. */
+  briefRevision?: string
+}
 
 interface OperatorMaker {
   value: ManufacturerValue
@@ -310,13 +327,6 @@ export function operatorFacts(capture: CaptureSnapshotDto, lotId: string): Relie
   return RELIED_VALUE_FIELDS.filter(
     (field) => operatorFactValue(capture, lotId, field) !== undefined,
   )
-}
-
-/** A lot's latest facts record, current or stale. */
-export interface LatestFacts {
-  id: string
-  messageId: string
-  value: unknown
 }
 
 /**

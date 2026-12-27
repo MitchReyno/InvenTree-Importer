@@ -1,5 +1,5 @@
 import { packagingText, STOCK_CONDITION_LABELS } from './capture-stock.ts'
-import type { RecordValue, ValueField } from './value-in-force.ts'
+import type { RecordValue, ReliedField, ValueField } from './value-in-force.ts'
 
 /** How a told session may answer back; the last sentence of every value notice's reason. */
 export const RESPONSE_GUIDANCE =
@@ -15,7 +15,8 @@ const CLEARED = 'cleared'
 const MARKED_UNKNOWN = 'marked unknown'
 const NOT_DETERMINED = 'not determined'
 
-const FIELD_WORDS: Record<ValueField, string> = {
+/** Each value's name in a sentence. */
+export const VALUE_FIELD_WORDS: Readonly<Record<ValueField, string>> = {
   quantity: 'quantity',
   packaging: 'packaging',
   date_code: 'date code',
@@ -64,6 +65,19 @@ export function overrideText(
   return cut(company || `company ${value.company_pk}`, MAX_VALUE_TEXT)
 }
 
+/** A value in force as a `value` notice shows it, by who gave it; null when nobody has. */
+export function valueText(
+  field: ReliedField,
+  value: RecordValue | null,
+  given: 'agent' | 'operator' | undefined,
+): string | null {
+  if (value === null) {
+    return null
+  }
+  const undetermined = typeof value === 'object' && 'unknown' in value && given === 'agent'
+  return undetermined ? NOT_DETERMINED : overrideText(field, value, 'operator')
+}
+
 /** One override as its reason words it, both values as `overrideText` gives them. */
 export interface OverrideWords {
   lot: string
@@ -73,7 +87,7 @@ export interface OverrideWords {
 }
 
 function operatorDid(override: OverrideWords) {
-  const what = `this lot's ${FIELD_WORDS[override.field]}`
+  const what = `this lot's ${VALUE_FIELD_WORDS[override.field]}`
   if (override.operator === CLEARED) {
     return `The operator cleared ${what}`
   }
@@ -91,6 +105,23 @@ function oneReason(override: OverrideWords) {
   return `${operatorDid(override)}; ${gave}. Their value stands. Check anything else of yours that rested on ${rested}, and publish the field again only with new evidence that conflicts. ${RESPONSE_GUIDANCE}`
 }
 
+/** The entries that fit a reason between its start and end, and how many more there are. */
+function listed(head: string, entries: readonly string[], tail: string) {
+  const more = (count: number) => (count > 0 ? `; and ${count} more` : '')
+
+  const room = MAX_REASON - [...head, ...tail, ...more(entries.length)].length
+  const fitting: string[] = []
+  let used = 0
+  for (const entry of entries) {
+    used += [...entry].length + 2
+    if (used > room) {
+      break
+    }
+    fitting.push(entry)
+  }
+  return `${head}${fitting.join('; ')}${more(entries.length - fitting.length)}${tail}`
+}
+
 /**
  * Why a session is told its values were replaced, ending with how it may respond. A list too long
  * for the reason names what fits and counts the rest; the item's changes hold every one.
@@ -99,24 +130,43 @@ export function overrideReason(overrides: readonly OverrideWords[]): string {
   if (overrides.length === 1) {
     return oneReason(overrides[0])
   }
-  const head = `The operator replaced ${overrides.length} of your values: `
-  const tail = `. Their values stand. Check anything else of yours that rested on the replaced values, and publish a field again only with new evidence that conflicts. ${RESPONSE_GUIDANCE}`
-
-  const more = (count: number) => (count > 0 ? `; and ${count} more` : '')
-
-  const room = MAX_REASON - [...head, ...tail, ...more(overrides.length)].length
-  const listed: string[] = []
-  let used = 0
-  for (const override of overrides) {
+  const entries = overrides.map((override) => {
     const [lot, agent, operator] = [override.lot, override.agent, override.operator].map((text) =>
       cut(text, MAX_QUOTED),
     )
-    const entry = `${lot} ${FIELD_WORDS[override.field]} ${agent} to ${operator}`
-    used += [...entry].length + 2
-    if (used > room) {
-      break
-    }
-    listed.push(entry)
-  }
-  return `${head}${listed.join('; ')}${more(overrides.length - listed.length)}${tail}`
+    return `${lot} ${VALUE_FIELD_WORDS[override.field]} ${agent} to ${operator}`
+  })
+  return listed(
+    `The operator replaced ${overrides.length} of your values: `,
+    entries,
+    `. Their values stand. Check anything else of yours that rested on the replaced values, and publish a field again only with new evidence that conflicts. ${RESPONSE_GUIDANCE}`,
+  )
 }
+
+/** One changed value as its reason words it, with the text `valueText` gives it. */
+export interface ChangedValueWords {
+  lot: string
+  field: ReliedField
+  to: string | null
+}
+
+const nowIs = ({ field, to }: ChangedValueWords) =>
+  to === null
+    ? `${VALUE_FIELD_WORDS[field]} no longer has a value`
+    : `${VALUE_FIELD_WORDS[field]} is now ${cut(to, MAX_QUOTED)}`
+
+/** Why a session is told that values its outputs used changed, ending with how it may respond. */
+export function valueReason(values: readonly ChangedValueWords[]): string {
+  const next = `, so your outputs that used the earlier value are stale. Publish them again from the new value, naming it in relies_on.values with the ref given here. ${RESPONSE_GUIDANCE}`
+  if (values.length === 1) {
+    return `This lot's ${nowIs(values[0])}${next}`
+  }
+  return listed(
+    `${values.length} values your outputs used changed: `,
+    values.map((value) => `${cut(value.lot, MAX_QUOTED)} ${nowIs(value)}`),
+    next,
+  )
+}
+
+/** Why a session is told when an output it only relied on went stale with a value it never named. */
+export const RELIED_OUTPUT_STALE = `A lot's value changed, so an output yours relied on is stale, and so are yours that relied on it. Read your brief again and revise them. ${RESPONSE_GUIDANCE}`

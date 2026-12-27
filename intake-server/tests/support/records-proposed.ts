@@ -1,3 +1,4 @@
+import { reliedNow } from './relied-values.ts'
 import { assert } from 'vitest'
 import type {
   BatchMatchDto,
@@ -202,6 +203,9 @@ export async function publishBatchCode(
   if (inbox.result.read_token) {
     await tools.read_inbox(token, { after_seq: '0', read_token: inbox.result.read_token })
   }
+  const relied = fields.includes('quantity')
+    ? { values: [await reliedNow({ fixture, batchId: input.batch_id }, lotId, 'quantity')] }
+    : {}
   const proposed = (await tools.propose(token, {
     proposal: {
       schema_version: 'research/1',
@@ -210,6 +214,7 @@ export async function publishBatchCode(
       sources: [source],
       relies_on: {
         fields,
+        ...relied,
         sources: [
           source,
           ...input.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),

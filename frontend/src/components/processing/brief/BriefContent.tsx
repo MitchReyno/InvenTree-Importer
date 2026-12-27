@@ -7,6 +7,7 @@ import { BriefMatch } from './BriefMatch'
 import { BriefObservations } from './BriefObservations'
 import { BriefStageLists } from './BriefStageLists'
 import { BriefStepGuidance } from './BriefStepGuidance'
+import { BriefValues } from './BriefValues'
 import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 
 type Evidence = Extract<BriefEntryDto, { kind: 'evidence' }>
@@ -23,7 +24,7 @@ function evidenceText(entry: Evidence) {
 
 /**
  * What an opened brief shows: the operator's guidance for the step, what Examine found with each
- * correction to it, the operator's facts, the questions already asked and the evidence the session
+ * correction to it, the lot's values, the operator's facts, the questions already asked and the evidence the session
  * may read.
  */
 export function BriefContent({ item }: { item: SessionHistoryBriefDto }) {
@@ -45,6 +46,7 @@ export function BriefContent({ item }: { item: SessionHistoryBriefDto }) {
       )}
       <BriefStepGuidance guidance={view.stepGuidance} />
       <BriefIdentities view={view} />
+      <BriefValues values={view.values} />
       <BriefObservations
         rows={view.observations}
         corrections={view.corrections}

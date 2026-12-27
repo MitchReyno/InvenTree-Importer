@@ -27954,6 +27954,51 @@
                 }
               ]
             }
+          },
+          "values": {
+            "minItems": 1,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "lot_id",
+                "field",
+                "ref"
+              ],
+              "properties": {
+                "lot_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "field": {
+                  "anyOf": [
+                    {
+                      "const": "quantity",
+                      "type": "string"
+                    },
+                    {
+                      "const": "packaging",
+                      "type": "string"
+                    },
+                    {
+                      "const": "date_code",
+                      "type": "string"
+                    },
+                    {
+                      "const": "condition",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "ref": {
+                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
