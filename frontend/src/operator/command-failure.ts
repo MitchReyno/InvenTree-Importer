@@ -96,6 +96,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   update_required:
     'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
   no_access: 'Bench Intake can’t confirm your access, so this wasn’t sent. Your input is kept.',
+  // TODO(#1457): of a repeat these are untrue when the first send, whose reply was lost, was saved.
   sign_in_required: 'Your session has ended, so this wasn’t saved. Your input is kept.',
   access_unverified:
     'InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.',

@@ -308,6 +308,8 @@ export function withDeletedTargets(
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
+      // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
+      // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
       const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
       return parentDeleted ? { ...state, parentDeleted } : state
     }

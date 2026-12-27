@@ -2264,4 +2264,6 @@ On `91f8793ba`, over the whole change since `48a23de73`.
 | A datasheet added in InvenTree between preparing and sending                          | The list just before the upload stops it (by reading). One added after that list isn't seen |
 | `INTAKE_INVENTREE_URL`, which the fetch doesn't read                                  | The dev script passes it on as `INTAKE_READ_ORIGIN`, which it does                          |
 
+**Filed, all Low.** `Pre-existing`: a repeat refused for access says nothing was saved ([#1457](https://github.com/MitchReyno/InvenTree-Importer/issues/1457)), and a stock item's photo or tags row doesn't say when the item's Part was deleted ([#1458](https://github.com/MitchReyno/InvenTree-Importer/issues/1458)). `Introduced`: a datasheet's row doesn't say when its manufacturer was deleted ([#1459](https://github.com/MitchReyno/InvenTree-Importer/issues/1459)). Each has its `TODO` in the code.
+
 **Impact check.** `publicSourceAddress` has one caller, `pinSource`. IPv4 addresses are judged as before.
