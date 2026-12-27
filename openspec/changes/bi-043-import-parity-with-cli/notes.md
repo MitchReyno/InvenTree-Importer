@@ -1885,3 +1885,5 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 | The time given to the minute, for an answer that opens at 10:05:30                           | Said 10:05. It now says 10:06                                                |
 
 **Guards.** 30 were removed one at a time. Five removals failed no test. Three were of guards that nothing needed, which are gone, and two gained a test: a filled checkbox read back, and a later check of a placed item.
+
+**Seed search.** 300 seeds of the answers sequence past its default 36 (37 to 336) pass. The default ones reach every outcome. The first run of the other PostgreSQL files then found one fault in the round's own fixtures: a deleted location clears the Parts that default to it, and `/3`'s fake had no table for that. Every effects fake makes the table now.

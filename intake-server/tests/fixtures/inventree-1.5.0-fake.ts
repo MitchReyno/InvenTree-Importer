@@ -185,7 +185,6 @@ export async function initializeInventreeFake(pool: Pool) {
     `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
      -- \`creation_date\` can be null (stock/models.py:1315), though a create always sets it.
      ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS created timestamptz DEFAULT now();
-     CREATE TABLE IF NOT EXISTS fake_part_default (part text PRIMARY KEY, location text NOT NULL);
      -- An item someone adds by hand (addItem) answers no request of the app's.
      ALTER TABLE fake_stock ALTER COLUMN request_id DROP NOT NULL;
      CREATE TABLE IF NOT EXISTS fake_deferred_link (
