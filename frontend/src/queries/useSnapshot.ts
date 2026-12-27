@@ -31,9 +31,10 @@ export function useSnapshotWriter<K extends SnapshotKind>(
   const gate = useWriteGate()
 
   // Session storage is the external system this keeps in step with the verified read. Nothing is
-  // stored during a restored-history boundary: the read describes the earlier history.
+  // stored during a restored-history boundary, as the read describes the earlier history, or while
+  // the operator has no access.
   useEffect(() => {
-    if (verifiedRead !== undefined && !gate?.boundary()) {
+    if (verifiedRead !== undefined && !gate?.boundary() && gate?.blocked() !== 'no_access') {
       snapshots.write(kind, scope, resourceId, verifiedRead)
     }
   }, [kind, scope, resourceId, verifiedRead, readId, gate])

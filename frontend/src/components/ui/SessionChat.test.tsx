@@ -22,16 +22,16 @@ describe('SessionChat', () => {
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
   })
 
-  it('does not send empty messages and disables the composer for a cancelled session', async () => {
+  it('does not send empty messages and closes the composer with the reason given', async () => {
     const onSend = vi.fn()
     const { rerender } = render(<SessionChat messages={messages} onSend={onSend} />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(onSend).not.toHaveBeenCalled()
 
-    rerender(<SessionChat messages={messages} onSend={onSend} disabled />)
+    rerender(<SessionChat messages={messages} onSend={onSend} closedReason="It was cancelled." />)
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
-    expect(screen.getByText('This session was cancelled, so it can’t take messages.')).toBeVisible()
+    expect(screen.getByText('It was cancelled.')).toBeVisible()
   })
 })
 

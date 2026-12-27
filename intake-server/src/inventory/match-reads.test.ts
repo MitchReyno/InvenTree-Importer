@@ -8,6 +8,7 @@ import {
   type MatchListOperation,
   type ReadOperation,
 } from '#/inventory/transport.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { decimalText, matchReader, type MatchUnavailableReason } from '#/inventory/match-reads.ts'
 
 useSystemClock()
@@ -101,6 +102,22 @@ describe('match-reads', () => {
       { kind: 'list_category_parameters', category: '81' },
       '/api/part/category/parameters/?category=81&limit=100&offset=0',
     ],
+    [
+      { kind: 'list_child_categories', parent: '81', name: 'Memory', limit: 100, offset: 0 },
+      '/api/part/category/?parent=81&name=Memory&ordering=name&limit=100&offset=0',
+    ],
+    [
+      { kind: 'list_top_categories', search: 'Memory', limit: 100, offset: 100 },
+      '/api/part/category/?top_level=true&search=Memory&ordering=name&limit=100&offset=100',
+    ],
+    [
+      { kind: 'search_parameter_templates', search: 'Access time', limit: 100, offset: 0 },
+      '/api/parameter/template/?search=Access+time&ordering=name&limit=100&offset=0',
+    ],
+    [
+      { kind: 'list_companies', name: 'Acme', limit: 100, offset: 0 },
+      '/api/company/?name=Acme&ordering=name&limit=100&offset=0',
+    ],
   ]
 
   test('each Match list kind sends one GET to its fixed path with fixed parameters and only its filters', async () => {
@@ -120,7 +137,7 @@ describe('match-reads', () => {
     for (const [operation] of EXPECTED) {
       await transport.matchList(BINDING, operation)
     }
-    assert.strictEqual(Object.keys(PINNED.paths).length, 7)
+    assert.strictEqual(Object.keys(PINNED.paths).length, 10)
     for (const { url } of sent) {
       const parsed = new URL(url)
       const declared = PINNED.paths[parsed.pathname]
@@ -215,6 +232,12 @@ describe('match-reads', () => {
       { kind: 'list_category_parameters' },
       { kind: 'list_category_parameters', category: '81', limit: 100, offset: 0 },
       { kind: 'list_category_parameters', category: '81', offset: 100 },
+      { kind: 'list_child_categories', name: 'Memory', ...page },
+      { kind: 'list_top_categories', ...page },
+      { kind: 'list_top_categories', name: 'Memory', parent: '81', ...page },
+      { kind: 'search_parameter_templates', ...page },
+      { kind: 'list_companies', ...page },
+      { kind: 'list_companies', name: 'Acme', is_manufacturer: 'true', ...page },
     ]
     for (const operation of refused) {
       await expect(
@@ -417,6 +440,46 @@ describe('match-reads', () => {
       rows: [{ pk: '311', category: '81', template: '201', default_value: '' }],
     })
     assert.strictEqual(reader.targetContextId, CONTEXT)
+  })
+
+  test('the lists a new catalogue record is checked against keep only what decides a clash', async () => {
+    const first = { limit: 100, offset: 0 }
+    const rowOf = (name: string) => {
+      const { body } = caseNamed(name).response as { body: { results: object[] } | object }
+      return 'results' in body ? body.results[0]! : body
+    }
+    const read = (operation: MatchListOperation, results: unknown[]) =>
+      stubReader(async () => page(results)).list(operation)
+
+    const child = rowOf('category_create_child') as { name: string }
+    const expected = { pk: '122', name: child.name, parent: '121' }
+    const siblings = { kind: 'list_child_categories', parent: '121', ...first } as const
+    const found = (await read(siblings, [child])) as { rows: object[] }
+    assert.deepInclude(found.rows[0]!, expected)
+    const template = rowOf('template_search_other_case') as { name: string }
+    assert.deepEqual(
+      await read({ kind: 'search_parameter_templates', search: 'resistance', ...first }, [
+        template,
+      ]),
+      { kind: 'found', count: 1, rows: [{ pk: '165', name: template.name }] },
+    )
+    const company = rowOf('manufacturer_create') as { name: string }
+    const companies = { kind: 'list_companies', name: company.name, ...first } as const
+    const maker = { pk: '7', name: company.name, email: null, is_manufacturer: true }
+    assert.deepEqual(await read(companies, [company]), { kind: 'found', count: 1, rows: [maker] })
+
+    // A row the filter should have left out says the answer is not for this question.
+    const malformed = { kind: 'unavailable', reason: 'malformed' } as const
+    const top = { kind: 'list_top_categories', name: child.name, ...first } as const
+    for (const [operation, row] of [
+      [{ ...siblings, parent: '120' }, child],
+      [{ ...siblings, name: 'Memory' }, child],
+      [top, child],
+      [{ ...companies, name: 'Acme' }, company],
+      [companies, { ...company, is_manufacturer: undefined }],
+    ] as const) {
+      assert.deepEqual(await read(operation, [row]), malformed, JSON.stringify(operation))
+    }
   })
 
   test('stock quantities keep their decimal value as text', async () => {
@@ -680,5 +743,74 @@ describe('match-reads', () => {
       /list_operation_refused/,
     )
     assert.strictEqual(reads.length, 6)
+  })
+  test('a change reads the Part’s flags, the template’s rules and the company’s roles', async () => {
+    const answers: Record<string, unknown> = {
+      get_part: { pk: 1, name: 'Part', locked: true, purchaseable: false },
+      get_parameter_template: { pk: 1, checkbox: false, choices: 'a, b', selectionlist: null },
+      get_company: { pk: 1, name: 'Yageo', is_manufacturer: true, is_supplier: false },
+    }
+    const readerOf = (rows: Record<string, unknown>) =>
+      stubReader(
+        async () => page([]),
+        async ({ kind }) => json(rows[kind]),
+      )
+    const reader = readerOf(answers)
+    assert.deepEqual(await reader.partFlags('1'), {
+      kind: 'found',
+      value: { pk: '1', locked: true, purchaseable: false },
+    })
+    assert.deepEqual(await reader.template('1'), {
+      kind: 'found',
+      value: { pk: '1', values: { checkbox: false, choices: ['a', 'b'], selectionList: false } },
+    })
+    assert.deepEqual(await reader.company('1'), {
+      kind: 'found',
+      value: { pk: '1', name: 'Yageo', manufacturer: true, supplier: false },
+    })
+    // A detail that leaves out what the change depends on is never read as its default.
+    const bare = { pk: 1, name: 'Bare' }
+    const silent = readerOf({ get_part: bare, get_parameter_template: bare, get_company: bare })
+    const malformed = { kind: 'unavailable', reason: 'malformed' } as const
+    assert.deepEqual(await silent.partFlags('1'), malformed)
+    assert.deepEqual(await silent.template('1'), malformed)
+    assert.deepEqual(await silent.company('1'), malformed)
+  })
+
+  test('company parts of another Part or company make their list malformed', async () => {
+    const maker = {
+      pk: 3,
+      part: 12,
+      MPN: 'M',
+      manufacturer: 61,
+      manufacturer_detail: { name: 'Yageo' },
+      part_detail: brief(12, 'R'),
+    }
+    const supplier = {
+      pk: 4,
+      part: 12,
+      SKU: 'S',
+      supplier: 602,
+      supplier_detail: { name: 'Mouser' },
+      part_detail: brief(12, 'R'),
+    }
+    const reader = stubReader(async ({ kind }) =>
+      page([kind === 'list_supplier_parts' ? supplier : maker]),
+    )
+    const bounds = { limit: 5, offset: 0 }
+    const makers = (part: string, manufacturer: string) =>
+      reader.list({ kind: 'list_manufacturer_parts', part, manufacturer, ...bounds })
+    const suppliers = (part: string, company: string) =>
+      reader.list({ kind: 'list_supplier_parts', part, supplier: company, ...bounds })
+    assert.strictEqual((await makers('12', '61')).kind, 'found')
+    assert.strictEqual((await suppliers('12', '602')).kind, 'found')
+    for (const result of [
+      await makers('13', '61'),
+      await makers('12', '62'),
+      await suppliers('13', '602'),
+      await suppliers('12', '603'),
+    ]) {
+      assert.deepEqual(result, { kind: 'unavailable', reason: 'malformed' })
+    }
   })
 })

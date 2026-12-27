@@ -91,6 +91,7 @@ export function selectBatchProposalFigures(client: PoolClient, batchId: string) 
  * A lot's batch with its binding, and whether any of its Examine identities gave an undetermined
  * MPN or manufacturer, or a Low candidate or maker: only such a lot's identity can hold its stages.
  */
+// TODO(#1390): decodes every proposal in the database, as no condition limits it to a batch.
 export function selectDoubtfulIdentityBatch(client: PoolClient, lotId: string) {
   return client.query<{
     batch_id: string

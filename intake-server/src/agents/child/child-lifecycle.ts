@@ -26,6 +26,12 @@ export type ChildFraming = 'lines' | 'json'
 export const MEMORY_EXIT_DRAIN_MS = 200
 export const MAX_STDERR_BYTES = 128 * 1024
 
+/**
+ * How long a CLI that refused a waiting write may keep running. One that closes its input is
+ * normally exiting; one that only closed it could otherwise hold the turn to its deadline.
+ */
+export const INPUT_REFUSED_EXIT_WAIT_MS = 1000
+
 /** Whether the CLI itself is running, and whether its exit was a memory kill. */
 export type ProcessState = { kind: 'running' } | { kind: 'exited'; forMemory: boolean }
 
@@ -38,6 +44,12 @@ export type OutputState =
   | { kind: 'draining'; deadline: number }
   | { kind: 'closed'; code: number | null }
 
+/**
+ * Whether the CLI still takes input: `refused` once it refused a write that waits for its exit,
+ * which it has until the deadline to make. Never reopened.
+ */
+export type InputState = { kind: 'open' } | { kind: 'refused'; exitDeadline: number }
+
 /** Stdout and stderr accounting: the unterminated rest of stdout and the bytes counted so far. */
 export interface StreamState {
   buffer: Buffer
@@ -49,6 +61,7 @@ export interface ChildLifecycle {
   readonly config: { framing: ChildFraming; limits: ChildLimits }
   process: ProcessState
   output: OutputState
+  input: InputState
   /** The first failure; later ones never replace it, except a memory exit at the close. */
   failure: NativeSessionError | undefined
   /** A failure has stopped the group and armed the escalation, which is armed once. */
@@ -85,8 +98,15 @@ export type ChildEvent =
   | { kind: 'reject'; code: string; dropBuffer: boolean }
   /** A failure's reports have run: it is stored, and what it holds is released. */
   | { kind: 'rejected'; code: string }
-  /** The input stream's `error` event: a write the CLI refused. */
+  /** The input stream's `error` event: a write the CLI refused, which fails the turn. */
   | { kind: 'inputError' }
+  /**
+   * The CLI refused a write that waits for its exit, as the write's callback or the input's
+   * `error` event reports it, whichever comes first. The other then changes nothing.
+   */
+  | { kind: 'inputRefused' }
+  /** The timer of a refused write's wait for the exit ran. */
+  | { kind: 'inputWait' }
   | { kind: 'abort' }
   /**
    * A memory exit's drain starts, once the exit's own effects have run: the deadline is taken
@@ -124,6 +144,7 @@ export type ChildEffect =
   /** SIGKILL to the group now; every result that emits it has `killSent` set. */
   | { kind: 'killGroup' }
   | { kind: 'armDrainWake'; ms: number }
+  | { kind: 'armInputWait'; ms: number }
   | { kind: 'wake' }
   /**
    * Takes the next buffered stdout line, after every effect before it has run: the interpreter
@@ -150,6 +171,7 @@ export function initialLifecycle(options: {
     config: { framing: options.framing, limits: options.limits },
     process: { kind: 'running' },
     output: { kind: 'open' },
+    input: { kind: 'open' },
     failure: undefined,
     stopping: false,
     killSent: false,
@@ -183,7 +205,14 @@ export function transition(state: ChildLifecycle, event: ChildEvent, now: number
     case 'spawnError':
       return fail(state, 'agent_process_unavailable')
     case 'inputError':
+      if (state.input.kind === 'refused') {
+        return { state, effects: [] }
+      }
       return fail(state, 'agent_input_closed')
+    case 'inputRefused':
+      return inputRefused(state, now)
+    case 'inputWait':
+      return inputWait(state, now)
     case 'abort':
       // `close` removes the abort listener: a cancellation after it changes nothing.
       if (state.output.kind === 'closed') {
@@ -326,6 +355,40 @@ function drainWake(state: ChildLifecycle, now: number): ChildEffect[] {
     return [{ kind: 'wake' }]
   }
   return [{ kind: 'armDrainWake', ms: Math.ceil(remaining) }]
+}
+
+/**
+ * A refused write that waits is no failure: the output is still read, and the exit decides how the
+ * turn ends. The wait is only for a CLI still running with no failure of its own.
+ */
+function inputRefused(state: ChildLifecycle, now: number): ChildTransition {
+  if (state.input.kind === 'refused') {
+    return { state, effects: [] }
+  }
+  const input: InputState = { kind: 'refused', exitDeadline: now + INPUT_REFUSED_EXIT_WAIT_MS }
+  return {
+    state: { ...state, input },
+    effects: awaitsExit(state) ? [{ kind: 'armInputWait', ms: INPUT_REFUSED_EXIT_WAIT_MS }] : [],
+  }
+}
+
+/**
+ * Fails the turn when the CLI is still running past its deadline. As with the drain, a timer that
+ * fires early waits again for the rest.
+ */
+function inputWait(state: ChildLifecycle, now: number): ChildTransition {
+  if (state.input.kind !== 'refused' || !awaitsExit(state)) {
+    return { state, effects: [] }
+  }
+  const remaining = state.input.exitDeadline - now
+  if (remaining > 0) {
+    return { state, effects: [{ kind: 'armInputWait', ms: Math.ceil(remaining) }] }
+  }
+  return fail(state, 'agent_input_closed')
+}
+
+function awaitsExit(state: ChildLifecycle) {
+  return state.process.kind === 'running' && !state.failure
 }
 
 /**
@@ -502,7 +565,7 @@ export function sendCheck(state: ChildLifecycle): NativeSessionError | undefined
     return state.failure
   }
   const forMemory = state.process.kind === 'exited' && state.process.forMemory
-  if (state.output.kind === 'closed' || forMemory) {
+  if (state.output.kind === 'closed' || forMemory || state.input.kind === 'refused') {
     return new NativeSessionError('agent_input_closed')
   }
   return undefined

@@ -10,6 +10,7 @@ import {
   StockCurrency,
   StockTags,
 } from './capture-stock.ts'
+import { CatalogueDraftKindSchema, MAX_CATALOGUE_DRAFTS } from './capture-catalogue.ts'
 import {
   MAX_SUPPORTED_EFFECTS,
   PartOutput,
@@ -26,11 +27,20 @@ const MAX_STOCK_ATTACHMENTS = 80
 const selected = Type.Array(Id, { minItems: 1, maxItems: 10, uniqueItems: true })
 const cursor = object({ stream_id: Id, sequence: CursorSequence })
 export const ManualScope = object({ expected_batch_revision: Revision, selected_lot_ids: selected })
+const catalogueRecord = object({ pk: PositivePk, label: text })
 export const ManualIssue = object({
   code: Type.String({ pattern: '^[a-z_]{1,64}$' }),
   message: text,
   lot_id: Type.Union([Id, Type.Null()]),
   run_id: Type.Union([Id, Type.Null()]),
+  /** The catalogue draft in the way, and the InvenTree record to use instead when there is one. */
+  catalogue: Type.Optional(
+    object({
+      draft_id: Id,
+      kind: CatalogueDraftKindSchema,
+      existing: Type.Union([Type.Null(), catalogueRecord]),
+    }),
+  ),
 })
 /**
  * What a `/5` stock item is added with besides Part, quantity and location. A detail the lot
@@ -133,6 +143,13 @@ export const ManualPreview = object({
   media_inputs_sha256: Type.Optional(Digest),
   supported_effects: Type.Optional(
     Type.Array(SupportedEffectPreview, { maxItems: MAX_SUPPORTED_EFFECTS }),
+  ),
+  /** Records whose name differs from a planned one's only in case, which InvenTree allows. */
+  catalogue_notes: Type.Optional(
+    Type.Array(object({ operation_key: Id, existing: catalogueRecord }), {
+      minItems: 1,
+      maxItems: MAX_CATALOGUE_DRAFTS,
+    }),
   ),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })

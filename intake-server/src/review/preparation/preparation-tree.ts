@@ -8,6 +8,8 @@ import { canonical } from '@invimport/contracts/json'
 import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { catalogueTree, newRecordKey, type CatalogueNames } from './catalogue-tree.ts'
+import { changeNodeKey, existingPartNodes, type ChangeNames } from './existing-part-tree.ts'
 
 type Node = PreparationNodeDto
 type Label = (observationId: string) => string | undefined
@@ -16,6 +18,8 @@ type Label = (observationId: string) => string | undefined
 export interface TreeNames {
   evidence?: (evidenceId: string) => string | undefined
   template?: (pk: string) => string | undefined
+  record?: CatalogueNames['record']
+  draft?: CatalogueNames['draft']
 }
 
 /** A lot of the batch the preparation leaves out, with why. */
@@ -79,30 +83,25 @@ export function preparationTree(
     })
   }
 
-  const named = (observationId: string, fallback: string) => label(observationId) || fallback
-
   const bindings = isEffectsPlan(plan) ? plan.parts : []
 
   const effectOf = (lotId: string) => preview.effects.find((effect) => effect.lot_id === lotId)
 
+  const tree = catalogueTree(plan, {
+    observation: label,
+    record: names.record,
+    draft: names.draft,
+  })
+  for (const { detail, ...node } of tree.nodes()) {
+    add({ ...node, detail: detail && clip(detail) })
+  }
   for (const binding of bindings) {
-    const category = binding.spec.category
-    add({
-      key: `category:${category.pk}`,
-      kind: 'category',
-      label: named(category.observation_id, `Category ${category.pk}`),
-      state: 'exists',
-    })
+    add({ ...tree.named('category', binding.spec.category), kind: 'category', state: 'exists' })
   }
   for (const binding of bindings) {
     for (const company of [binding.spec.manufacturer?.company, binding.spec.supplier?.company]) {
       if (company) {
-        add({
-          key: `company:${company.pk}`,
-          kind: 'company',
-          label: named(company.observation_id, `Company ${company.pk}`),
-          state: 'exists',
-        })
+        add({ ...tree.named('manufacturer', company), kind: 'company', state: 'exists' })
       }
     }
   }
@@ -187,7 +186,7 @@ export function preparationTree(
       kind: 'part',
       label: binding.spec.name,
       state: binding.prior ? 'exists' : 'new',
-      parent_key: `category:${binding.spec.category.pk}`,
+      parent_key: tree.named('category', binding.spec.category).key,
       part_subject_id: binding.subjectId,
       detail: binding.prior
         ? null
@@ -214,9 +213,9 @@ export function preparationTree(
     for (const parameter of binding.spec.parameters) {
       const template = parameter.template
       add({
-        key: `parameter:${binding.subjectId}:${template.pk}`,
+        key: `parameter:${binding.subjectId}:${tree.templateId(template)}`,
         kind: 'parameter',
-        label: `${named(template.observation_id, `Template ${template.pk}`)}: ${parameter.value}`,
+        label: `${tree.named('parameter_template', template).label}: ${parameter.value}`,
         ...owned,
       })
     }
@@ -225,7 +224,7 @@ export function preparationTree(
       add({
         key: `manufacturer_part:${binding.subjectId}`,
         kind: 'manufacturer_part',
-        label: `${manufacturer.mpn} · ${named(manufacturer.company.observation_id, `Company ${manufacturer.company.pk}`)}`,
+        label: `${manufacturer.mpn} · ${tree.named('manufacturer', manufacturer.company).label}`,
         ...owned,
       })
     }
@@ -233,7 +232,7 @@ export function preparationTree(
       add({
         key: `supplier_part:${binding.subjectId}`,
         kind: 'supplier_part',
-        label: `${supplier.sku} · ${named(supplier.company.observation_id, `Company ${supplier.company.pk}`)}`,
+        label: `${supplier.sku} · ${tree.named('manufacturer', supplier.company).label}`,
         ...owned,
       })
     }
@@ -295,6 +294,10 @@ export function preparationTree(
     }
   }
   addStageEffects(plan, nodes, add, partKey, names)
+  addExistingPartChanges(plan, add, partKey, {
+    template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
+    company: (company) => tree.namedBy('manufacturer', company).label,
+  })
   for (const lot of unticked) {
     const part = lot.part_subject_id ? `part:${lot.part_subject_id}` : null
     add({
@@ -328,7 +331,7 @@ function effectNodeKey(effect: {
     case 'create_part':
       return `part:${effect.partSubjectId}`
     case 'parameter':
-      return `parameter:${effect.partSubjectId}:${effect.input.template}`
+      return `parameter:${effect.partSubjectId}:${effect.input.template ?? effect.input.template_operation_key}`
     case 'manufacturer':
       return `manufacturer_part:${effect.partSubjectId}`
     case 'supplier':
@@ -339,12 +342,24 @@ function effectNodeKey(effect: {
       return `location:new:${effect.partSubjectId}`
     case 'create_company':
       return `company:new:${effect.partSubjectId}`
+    case 'create_category':
+      return newRecordKey('category', effect.partSubjectId)
+    case 'create_template':
+      return newRecordKey('parameter_template', effect.partSubjectId)
+    case 'create_category_link':
+      return newRecordKey('category_parameter', effect.partSubjectId)
+    case 'create_manufacturer':
+      return newRecordKey('manufacturer', effect.partSubjectId)
     case 'part_image':
       return `part_image:${effect.operationKey}`
     case 'datasheet_fill':
       return `datasheet:${effect.operationKey}`
     case 'parameter_fill':
       return `parameter_fill:${effect.operationKey}`
+    case 'parameter_change':
+    case 'add_manufacturer_part':
+    case 'add_supplier_part':
+      return changeNodeKey(effect.operationKey)
     // A link is the stock line's own attribution, and its tags are among its details; its upload
     // is the stock attachment shown.
     case 'link_stock_barcode':
@@ -392,6 +407,7 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
 }
 
 /** Marks an existing Part as updated, naming the field a `/3` effect gives it. */
+// TODO(#1432): the write has its own row as new, so it is counted twice.
 function partGains(nodes: Node[], partKey: string, field: string, after: string) {
   const part = nodes.find((node) => node.key === partKey)
   if (!part || part.state === 'new') {
@@ -399,6 +415,40 @@ function partGains(nodes: Node[], partKey: string, field: string, after: string)
   }
   part.state = 'update'
   part.changes = [...(part.changes ?? []), { field: clip(field), before: null, after: clip(after) }]
+}
+
+/** The Part node a write goes under: the one its stock line is on. */
+function targetKey(
+  plan: ExecutablePlan,
+  partKey: (operation: Operation) => string,
+  part: string | null,
+  partOperationKey: string | null,
+) {
+  const operation = plan.operations.find((value) =>
+    part === null
+      ? 'partOperationKey' in value && value.partOperationKey === partOperationKey
+      : value.part === part,
+  )
+  return operation ? partKey(operation) : `part:pk:${part}`
+}
+
+/** `/5`'s changes to an existing Part, each under the Part. */
+function addExistingPartChanges(
+  plan: ExecutablePlan,
+  add: AddNode,
+  partKey: (operation: Operation) => string,
+  names: ChangeNames,
+) {
+  const changes = (isEffectsPlan(plan) && plan.existingPartChanges) || []
+  for (const { part, node } of existingPartNodes(changes, names)) {
+    const parent = targetKey(plan, partKey, part, null)
+    const shown = node.changes?.map(({ field, before, after }) => ({
+      field: clip(field),
+      before: before && clip(before),
+      after: after && clip(after),
+    }))
+    add({ ...node, parent_key: parent, ...(shown ? { changes: shown } : {}) })
+  }
 }
 
 /**
@@ -416,12 +466,8 @@ function addStageEffects(
     return
   }
 
-  const targetOf = (part: string | null, partOperationKey: string | null) => {
-    const operation = plan.operations.find((value) =>
-      part === null ? value.partOperationKey === partOperationKey : value.part === part,
-    )
-    return operation ? partKey(operation) : `part:pk:${part}`
-  }
+  const targetOf = (part: string | null, partOperationKey: string | null) =>
+    targetKey(plan, partKey, part, partOperationKey)
 
   const evidenceName = (evidenceId: string, fallback: string) =>
     names.evidence?.(evidenceId) || fallback
@@ -460,7 +506,8 @@ function addStageEffects(
     add({
       key: `parameter_fill:${key}`,
       kind: 'parameter',
-      label: `${template}: ${fill.value}`,
+      // An update's row names the field, and its change gives the value.
+      label: update ? template : `${template}: ${fill.value}`,
       state: update ? 'update' : 'new',
       parent_key: parent,
       part_subject_id: fill.partSubjectId,

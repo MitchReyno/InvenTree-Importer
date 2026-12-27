@@ -117,8 +117,8 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
 }
 
 /**
- * The test and demo switch that lets Review offer catalogue drafts before any deployment's
- * capability admits `catalogue_create`. Only the owned test fake (`INTAKE_TARGET_PROFILE=fake`)
+ * The test and demo switch that lets Review offer catalogue drafts on a deployment whose
+ * capability doesn't admit `catalogue_create`. Only the owned test fake (`INTAKE_TARGET_PROFILE=fake`)
  * takes it, so a configured InvenTree never can; any other use refuses to start. Nothing sets it
  * by default: `pnpm dev` forwards it only when the operator sets it with the mock inventory.
  */

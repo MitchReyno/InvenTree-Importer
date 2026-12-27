@@ -39,7 +39,7 @@ describe('records', () => {
       batchRecords(capture, input),
       projectRecords({ settings: DEFAULT_DECISION_SETTINGS, capture, ...input }),
     )
-    // The lot's group places it, so the options reached the projection.
+    // The lot's group places it, so `lotGroups` reached the projection.
     assert.notDeepEqual(batchRecords(capture, input), batchRecords(capture))
   })
 

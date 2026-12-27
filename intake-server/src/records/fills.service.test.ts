@@ -6,6 +6,8 @@ import {
   confirmedFills,
   datasheetVersions,
   fillConfirmations,
+  fillsOf,
+  parameterConfirmations,
   proposalBacksFill,
 } from './fills.service.ts'
 
@@ -80,6 +82,8 @@ interface Row {
   value: string | null
   source_kind: 'proposal' | 'operator'
   source_proposal_id: string | null
+  expected_row_pk: string | null
+  expected_data: string | null
 }
 
 const operatorRow: Row = {
@@ -89,6 +93,8 @@ const operatorRow: Row = {
   value: '10 k',
   source_kind: 'operator',
   source_proposal_id: null,
+  expected_row_pk: null,
+  expected_data: null,
 }
 const proposalRow: Row = {
   ...operatorRow,
@@ -193,6 +199,25 @@ describe('fills.service', () => {
         source: { kind: 'operator' },
       },
     ])
+  })
+
+  test('a value that replaces another is a change, never a fill', async () => {
+    const changed = { ...operatorRow, template_pk: '7', expected_row_pk: '55', expected_data: '1' }
+    const rows = [operatorRow, changed]
+
+    const confirmed = await parameterConfirmations(store({ rows }).client, 'batch-1', ['lot-1'])
+    assert.deepEqual(
+      confirmed.map(({ template_pk, expected }) => [template_pk, expected]),
+      [
+        ['4', null],
+        ['7', { row_pk: '55', data: '1' }],
+      ],
+    )
+    assert.deepEqual(
+      fillsOf(confirmed),
+      await fillConfirmations(store({ rows }).client, 'batch-1', ['lot-1']),
+    )
+    assert.lengthOf(fillsOf(confirmed), 1)
   })
 
   test('a confirmation taken from a proposal keeps naming it while it backs the value', async () => {

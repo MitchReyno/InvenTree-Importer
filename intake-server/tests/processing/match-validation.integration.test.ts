@@ -1202,7 +1202,7 @@ describe('match-validation', () => {
     const journal = journalledReader(
       fixture.api.pool,
       slow,
-      { batchId, commandId: command, lotId: capture.b.id },
+      { batchId, commandId: command, subjectKind: 'lot', subjectId: capture.b.id },
       deadline,
     )
     const found = await validationSearch(
@@ -1421,7 +1421,7 @@ describe('match-validation', () => {
     const journal = journalledReader(
       fixture.api.pool,
       counting,
-      { batchId, commandId: command, lotId: capture.b.id },
+      { batchId, commandId: command, subjectKind: 'lot', subjectId: capture.b.id },
       clock.now() - 1,
     )
     const read = await journal.reader.list({

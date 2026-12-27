@@ -86,7 +86,7 @@ beforeAll(async () => {
     sessionStorage.clear()
     history.replaceState(null, '', location.pathname)
   }
-}, 30_000)
+})
 
 afterEach(() => {
   vi.restoreAllMocks()

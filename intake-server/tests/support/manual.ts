@@ -6,7 +6,13 @@ import { registerAttention } from '#/attention/routes.ts'
 import { attentionReader } from '#/attention/reader.service.ts'
 import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.service.ts'
-import { stageEffectsDeployed, stockDetailsDeployed } from '#/review/authority.service.ts'
+import {
+  catalogueDraftsDeployed,
+  existingPartChangesDeployed,
+  stageEffectsDeployed,
+  stockDetailsDeployed,
+} from '#/review/authority.service.ts'
+import { partHoldingsReader } from '#/records/holdings.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -142,7 +148,8 @@ export async function manualFixture(
     /**
      * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
      * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
-     * the sweep and preparation's validation. Implies `processing`.
+     * the sweep and preparation's validation. Implies `processing`. Without it, `/5`'s preparation
+     * still reads the catalogue lists its new drafts could clash with, as `main.ts` lets it.
      */
     match?: boolean
     /**
@@ -398,7 +405,7 @@ export async function manualFixture(
           ),
       },
       options.match ? (config as never) : { ...config, channelSecret: '' },
-      options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
+      { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) },
       served?.gate.requireFreshAccess,
     )
     if (store) {
@@ -409,7 +416,12 @@ export async function manualFixture(
       config,
       options.processing ? (config as never) : undefined,
       Boolean(store),
-      { stageEffects: stageEffectsDeployed(config), stockDetails: stockDetailsDeployed(config) },
+      {
+        stageEffects: stageEffectsDeployed(config),
+        stockDetails: stockDetailsDeployed(config),
+        catalogueCreation: catalogueDraftsDeployed(config),
+        existingPartChanges: existingPartChangesDeployed(config),
+      },
     )
     registerRecords(app, config, readRecords, {
       read: existingValuesReader({
@@ -417,6 +429,7 @@ export async function manualFixture(
         read: (operation) =>
           transport.read({ targetId: identity.target, contextId: identity.context }, operation),
       }),
+      part: partHoldingsReader(matchReads),
       fence: () => requireCurrentTargetContext(api.pool, config),
     })
     if (options.sessions) {

@@ -7,9 +7,8 @@ import { connect } from 'node:tls'
 import { guestMemoryBytes } from './guest-memory.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { pairing } from './pair.ts'
-import { startGuestProvider } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turns/turn-policy.ts'
-import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
+import { guestProvider, laneFromEnvironment, providerRoute } from './lane-binding.ts'
 import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeTurnClaimed } from '#/events/interface-lines.ts'
@@ -26,14 +25,7 @@ async function main() {
   })
   try {
     await once(socket, 'secureConnect')
-    const { selected, isolated, proxy } = await startGuestProvider(process.env)
-    if (proxy) {
-      if (socket.destroyed) {
-        proxy.close()
-        return
-      }
-      socket.once('close', () => proxy.close())
-    }
+    const selected = guestProvider(process.env)
     if (!selected) {
       throw new Error('invalid_lane')
     }
@@ -44,8 +36,7 @@ async function main() {
     )
     await serveGuestTurn(socket, {
       provider: selected.provider,
-      isolated,
-      reapProof: isolated && process.env.INTAKE_VM_REAP_PROOF === '1',
+      reapProof: process.env.INTAKE_VM_REAP_PROOF === '1',
       sessionsRoot: '/home/node/sessions',
       reapPath: '/run/reap/turn',
       policyPath: TURN_POLICY_PATH,

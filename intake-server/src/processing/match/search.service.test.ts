@@ -1,4 +1,5 @@
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { unreadRecords } from '#test/support/unread-records.ts'
 import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -48,15 +49,7 @@ describe('match-search-budgets', () => {
         timeouts.push(timeoutMs!)
         return { kind: 'unavailable', reason: 'transport' }
       },
-      async category() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async part() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async stock() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
+      ...unreadRecords,
     }
     const deadline = manual.clock.now() + 124
     manual.stepNow(0.3)
@@ -75,15 +68,7 @@ describe('match-search-budgets', () => {
         listCalls += 1
         return { kind: 'found', count: 0, rows: [] }
       },
-      async category() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async part() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async stock() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
+      ...unreadRecords,
     }
     const deadline = manual.clock.now() + 1
     manual.stepNow(0.6)

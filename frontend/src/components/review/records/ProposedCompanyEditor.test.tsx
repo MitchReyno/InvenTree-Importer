@@ -1,0 +1,172 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { listedOptions, picker, pickOption } from '#/test/picker'
+import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
+import { render } from '#/test/render'
+import type { Save } from './draft'
+import { ProposedCompanyEditor } from './ProposedCompanyEditor'
+
+type Proposed = NonNullable<BatchRecordDto['proposed']>
+
+/** Part B has no manufacturer, and Part A here no supplier, so each can be proposed one. */
+const open = {
+  ...batch,
+  parts: batch.parts.map((part) =>
+    part.id === partA && part.choice.mode === 'create'
+      ? { ...part, choice: { ...part.choice, spec: { ...part.choice.spec, supplier: null } } }
+      : part,
+  ),
+} as CaptureSnapshotDto
+
+const maker: Proposed = {
+  role: 'manufacturer',
+  name: 'Kemet',
+  reason: 'Printed on the reel',
+  number: 'C0805',
+  likely: null,
+}
+const supplier: Proposed = {
+  role: 'supplier',
+  name: 'Digi Key',
+  reason: null,
+  number: 'DK-1',
+  likely: {
+    reference: ref(911, 'company'),
+    label: 'DigiKey',
+    why: 'Same name without the space',
+  },
+}
+
+function show(
+  proposed: Proposed,
+  shown = open,
+  partIds = [proposed.role === 'supplier' ? partA : partB],
+) {
+  const save = vi.fn<Save>(async () => true)
+  render(
+    <ProposedCompanyEditor
+      batch={shown}
+      record={entry({
+        key: `company:proposed:${proposed.role}`,
+        type: 'company',
+        label: proposed.name,
+        state: 'choose',
+        part_ids: partIds,
+      })}
+      proposed={proposed}
+      save={save}
+      disabled={false}
+    />,
+  )
+
+  return save
+}
+
+const button = (name: string | RegExp) => screen.queryByRole('button', { name })
+
+test('the likely match becomes the Part’s supplier, with the proposed SKU', async () => {
+  const save = show(supplier)
+  expect(screen.getByText(/^Sets the supplier of .* with SKU DK-1\.$/)).toBeVisible()
+  expect(screen.getByText(/No reason was given/)).toBeVisible()
+  await userEvent.click(button('Use DigiKey')!)
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'supplier_part', part_subject_id: partA },
+        operation: { op: 'set_sku', company: ref(911, 'company'), sku: 'DK-1', base: null },
+      },
+    ],
+  ])
+})
+
+test('another observed company of that role can be used instead', async () => {
+  const save = show(maker)
+  expect(screen.getByText(/^Sets the manufacturer of .* with part number C0805\.$/)).toBeVisible()
+  expect(screen.queryByText(/was proposed, so set/)).toBeNull()
+  expect(button('Use this manufacturer')).toBeDisabled()
+  await userEvent.click(picker('Use another manufacturer'))
+  expect(listedOptions()).toEqual(['Not chosen', 'Yageo', 'Vishay'])
+  await userEvent.keyboard('{Escape}')
+  await pickOption(userEvent.setup(), 'Use another manufacturer', 'Vishay')
+  await userEvent.click(button('Use this manufacturer')!)
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'manufacturer_part', part_subject_id: partB },
+        operation: { op: 'set_mpn', company: ref(910, 'company'), mpn: 'C0805', base: null },
+      },
+    ],
+  ])
+})
+
+test('where catalogue records can be created, a new manufacturer is drafted with the change', async () => {
+  const save = show({ ...maker, can_create: true })
+  expect(screen.getByText(/kept with this batch as a draft until it is created/)).toBeVisible()
+  await userEvent.click(button('Create Kemet as a new manufacturer')!)
+  const [[change]] = save.mock.calls
+  expect(change).toMatchObject({
+    kind: 'catalogue_draft',
+    op: 'create',
+    drafts: [{ kind: 'manufacturer', value: { name: 'Kemet' } }],
+    then: { operation: { op: 'set_mpn', mpn: 'C0805', base: null } },
+  })
+})
+
+test('one the batch already drafts is used, not drafted twice', async () => {
+  const draft = { draft_id: id(950), kind: 'manufacturer', value: { name: 'Kemet' } }
+  const save = show({ ...maker, can_create: true }, {
+    ...open,
+    catalogue_drafts: [draft],
+  } as unknown as CaptureSnapshotDto)
+  expect(
+    screen.getByText(/already drafts Kemet \(new\), so the Part uses that draft/),
+  ).toBeVisible()
+  await userEvent.click(button('Use Kemet (new) as the manufacturer')!)
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'manufacturer_part', part_subject_id: partB },
+        operation: {
+          op: 'set_mpn',
+          company: { draft_id: id(950), kind: 'manufacturer' },
+          mpn: 'C0805',
+          base: null,
+        },
+      },
+    ],
+  ])
+})
+
+test('a name already new as a supplier isn’t drafted again, and says why', () => {
+  show({ ...maker, can_create: true }, {
+    ...open,
+    reference_drafts: [{ draft_id: id(951), kind: 'company', value: { name: 'Kemet' } }],
+  } as unknown as CaptureSnapshotDto)
+  expect(button(/^Create /)).toBeNull()
+  expect(screen.getByText(/InvenTree keeps one company per name/)).toBeVisible()
+})
+
+test('elsewhere creating one is said to be unsupported', () => {
+  show(maker)
+  expect(button(/^Create /)).toBeNull()
+  expect(screen.getByText('Creating a new manufacturer is not supported yet.')).toBeVisible()
+})
+
+test('with no number proposed, the company is set on the Part instead', () => {
+  show({ ...supplier, number: null })
+  expect(screen.getByText(/^No SKU was proposed, so set the supplier on the Part/)).toBeVisible()
+  expect(screen.getByText(/^Sets the supplier of .* to the chosen company\.$/)).toBeVisible()
+  expect(button('Use DigiKey')).toBeDisabled()
+  expect(picker('Use another supplier')).toBeDisabled()
+})
+
+test('a Part no longer being created takes nothing', () => {
+  show(supplier, open, [id(12)])
+  expect(screen.getByText('The Part it was proposed for is no longer being created.')).toBeVisible()
+  expect(button('Use DigiKey')).toBeDisabled()
+})

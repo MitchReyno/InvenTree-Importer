@@ -103,14 +103,52 @@ export function selectValidationManifest(client: PoolClient, batchId: string, co
   )
 }
 
-/** Each list read's receipt digests, with whether its retained bytes still match. */
+/** Whose list read a preparation journals: a lot's Match validation, or a catalogue draft's check. */
+export interface ListReadScope {
+  batchId: string
+  commandId: string
+  subjectKind: 'lot' | 'catalogue_draft'
+  subjectId: string
+}
+
+/** One preparation's list reads for its catalogue drafts, in each draft's order. */
+export function selectDraftListReads(client: PoolClient, batchId: string, commandId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        draftId: manualListReadIntents.lotId,
+        sequence: manualListReadIntents.sequence,
+        intentBytes: manualListReadIntents.intentBytes,
+        intentDigest: manualListReadIntents.intentDigest,
+        outcome: manualListReadResults.outcome,
+        receiptBytes: manualListReadResults.receiptBytes,
+        receiptDigest: manualListReadResults.receiptDigest,
+      })
+      .from(manualListReadIntents)
+      .innerJoin(
+        manualListReadResults,
+        eq(manualListReadResults.intentId, manualListReadIntents.id),
+      )
+      .where(
+        and(
+          eq(manualListReadIntents.batchId, batchId),
+          eq(manualListReadIntents.prepareCommandId, commandId),
+          eq(manualListReadIntents.subjectKind, 'catalogue_draft'),
+        ),
+      )
+      .orderBy(manualListReadIntents.lotId, manualListReadIntents.sequence),
+  )
+}
+
+/** Each of a lot's list reads' receipt digests, with whether its retained bytes still match. */
 export function selectListReadReceipts(client: PoolClient, batchId: string, commandId: string) {
   return client.query<MatchReadReceipt & { lot_id: string; valid: boolean }>(
     `SELECT i.lot_id,i.id,i.sequence,encode(i.intent_digest,'hex') AS intent,r.outcome,
             encode(r.receipt_digest,'hex') AS result,
             (i.intent_digest=sha256(i.intent_bytes) AND r.receipt_digest=sha256(r.receipt_bytes)) AS valid
      FROM manual_list_read_intent i LEFT JOIN manual_list_read_result r ON r.intent_id=i.id
-     WHERE i.batch_id=$1 AND i.prepare_command_id=$2 ORDER BY i.lot_id,i.sequence`,
+     WHERE i.batch_id=$1 AND i.prepare_command_id=$2 AND i.subject_kind='lot'
+     ORDER BY i.lot_id,i.sequence`,
     [batchId, commandId],
   )
 }
@@ -118,7 +156,7 @@ export function selectListReadReceipts(client: PoolClient, batchId: string, comm
 export function insertListReadIntent(
   client: PoolClient,
   intentId: string,
-  scope: { batchId: string; commandId: string; lotId: string },
+  scope: ListReadScope,
   readSequence: number,
   bytes: Buffer,
 ) {
@@ -129,7 +167,8 @@ export function insertListReadIntent(
         id: intentId,
         batchId: scope.batchId,
         prepareCommandId: scope.commandId,
-        lotId: scope.lotId,
+        subjectKind: scope.subjectKind,
+        lotId: scope.subjectId,
         sequence: readSequence,
         intentBytes: bytes,
         intentDigest: sha256(bytes),

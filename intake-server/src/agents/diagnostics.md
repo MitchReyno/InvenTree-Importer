@@ -41,7 +41,8 @@ Stdout is framed one line per event (`nextLine`), so each line is recorded and q
 A read then takes the frames that arrive while the output closes, or for at most 200 ms (`MEMORY_EXIT_DRAIN_MS`), and fails after them; output after that time is discarded.
 It doesn't wait for a descendant holding the output open to be reaped. A send after an earlier failure reports that failure, and once the CLI has exited the delivery loop starts no further poll; an item from a poll already under way isn't written.
 That is strong evidence, not proof: the count is the container's, and VM-wide memory pressure raises it too, so the operator text speaks of the session running out of memory.
-The guest's native turn supplies the reader on the host (`containerOomKills`) for tool workers only. The mark replaces only an `agent_input_closed` failure, which a write to the dying CLI can record first.
+The guest's native turn supplies the reader on the host (`containerOomKills`) for tool workers only. The mark replaces only an `agent_input_closed` failure, which a refused opening can record first, or a CLI killed just after its wait for the exit ran out.
+An operator item the dying CLI refuses records no failure, so output it completed first can still name another one, such as a login.
 After its usual teardown (stop delivery, then close the child), `turnError` (`session/turn/turn-error.ts`) replaces an `agent_input_closed` result, or an `agent_delivery_failed` from a write the CLI refused (not from polling the inbox), with the memory kill.
 Any other failure keeps its code. The guest sends `agent_turn_failed` with the code as its cause, and `sessionFailure` takes the category, summary and recovery from that cause while keeping the turn's code, as for every cause (above).
 An older coordinator drops the unknown cause and stores a generic failed turn. A turn recovered by the journal probe has no cause and is stored the same way.

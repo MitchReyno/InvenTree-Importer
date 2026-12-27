@@ -5,7 +5,9 @@ import {
   partTransferEffects,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
+import { catalogueCreates, type CatalogueBinding } from './catalogue-plan.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
+import { existingPartEffects, type ExistingPartChange } from './existing-part-changes.ts'
 import {
   EFFECTS_VERSIONS,
   FIFTH_EFFECTS_VERSION,
@@ -64,6 +66,12 @@ export interface StageEffectsPlanInput {
   attachments: AttachmentOperation[]
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
+  /**
+   * `/5` only: the drafts its Parts and their changes use, in creation order (`orderedCatalogue`).
+   */
+  catalogue?: CatalogueBinding[]
+  /** `/5` only: what changes on the existing Parts its stock lines use. */
+  existingPartChanges?: ExistingPartChange[]
 }
 
 /**
@@ -83,7 +91,7 @@ export function buildStageEffectsPlan(input: StageEffectsPlanInput) {
     })),
     effects: [
       ...recordEffects(input.locations, input.companies),
-      ...input.parts.flatMap(partEffects),
+      ...input.parts.flatMap((part) => partEffects(part)),
       ...partTransferEffects(input.partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
     ],
@@ -102,13 +110,16 @@ export function buildRealServerPlan(
   capability: RealServerCapability,
 ) {
   const version = effectsVersionFor(capability)
+  const fifth = version === FIFTH_EFFECTS_VERSION
+  const { catalogue = [], existingPartChanges = [], ...fields } = input
   const operations = input.operations.map(({ details, tags, ...operation }) => ({
     ...operation,
     locationOperationKey: operation.locationOperationKey ?? null,
-    ...(version === FIFTH_EFFECTS_VERSION ? { details: details ?? {}, tags: tags ?? [] } : {}),
+    ...(fifth ? { details: details ?? {}, tags: tags ?? [] } : {}),
   }))
   const plan: EffectsPlan = {
-    ...input,
+    ...fields,
+    ...(fifth ? { catalogue, existingPartChanges } : {}),
     version,
     build: EFFECTS_VERSIONS[version].build,
     capability,
@@ -116,9 +127,11 @@ export function buildRealServerPlan(
     operations,
     effects: [
       ...recordEffects(input.locations, input.companies),
-      ...input.parts.flatMap(partEffects),
+      ...catalogueCreates(catalogue),
+      ...input.parts.flatMap((part) => partEffects(part, catalogue)),
       ...partTransferEffects(input.partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
+      ...existingPartEffects(existingPartChanges, catalogue),
       ...stockSteps(operations, input.attachments),
     ],
   }

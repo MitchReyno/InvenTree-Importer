@@ -1,13 +1,13 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record from the real guest's CLI to a stored row, through the real
-// coordinator and runner: the direct route's API key and capability are redacted, its text kept.
+// coordinator and runner: the turn's API key and capability are redacted, its text kept.
 import { assert, test, describe } from 'vitest'
 import { guestTurn } from '#test/support/guest-turn.ts'
 
 useSystemClock()
 
 describe('shared-vm-raw-output', () => {
-  test('a direct VM turn stores its record with its credentials redacted and its text kept', async (t) => {
+  test('a VM turn stores its record with its credentials redacted and its text kept', async (t) => {
     const turn = await guestTurn(t, { mode: 'raw-output-nested', rawOutput: true })
     assert.strictEqual(turn.outcome.status, 'fulfilled')
     assert.strictEqual(turn.records.length, 1)

@@ -75,7 +75,7 @@ describe('host-stage-sessions', () => {
     /** Runs one queued session on the host's own driver; its outcome and what its CLI logged. */
     const turn = async (
       attemptId: string,
-      mode: 'normal' | 'image-echo' | 'extra-tool' | 'resource-listings',
+      mode: 'normal' | 'image-echo' | 'extra-tool' | 'resource-listings' | 'named-listings',
       /** Lands once the CLI has started and is being admitted, before it is sent anything. */
       duringAdmission?: () => Promise<void>,
       settings: Record<string, unknown> = {},
@@ -130,36 +130,38 @@ describe('host-stage-sessions', () => {
     return { batch, agent, turn }
   }
 
-  test(
-    "codex: a turn that lists MCP resources with Codex's own tools goes on to publish",
-    { timeout: 120_000 },
-    async (t) => {
-      const { batch, turn } = await hostBatch(t, 'codex')
-      const research = await stageJob(batch, '16 mhz crystal', 'research')
-      // The lot's own input: the attempt's is the first lot of its group.
-      const sealed = await batch.fixture.db.pool.query<{ bytes: Buffer; digest: Buffer }>(
-        `SELECT i.manifest_bytes AS bytes, i.manifest_digest AS digest
-         FROM processing_attempt_lot m JOIN processing_input i ON i.id=m.input_id
-         WHERE m.attempt_id=$1 AND m.job_id=$2`,
-        [research.attemptId, research.jobId],
-      )
-      const manifest = decodeSessionInput(sealed.rows[0].bytes, sealed.rows[0].digest)
-      assert.ok(manifest.schema_version === 'bench-intake-input/7')
-      const { note } = citations(manifest)
-      const proposal = researchOutput(research.lot.id, manifest, {
-        description: { text: '16 MHz crystal.', sources: [note], confidence: 'high' },
-      })
-      const { outcome, events } = await turn(research.attemptId, 'resource-listings', undefined, {
-        proposal,
-      })
-      assert.strictEqual(outcome, 'finished', JSON.stringify(events))
-      const published = await batch.fixture.db.pool.query(
-        "SELECT 1 FROM agent_session_outbox WHERE session_id=$1 AND kind='proposal'",
-        [research.attemptId],
-      )
-      assert.strictEqual(published.rowCount, 1, JSON.stringify(events))
-    },
-  )
+  for (const mode of ['resource-listings', 'named-listings'] as const) {
+    test(
+      `codex: a turn that lists MCP resources goes on to publish (${mode})`,
+      { timeout: 120_000 },
+      async (t) => {
+        const { batch, turn } = await hostBatch(t, 'codex')
+        const research = await stageJob(batch, '16 mhz crystal', 'research')
+        // The lot's own input: the attempt's is the first lot of its group.
+        const sealed = await batch.fixture.db.pool.query<{ bytes: Buffer; digest: Buffer }>(
+          `SELECT i.manifest_bytes AS bytes, i.manifest_digest AS digest
+           FROM processing_attempt_lot m JOIN processing_input i ON i.id=m.input_id
+           WHERE m.attempt_id=$1 AND m.job_id=$2`,
+          [research.attemptId, research.jobId],
+        )
+        const manifest = decodeSessionInput(sealed.rows[0].bytes, sealed.rows[0].digest)
+        assert.ok(manifest.schema_version === 'bench-intake-input/7')
+        const { note } = citations(manifest)
+        const proposal = researchOutput(research.lot.id, manifest, {
+          description: { text: '16 MHz crystal.', sources: [note], confidence: 'high' },
+        })
+        const { outcome, events } = await turn(research.attemptId, mode, undefined, {
+          proposal,
+        })
+        assert.strictEqual(outcome, 'finished', JSON.stringify(events))
+        const published = await batch.fixture.db.pool.query(
+          "SELECT 1 FROM agent_session_outbox WHERE session_id=$1 AND kind='proposal'",
+          [research.attemptId],
+        )
+        assert.strictEqual(published.rowCount, 1, JSON.stringify(events))
+      },
+    )
+  }
 
   for (const provider of ['claude', 'codex'] as const) {
     test(

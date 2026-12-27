@@ -1,34 +1,65 @@
 import { priorTransferComment } from '#/execution/attachments/part-attachment-index.service.ts'
-import type { CaptureObservationDto, InventoryModelDto } from '@invimport/contracts'
+import type {
+  CaptureObservationDto,
+  InventoryModelDto,
+  InventoryPartSpecDto,
+} from '@invimport/contracts'
 import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
 import { partSpecReferences, validatePartSpec } from '#/capture/part-spec.ts'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
+import {
+  attributedCreatePks,
+  plannedCategoryPk,
+  plannedPartSpec,
+  usablePks,
+} from './catalogue-body.ts'
+import { isCatalogueCreateKind } from './catalogue-plan.ts'
+import {
+  companyRoleFinding,
+  partPurchaseableFinding,
+  type CompanyPartRole,
+} from './company-part-target.ts'
+import { supportedStates } from './effects-state.service.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedCreateBody } from './effects-body.service.ts'
-import type { SupportedJournalContext, SupportedRecovery } from './effects-journal.service.ts'
+import type {
+  Precondition,
+  SupportedJournalContext,
+  SupportedRecovery,
+} from './effects-journal.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKind } from './effects-step.ts'
+import { isCompanyPartKind, type CompanyPartKind } from './existing-part-changes.ts'
 import { verifyPartAttachment } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
-/** A record the create names: from the catalogue, or a manufacturer Part this run made. */
+/** A record the create names: from the catalogue, or a manufacturer part. */
 type PreconditionRead = ReadOperation | { kind: 'manufacturer'; pk: string }
+const UNAVAILABLE: Precondition = { state: 'unavailable' }
 
-export async function cataloguePreconditionsComplete(
+/**
+ * Reads again what a create names. Only a company part added to an existing Part settles as a
+ * conflict here; any other create InvenTree would refuse stops the run, unsent.
+ */
+export async function cataloguePreconditions(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
   transport: Transport,
   step: EffectStep,
   body: SupportedCreateBody,
   recovery: SupportedRecovery | undefined,
-): Promise<boolean> {
+): Promise<Precondition> {
   const kind = effectStepKind(step)
-  const reads = catalogueReads(context.plan, step, body, kind)
+  const part = await plannedPart(context, step, body)
+  if (!part) {
+    return UNAVAILABLE
+  }
+  const reads = catalogueReads(part, body, kind)
   const mappings: CaptureObservationDto[] = []
   for (const read of reads) {
     const result = await performSupportedRequest(
@@ -49,42 +80,95 @@ export async function cataloguePreconditionsComplete(
         result.status !== 200 ||
         responsePk(responseObject(result.bytes).pk) !== read.pk
       ) {
-        return false
+        return UNAVAILABLE
       }
-      if (!mappingAllowsCreate(kind, read, result.bytes, context.plan, step, body, mappings)) {
-        return false
+      if (isCompanyPartKind(kind) && read.kind !== 'manufacturer') {
+        const finding = companyPartFinding(kind, read, result.bytes)
+        if (finding === 'held') {
+          continue
+        }
+        return finding === 'unknown'
+          ? UNAVAILABLE
+          : { state: 'conflict', reason: finding, intentId: result.intentId }
+      }
+      if (!mappingAllowsCreate(kind, read, result.bytes, context.plan, part, body, mappings)) {
+        return UNAVAILABLE
       }
     } catch {
-      return false
+      return UNAVAILABLE
     }
   }
-  if (kind === 'create_part') {
-    const part = context.plan.parts.find(
-      (part) => part.subjectId === ('partSubjectId' in step ? step.partSubjectId : null),
-    )!
+  if (part.spec) {
     try {
       validatePartSpec(part.spec, context.plan.contextId, mappings)
     } catch {
-      return false
+      return UNAVAILABLE
     }
   }
-  if (kind === 'create_stock') {
-    return knownPartAttachmentsMatch(deps, context, transport, step, body, recovery)
+  if (
+    kind === 'create_stock' &&
+    !(await knownPartAttachmentsMatch(deps, context, transport, step, body, recovery))
+  ) {
+    return UNAVAILABLE
   }
-  return true
+  return { state: 'expected' }
+}
+
+/** Whether InvenTree would take this company part, from its Part's or company's own detail. */
+function companyPartFinding(kind: CompanyPartKind, read: ReadOperation, bytes: Buffer) {
+  if (read.kind === 'get_part') {
+    return partPurchaseableFinding(responseObject(bytes))
+  }
+  const { mapping } = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
+  return mapping?.kind === 'company'
+    ? companyRoleFinding(mapping, COMPANY_PART_ROLES[kind])
+    : 'unknown'
+}
+
+/** What the plan says of the Part an effect makes, or that a stock line goes on. */
+interface PlannedPart {
+  /** A new Part's spec, naming the records its drafts became. */
+  spec?: InventoryPartSpecDto
+  /** What InvenTree must show of a Part this source made before stock goes on it. */
+  stocked?: { name: string; tags: string[]; category: string | null }
+}
+
+/** Null while a new Part's draft has no usable record, so the create has nothing to name. */
+async function plannedPart(
+  { pool, runId, plan }: SupportedJournalContext,
+  step: EffectStep,
+  body: SupportedCreateBody,
+): Promise<PlannedPart | null> {
+  const states = plan.catalogue?.length ? await supportedStates(pool, runId, plan) : []
+  if ('kind' in step) {
+    const binding = plan.parts.find((part) => part.subjectId === step.partSubjectId)
+    if (step.kind !== 'create_part' || !binding) {
+      return {}
+    }
+    const spec = plannedPartSpec(plan, binding, usablePks(states))
+    return spec && { spec }
+  }
+  const binding = plan.parts.find(
+    (part) =>
+      part.prior?.pk === body.part ||
+      logicalEffectKey(part.subjectId, 'create_part') === step.partOperationKey,
+  )
+  if (!binding) {
+    return {}
+  }
+  const { name, tags } = binding.spec
+  // Only the category's identity is compared, so a category changed since still names it.
+  const category = plannedCategoryPk(plan, binding, attributedCreatePks(states))
+  return { stocked: { name, tags, category } }
 }
 
 function catalogueReads(
-  plan: EffectsPlan,
-  step: EffectStep,
+  part: PlannedPart,
   body: SupportedCreateBody,
   kind: ReturnType<typeof effectStepKind>,
 ): PreconditionRead[] {
   const reads: PreconditionRead[] = []
-  if (kind === 'create_part') {
-    const part = plan.parts.find(
-      (part) => part.subjectId === ('partSubjectId' in step ? step.partSubjectId : null),
-    )!
+  if (part.spec) {
     for (const reference of partSpecReferences(part.spec)) {
       const read = { kind: readKind(reference.model), pk: reference.pk }
       if (!reads.some((existing) => existing.kind === read.kind && existing.pk === read.pk)) {
@@ -114,7 +198,14 @@ function catalogueReads(
     }
     return reads
   }
-  if (kind === 'create_company') {
+  if (kind === 'create_category' && body.parent !== undefined) {
+    reads.push({ kind: 'get_category', pk: body.parent as string })
+  }
+  if (kind === 'create_category_link') {
+    reads.push({ kind: 'get_category', pk: body.category as string })
+    reads.push({ kind: 'get_parameter_template', pk: body.template as string })
+  }
+  if (kind === 'create_company' || isCatalogueCreateKind(kind)) {
     return reads
   }
   reads.push({ kind: 'get_company', pk: (body.manufacturer ?? body.supplier) as string })
@@ -126,12 +217,22 @@ function catalogueReads(
   return reads
 }
 
+/** The role a company needs for each kind of company part of a new Part. */
+const COMPANY_ROLES: Partial<Record<string, CompanyPartRole>> = {
+  manufacturer: 'manufacturer',
+  supplier: 'supplier',
+}
+const COMPANY_PART_ROLES: Record<CompanyPartKind, CompanyPartRole> = {
+  add_manufacturer_part: 'manufacturer',
+  add_supplier_part: 'supplier',
+}
+
 function mappingAllowsCreate(
   kind: ReturnType<typeof effectStepKind>,
   read: PreconditionRead,
   bytes: Buffer,
   plan: EffectsPlan,
-  step: EffectStep,
+  part: PlannedPart,
   body: SupportedCreateBody,
   mappings: CaptureObservationDto[],
 ) {
@@ -151,22 +252,14 @@ function mappingAllowsCreate(
       (observed.mapping.model_type === null || observed.mapping.model_type === 'part.part')
     )
   }
-  if (kind === 'manufacturer' || kind === 'supplier') {
-    const observed = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
-    return (
-      observed.mapping?.kind === 'company' &&
-      (kind !== 'manufacturer' || observed.mapping.manufacturer) &&
-      (kind !== 'supplier' || observed.mapping.supplier)
-    )
+  const role = COMPANY_ROLES[kind]
+  if (role) {
+    const { mapping } = decodeInventoryObservation({ model: 'company', pk: read.pk }, bytes)
+    return mapping?.kind === 'company' && mapping[role]
   }
   if (kind === 'create_stock' && read.kind === 'get_tagged_part') {
-    const binding = plan.parts.find(
-      (part) =>
-        part.prior?.pk === read.pk ||
-        logicalEffectKey(part.subjectId, 'create_part') ===
-          ('partOperationKey' in step ? step.partOperationKey : null),
-    )
-    if (!binding) {
+    const { stocked } = part
+    if (!stocked) {
       return true
     }
     const identity = decodeInventoryObservation(
@@ -174,15 +267,12 @@ function mappingAllowsCreate(
       bytes,
     )
     return (
-      identity.label === binding.spec.name &&
-      identity.partIdentity?.category_id === binding.spec.category.pk &&
-      approvedTagsPresent(binding.spec.tags, identity.partIdentity?.tags)
+      identity.label === stocked.name &&
+      identity.partIdentity?.category_id === stocked.category &&
+      approvedTagsPresent(stocked.tags, identity.partIdentity?.tags)
     )
   }
-  if (kind === 'create_part') {
-    const part = plan.parts.find(
-      (part) => part.subjectId === ('partSubjectId' in step ? step.partSubjectId : null),
-    )!
+  if (part.spec) {
     const references = partSpecReferences(part.spec).filter(
       (reference) => reference.pk === read.pk && reference.model === model,
     )

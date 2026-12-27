@@ -151,6 +151,13 @@ export type MatchListOperation =
   | ({ kind: 'list_part_parameters'; part: string } & MatchPage)
   | ({ kind: 'list_part_attachments'; part: string } & MatchPage)
   | { kind: 'list_category_parameters'; category: string }
+  /** The categories directly under one parent, and those at the top level. */
+  | ({ kind: 'list_child_categories'; parent: string; name?: string; search?: string } & MatchPage)
+  | ({ kind: 'list_top_categories'; name?: string; search?: string } & MatchPage)
+  /** InvenTree's text search, which finds a template's name in any case. */
+  | ({ kind: 'search_parameter_templates'; search: string } & MatchPage)
+  /** Companies whatever their roles, since a name and email are unique across them. */
+  | ({ kind: 'list_companies'; name?: string; search?: string } & MatchPage)
 export type MatchListKind = MatchListOperation['kind']
 /**
  * The pinned API offers no ordering for category mappings, so they are read in one response of
@@ -261,6 +268,44 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
     paged: false,
     needsFilter: false,
     query: [filter('category', 'category', 'pk', true)],
+  },
+  list_child_categories: {
+    path: '/api/part/category/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      filter('parent', 'parent', 'pk', true),
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  list_top_categories: {
+    path: '/api/part/category/',
+    paged: true,
+    needsFilter: true,
+    query: [
+      fixed('top_level', 'true'),
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  search_parameter_templates: {
+    path: '/api/parameter/template/',
+    paged: true,
+    needsFilter: false,
+    query: [filter('search', 'search', 'text', true), fixed('ordering', 'name')],
+  },
+  list_companies: {
+    path: '/api/company/',
+    paged: true,
+    needsFilter: true,
+    query: [
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
   },
 }
 
@@ -953,6 +998,18 @@ export function inventoryTransport(
       }
       return request(inventoryPath('parameter', target.pk), 'PATCH', retainedRequestBytes)
     },
+    /** A changed parameter: a PATCH of one row's value and nothing else. */
+    async sendParameterChange(binding: TargetBinding, pk: string, retainedRequestBytes: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'existing_part_change')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (!isPk(pk)) {
+        throw new Error('parameter_change_send_refused')
+      }
+      return request(inventoryPath('parameter', pk), 'PATCH', retainedRequestBytes)
+    },
     async sendSupported(
       binding: TargetBinding,
       kind: SupportedMutationKind,
@@ -961,7 +1018,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
         kind === 'part_attachment' ||
         STAGE_KINDS.includes(kind) ||
         !Object.hasOwn(SUPPORTED_PATHS, kind)
@@ -985,7 +1042,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
         kind === 'part_attachment' ||
         kind === 'datasheet_fill' ||
         !Object.hasOwn(SUPPORTED_PATHS, kind) ||
@@ -1113,17 +1170,48 @@ export type SupportedMutationKind =
   | 'part_attachment'
   | 'create_location'
   | 'create_company'
+  | CatalogueMutationKind
+  | ExistingPartMutationKind
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
   | 'link_stock_barcode'
   | 'stock_tags'
   | 'stock_attachment'
+/** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
+type CatalogueMutationKind =
+  'create_category' | 'create_template' | 'create_category_link' | 'create_manufacturer'
+const CATALOGUE_KINDS: readonly string[] = [
+  'create_category',
+  'create_template',
+  'create_category_link',
+  'create_manufacturer',
+] satisfies CatalogueMutationKind[]
+
+/** The changes to what an existing Part has, all admitted together as `existing_part_change`. */
+type ExistingPartMutationKind = 'parameter_change' | 'add_manufacturer_part' | 'add_supplier_part'
+const EXISTING_PART_KINDS: readonly string[] = [
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+] satisfies ExistingPartMutationKind[]
+
+/** The gate a supported create or its read is admitted under. */
+function gateOf(kind: SupportedMutationKind): CapabilityKind {
+  if (CATALOGUE_KINDS.includes(kind)) {
+    return 'catalogue_create'
+  }
+  return EXISTING_PART_KINDS.includes(kind)
+    ? 'existing_part_change'
+    : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind | ExistingPartMutationKind>)
+}
+
 const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',
   'parameter_fill',
+  'parameter_change',
 ]
 const MULTIPART = /^multipart\/form-data; boundary=bench-[a-f0-9-]+$/
 
@@ -1139,8 +1227,15 @@ function effectsAllowed(
 const SUPPORTED_PATHS = {
   part_image: 'part',
   parameter_fill: 'parameter',
+  parameter_change: 'parameter',
+  add_manufacturer_part: 'company/part/manufacturer',
+  add_supplier_part: 'company/part',
   create_location: 'stock/location',
   create_company: 'company',
+  create_category: 'part/category',
+  create_template: 'parameter/template',
+  create_category_link: 'part/category/parameters',
+  create_manufacturer: 'company',
   create_part: 'part',
   parameter: 'parameter',
   manufacturer: 'company/part/manufacturer',

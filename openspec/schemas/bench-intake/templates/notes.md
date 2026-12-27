@@ -24,4 +24,4 @@ Choices the design left open, with the rejected alternative and reason.
 
 ## Open items
 
-Known limitations, deferred work and follow-ups, with where each is tracked. Write `None` when nothing remains.
+Known limitations, deferred work and follow-ups, with where each is tracked. Mark each known issue `Introduced` or `Pre-existing`. Write `None` when nothing remains.

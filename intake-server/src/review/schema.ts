@@ -157,6 +157,8 @@ export const manualListReadIntents = pgTable('manual_list_read_intent', {
   id: uuid('id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
   prepareCommandId: uuid('prepare_command_id').notNull(),
+  subjectKind: text('subject_kind').$type<'lot' | 'catalogue_draft'>().notNull().default('lot'),
+  /** The lot, or for `catalogue_draft` the draft, the read was for. */
   lotId: uuid('lot_id').notNull(),
   sequence: integer('sequence').notNull(),
   intentBytes: bytea('intent_bytes').notNull(),

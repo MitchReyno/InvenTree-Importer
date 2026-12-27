@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { ACCESS_REFUSALS } from '#/operator/command-failure'
 import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 /**
@@ -24,7 +25,7 @@ export type CredentialFailure =
  * `credential_outcome_unknown` or a server error, may follow a check that held a credential.
  */
 const NOTHING_HELD = new Set([
-  'access_denied',
+  ...ACCESS_REFUSALS,
   'invalid_request',
   'not_found',
   'payload_conflict',
@@ -41,14 +42,14 @@ const NOTHING_HELD = new Set([
 ])
 
 /**
- * Refusals that say nothing of an earlier attempt of the same request. The intake API gives the
- * first three before it reads the request's receipt: with no agent sessions configured, or with
+ * Refusals that say nothing of an earlier attempt of the same request. The sign-in gate refuses
+ * before any route runs. The intake API gives the next two before it reads the request's receipt: with no agent sessions configured, or with
  * the receipt read itself failing (`checkCredential` and `mutateCredential` in the intake
  * server's credential services). A busy worker refuses before it looks at the request's key
  * (`perform` in its credential command channel).
  */
 const EARLIER_ATTEMPT_OPEN = new Set([
-  'access_denied',
+  ...ACCESS_REFUSALS,
   'credential_not_configured',
   'credential_unavailable',
   'credential_busy',
@@ -101,6 +102,15 @@ export function refusalReason(code: string) {
   if (code === 'credential_not_configured') {
     return 'Intake isn’t set up to run agents in the VM, so sign-ins can’t be changed here.'
   }
+  if (code === 'sign_in_required') {
+    return 'Your session has ended. Sign in, then try again.'
+  }
+  if (code === 'access_unverified') {
+    return 'InvenTree can’t confirm your access. Try again once it can.'
+  }
+  if (code === 'setup_required') {
+    return 'This server isn’t fully set up. Try again once it is.'
+  }
   if (code === 'access_denied') {
     return 'Intake refused the request. Reload the page, then try again.'
   }
@@ -109,13 +119,16 @@ export function refusalReason(code: string) {
 
 /** Why the page's write gate refused a change before sending it. */
 export function notSentReason(block: WriteBlock, subject: string) {
-  if (block === 'update_required') {
-    return `This app needs an update before it can change ${subject}. Nothing was sent.`
+  switch (block) {
+    case 'update_required':
+      return `This app needs an update before it can change ${subject}. Nothing was sent.`
+    case 'history_changed':
+      return `Intake’s database was restored, so ${subject} can’t be changed until the restored data loads. Nothing was sent.`
+    case 'no_access':
+      return `Bench Intake can’t confirm your access, so ${subject} can’t be changed. Nothing was sent.`
+    case 'no_database':
+      return `Intake is running without its database, so ${subject} can’t be changed. Nothing was sent.`
   }
-  if (block === 'history_changed') {
-    return `Intake’s database was restored, so ${subject} can’t be changed until the restored data loads. Nothing was sent.`
-  }
-  return `Intake is running without its database, so ${subject} can’t be changed. Nothing was sent.`
 }
 
 /** What a provider card says of a request that didn't start: a check, or a read of the model list. */

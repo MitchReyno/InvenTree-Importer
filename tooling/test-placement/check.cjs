@@ -512,6 +512,7 @@ function capabilityMap() {
 function isSupportModule(file) {
   const parts = file.split(sep)
   const tests = parts.lastIndexOf('tests')
+  // TODO(#1313): *.test.ts files under tests/support/ are classified as support and skipped by the placement register check.
   if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
     return true
   }

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { validate } from '@invimport/contracts'
@@ -13,6 +13,29 @@ import { render } from '#/test/render'
 import type { ApprovalTarget } from '#/header/approval-target'
 import { eventTimeText } from '#/components/ui'
 import { Added } from './Added'
+import {
+  BATCH_ID,
+  DRAFTS,
+  KEYS,
+  LOST,
+  PARAMETER_KEY,
+  PART_KEY,
+  RULED_OUT,
+  catalogueBatch,
+  catalogueRun,
+  categoryDeleted,
+  changedBefore,
+  madeBefore,
+  refusal,
+} from './fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  MADE,
+  PART,
+  partBatch,
+  partRun,
+  type Results,
+} from './fixtures/existing-part-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -21,6 +44,8 @@ const partSubject = id(10)
 const batch = {
   id: id(1),
   archived: false,
+  parts: [],
+  observations: [],
   lots: [
     { id: lotA, label: 'Packet A', part_subject_id: partSubject },
     { id: lotB, label: 'Packet B', part_subject_id: partSubject },
@@ -1242,6 +1267,275 @@ describe('Added', () => {
     setup([])
     expect(
       screen.getByText('Nothing has been added to InvenTree from this batch yet.'),
+    ).toBeVisible()
+  })
+})
+
+describe('Added for a round that creates catalogue records', () => {
+  function show(
+    results: Parameters<typeof catalogueRun>[0],
+    shown = catalogueBatch,
+    changes: Partial<ManualRunDto> = {},
+  ) {
+    render(
+      <Added
+        batch={shown}
+        workspace={workspace([{ ...catalogueRun(results), ...changes }])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+        writesTo={OWNED}
+      />,
+    )
+    return within(screen.getByRole('region', { name: 'Round 1' }))
+  }
+
+  /** The row of the effect with this heading. */
+  const row = (round: ReturnType<typeof show>, title: string) =>
+    round.getByText(title, { selector: 'strong' }).parentElement!
+
+  it('names each record created, with its InvenTree number', () => {
+    const round = show(madeBefore(PART_KEY))
+    for (const [title, status] of [
+      ['Create new category: Memory', 'Created new category #601'],
+      ['Create new parameter template: Grade', 'Created new parameter template #605'],
+      ['Add the parameter to the category: Grade in EPROM', 'Created new template link #606'],
+      ['Create new manufacturer company: SEEQ', 'Created new manufacturer #610'],
+    ]) {
+      expect(row(round, title)).toHaveTextContent(status)
+    }
+  })
+
+  it('says a lost create may have landed, where to look, and what it holds back', () => {
+    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST })
+    const maker = row(round, 'Create new manufacturer company: SEEQ')
+    expect(maker).toHaveTextContent(
+      'The new manufacturer may have been created; it is never created again for this draft. Look for it in InvenTree.',
+    )
+    expect(maker).toHaveTextContent(
+      'Not sent, because they need it: Part “27C256 EPROM” with its records and stock.',
+    )
+    expect(within(maker).queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('doesn’t send the operator looking for a create the runner may still be sending', () => {
+    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST }, catalogueBatch, {
+      dispatch_state: 'running',
+    })
+    const maker = row(round, 'Create new manufacturer company: SEEQ')
+    expect(maker).toHaveTextContent('may have been created')
+    expect(maker).not.toHaveTextContent(/Look for it|because they need it/)
+  })
+
+  it('a refused create still lists what it holds back while the runner checks something else', () => {
+    const refused = { ...madeBefore(KEYS.maker), [KEYS.maker]: refusal('name') }
+    const round = show(refused, catalogueBatch, { dispatch_state: 'running' })
+    expect(row(round, 'Create new manufacturer company: SEEQ')).toHaveTextContent(
+      'because they need it: Part “27C256 EPROM”',
+    )
+  })
+
+  it('a round that only uses existing records can blame one of them, unlike an earlier plan', () => {
+    const { supported_effects: effects = [] } = catalogueRun({
+      [PART_KEY]: RULED_OUT,
+      [PARAMETER_KEY]: RULED_OUT,
+    })
+
+    const only = (key: string) => effects.filter((effect) => effect.operation_key === key)
+
+    for (const [capability, key, needed] of [
+      ['owned-fake-effects/5', PART_KEY, 'its category, or another record it needs,'],
+      ['owned-fake-effects/5', PARAMETER_KEY, 'the Part, or the parameter template it names,'],
+      ['inventree-effects/2', PARAMETER_KEY, 'the Part, or the parameter template it names,'],
+      ['owned-fake-effects/4', PARAMETER_KEY, 'the Part'],
+    ] as const) {
+      const round = show({}, catalogueBatch, { capability, supported_effects: only(key) })
+      expect(round.getByText(/^Not sent, and never/), capability).toHaveTextContent(
+        `never will be: ${needed} was deleted in InvenTree.`,
+      )
+      cleanup()
+    }
+  })
+
+  it('says which field InvenTree refused, and links to the draft in Review', () => {
+    const round = show({
+      ...madeBefore(KEYS.accessTime),
+      [KEYS.accessTime]: refusal('units'),
+    })
+    const template = row(round, 'Create new parameter template: Access time')
+    expect(template).toHaveTextContent('InvenTree refused this parameter template’s units')
+    expect(template).toHaveTextContent('template link “Access time in EPROM”, Part “27C256 EPROM”')
+    expect(
+      within(template).getByRole('link', {
+        name: 'See in Review: Create new parameter template: Access time',
+      }),
+    ).toHaveAttribute(
+      'href',
+      `#${BATCH_ID}/review/records/parameter_template/${encodeURIComponent(`draft:${DRAFTS.accessTime}`)}`,
+    )
+    expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('0 uncertain')
+  })
+
+  it('offers no link to a draft retired since', () => {
+    const round = show(
+      { ...madeBefore(KEYS.maker), [KEYS.maker]: refusal() },
+      { ...catalogueBatch, catalogue_drafts: [] },
+    )
+    expect(row(round, 'Create new manufacturer company: SEEQ')).toHaveTextContent(
+      'InvenTree refused this manufacturer without naming a field',
+    )
+    expect(round.queryByRole('link', { name: /See in/ })).not.toBeInTheDocument()
+  })
+
+  it('what waits for a changed record says so and offers no resume, down to the supplier part', () => {
+    const round = show(changedBefore(PARAMETER_KEY, 'accessTime', 'maker'))
+    const template = 'the new parameter template “Access time”'
+    for (const [title, record] of [
+      ['Create mapped parameter: Access time: 150 ns', template],
+      ['Create manufacturer relationship: DQ27C256-15 · SEEQ', 'the new manufacturer “SEEQ”'],
+      ['Create supplier relationship: DS-27C256 · DigiKey', 'the new manufacturer “SEEQ”'],
+    ]) {
+      expect(row(round, title)).toHaveTextContent(`Not sent: it waits for ${record}. The latest`)
+      expect(within(row(round, title)).queryByRole('button')).not.toBeInTheDocument()
+    }
+    expect(
+      round.getByRole('button', {
+        name: 'Resume selected original effect: Create mapped parameter: Grade: Commercial',
+      }),
+    ).toBeVisible()
+    expect(
+      within(row(round, 'Create new parameter template: Access time')).getByRole('button', {
+        name: /^Inspect/,
+      }),
+    ).toBeVisible()
+  })
+
+  it('a value names the template another round made', () => {
+    const first = catalogueRun(madeBefore(PART_KEY))
+    const template = first.supported_effects!.find((item) => item.inputs.name === 'Access time')!
+    const value = first.supported_effects!.find((item) => item.operation_key === PARAMETER_KEY)!
+    const second = {
+      ...first,
+      run_id: id(62),
+      round_number: '2',
+      supported_effects: [
+        { ...value, inputs: { template: template.remote_pks[0], data: '150 ns' } },
+      ],
+    }
+    render(
+      <Added
+        batch={catalogueBatch}
+        workspace={workspace([first, second])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+        writesTo={OWNED}
+      />,
+    )
+    const later = within(screen.getByRole('region', { name: 'Round 2' }))
+    expect(row(later, 'Create mapped parameter: Access time: 150 ns')).toBeVisible()
+  })
+
+  it('a held Part and its stock say what they wait for, on their steps and in their lists', () => {
+    const round = show(changedBefore(PART_KEY, 'eprom'))
+    const reason = 'it waits for the new category “EPROM”. The latest inspection found it changed'
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(`Not created: ${reason}`)
+    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
+      `Not sent: ${reason}`,
+    )
+    expect(row(round, '27C256 EPROMs (tube)')).toHaveTextContent(`Not sent: ${reason}`)
+    expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(`Not added: ${reason}`)
+    expect(round.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument()
+  })
+
+  it('a deleted category rules out its Part and what goes on it, and promises neither', () => {
+    const round = show(categoryDeleted())
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(
+      'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.',
+    )
+    expect(
+      round.getByText(
+        'Not added: its Part, a location it needs, or a record its Part needs, was deleted in InvenTree.',
+      ),
+    ).toBeVisible()
+    // Its four parameters, its manufacturer part and its supplier part.
+    expect(
+      round.getAllByText(
+        'Not sent, and never will be: a record its Part needs was deleted in InvenTree.',
+      ),
+    ).toHaveLength(6)
+    expect(row(round, 'Link the stock item to its intake barcode')).toHaveTextContent(
+      'Not sent, and never will be: its stock item can’t be added.',
+    )
+    expect(round.queryByText(/it waits for|Not created yet|No effect/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Added for a round that changes an existing Part', () => {
+  function show(results: Results, drafted = false) {
+    render(
+      <Added
+        batch={partBatch}
+        workspace={workspace([partRun(results, { drafted })])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl="https://inventree.example.test/"
+        writesTo={OWNED}
+      />,
+    )
+    const round = within(screen.getByRole('region', { name: 'Round 1' }))
+
+    return (title: string) => within(round.getByText(title, { selector: 'strong' }).parentElement!)
+  }
+
+  const VALUE = 'Change a parameter’s value: Tolerance: 5% → 1%'
+  const MAKER = 'Add a manufacturer part to the Part: RC0603 · Yageo'
+  const SUPPLIER = 'Add a supplier part to the Part: 603-RC0603 · Mouser'
+  const records = `#${PART_BATCH}/review/records/part/${PART}`
+
+  it('links each change to the Part in InvenTree', () => {
+    const row = show(MADE)
+    for (const title of [VALUE, MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: 'RES-0144' })).toHaveAttribute(
+        'href',
+        'https://inventree.example.test/web/part/144/',
+      )
+    }
+  })
+
+  it('a refused manufacturer part rules out its supplier part, and both lead to the Part', () => {
+    const row = show({
+      ...MADE,
+      manufacturerPart: {
+        conflict: 'manufacturer_part_present',
+        existing_record: { pk: '8001', value: 'RC-OTHER' },
+      },
+      supplierPart: { dependency_conflict: true },
+    })
+    expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
+    expect(row(SUPPLIER).getByText(/the manufacturer part “RC0603 · Yageo” it is of/)).toBeVisible()
+    for (const title of [MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: `See in Review: ${title}` })).toHaveAttribute(
+        'href',
+        records,
+      )
+    }
+    expect(row(VALUE).queryByRole('link', { name: /^See in Review/ })).not.toBeInTheDocument()
+  })
+
+  it('a value InvenTree refused as it was sent leads to the Part, not to Capture', () => {
+    const row = show({ tolerance: { certainty: 'unknown', rejected: true } })
+    expect(row(VALUE).getByRole('link', { name: `See in Review: ${VALUE}` })).toHaveAttribute(
+      'href',
+      records,
+    )
+  })
+
+  it('a lost manufacturer part says what it holds back, and where to look', () => {
+    const row = show({ manufacturerPart: { certainty: 'unknown', manual_inspection: true } })
+    expect(row(MAKER).getByText(/Look at Part 144 in InvenTree/)).toBeVisible()
+    expect(
+      row(MAKER).getByText('Not sent, because they need it: supplier part “603-RC0603 · Mouser”.'),
     ).toBeVisible()
   })
 })

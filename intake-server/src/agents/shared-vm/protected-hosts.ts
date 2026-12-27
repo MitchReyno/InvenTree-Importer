@@ -1,5 +1,5 @@
 import { BlockList, isIP } from 'node:net'
-import { vmToolProfile } from '#/processing/sessions/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 
 /** The guest egress accepts at most this many protected entries per turn. */
 export const MAX_PROTECTED_HOSTS = 32
@@ -149,9 +149,9 @@ export function protectedHosts(origins: string): string[] {
   return [...hosts].sort()
 }
 
-/** Protected hosts for the worker's VM bridge; only the tool-worker profiles need them. */
+/** Protected hosts for the worker's VM bridge; only the VM profile needs them. */
 export function bridgeProtectedHosts(env: NodeJS.ProcessEnv, profileId: string): string[] {
-  if (!vmToolProfile(profileId)) {
+  if (!vmAgentProfile(profileId)) {
     return []
   }
   const origins = env.INTAKE_AGENT_PROTECTED_ORIGINS

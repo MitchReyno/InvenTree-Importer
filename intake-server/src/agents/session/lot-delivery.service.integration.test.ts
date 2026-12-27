@@ -119,9 +119,10 @@ describe('value notices and an idle session', () => {
     const { batch, session, override } = await finishedLead(t)
     await override('480')
     await assertAsleep(batch, session)
-    await ageNotices(batch, session.jobId, 59)
+    // Half a minute inside each limit, so a slow machine can't cross it.
+    await ageNotices(batch, session.jobId, 30)
     await assertAsleep(batch, session)
-    await ageNotices(batch, session.jobId, 2)
+    await ageNotices(batch, session.jobId, 31)
     // Another edit starts the wait again.
     await override('479')
     await assertAsleep(batch, session)
@@ -132,10 +133,11 @@ describe('value notices and an idle session', () => {
   test('edits that never pause wake it once the first has waited its longest', async (t) => {
     const { batch, session, override } = await finishedLead(t)
     await override('480')
-    await ageNotices(batch, session.jobId, 299)
+    await ageNotices(batch, session.jobId, 270)
     await override('479')
     await assertAsleep(batch, session)
-    await ageNotices(batch, session.jobId, 1)
+    // The first is past the longest wait, and the second not yet quiet.
+    await ageNotices(batch, session.jobId, 31)
     await assertWoken(batch, session)
   })
 

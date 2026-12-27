@@ -58,7 +58,10 @@ async function world() {
     ((payload as { changes?: { kind: string }[] }).changes ?? []).some(({ kind }) =>
       ['match_hold', 'lot_left'].includes(kind),
     )
-  /** What `laneConditions` lets through: `[lineage, cursor or group, last given]`. */
+  /**
+   * What `laneConditions` lets through: `[lineage, cursor or group, last given]`. No item here names
+   * a session, so `inbox_item_reads` gives each to any reader.
+   */
   const lane = (text: string, [lineage, from, given]: unknown[]) => {
     const controls = text.includes('processing_group_control_cursor')
     const after = controls ? (cursors.get('controls') ?? 0n) : BigInt(String(from))
@@ -131,6 +134,7 @@ async function world() {
               row.idempotency_key,
               row.actor_id,
               row.created_at,
+              row.expected_attempt_id,
             ]),
       },
       // `selectWithdrawnOnly`, whose first two values are `wakingInboxItem`'s periods. No item here
@@ -190,6 +194,7 @@ async function world() {
       idempotency_key: id,
       actor_id: kind === 'chat' ? FAKE_BINDING.actorId : null,
       created_at: '2026-01-01 00:00:00+00',
+      expected_attempt_id: null,
     })
     return id
   }
@@ -384,7 +389,7 @@ describe('lot-delivery.service', () => {
     })
 
     test('an acknowledgement moves its own cursor, and a lot’s only while it is held', async () => {
-      const { add, client, cursorOf, pending } = await world()
+      const { add, client, cursorOf, find, pending } = await world()
       add(GROUP.lineage, HOLD)
       add(FIRST.job)
       const acknowledge = (lane: string, holds = true) =>
@@ -398,6 +403,10 @@ describe('lot-delivery.service', () => {
       assert.strictEqual(await pending(), 1)
       assert.strictEqual(await acknowledge(FIRST.job), 'cursor')
       assert.strictEqual(cursorOf(FIRST.job), '1')
+      assert.deepEqual(
+        find('agent_session_ack', { session_lineage_id: FIRST.job }).map((row) => row.attempt_id),
+        [GROUP.attempt],
+      )
       assert.strictEqual(await pending(), 0)
     })
   })

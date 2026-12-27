@@ -1,14 +1,15 @@
 import { once } from 'node:events'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import { assert, describe, test } from 'vitest'
+import { afterEach, assert, describe, expect, test, vi } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
+import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import type { TurnCredential } from '#/agents/shared-vm/lane-binding.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -16,7 +17,7 @@ import { clock } from '#/time/clock.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import type { nativeTurn } from './native-turn.ts'
-import { runToolWorker, type ToolWorkerOptions } from './worker-turn.ts'
+import { openToolWorker, runToolWorker, type ToolWorkerOptions } from './worker-turn.ts'
 
 useSystemClock()
 
@@ -92,6 +93,8 @@ async function rest(frames: Frames) {
 }
 
 describe('worker-turn', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   test('runs the turn it is sent in the session’s own folder, then says it is done', async (t) => {
     const seen: Parameters<Native>[] = []
     const { begin, closed, command, done, frames, server, sessionsRoot } = await world(
@@ -106,13 +109,13 @@ describe('worker-turn', () => {
     assert.deepEqual(await rest(frames), [{ outcome: 'done' }])
     await done
 
-    const [context, opening, , guestTools, delivery] = seen[0]!
+    const [context, opening, , delivery] = seen[0]!
     assert.deepInclude(context, {
       cwd: join(sessionsRoot, LINEAGE),
       identity: command.identity as never,
     })
     assert.notProperty(context, 'rawOutput')
-    assert.deepEqual([opening, guestTools, delivery], [command.opening as never, true, 'file'])
+    assert.deepEqual([opening, delivery], [command.opening as never, 'file'])
     assert.strictEqual((await stat(context.cwd)).mode & 0o777, 0o700)
     assert.strictEqual(closed.proxy, 1)
     assert.isFalse(server.listening, 'it takes one connection')
@@ -250,5 +253,55 @@ describe('worker-turn', () => {
       }
       assert.strictEqual(taken.finalized, 0)
     })
+  })
+
+  test('the worker’s own turn refuses a conversation this guest never admitted', async (t) => {
+    // Named as the keeper mounts them (`container-specs.mjs`), under a root of its own.
+    const root = await mkdtemp(join(tmpdir(), 'wt-'))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
+    const cwd = join(root, 'home/node/sessions', LINEAGE)
+    for (const path of [
+      'run/turn',
+      'run/egress',
+      'run/api-key',
+      'home/node/.claude',
+      'home/node/sessions/provider',
+    ]) {
+      await mkdir(join(root, path), { recursive: true })
+    }
+    await mkdir(cwd)
+    await writeFile(join(root, 'run/api-key/secret'), 'synthetic-only')
+    vi.stubEnv('INTAKE_VM_API_KEY_PROVIDER', 'claude')
+    vi.stubEnv('INTAKE_VM_RUN_ID', CREDENTIAL.run_id)
+    vi.stubEnv('INTAKE_VM_LANE_SELECTOR', 'default')
+    vi.stubEnv('INTAKE_VM_CREDENTIAL_VERSION', CREDENTIAL.version_id!)
+    vi.stubEnv('INTAKE_VM_CREDENTIAL_MISSING', '0')
+    const worker = await openToolWorker(root, 0)
+    testCleanup(t).after(() => {
+      worker.proxy.close()
+      worker.server.close()
+    })
+    assert.deepEqual(worker.credential, { ...CREDENTIAL, route: 'claude-key' })
+
+    const { bytes, digest } = lotInput(testId('1', 1))
+    const agent = { provider: 'claude', authentication: 'api_key', model: 'haiku' } as const
+    const sent: unknown[] = []
+    // It is refused before any CLI starts, so nothing is reported as started or done.
+    await expect(
+      worker.runNative!(
+        {
+          manifest: { ...decodeSessionInput(bytes, digest), agent },
+          cwd,
+          signal: new AbortController().signal,
+        } as Parameters<Native>[0],
+        { resume: testId('6', 1), text: 'Go on.', instructions: '', tools: [] },
+        async (body) => {
+          sent.push(body)
+          return {}
+        },
+        worker.delivery,
+      ),
+    ).rejects.toThrow(SessionResumeUnavailable)
+    assert.deepEqual(sent, [])
   })
 })

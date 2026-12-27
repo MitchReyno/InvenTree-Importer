@@ -1,6 +1,7 @@
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
+  partSpecDraftIds,
   validate,
   type ManualPreviewDto,
   type ManualWorkspaceDto,
@@ -8,6 +9,7 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { partSpecReferences } from '#/capture/part-spec.ts'
 import { canonical } from '@invimport/contracts/json'
 import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
@@ -40,8 +42,36 @@ import {
 } from '#/capture/reads.service.ts'
 
 /**
+ * The names of a plan's catalogue drafts, and of the records they and its changes to existing Parts
+ * name, as the batch has them. A Part an earlier run created names drafts its plan leaves out.
+ */
+async function draftNames(
+  client: PoolClient,
+  config: ManualConfig,
+  batchId: string,
+  plan: ExecutablePlan,
+): Promise<TreeNames> {
+  const named =
+    isEffectsPlan(plan) &&
+    (plan.existingPartChanges?.length ||
+      plan.parts.some(({ spec }) => partSpecDraftIds(spec).length))
+  if (!named) {
+    return {}
+  }
+  const { snapshot } = await captureInTransaction(client, config, batchId)
+  return {
+    record: (model, pk) =>
+      snapshot.observations.findLast((item) => item.model === model && item.pk === pk)?.label,
+    draft: (draftId) => {
+      const value = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)?.value
+      return value && 'name' in value ? value.name : undefined
+    },
+  }
+}
+
+/**
  * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
- * its parameter fills' templates as the batch observed them.
+ * its parameter fills' and changes' templates as the batch observed them.
  */
 async function stageNames(
   client: PoolClient,
@@ -57,8 +87,8 @@ async function stageNames(
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
   ]
-  const templates = (plan.gapsFills ?? []).flatMap((fill) =>
-    fill.kind === 'parameter' ? [fill.template] : [],
+  const templates = [...(plan.gapsFills ?? []), ...(plan.existingPartChanges ?? [])].flatMap(
+    (item) => ('template' in item ? [item.template] : []),
   )
   const evidenceRows = evidenceIds.length
     ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])
@@ -123,12 +153,9 @@ export function manualService(
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const { row, plan, preview } = await retainedPreparation(client, config, preparationId)
         const ids = isEffectsPlan(plan)
-          ? plan.parts.flatMap(({ spec }) => [
-              spec.category.observation_id,
-              ...spec.parameters.map((parameter) => parameter.template.observation_id),
-              ...(spec.manufacturer ? [spec.manufacturer.company.observation_id] : []),
-              ...(spec.supplier ? [spec.supplier.company.observation_id] : []),
-            ])
+          ? plan.parts.flatMap(({ spec }) =>
+              partSpecReferences(spec).map((reference) => reference.observation_id),
+            )
           : []
         const rows = ids.length ? await observationLabels(client, row.batch_id, ids) : []
         const labels = new Map(rows.map((value) => [value.id, value.label]))
@@ -142,7 +169,10 @@ export function manualService(
             reason: untickedReason(lot),
             part_subject_id: lot.part_subject_id,
           }))
-        const names = await stageNames(client, row.batch_id, plan)
+        const names = {
+          ...(await stageNames(client, row.batch_id, plan)),
+          ...(await draftNames(client, config, row.batch_id, plan)),
+        }
         const nodes = preparationTree(plan, preview, (id) => labels.get(id), unticked, names)
         return {
           preparation_id: preparationId,

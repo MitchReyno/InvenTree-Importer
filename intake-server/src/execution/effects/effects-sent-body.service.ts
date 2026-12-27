@@ -4,14 +4,24 @@ import { sha256 } from '#/db/authority.ts'
 import { selectSentCreateIntent } from './supported-journal.repository.ts'
 import {
   parameterModelType,
+  partCreateBody,
   supportedCreateBody,
   type SupportedCreateBody,
 } from './effects-body.service.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+import {
+  attributedCreatePks,
+  catalogueCreateBody,
+  plannedPartSpec,
+  resolvedInput,
+  sameBody,
+} from './catalogue-body.ts'
+import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKind, type EffectStep } from './effects-step.ts'
 import { isRealServerVersion } from './effects-version.ts'
+import { isCompanyPartKind } from './existing-part-changes.ts'
 
 /**
  * The body of the create a verified record came from, as journalled before it was sent: its digest
@@ -72,12 +82,10 @@ function isBody(value: unknown): value is SupportedCreateBody {
  * of it was attributed to, whatever that record's state now.
  */
 async function attributedPks(pool: Pool, runId: string, plan: EffectsPlan) {
-  const states = await supportedStates(pool, runId, plan)
+  const created = attributedCreatePks(await supportedStates(pool, runId, plan))
 
-  const attributed = (operationKey: string | null | undefined) => {
-    const state = states.find((item) => item.operationKey === operationKey)
-    return state?.remotePks.length === 1 ? state.remotePks[0] : null
-  }
+  const attributed = (operationKey: string | null | undefined) =>
+    operationKey ? created(operationKey) : null
 
   const part = (subjectId: string) =>
     plan.parts.find((binding) => binding.subjectId === subjectId)?.prior?.pk ??
@@ -117,14 +125,16 @@ async function matchesPlan(
       body.location === location
     )
   }
-  // A catalogue create's body depends on the plan alone.
-  if (
-    step.kind === 'create_location' ||
-    step.kind === 'create_company' ||
-    step.kind === 'create_part'
-  ) {
-    const expected = await supportedCreateBody(pool, runId, plan, step)
-    return expected !== null && canonical(body) === canonical(expected)
+  if (isCatalogueCreateKind(step.kind)) {
+    return sameBody(body, catalogueCreateBody(plan, step.partSubjectId, attributed))
+  }
+  if (step.kind === 'create_part') {
+    const binding = plan.parts.find((item) => item.subjectId === step.partSubjectId)!
+    return sameBody(body, partCreateBody(plannedPartSpec(plan, binding, attributed)))
+  }
+  // A new location's or supplier's body depends on the plan alone.
+  if (step.kind === 'create_location' || step.kind === 'create_company') {
+    return sameBody(body, await supportedCreateBody(pool, runId, plan, step))
   }
   // A Part attachment's create is a file upload: its journal names the Part beside an empty body.
   if (step.kind === 'part_attachment') {
@@ -134,8 +144,12 @@ async function matchesPlan(
     const destination = transfer?.part ?? part(step.partSubjectId)
     return Object.keys(body).length === 1 && destination !== null && body.model_id === destination
   }
+  if (isCompanyPartKind(step.kind)) {
+    return sameBody(body, resolvedInput(step.input, attributed))
+  }
   const destination = part(step.partSubjectId)
-  if (!has(step.input) || destination === null) {
+  const input = resolvedInput(step.input, attributed)
+  if (!input || !has(input) || destination === null) {
     return false
   }
   if (step.kind === 'parameter') {

@@ -217,10 +217,7 @@ export function intakeClient(baseUrl: string, transport: typeof fetch = fetch) {
   }
 }
 
-/**
- * Signing in and out. Only starting a sign-in works without a session's CSRF token.
- * @planned bi-083-sign-in-with-inventree task 5 the sign-in pages use it
- */
+/** Signing in and out. Only starting a sign-in works without a session's CSRF token. */
 export function sessionClient(
   baseUrl: string,
   csrfToken: string | null,
@@ -320,6 +317,13 @@ export function recordsClient(baseUrl: string, csrfToken: string, transport: typ
         client.POST('/api/v1/batches/{id}/records/existing/lookup', {
           params: { path: { id: batchId } },
           body,
+        }),
+      ),
+    /** What one existing Part of the batch holds in the target that a change could touch. */
+    existingPart: (batchId: string, partPk: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/records/existing/parts/{part_pk}', {
+          params: { path: { id: batchId, part_pk: partPk } },
         }),
       ),
   }

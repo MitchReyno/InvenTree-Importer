@@ -1134,7 +1134,7 @@ The deep profile ran 40 sequences from seed 387126717 and found no defect in the
 
 ### The packs
 
-Migration `0097_override_pack.sql` adds one line to Examine's pack for `shared-vm-agent/4` and `native-agent/3`, from 0096's text. **Existing batches must be removed first** (`pnpm dev:wipe-batches`): every `/7` batch whose Examine session is sealed under either profile's earlier pack digest is refused at claim.
+Migration `0099_override_pack.sql` adds one line to Examine's pack for `shared-vm-agent/4` and `native-agent/3`, from 0096's text. **Existing batches must be removed first** (`pnpm dev:wipe-batches`): every `/7` batch whose Examine session is sealed under either profile's earlier pack digest is refused at claim.
 
 ### Coordinator's adversarial pass before review (PR-D)
 
@@ -1179,3 +1179,5 @@ Held up:
 - From task 4: Records shows a lot's flags but not the agent's blocking question. The question shows on the lot in Lots, where the approval check's Answer goes.
 
 - **Overlap to settle at archive:** `bi-048-match-with-examine` also modifies "Stage tool sets". Whichever syncs second starts from the other's text and keeps `flag`.
+
+- **Limit, from merging `main` into PR-D:** the operator can now confirm a manufacturer part to add to a lot's existing Part (`confirm_company_part`, BI-043). The field model doesn't count it as the lot's MPN or manufacturer, so an agent that gave another isn't told. If BI-043 or a later change makes it the lot's value, `operatorIdentityOf` must read it.

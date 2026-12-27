@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { vmToolProfile } from '#/processing/sessions/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
@@ -71,8 +71,8 @@ export async function openToolWorker(root = '/', port = 14316): Promise<ToolWork
     server,
     proxy,
     sessionsRoot: join(root, 'home/node/sessions'),
-    runNative: (context, opening, request, tools, evidence) =>
-      nativeTurn(context, opening, request, tools, evidence, root, port),
+    runNative: (context, opening, request, evidence) =>
+      nativeTurn(context, opening, request, evidence, root, port),
   }
 }
 
@@ -133,7 +133,7 @@ async function workerTurn(
     options.credential.version_id === null ||
     !credential ||
     !sameCredential(credential, options.credential) ||
-    !vmToolProfile(manifest.profile_id) ||
+    !vmAgentProfile(manifest.profile_id) ||
     manifest.agent?.provider !== options.provider ||
     manifest.agent.authentication !== (options.authentication ?? 'subscription') ||
     !/^[0-9a-f-]{36}$/.test(identity.lineage)
@@ -160,7 +160,6 @@ async function workerTurn(
     { manifest, identity, cwd, signal, ...(raw.sink ? { rawOutput: raw.sink } : {}) },
     message.opening as SessionTurn,
     request,
-    true,
     options.delivery,
   )
 }

@@ -13,7 +13,7 @@ Use configured actor, target and context. Validate Host, Origin, CSRF, content a
 
 ## Signing in with InvenTree
 
-`access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. Startup still refuses sign-in mode, because the pages for it aren't built yet.
+`access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. The [setup guide](../docs/sign-in.md) covers registration and settings.
 
 `access/gate.ts` decides every request in sign-in mode, inside the same hook as the Host and Origin checks. A new API route is refused until a rule there lets it through. Only status, bootstrap and the sign-in callback are open to a signed-out browser.
 
@@ -22,7 +22,7 @@ Use configured actor, target and context. Validate Host, Origin, CSRF, content a
 - **Refresh.** A refresh token works once. The session is marked in the database before a refresh is sent, and while the mark stands that token is never sent again.
 - **Permissions.** `access/manifest.ts` lists the InvenTree roles the running release needs, and designation holds the writer to the same list. `access/access-rule.ts` decides how long a stored check may be used. Only a granting answer widens access. A denial or an unusable answer takes effect at once, and an unreachable InvenTree leaves a grant usable for 15 minutes.
 - **Setup.** `access/start.ts` builds the mode from the settings and secret files. While anything is missing, nobody can sign in and readiness fails. The server never falls back to the development key.
-- **Write permissions** are needed whenever the server was started with a deployment, because a new approval can write only then. A server without one refuses to start or recover a run in sign-in mode (`run_writes_unavailable`), since another server could still carry it out. That holds even before the deployment is designated.
+- **Write permissions** are needed whenever the server was started with a deployment, because a new approval can write only then. That holds even before the deployment is designated. A server without one refuses to start or recover a run in sign-in mode (`run_writes_unavailable`), since another server could still carry it out.
 - **Public addresses.** The gateway names its address in `x-intake-public-origin`, replacing whatever the request carried. The server only uses it to choose from its configured list.
 - **Fresh checks.** A new approval, and starting or recovering a run, ask InvenTree themselves before their transaction opens. Repeating an accepted approval or start doesn't, because it only returns the first result.
 - **Live connections** ask at each heartbeat whether their session still has access, and close when it doesn't.
@@ -105,7 +105,7 @@ Pass 3's facts about the target are present, absent or unknown, and a plan depen
 Approval refuses a `/7` lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
 Every issue about an earlier approval names its run only when the operator may read it (`review/run-access.service.ts`).
 Each validation binds its ordered read intents and results, and the preparation seals the full set of lot validations. Reopening the preparation or approving it verifies the seal.
-A lot with no remote reads binds an empty journal. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
+A lot with no remote reads binds an empty journal. A `/5` preparation journals its [catalogue draft checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new drafts need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
 
 New approval, executor reservation/run, command/outbox, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
 Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and approved contributions never become replacement stock.

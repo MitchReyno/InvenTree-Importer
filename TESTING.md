@@ -65,7 +65,7 @@ Some code cannot be shown to work by a unit test, because what it depends on is 
 | Starts a process or a worker (intake server)   | A run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
 | Hand-written HTTP transport (`contracts`)      | The files the register lists: `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                            | An integration test of that package, against a loopback listener |
 
-A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests. A file that only forwards, an intake-server `*.repository.ts` file and a route module that exports only `register…` functions owe no unit test, and still owe what their triggers ask for.
+A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests. A file that only forwards or holds fixed markup, an intake-server `*.repository.ts` file and a route module that exports only `register…` functions owe no unit test, and still owe what their triggers ask for.
 
 Cover the real boundary. Use a matching test beside the source or register a test that reaches it, following the [obligation rules](docs/test-obligations.md#where-an-integration-or-functional-test-is-required).
 
@@ -107,7 +107,12 @@ Run `pnpm lint:tests`. Static checks enforce placement and runtime guards check 
 
 ## Speed budgets
 
-Check the job summary and [current budgets](tooling/test-budgets/budgets.json) for case, file and elapsed gates. Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost.
+The **Test speed** job compares every test job's timings with the [current budgets](tooling/test-budgets/budgets.json) for cases, files and whole runs, once they have all finished. It does not block a merge: see [what to do when it fails](docs/workspace-checks.md#before-merging).
+Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost, and [hang limits](docs/test-runners.md#hang-limits) for the time limits that can fail a test job.
+
+The frontend's and the intake server's file budgets and enforced elapsed gates allow for a slow runner, by comparing the run's own files with a reference. The feature limit per test is fixed.
+**They cannot tell a slow runner from a change that slows most of those files at once**, such as every case taking 1.5 times as long. That passes until an enforced run reaches its gate's fixed ceiling, and component and feature runs have no enforced gate.
+Check the run speed factor in the Test speed report after changing something most cases run, such as a shared `beforeEach`.
 
 ## Run profiles and the test kit
 

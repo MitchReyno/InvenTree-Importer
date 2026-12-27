@@ -150,7 +150,7 @@ describe('credential-check-list-sequence', () => {
     async () => {
       for (let seed = 1; seed <= SEEDS; seed++) {
         const fixture = await processingFixture({
-          profileId: 'shared-vm-agent/1',
+          profileId: 'shared-vm-agent/4',
           autoStart: false,
         })
         const trace: string[] = []

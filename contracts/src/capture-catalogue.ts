@@ -28,7 +28,8 @@ export const TEMPLATE_UNITS_MAX_CHARACTERS = 25
  * InvenTree keeps a template's choices as one comma-separated text of at most 5000 characters.
  * 48 choices of 100 characters, joined with `, `, stay within it.
  */
-const MAX_TEMPLATE_CHOICES = 48
+export const TEMPLATE_CHOICES_MAX = 48
+export const TEMPLATE_CHOICE_MAX_CHARACTERS = 100
 
 // One line with no outer whitespace or control characters, so InvenTree stores what is shown.
 const ONE_LINE = '^[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$'
@@ -40,7 +41,7 @@ export const TemplateDraftUnits = oneLine(TEMPLATE_UNITS_MAX_CHARACTERS)
 /** A choice holds no comma, since InvenTree separates choices with commas. */
 export const TemplateDraftChoice = Type.String({
   minLength: 1,
-  maxLength: 100,
+  maxLength: TEMPLATE_CHOICE_MAX_CHARACTERS,
   pattern: '^[^\\s\\x00-\\x1f\\x7f,](?:[^\\x00-\\x1f\\x7f,]*[^\\s\\x00-\\x1f\\x7f,])?$',
 })
 
@@ -73,7 +74,7 @@ export const CategoryDraftValue = object({
 export const TemplateDraftValue = object({
   name: CatalogueDraftName,
   units: Type.Union([Type.Null(), TemplateDraftUnits]),
-  choices: Type.Array(TemplateDraftChoice, { maxItems: MAX_TEMPLATE_CHOICES, uniqueItems: true }),
+  choices: Type.Array(TemplateDraftChoice, { maxItems: TEMPLATE_CHOICES_MAX, uniqueItems: true }),
   checkbox: Type.Boolean(),
 })
 /** A template linked to a category; the pair is fixed once drafted. */

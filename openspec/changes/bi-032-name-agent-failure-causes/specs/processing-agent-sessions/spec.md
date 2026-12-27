@@ -411,11 +411,12 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 ### Requirement: Memory exhaustion is its own failure
 
-When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn SHALL keep `agent_turn_failed` with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about memory rather than the provider. The worker SHALL recognize it as a `SIGKILL` the app did not send while the container's out-of-memory kill count rose. Other exits SHALL keep their codes.
+When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn SHALL keep `agent_turn_failed` with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about memory rather than the provider, unless an earlier failure came first: one the turn already had, such as a frame or output limit, or one named by output the CLI completed before the kill. An attempt cancelled, superseded or replaced before settlement SHALL be stored as cancelled. The worker SHALL recognize it as a `SIGKILL` the app did not send while the container's out-of-memory kill count rose. Other exits SHALL keep their codes.
 
 #### Scenario: The CLI is killed for memory
 
 - **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
+- **AND** the turn had no earlier failure, none is named by output the CLI completed before the kill, and the attempt is not cancelled, superseded or replaced before settlement
 - **WHEN** the turn's failure is retained
 - **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
 - **AND** a coordinator from before this change keeps the memory cause and its category, as today, and still frees its slot.
@@ -423,6 +424,7 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 #### Scenario: The final report is lost
 
 - **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
+- **AND** the attempt is not cancelled, superseded or replaced before settlement
 - **WHEN** the turn's failure is retained
 - **THEN** when the guest's record of the cause is present and valid as the probe reads the entry, it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
 - **AND** with a guest or coordinator that doesn't journal or read the cause, or without a valid record when the probe reads the entry, it is stored as a generic failed turn without the memory cause.
@@ -430,12 +432,13 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 #### Scenario: A write to the dying CLI fails first
 
 - **GIVEN** the app is writing an operator message to the CLI's input when the kernel kills the CLI for memory
+- **AND** the turn had no earlier failure, and the attempt is not cancelled, superseded or replaced before settlement
 - **WHEN** the write fails and the turn's failure is retained
-- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, not as a delivery or input failure.
+- **THEN** the turn first reads the output the CLI completed before the kill, and is stored as a failed turn caused by `agent_memory_exhausted`, not as a delivery or input failure, unless that output names another failure, as it would with no write in flight.
 
 #### Scenario: A kill that is not for memory
 
-- **GIVEN** a CLI that ends by `SIGKILL` while the container's out-of-memory kill count is unchanged, or that exits with a non-zero code, or a session on a host with no cgroup count
+- **GIVEN** a CLI that ends by `SIGKILL` while the container's out-of-memory kill count is unchanged, or that exits with a non-zero code, or a session on a host with no cgroup count, with no earlier failure
 - **WHEN** the turn fails
 - **THEN** the CLI's failure is `agent_process_failed`, and the session adapter and the guest's report map it as before, for example to a failed turn caused by `agent_process_failed`, or to an unavailable resume when a resumed CLI exits before it starts.
 

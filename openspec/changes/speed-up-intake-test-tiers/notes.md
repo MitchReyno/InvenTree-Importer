@@ -1,10 +1,11 @@
 # Implementation notes
 
-The plan merged on `main` (#1087). Task 1 (PR-A) is in progress.
+The plan merged on `main` (#1087). Task 1 (PR-A) merged as #1099; Task 2 (PR-B, #1280) and Task 3 (PR-C, #1309) are in flight.
 
 ## Changes to the plan
 
 - **2026-12-19T19:08+11:00, task 1 (PR-A):** Both measured per-case costs turned out to live in production code rather than test support (`startSessionToolServer` and `readContinuations`/`startFreshEligibility`). Per design D8, the two small behavior-preserving production fixes (`startSessionToolServer`'s `preClose` socket cleanup and `readGates` skipping unread wake/idle checks plus reusing group delivery lookups) land in PR-A with regressions, and the remaining `startFreshEligibility` brief-sealing and per-view `readGates` SQL cost is filed as #1097.
+- **2026-12-24T01:21+11:00, task 3 (PR-C):** Switching `pairedCertificates` to committed fixtures also removed the last process from additional functional files not named in `tasks.md`'s initial sweep (`shared-vm-terminal`, `shared-vm-deliveries`, `shared-vm-claude-catalog`, `shared-vm-tool-images`, `shared-vm-raw-output`, `turns/guest-turn.claim`, and 5 of 6 cases in `credential-process`; `shared-vm-synthetic-failure.functional.test.ts` was deleted on `origin/main` in `2eedee814`). All moved so `intake-guard.mjs` stays green. Non-DB, non-app files moved to `unit` (`.test.ts`) as required by `test-placement` (`pg-without-db`), with the 10 real-wait files added to `tooling/test-budgets/allow.json` under #643 until task 7 (PR-G) shortens their waits. Two small macOS `intake-guard.mjs` incompatibilities were resolved: `mcp-proxy.ts` and `model-catalog.test.ts` now pass `join(tmpdir(), ...)` instead of hardcoded `'/tmp/...'` (unchanged on Linux/containers where `tmpdir() === '/tmp'`), and `shared-vm-turn-end.test.ts` asserts `assert.isFalse(worker.proxy.listening)` after proxy close (matching `decoder-dispatcher.test.ts:196`) because `intake-guard.mjs` forbids unit tests from connecting to a closed port.
 
 ## Unexpected challenges
 
@@ -184,6 +185,8 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 
 - \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
 - \#1101: `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (Performance, Medium). `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` are in `tooling/test-budgets/allow.json` under it until the file budget scales with the run's speed.
+- \#1313: `Static placement check skips test files placed under tests/support/` (found during PR #1309 review).
+- \#1314: `Four split shared-VM test pairs repeat their helpers, so a change to one side can drift` (Tech Debt, PR #1309).
 
 ## PR-A review
 
@@ -351,3 +354,64 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 ### Round 13 — Claude Opus 5.6 (`claude-opus-5-6`) on `9e4026122` (2026-12-24T00:58+11:00)
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Confirmed Round 12 fix, verified all 203 base test declarations preserved (192 identical, 11 with added assertions) plus all 7 scheduler URL vectors moved to `database-urls.test.ts`, re-ran all 6 changed unit files (36/36), `pnpm lint:tests`, and `pnpm test:obligations`. Ready to mark PR `#1280` ready for CI, Deep, and Tier baseline verification.
+
+## PR-C review
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `2e3b01e9e` (2026-12-24T01:32+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 2`.
+- **Finding 1 (blocking) — Moving 1 case overwrote 8 existing cases in `provider-status.service.integration.test.ts`:**
+  - **Fix:** Restored all 8 base cases from `ccbf863d5` and appended the moved case (9/9 passing via `pnpm db:intake test:files`).
+- **Finding 2 (blocking) — Moving 1 case overwrote 2 existing `guestCatalogAnswer` cases in `model-catalog.test.ts`:**
+  - **Fix:** Restored both base cases beside the moved case (3/3 passing in `unit`).
+- **Finding 3 (blocking) — `shared-vm-raw-output.functional.test.ts` and `shared-vm-synthetic-failure.functional.test.ts` started no process after removing `openssl`:**
+  - **Fix:** Moved `shared-vm-raw-output.functional.test.ts` to `shared-vm-raw-output.test.ts` (31/31 passing in `unit`, added to `allow.json` under #643), merged `origin/main` (`9f15aa14f`) which deleted `shared-vm-synthetic-failure.functional.test.ts` in `2eedee814`, and updated the Changes-to-the-plan note.
+- **Finding 4 (non-blocking) — Stale comment in `turns/turn-end.codec.test.ts:4`:**
+  - **Fix:** Updated the comment to `shared-vm-turn-end.test.ts`.
+- **Finding 5 (non-blocking) — Duplicated test helpers across 3 split pairs:** Deferred as non-blocking and tracked in #1314.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `57b40853c` (2026-12-24T01:44+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 3`. All Round 1 fixes and the merge with `origin/main` (`9f15aa14f`) confirmed.
+- **Finding 1 (blocking) — `tests/support/vm-pairing.test.ts` was unregistered under `tests/support/` where `check.cjs:512` skips it:**
+  - **Fix:** Moved to `intake-server/tests/agents/vm-pairing.test.ts` importing `#test/support/vm-pairing.ts`, added its `outside-src` entry (`subject: "intake-server/tests/support/vm-pairing.ts"`) to `intake-server/tests/placement.json`, and filed the checker gap + `fake-tables.test.ts` as #1313.
+- **Finding 2 (non-blocking) — Copied helpers deferred without an issue:**
+  - **Fix:** Filed #1314 and linked it in Open items and PR #1309.
+- **Finding 3 (non-blocking) — `docs/test-runners.md:88` and `test-kit/README.md` said unit tests cannot import `@invimport/test-kit/io`:**
+  - **Fix:** Clarified both to "outside the intake server" to match `tooling/test-placement/check.cjs:742`.
+- **Finding 4 (non-blocking) — PR #1309 body needed updating for `57b40853c`:**
+  - **Fix:** Updated PR #1309 body with `shared-vm-raw-output.test.ts`, 10 allow-listed files, 22 turn-capacity cases, `coordinator.ts` gap only, and links to #1313 and #1314.
+- **Pre-round-3 impact check:** Verified `tests/agents/vm-pairing.test.ts` (1/1), `pnpm lint:tests` (`test placement: ok`), `pnpm test:obligations`, `pnpm typecheck:intake`, Prettier, and `remark`.
+
+### Round 3 — Claude Opus 5.6 (`claude-opus-5-6`) on `0b0b5c126` (2026-12-24T01:52+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 2`. Confirmed all 229 base test calls preserved with exact titles and loops plus the new `vm-pairing.test.ts`, both impostor sites using `'b'`, zero `openssl` in intake tests, and all Round 2 code/doc fixes.
+- **Finding 1 (blocking) — #1313 and #1314 lacked Type, Priority, Effort, module labels, and required headings, failing CI's live known-issue check:**
+  - **Fix:** Updated #1313 (Testing, Medium, S, `tooling`) and #1314 (Tech Debt, Low, S, `intake-server`) with the required GraphQL fields, labels, and headings.
+- **Finding 2 (non-blocking) — Missing `TODO(#1313)` at `tooling/test-placement/check.cjs:512`:**
+  - **Fix:** Added `TODO(#1313)` above the `tests/support` check in `isSupportModule`.
+- **Finding 3 (non-blocking) — `TOOL_GUEST_GREETING` in `stale-slots.integration.test.ts` drifted from `stale-slots.functional.test.ts`:**
+  - **Fix:** Restored the exact `TOOL_GUEST_GREETING` constant from `stale-slots.functional.test.ts`.
+- **Pre-round-4 impact check:** Ran `node tooling/known-issues/check.cjs` (0 findings for #1313 and #1314; exited 1 on `9f15aa14f` due to 28 unrelated pre-existing closed-issue TODOs resolved on newer `main`), `stale-slots.integration.test.ts` (1/1), `pnpm lint:tests`, Prettier, and `remark`.
+
+### Round 4 — Claude Opus 5.6 (`claude-opus-5-6`) on `0ac928896` (2026-12-24T07:52+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 3`. All Round 3 code/issue fixes confirmed.
+- **Finding 1 (blocking) — `notes.md:266` named non-existent `pnpm check:known-issues` and `notes.md:3` still said Task 1 was in progress:**
+  - **Fix:** Named `node tooling/known-issues/check.cjs` with its exact result and updated line 3.
+- **Finding 2 (non-blocking) — PR #1309 conflicted with `origin/main` in `tooling/test-budgets/allow.json`:**
+  - **Fix:** Merged `origin/main`, kept both sets in `tooling/test-budgets/allow.json`, verified `shared-vm-turn-end.test.ts` carries `main`'s new cases (13/13 passing) and `shared-vm-turn-end.functional.test.ts` stays deleted.
+- **Finding 3 (non-blocking) — #1314 title named the fix and missed the 4th pair (`shared-vm-lanes`):**
+  - **Fix:** Updated #1314 title to name the drift cost and added `shared-vm-lanes.{functional,}.test.ts` (`settledWith`, `V1`).
+- **Finding 4 (non-blocking) — PR #1309 title and description behind:**
+  - **Fix:** Updated PR #1309 title to `test(speed-up-intake-test-tiers): pair VM tests from a committed fixture` and updated the PR body with Rounds 3–4.
+- **Pre-round-5 impact check:** Verified `shared-vm-turn-end.test.ts` (13/13), `node tooling/known-issues/check.cjs` (0 findings for #1313 and #1314; exited 1 on `origin/main` due to 5 unrelated pre-existing TODOs for closed #630 and #1136), `pnpm lint:tests` (`test placement: ok`), `pnpm test:obligations`, `node --test tooling/tests/test-budgets.test.mjs` (39/39), `pnpm typecheck:intake`, and `remark`.
+
+### Round 5 — Claude Opus 5.6 (`claude-opus-5-6`) on `886cfea94` (2026-12-24T08:02+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 3`. Confirmed merge with `3c3649c83`, all 233 base test definitions preserved, all 16 changed unit files passed (252/252), and all Round 4 fixes except one stale `#1314` title line in `notes.md`.
+- **Finding 1 (blocking) — `notes.md:189` still carried #1314's old title:**
+  - **Fix:** Updated line 189 to match #1314's live title (`Four split shared-VM test pairs repeat their helpers, so a change to one side can drift`).
+- **Finding 3 (non-blocking) — PR #1309 body did not explicitly state which process each moved case previously started (`tasks.md:19`):**
+  - **Fix:** Added a sentence in PR #1309 stating that `openssl` (called by `pairedCertificates`) was the only child process any moved case previously started.
+- **Pre-round-6 impact check:** Docs-only change to `notes.md`; verified `remark` passes and no code or test files were altered after Round 5's 252/252 unit verification.

@@ -52,7 +52,7 @@ No production deployment is configured; a successful build does not deploy the a
 
 ## Current and future scope
 
-The visible `Dev mode` header button, the debug mode that shows diagnostics on demand, provider capability notices and the test-target note in Changes are intentional.
+The visible `Dev mode` header button in development-key mode, the debug mode that shows diagnostics on demand, provider capability notices and the test-target note in Changes are intentional.
 Component tests cover exact text scalars, human attribution, retained URL resume, revision conflicts and archive/resume, but jsdom alone is not end-to-end proof.
 Before changing layout, read the [design system](../openspec/specs/ui-design-system/spec.md); preserve the user-approved current light/blue palette.
 

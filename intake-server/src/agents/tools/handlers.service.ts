@@ -237,8 +237,11 @@ function publishedProposal(
   if (foreign) {
     throw foreign
   }
-  // TODO(#1259): for a malformed source, a host session is told `web_page` is an accepted kind.
-  const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
+  const { proposal } = validated<SessionStageProposeArgsDto>(
+    'SessionStageProposeArgs',
+    args,
+    hostStageInput(principal.manifest) ? WEB_ADDRESSES : [],
+  )
   refuseUnstorableText(proposal, '/proposal')
   refuseHostWebSources(principal, proposal)
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
@@ -602,6 +605,9 @@ function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'so
   })
 }
 
+/** What a stage output calls a web address: a source's kind, and the datasheet's field. */
+const WEB_ADDRESSES = ['web_page', 'url']
+
 /**
  * A host session has no web access, so an address it publishes is one it never read: any web page
  * source, and the datasheet's address.
@@ -773,14 +779,18 @@ async function requireCurrentReliance(
   }
 }
 
-/** Whether an Examine identity says what the item is: anything beyond its markings. */
-// TODO(#1276): misses an undetermined identity, so its record can omit the observation set.
+/**
+ * Whether an Examine identity says what the item is: anything beyond its markings, a field it
+ * could not determine included, since Match and the field's question start from that too.
+ */
 function carriesIdentity(
   proposal: Extract<RetainedSessionProposalDto, { schema_version: 'examine-identity/2' }>,
 ) {
   return (
     proposal.candidates.length > 0 ||
-    [proposal.maker, proposal.nsn, proposal.match_notes].some((value) => value !== undefined)
+    [proposal.maker, proposal.nsn, proposal.undetermined, proposal.match_notes].some(
+      (value) => value !== undefined,
+    )
   )
 }
 
@@ -1166,26 +1176,6 @@ async function requireFigures(
   return resolved.figures
 }
 
-/**
- * A preview's images need the larger evidence frame. The `shared-vm-agent/1` relay doesn't
- * negotiate it, so a preview there would break its frame; it is refused before anything renders.
- */
-function requirePreviewRelay(principal: SessionPrincipal) {
-  if (principal.manifest.profile_id === 'shared-vm-agent/1') {
-    throw new ToolRefusal(
-      'validation_failed',
-      'Previews are not available in this session. Ask without preview; the operator sees the pictures.',
-      [
-        {
-          path: '/preview',
-          rule: 'unsupported',
-          reason: 'This session cannot receive preview images.',
-        },
-      ],
-    )
-  }
-}
-
 /** Stores a preview's marked render requests, refusing when too many are already waiting. */
 async function queuePreviews(
   client: PoolClient,
@@ -1212,10 +1202,12 @@ async function queuePreviews(
   )
 }
 
+/** A field whose question material may carry figures. NOS signals may, though they never ask. */
+type FigureField = AskingField | 'nos_signals'
+
 /** Each field's question figures an Examine record gives, with where they sit in the record. */
-// TODO(#1275): leaves out `nos_signals`, whose question figures are then stored unchecked.
 function materialFigures(proposal: RetainedSessionProposalDto) {
-  const given: { field: AskingField; path: string; figures: QuestionFigureDto[] }[] = []
+  const given: { field: FigureField; path: string; figures: QuestionFigureDto[] }[] = []
   if (proposal.schema_version === 'examine-identity/2') {
     for (const field of ['mpn', 'manufacturer'] as const) {
       const figures = proposal.questions?.[field]?.figures
@@ -1225,7 +1217,7 @@ function materialFigures(proposal: RetainedSessionProposalDto) {
     }
   }
   if (proposal.schema_version === 'examine-facts/1') {
-    for (const field of MATERIAL_FACTS) {
+    for (const field of [...MATERIAL_FACTS, 'nos_signals'] as const) {
       const fact = proposal[field]
       const figures = fact && 'question' in fact ? fact.question?.figures : undefined
       if (figures?.length) {
@@ -1252,7 +1244,7 @@ async function requireMaterialFigures(
   }
   const delivered = await deliveredSourcePredicate(client, context, principal)
   const pages = await deliveredPages(client, context, principal)
-  const resolved: { field: AskingField; figures: ResolvedFigure[] }[] = []
+  const resolved: { field: FigureField; figures: ResolvedFigure[] }[] = []
   for (const { field, path, figures } of given) {
     const result = await resolveFigures(client, principal.batchId, figures, {
       delivered,
@@ -1267,14 +1259,20 @@ async function requireMaterialFigures(
   return resolved
 }
 
-/** Records an Examine record's field-question figures and queues their operator views. */
+/**
+ * Records the figures of an Examine record's fields that ask, and queues their operator views.
+ * NOS signals never ask, so nothing shows theirs.
+ */
 async function storeMaterialFigures(
   client: PoolClient,
   batchId: string,
   proposalId: string,
   material: Awaited<ReturnType<typeof requireMaterialFigures>>,
 ) {
-  const all = material.flatMap(({ figures }) => figures)
+  const asking = material.flatMap(({ field, figures }) =>
+    field === 'nos_signals' ? [] : [{ field, figures }],
+  )
+  const all = asking.flatMap(({ figures }) => figures)
   if (!all.length) {
     return
   }
@@ -1283,7 +1281,7 @@ async function storeMaterialFigures(
     batchId,
     all.map((item) => ({ recipe: item.recipe })),
   )
-  for (const { field, figures } of material) {
+  for (const { field, figures } of asking) {
     for (const [index, item] of figures.entries()) {
       await addProposalFigure(client, {
         proposalId,
@@ -2062,7 +2060,6 @@ export function sessionTools(context: SessionToolContext) {
             ? await requireFigures(client, principal, ask.figures, context)
             : []
           if (ask.preview) {
-            requirePreviewRelay(principal)
             previews = {
               lotId: principal.subjectId,
               ids: await queuePreviews(client, principal, figures),

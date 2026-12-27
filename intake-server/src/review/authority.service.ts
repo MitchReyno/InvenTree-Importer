@@ -1,6 +1,7 @@
 import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   catalogueCreationAdmitted,
+  existingPartChangesAdmitted,
   stageEffectsAdmitted,
   stockDetailsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
@@ -71,13 +72,23 @@ export function stockDetailsDeployed(config: ManualConfig) {
     stockDetailsAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
+/** Whether this deployment can change what an existing Part has, as preparation decides. */
+export function existingPartChangesDeployed(config: ManualConfig) {
+  return async (client: PoolClient) =>
+    existingPartChangesAdmitted((await deploymentBinding(client, config))?.capability)
+}
+
+/** Whether this deployment can create catalogue drafts, as preparation decides. */
+export async function createsCatalogueDrafts(client: PoolClient, config: ManualConfig) {
+  return catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
+}
+
 /**
- * Whether this deployment can create catalogue drafts; none can yet. `testSwitch` is
- * `catalogueCreationSwitch`, which only the owned test fake takes.
+ * Whether Capture and Review offer catalogue drafts. `testSwitch` is `catalogueCreationSwitch`,
+ * which only the owned test fake takes.
  */
 export function catalogueDraftsDeployed(config: ManualConfig, testSwitch = false) {
-  return async (client: PoolClient) =>
-    testSwitch || catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
+  return async (client: PoolClient) => testSwitch || createsCatalogueDrafts(client, config)
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {

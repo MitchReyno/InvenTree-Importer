@@ -152,7 +152,7 @@ Under `bench-effects-plan/5`, an effect on a deleted record SHALL settle, be wit
 
 ### Requirement: Apply catalogue creates
 
-Category, parameter template, category-template link and manufacturer creates SHALL follow the effect certainty rules for record creates. An unknown catalogue create SHALL block every effect that depends on it, and SHALL never be adopted by searching for its name. A refused create SHALL name the value InvenTree rejected, and link it to its draft.
+Category, parameter template, category-template link and manufacturer creates SHALL follow the effect certainty rules for record creates. An unknown catalogue create SHALL block every effect that depends on it, and SHALL never be adopted by searching for its name. A refused create SHALL stay unknown, name the field InvenTree refused, and link to its draft.
 
 #### Scenario: Category create lost
 
@@ -164,7 +164,14 @@ Category, parameter template, category-template link and manufacturer creates SH
 
 - **GIVEN** a template draft whose units InvenTree rejects
 - **WHEN** it applies
-- **THEN** the create is a known refusal naming the units, the Added view links to the draft, and the Parts using the template are not created.
+- **THEN** nothing is created, and the create stays unknown with its result naming `units` as the refused field
+- **AND** the Added view links to the draft, and the Parts using the template are not created.
+
+#### Scenario: Created category deleted before its Part
+
+- **GIVEN** a run created a category, and someone deletes it in InvenTree before the Part's create
+- **WHEN** the run reads the category for the Part
+- **THEN** the Part and everything that needs it are ruled out and nothing is sent for them, and the category's create stays confirmed.
 
 ### Requirement: Apply expected-state changes on existing Parts
 
@@ -181,6 +188,12 @@ A change to an existing Part's parameter value, a new manufacturer part or suppl
 - **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and InvenTree now lists a Mouser supplier part for it
 - **WHEN** the step applies
 - **THEN** no create is sent and the step settles as a conflict naming the existing supplier part.
+
+#### Scenario: Supplier part InvenTree would no longer take
+
+- **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and since then Mouser is no longer a supplier in InvenTree, or the Part is no longer purchaseable
+- **WHEN** the step applies
+- **THEN** no create is sent, the step settles as a conflict naming which it was, and the lot's stock is still added.
 
 ### Requirement: Apply generated provenance attachments
 

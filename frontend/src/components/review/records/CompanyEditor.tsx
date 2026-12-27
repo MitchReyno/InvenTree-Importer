@@ -68,9 +68,7 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
           )
         }
       />
-      <Small>
-        Creating a company is not supported yet. Read another existing company below to choose it.
-      </Small>
+      <Small>Read another existing company below to choose it.</Small>
     </>
   )
 }

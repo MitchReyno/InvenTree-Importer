@@ -18,6 +18,8 @@ import { strictJson } from '@invimport/contracts/json'
 import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { registerSecret } from '#/redaction/secrets.ts'
 
 function safeToolRequest(body: string, key: string) {
@@ -31,7 +33,6 @@ function safeToolRequest(body: string, key: string) {
 /** Serializes provider tool responses with their delivery receipts for one guest turn. */
 export async function startMcpProxy(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
-  guestTools: boolean,
   delivery: EvidenceDelivery,
   guestKey?: string,
 ) {
@@ -75,10 +76,11 @@ export async function startMcpProxy(
             if (typeof reply.body !== 'string' || typeof reply.status !== 'number') {
               throw new Error('invalid_reply')
             }
-            const evidence = guestTools && reply.status === 200 && evidenceRequest(body)
+            const evidence = reply.status === 200 && evidenceRequest(body)
             let responseBody = reply.body
 
-            const stagingDirectory = () => (evidenceDir ??= mkdtemp('/tmp/bench-evidence-'))
+            const stagingDirectory = () =>
+              (evidenceDir ??= mkdtemp(join(tmpdir(), 'bench-evidence-')))
 
             // Only a fetched image is released for citation; the other kinds are staged alike.
             const citable = evidence && evidence.kind === 'fetch'

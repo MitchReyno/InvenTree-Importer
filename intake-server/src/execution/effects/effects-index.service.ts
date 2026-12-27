@@ -16,6 +16,7 @@ import {
   selectRecordIdentity,
   selectSupportedOperations,
 } from './identities.repository.ts'
+import { catalogueCreateKey } from './catalogue-plan.ts'
 import { selectMatchingAssessment } from './supported-assessments.repository.ts'
 import { supportedStates } from './effects-state.service.ts'
 import {
@@ -188,9 +189,12 @@ export async function requirePriorRecord(
   }
 }
 
-/** Every reused record is still its original run's usable confirmed output. */
+/**
+ * Every reused location and supplier is still its original run's usable confirmed output. A reused
+ * catalogue record is read in InvenTree before each create that names it instead.
+ */
 export async function reusedRecordsUsable(client: Pool | PoolClient, plan: EffectsPlan) {
-  for (const binding of recordBindings(plan)) {
+  for (const binding of referenceBindings(plan)) {
     if (!binding.prior) {
       continue
     }
@@ -219,7 +223,8 @@ async function requirePriorRecordIdentity(
   return row.operationKey
 }
 
-function recordBindings(plan: EffectsPlan) {
+/** The locations and suppliers a plan's stock and companies come from. */
+function referenceBindings(plan: EffectsPlan) {
   return [
     ...(plan.locations ?? []).map((binding) => ({
       ...binding,
@@ -231,6 +236,14 @@ function recordBindings(plan: EffectsPlan) {
       kind: 'company' as const,
       key: companyCreateKey(binding.draftId),
     })),
+  ]
+}
+
+/** Every record an earlier or this run of the source makes from a draft, one identity each. */
+function recordBindings(plan: EffectsPlan) {
+  return [
+    ...referenceBindings(plan),
+    ...(plan.catalogue ?? []).map((binding) => ({ ...binding, key: catalogueCreateKey(binding) })),
   ]
 }
 

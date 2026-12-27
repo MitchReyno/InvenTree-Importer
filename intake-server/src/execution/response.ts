@@ -55,6 +55,25 @@ export function responseObject(bytes: Buffer): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+const REFUSED_FIELD = /^[a-z_]{1,64}$/
+/** The most `SupportedEffectResult.refused_fields` holds. */
+const MAX_REFUSED_FIELDS = 8
+
+/**
+ * The fields a 400 names, as InvenTree 1.5.0 answers one: `{"units": ["Invalid physical unit"]}`
+ * (`template_create_units_invalid.json`). `non_field_errors` is its heading for a rule over
+ * several. Empty when the reply can't be read or names none.
+ */
+export function refusedFields(bytes: Buffer | null): string[] {
+  try {
+    return Object.keys(responseObject(bytes ?? Buffer.alloc(0)))
+      .filter((field) => REFUSED_FIELD.test(field) && field !== 'non_field_errors')
+      .slice(0, MAX_REFUSED_FIELDS)
+  } catch {
+    return []
+  }
+}
+
 /** The records apply reads to learn whether InvenTree deleted them. */
 export type GoneModel =
   | 'StockItem'
@@ -65,6 +84,9 @@ export type GoneModel =
   | 'SupplierPart'
   | 'StockLocation'
   | 'Company'
+  | 'PartCategory'
+  | 'ParameterTemplate'
+  | 'PartCategoryParameterTemplate'
 
 /**
  * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one

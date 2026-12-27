@@ -1,3 +1,4 @@
+import { readStageHolds } from '#/processing/field-questions.service.ts'
 import { clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -299,14 +300,17 @@ export async function listAgentSessions(
     const failures = await latestSessionFailures(client, binding, views)
     const statuses = await latestStatuses(client, attemptIds)
     const earlier = await earlierAttempts(client, scope, page)
+    // TODO(#1390): the failures and group lots read here each make their own.
+    const holds = readStageHolds(client)
     const eligibility = await startFreshEligibility(
       client,
       binding,
       page.map((row) => row.job_id),
+      { holds },
     )
     const paused = await pausedBatchIds(client, binding)
     const pausedSet = await pausedAmong(client, [...new Set(page.map((row) => row.batch_id))])
-    const continuations = await readContinuations(client, binding, views, eligibility)
+    const continuations = await readContinuations(client, binding, views, eligibility, holds)
     const groupLots = await readSessionLots(client, binding, attemptIds)
     const lotReferences = page.flatMap((row) =>
       (groupLots.get(row.attempt_id) ?? []).map((lot) => ({

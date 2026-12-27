@@ -39,10 +39,17 @@ const OWN_MODELS: Readonly<Record<string, GoneModel>> = {
   create_stock: 'StockItem',
   create_location: 'StockLocation',
   create_company: 'Company',
+  create_category: 'PartCategory',
+  create_template: 'ParameterTemplate',
+  create_category_link: 'PartCategoryParameterTemplate',
+  create_manufacturer: 'Company',
   parameter: 'Parameter',
   manufacturer: 'ManufacturerPart',
   supplier: 'SupplierPart',
   parameter_fill: 'Parameter',
+  parameter_change: 'Parameter',
+  add_manufacturer_part: 'ManufacturerPart',
+  add_supplier_part: 'SupplierPart',
   part_attachment: 'Attachment',
   datasheet_fill: 'Attachment',
   stock_attachment: 'Attachment',
@@ -123,7 +130,9 @@ export async function settleDeletedParent(
     return
   }
   // What the conflict says was lost: a value on the Part, or a file. Both proofs are above.
-  const usesPartMissingReason = state.kind === 'part_image' || state.kind === 'parameter_fill'
+  const usesPartMissingReason = ['part_image', 'parameter_fill', 'parameter_change'].includes(
+    state.kind,
+  )
   await journal.record(
     deps.pool,
     context.runId,

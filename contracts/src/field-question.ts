@@ -191,5 +191,5 @@ export function fieldQuestions(
   })
 }
 
-/** The facts that can carry question material. */
+/** The facts that ask when doubtful, and so show their question material. */
 export const MATERIAL_FACTS = ['quantity', 'packaging', 'date_code', 'condition'] as const

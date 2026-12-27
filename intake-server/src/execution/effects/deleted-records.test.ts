@@ -33,6 +33,14 @@ describe('deleted-records', () => {
     ['manufacturer', 'ManufacturerPart'],
     ['get_location', 'StockLocation'],
     ['create_location', 'StockLocation'],
+    ['get_category', 'PartCategory'],
+    ['create_category', 'PartCategory'],
+    ['get_parameter_template', 'ParameterTemplate'],
+    ['create_template', 'ParameterTemplate'],
+    ['get_category_parameter', 'PartCategoryParameterTemplate'],
+    ['create_category_link', 'PartCategoryParameterTemplate'],
+    ['get_company', 'Company'],
+    ['create_manufacturer', 'Company'],
   ] as const) {
     test(`a ${kind} read answered as deleted proves that record deleted`, () => {
       const deleted = deletedRecords([

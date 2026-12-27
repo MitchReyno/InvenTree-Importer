@@ -80,7 +80,10 @@ export const DESIGNATED_EFFECTS_MANIFEST = Object.freeze({
 
 /**
  * `bench-effects-plan/5` on the owned fake: every `/4` effect, a stock create that carries the
- * line's details, and its tags set after the barcode link and confirmed by reading them back.
+ * line's details, its tags set after the barcode link and confirmed by reading them back, the
+ * batch's catalogue drafts created before the Parts that use them, and changes to an existing Part:
+ * a populated parameter replaced while it still holds the reviewed value, and a manufacturer or
+ * supplier part of a company it has none of.
  */
 export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   ...FOURTH_EFFECTS_MANIFEST,
@@ -90,6 +93,9 @@ export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   stockDetails: 'batch_packaging_status_notes_price_on_create',
   stockTags: 'read_set_after_link_read_back',
   catalogueEffectsPerPlan: '300',
+  categoryTemplateCompanyCreation: true,
+  catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts',
+  existingPartChange: 'parameter_expected_value_or_absent_company_part',
 })
 
 /** The same `/5` scope on a designated InvenTree server. */
@@ -117,8 +123,12 @@ export type CapabilityKind =
   /** The detail fields of a stock create, beyond Part, quantity and location. */
   | 'stock_details'
   | 'stock_tags'
-  /** Categories, templates, links and manufacturers from a batch's drafts; no gate admits it yet. */
+  /** Categories, templates, links and manufacturers from a batch's drafts; before the Parts that use them. */
   | 'catalogue_create'
+  /**
+   * A populated parameter's new value, and a manufacturer or supplier part, on an existing Part.
+   */
+  | 'existing_part_change'
 
 export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
 
@@ -150,7 +160,13 @@ const FOURTH_KINDS: readonly CapabilityKind[] = [
   'stock_attachment',
   'link_stock_barcode',
 ]
-const FIFTH_KINDS: readonly CapabilityKind[] = [...FOURTH_KINDS, 'stock_details', 'stock_tags']
+const FIFTH_KINDS: readonly CapabilityKind[] = [
+  ...FOURTH_KINDS,
+  'stock_details',
+  'stock_tags',
+  'catalogue_create',
+  'existing_part_change',
+]
 
 /**
  * Who may hold each capability and which sends it admits. Kept beside the manifests rather than in
@@ -207,6 +223,14 @@ export function stockDetailsAdmitted(capability: string | undefined) {
 /** Whether the deployment can create a batch's catalogue drafts, which the fifth version adds. */
 export function catalogueCreationAdmitted(capability: string | undefined) {
   return capabilityAdmits(capability, 'catalogue_create')
+}
+
+/**
+ * Whether the deployment can change what an existing Part already has, which the fifth version
+ * adds.
+ */
+export function existingPartChangesAdmitted(capability: string | undefined) {
+  return capabilityAdmits(capability, 'existing_part_change')
 }
 
 /** `/1`–`/3` have one capability per plan version; later ones a manifest per capability. */

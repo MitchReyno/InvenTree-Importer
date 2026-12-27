@@ -611,7 +611,7 @@ describe('preparation-tree', () => {
         ['attachment', 'Part image · Tube label', 'new', existing],
         ['attachment', 'Datasheet · mcu.pdf', 'new', existing],
         ['parameter', 'Flash: 32 KB', 'new', existing],
-        ['parameter', 'Parameter 203: 2 KB', 'update', existing],
+        ['parameter', 'Parameter 203', 'update', existing],
       ],
     )
     assert.deepEqual(

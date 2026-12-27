@@ -8,6 +8,7 @@ import {
 } from './runs.repository.ts'
 import { selectedPartTransfers } from './part-attachments.service.ts'
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import { approvedCatalogueBindings } from './catalogue-bindings.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -37,7 +38,10 @@ import {
   type MatchGateDeps,
 } from './match/match-gate.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
-import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
+import {
+  existingPartChangesAdmitted,
+  stageEffectsAdmitted,
+} from '#/execution/effects/effects-capability.ts'
 
 /**
  * Removed evidence can't be approved. Checked before the plan is materialized again, which would
@@ -175,6 +179,9 @@ export async function approvePreparation(
         requireReviews(material, reviews)
         const parts = await knownPartBindings(client, capture.source, material)
         requireTargetsAgree(stageFacts, material, parts)
+        const catalogue = isEffectsBinding(binding)
+          ? await approvedCatalogueBindings(client, capture.source, material, parts)
+          : []
         const stage = await stageScope(
           client,
           config,
@@ -183,7 +190,11 @@ export async function approvePreparation(
           parts,
           stageFacts,
           stageEffectsAdmitted(binding.capability),
-          match.confirmedFills,
+          {
+            confirmedFills: match.confirmedFills,
+            changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            catalogue,
+          },
         )
         const datasheets = datasheetSubjects(
           capture.snapshot,
@@ -216,7 +227,10 @@ export async function approvePreparation(
                 selected.transfers.filter(
                   (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                 ),
-                await knownRecordBindings(client, capture.source, material),
+                {
+                  ...(await knownRecordBindings(client, capture.source, material)),
+                  catalogue,
+                },
                 stage,
               )
             : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),

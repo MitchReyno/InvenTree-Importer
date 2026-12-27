@@ -95,7 +95,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
   `synthetic-session/1` has one fixture section per stage.
 - **Vocabulary:** `read_vocabulary` (`/7` Research only) returns the batch's catalogue vocabulary as it stands, optionally of one kind (`kind`) and with labels containing `search` regardless of case, 50 entries to a page with a `next_page_token` that continues only the same kind and search, and is refused as `stale` once the matching records change.
   It is the batch's observations, not InvenTree's whole catalogue: the session worker has no target reader.
-- **On the VM:** `/4` runs on the paired VM: the predicates `vmToolProfile` and `vmAgentProfile` in `processing/sessions/session-policy.ts` admit it to the bridge, coordinator, guest and tool worker, the web gates and protected origins.
+- **On the VM:** `/4` runs on the paired VM: the predicate `vmAgentProfile` in `processing/sessions/session-policy.ts` admits it to the bridge, coordinator, guest and tool worker, the web gates and protected origins.
   A `/7` photo fetch is released once the guest acknowledges it (the coordinator holds the next tool request for at most `RELEASE_HOLD_MS`); the send re-checks Match holds under a share lock on the lots' Match rows; and the guest reports every item the provider accepted, so a lot group acknowledges each lot through its accepted prefix.
 - **Image tools:** the deployment's dispatcher (`host-runner-media.compose.yaml`) or, locally, the host's shared decoder owner, so one slot limit covers the tools and photo decodes.
 
@@ -103,9 +103,9 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 `native-agent/3` runs the same stages, tools and groups with the host CLI (`hostAgentProfile` in `processing/sessions/session-policy.ts`).
 
-- **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. A URL written as words in a note is not checked.
+- **No web:** the session has no web search, page tools or downloads. `propose` refuses a `web_page` source anywhere, and a datasheet URL, as `web_source_unavailable`; a datasheet is a PDF of the batch. The issues of a malformed `propose` offer neither, and answer a malformed datasheet URL with leaving it out (`validated`'s `unavailable`). A URL written as words in a note is not checked.
 - **The opening** goes to the CLI through the runner's `sendGate`, once the CLI is admitted, so a change in Review meanwhile puts the turn back unsent.
-- **Texts** (migrations `0086`, `0090`, `0096` and `0097`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
+- **Texts** (migrations `0086`, `0090`, `0096` and `0099`): its own base instructions, packs and guide rows, which are `/4`'s without the web, download and guest workspace lines. `tests/fixtures/host-stage-texts.ts` lists every difference, and a parity test applies it.
   A migration that changes `/4`'s texts adds the matching host rows.
 
 ## Lot groups (`bench-intake-input/7`)
@@ -117,7 +117,7 @@ The group's lineage carries only group items: `lot_left`, `match_hold` and chat 
 
 - **Capability** (`tools/capability.service.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.
 - **Turns** (`session/group/group-turn.service.ts`). The claim checks each lot: a retired one leaves cancelled, one whose pinned identity went stale before the first turn leaves released, one Match holds waits; the session runs while any lot is runnable and holds one slot.
-  Delivery and `read_inbox` give the group's items first, then each runnable lot's in sequence, each naming its lot; `read_inbox` acknowledges by the `read_token` its previous read returned, and a turn's live steering acknowledges each lineage only through the prefix the provider accepted.
+  Delivery and `read_inbox` give the group's items first, then each runnable lot's in sequence, each naming its lot; `read_inbox` acknowledges by the `read_token` its previous read returned, as the group's own tool description says, and a turn's live steering acknowledges each lineage only through the prefix the provider accepted.
   Wake-up counts the group's items and its runnable lots' (`groupPendingInbox`); an item for a lot routes to the session holding it (`queueSessionResume`).
 
 ## The Agents read

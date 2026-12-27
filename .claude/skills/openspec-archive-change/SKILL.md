@@ -136,7 +136,9 @@ In both branches, never create the root as a side effect: do not run `openspec i
      `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort
      (XS, S, M, L or XL) when the size is clear from what is already known,
      and leave it unset when sizing would need investigation. Leave Start
-     date and Target date empty unless a real date applies. Link a related issue, and add a
+     date and Target date empty unless a real date applies. State its origin,
+     `Introduced` by this change or `Pre-existing`, with the evidence and the pull
+     request that introduced it when easily found. Link a related issue, and add a
      sub-issue when the new one is part of an existing one, as that guide says.
    - Technical debt the change leaves in merged code has a Tech Debt issue, and
      each one the change planned to clear is closed or now describes only what
@@ -148,7 +150,8 @@ In both branches, never create the root as a side effect: do not run `openspec i
      pull request says `Fixes #n`. When docs alone fixed it, the pull request
      says `Related: #n` instead, and the issue is closed by hand after the
      merge. Run `pnpm test:known-issues`.
-   - Report what was added or closed. A failing check stops the archive until
+   - Report what was added or closed, with introduced and pre-existing issues
+     listed separately. A failing check stops the archive until
      it is fixed or the user decides otherwise.
 
 4. **Assess delta spec sync state**

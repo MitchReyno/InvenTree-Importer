@@ -1,5 +1,7 @@
 import { sha256 } from '#/db/authority.ts'
 import { inventoryBody } from '#/execution/response.ts'
+import { LIST_BODY_MAX_BYTES } from '#/inventory/match-reads.ts'
+import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { replyRules, supportedResponseEvidence } from './effects-evidence.ts'
 import {
@@ -32,6 +34,35 @@ function mutationShape(step: EffectStep, specification: unknown) {
       kind === 'part_image' ||
       kind === 'stock_attachment',
   }
+}
+
+type PagedList = Extract<MatchListOperation, { limit: number }>
+
+/** A list read, bounded as preparation's is, so whatever it planned from can be read again. */
+export function performListRead(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  step: EffectStep,
+  transport: Pick<ReturnType<typeof inventoryTransport>, 'matchList'>,
+  operation: PagedList,
+  recovery: SupportedRecovery | undefined,
+) {
+  // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
+  const specification = {
+    ...operation,
+    limit: String(operation.limit),
+    offset: String(operation.offset),
+  }
+  return performSupportedRequest(
+    deps,
+    context,
+    step,
+    'read',
+    specification,
+    () => transport.matchList(context.plan, operation),
+    recovery,
+    LIST_BODY_MAX_BYTES,
+  )
 }
 
 export interface SupportedRequest {

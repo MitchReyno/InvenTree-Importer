@@ -1,7 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
-import type { BatchRecordDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  BatchRecordsDto,
+  CaptureSnapshotDto,
+  ExistingPartHoldingsDto,
+} from '@invimport/contracts'
 import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
@@ -15,6 +20,16 @@ import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 import { batch, context, open, partA, records } from '#/test/records-stage'
+import {
+  confirmedTolerance,
+  holdings,
+  LOT_1,
+  makerPart,
+  PART,
+  partBatch,
+  partRecord,
+  tolerance,
+} from '#/test/existing-part'
 
 /** Saves move the revision as the server does; the first save can be refused as a 412. */
 function LiveStage({
@@ -829,5 +844,200 @@ describe('CompanyDecision', () => {
     await user.click(await screen.findByRole('button', { name: 'Carbon film resistor' }))
     expect(processingRead).toHaveBeenCalledTimes(0)
     expect(screen.queryByRole('button', { name: 'Ask Research' })).not.toBeInTheDocument()
+  })
+})
+
+describe('an existing Part’s changes', () => {
+  const read = async () => ({
+    ...records,
+    revision: partBatch.revision,
+    records: [partRecord([tolerance()])],
+  })
+
+  function stage(existingPart: () => Promise<ExistingPartHoldingsDto>, displayOnly: boolean) {
+    return (
+      <RecordsStage
+        batch={partBatch}
+        client={{ read, existingPart }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+        displayOnly={displayOnly}
+      />
+    )
+  }
+
+  it('are compared with what InvenTree holds, read as the record opens', async () => {
+    const existingPart = vi.fn(async () => holdings())
+    render(stage(existingPart, false))
+    expect(await screen.findByText('InvenTree has 5%.')).toBeVisible()
+    expect(screen.getByLabelText('New value for Tolerance')).toBeEnabled()
+    expect(existingPart).toHaveBeenCalledExactlyOnceWith(partBatch.id, '144')
+  })
+
+  it('ask InvenTree nothing while the page only shows what it last read', async () => {
+    const existingPart = vi.fn(async () => holdings())
+    render(stage(existingPart, true))
+    expect(await screen.findByLabelText('New value for Tolerance')).toBeDisabled()
+    expect(existingPart).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unsaved one, and the guard, when a read has the record no more', async () => {
+    let now = [partRecord([tolerance()])]
+    const dirty = vi.fn()
+    // The server refuses one the batch maps no more, as `existing_part_not_used`.
+    const existingPart = vi.fn(async () => holdings())
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{ read: async () => ({ ...records, revision, records: now }), existingPart }}
+        onDirtyChange={dirty}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    now = []
+    view.rerender(page('10'))
+    const gone = await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(gone).toHaveTextContent(/shown as it was last read.*Copy any unsaved change you still/)
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
+    expect(existingPart).toHaveBeenCalledOnce()
+    expect(screen.getByLabelText('New value for Tolerance')).toHaveValue('2%')
+    expect(screen.getByRole('button', { name: 'Confirm Tolerance' })).toBeDisabled()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
+    expect(screen.getByText(/^Choose a record/)).toBeVisible()
+    expect(dirty).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
+  })
+
+  it('says no unsaved change stays when the record is gone and values are still to load', async () => {
+    let now = { ...records, revision: '9', records: [partRecord([tolerance()])] }
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{ read: async () => now, existingPart: async () => holdings() }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    now = { ...records, revision: '11', records: [] }
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByText(/^Records may be out of date/)).not.toHaveTextContent(/stay/)
+  })
+
+  it('applies nothing of a record that is gone, and gives the list the focus once it closes', async () => {
+    let now = [
+      partRecord([confirmedTolerance(), makerPart()], {
+        fills: [
+          {
+            kind: 'parameter',
+            label: 'Voltage rating',
+            lot_id: LOT_1,
+            part_pk: PART.pk,
+            template_pk: '214',
+            state: 'ready',
+            detail: 'One approval fills in Voltage rating on RES-0144.',
+            confirmed: { value: '16V', source: { kind: 'operator' } },
+          },
+        ],
+        match_target: {
+          decision: 'fill_gaps',
+          part_pk: PART.pk,
+          name: PART.name,
+          lot_ids: [LOT_1],
+        },
+      }),
+    ]
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await screen.findByText('InvenTree has 5%.')
+    await userEvent.type(screen.getByLabelText('MPN'), 'RC0603')
+    expect(screen.getAllByText(/One approval/)).not.toHaveLength(0)
+    now = []
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.queryByText(/One approval/)).toBeNull()
+    expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
+    expect(screen.getByLabelText('MPN')).toHaveValue('RC0603')
+    await userEvent.click(screen.getByRole('button', { name: 'Discard manufacturer part' }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus())
+  })
+
+  it('shows no empty section for a record that is gone when its unsaved change is elsewhere', async () => {
+    const fill = {
+      kind: 'parameter',
+      label: 'Voltage rating',
+      lot_id: LOT_1,
+      part_pk: PART.pk,
+      template_pk: '214',
+      state: 'needs_confirmation',
+      detail: 'Enter the value to fill, or leave it empty.',
+    } as const
+    let now = [
+      partRecord([confirmedTolerance()], {
+        fills: [fill],
+        match_target: {
+          decision: 'fill_gaps',
+          part_pk: PART.pk,
+          name: PART.name,
+          lot_ids: [LOT_1],
+        },
+      }),
+    ]
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    await screen.findByText('InvenTree has 5%.')
+    await userEvent.type(screen.getByLabelText('Voltage rating to fill'), '16V')
+    now = []
+    view.rerender(page('10'))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByLabelText('Voltage rating to fill')).toHaveValue('16V')
+    expect(screen.queryByRole('region', { name: 'Changes to RES-0144' })).toBeNull()
+  })
+
+  it('focuses the record’s title once its changes are discarded to open another', async () => {
+    render(stage(async () => holdings(), false))
+    await userEvent.type(await screen.findByLabelText('New value for Tolerance'), '2%')
+    await userEvent.click(screen.getByRole('button', { name: /^RES-0144/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByRole('heading', { name: 'RES-0144', level: 2 })).toHaveFocus()
   })
 })

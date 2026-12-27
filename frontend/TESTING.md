@@ -22,6 +22,8 @@
 A test that needs a document but renders no component, such as a hook test or one that reads `location`, is `*.dom.test.ts`.
 A test of the whole app with its providers is `*.feature.test.tsx`. A test that reads source or a page as text and nothing else is `*.policy.test.ts`, even when its subject also has DOM tests, as the theme's pre-paint script does.
 
+The `unit` files share one environment per worker, so modules stay loaded from one file to the next. A test that changes a module's own state or uses fake timers puts it back in `afterEach`, and none uses `vi.mock`.
+
 A unit file is TypeScript without JSX. A test that renders goes in a `*.test.tsx` file.
 
 A large suite is split by area into files named after their subject: `App.<area>.feature.test.tsx` in `src/`, and `<Component>.<area>.test.tsx` next to its component, such as `components/review/records/RecordsStage.descriptions.test.tsx`.
@@ -47,7 +49,7 @@ For a frontend behaviour change, also run the checks in the [frontend guidelines
 - `Test / Frontend other` runs the other five projects, typecheck, production build and request-target check. Its timing artifact is `test-speed-frontend`.
 - When selected on a ready PR, `Test / Frontend` fails unless both jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
 
-Each job summarises the slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets scale with run speed. The feature limit applies per test without scaling.
+[Test speed](../docs/test-runners.md#speed-budgets) reports both jobs' slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets and the enforced elapsed gates scale with run speed. The feature limit applies per test without scaling.
 Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an issue and covers every test in the file.
 
 ## Helpers
@@ -81,9 +83,9 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
 - `src/test/deferred.ts` gives a promise the test resolves when it chooses, for in-flight and out-of-order cases.
 - `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.
 - `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures.
-  Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `components/ui/PanZoomStage.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
+  Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `media/pan-zoom-controller.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
-- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
+- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits, changes to an existing Part and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 

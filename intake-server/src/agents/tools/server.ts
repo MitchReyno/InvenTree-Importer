@@ -118,7 +118,6 @@ const TOOLS = {
   },
   read_inbox: {
     schema: 'SessionReadInboxArgs',
-    // TODO(#1234): wrong for a lot group, which acknowledges by `read_token`.
     description:
       'Read pending inbox items after a sequence. Passing a sequence acknowledges every item up to it.',
   },
@@ -164,6 +163,13 @@ const HOST_PROPOSE = {
   }),
 } as const satisfies { schema: keyof typeof schemas; description: string }
 
+/** A lot group's inboxes are several, so its reads are acknowledged by token, not by sequence. */
+const GROUP_READ_INBOX = {
+  schema: TOOLS.read_inbox.schema,
+  description:
+    'Read the pending inbox items of this session and of the lots it can work on now. Always pass after_seq "0": a sequence acknowledges nothing here. Pass the read_token your last read_inbox returned to acknowledge the items that read gave. Unacknowledged items may be given again.',
+} as const satisfies { schema: keyof typeof schemas; description: string }
+
 const LEAD_ONLY = new Set(['read_batch', 'record_observation', 'propose_lot', 'regroup'])
 /** Tools only a `/7` Research or Images session has. */
 const STAGE_LOT_ONLY = new Set(['read_lot'])
@@ -202,12 +208,15 @@ function offered(name: string, principal: SessionPrincipal) {
   return true
 }
 
-/** The definition a principal is offered: a `/7` session's stage versions where they differ. */
+/** The definition a principal is offered: a `/7` session's or lot group's own where it differs. */
 function toolDefinition(
   name: string,
   tool: { schema: keyof typeof schemas; description: string },
   principal: SessionPrincipal,
 ): { schema: keyof typeof schemas; description: string } {
+  if (name === 'read_inbox' && principal.group) {
+    return GROUP_READ_INBOX
+  }
   if (principal.manifest.schema_version !== 'bench-intake-input/7') {
     return tool
   }
