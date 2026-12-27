@@ -99,14 +99,13 @@ it('says what a confirmed change did', () => {
   )
 })
 
-it('says what a change without a result may have done, and offers no check while it may be sent', () => {
+it('says what a change without a result may have done, and what settles a value', () => {
   const value = 'It isn’t known whether the value changed from “5%” to “1%”.'
-  expect(changeUnknown(effectOf('tolerance'), true)).toBe(value)
-  expect(changeUnknown(effectOf('tolerance'), false)).toBe(
-    `${value} An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. It is never sent again.`,
+  expect(changeUnknown(effectOf('tolerance'))).toBe(
+    `${value} An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. This round never sends it again.`,
   )
-  expect(changeUnknown(effectOf('supplierPart'), false)).toBe(
-    'This supplier part may have been added to the Part. It is never sent again.',
+  expect(changeUnknown(effectOf('supplierPart'))).toBe(
+    'This supplier part may have been added to the Part. This round never sends it again.',
   )
 })
 

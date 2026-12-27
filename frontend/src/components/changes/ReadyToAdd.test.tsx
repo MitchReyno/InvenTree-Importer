@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type {
+  LotRoundDto,
   CaptureSnapshotDto,
   ManualPreviewDto,
   ManualWorkspaceDto,
@@ -165,6 +166,25 @@ function setup(
 }
 
 describe('ReadyToAdd', () => {
+  it('marks a lot an earlier round never added, with why, and still prepares it', () => {
+    const { props, rerender } = setup()
+    expect(screen.queryByText(/Not added in/)).toBeNull()
+    const round = {
+      round_number: '2',
+      run_id: null,
+      outcome: 'not_made',
+      live: false,
+      rejected: true,
+      refused_fields: ['purchase_price_currency'],
+    } satisfies LotRoundDto
+    const released = new Map([[lots[0], round]])
+    rerender(<ReadyToAdd {...props} released={released} />)
+    const box = screen.getByRole('checkbox', { name: 'Packet A' })
+    expect(box).toHaveAccessibleDescription('Not added in round 2 InvenTree refused its currency.')
+    expect(box).toBeEnabled()
+    expect(screen.getAllByText(/Not added in/)).toHaveLength(1)
+  })
+
   it('names a designated server in the approval action, and shows no test-target note', async () => {
     setup({
       writesTo: {

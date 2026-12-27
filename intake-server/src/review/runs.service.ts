@@ -25,7 +25,7 @@ import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { placedStock } from '#/execution/effects/placed-stock.service.ts'
-import { recordUsable } from '#/execution/effects/state-rules.ts'
+import { deletedNeed, recordUsable } from '#/execution/effects/state-rules.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
@@ -458,13 +458,16 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
-/** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
+/**
+ * Whether a newer cancellation revoked the latest dispatch: queued, the runner settles it and sends
+ * nothing; running, each request it still wants is refused (`authorizeSupportedRequest`).
+ */
 async function revokedDispatch(
   client: PoolClient,
   runId: string,
   latest: { state: string; recoveryBytes: Buffer } | undefined,
 ) {
-  if (latest?.state !== 'queued') {
+  if (latest?.state !== 'queued' && latest?.state !== 'running') {
     return false
   }
   const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
@@ -489,7 +492,7 @@ export async function manualRunSnapshot(
     revoked: await revokedDispatch(client, runId, dispatchResult[0]),
   }
   const waiting = dispatchWaiting(dispatch)
-  const state = reportedRunState(journal, dispatch)
+  const state = reportedRunState(journal.state, dispatch)
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null
@@ -586,7 +589,7 @@ export async function manualRunSnapshot(
       })
     : null
 
-  // A link, tags step or stock attachment names the confirmed item of the stock line it depends on.
+  // A stock step names the confirmed item of the stock line it depends on.
   const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
     const line = supported?.find((state) => state.operationKey === stockKey)
     const lineCreatedOneItem = line?.certainty === 'confirmed' && line.remotePks.length === 1
@@ -608,6 +611,9 @@ export async function manualRunSnapshot(
   const supportedEffects = supported?.map((item) => {
     const effect = isEffectsPlan(preparation.plan)
       ? preparation.plan.effects.find((effect) => effect.operationKey === item.operationKey)
+      : undefined
+    const need = isEffectsPlan(preparation.plan)
+      ? deletedNeed(preparation.plan, supported, item)
       : undefined
     const stock = preparation.preview.effects.find((stock) => stock.lot_id === item.operationKey)
     return {
@@ -633,6 +639,7 @@ export async function manualRunSnapshot(
         { inactive, recoveryRequired: journal.state === 'recovery_required' },
         supported,
       ),
+      ...(need ? { deleted_need: need.operationKey } : {}),
       ...again?.get(item.operationKey),
     }
   })

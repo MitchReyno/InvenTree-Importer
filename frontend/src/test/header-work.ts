@@ -11,7 +11,7 @@ type RunSegments = {
  * How far an import run in each state has got. The state and its dispatch agree as
  * `reportedRunState` (`intake-server/src/review/run-state.ts`) has them; its certainty follows the
  * run journal's state (`snapshot`, `intake-server/src/execution/authority.service.ts`): complete
- * only when every effect is confirmed, needing recovery while one is unknown.
+ * only when every effect is confirmed. A running run can have any other certainty.
  */
 const RUN_SEGMENTS: Record<ImportRun['state'], RunSegments> = {
   queued: { dispatch: 'queued', inventory: 'none' },
@@ -27,8 +27,11 @@ const RUN_SEGMENTS: Record<ImportRun['state'], RunSegments> = {
  * An import run's header row as `importHeaderWork` (`intake-server/src/header/imports.service.ts`)
  * builds it: always the approval, dispatch and inventory segments, the approval always confirmed.
  */
-export function importRun(run: Pick<ImportRun, 'id' | 'batch_id' | 'state'>): ImportRun {
-  const { dispatch, inventory } = RUN_SEGMENTS[run.state]
+export function importRun(
+  run: Pick<ImportRun, 'id' | 'batch_id' | 'state'>,
+  running: Partial<RunSegments> = {},
+): ImportRun {
+  const { dispatch, inventory } = { ...RUN_SEGMENTS[run.state], ...running }
   return {
     kind: 'import',
     id: run.id,
