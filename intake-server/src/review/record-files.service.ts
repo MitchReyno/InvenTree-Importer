@@ -50,7 +50,7 @@ export async function attachRecordFiles(
     if (files.state === 'sending' || (request && request.state !== 'ended')) {
       return null
     }
-    // Queued with no open request: the runner would ask itself, but not for a cancelled round.
+    // Queued with no open request: the runner is still to ask itself.
     if (!queued && !files.can_attach) {
       fail('record_files_not_offered', 409)
     }

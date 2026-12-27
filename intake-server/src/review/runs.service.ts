@@ -650,6 +650,7 @@ export async function manualRunSnapshot(
       plan: preparation.plan,
       states: supported!,
       dispatch: dispatchResult[0],
+      cancelled: journal.cancellationRequested,
     }))
   const result: ManualRunDto = {
     run_id: runId,

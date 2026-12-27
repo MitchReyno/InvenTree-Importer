@@ -9,7 +9,7 @@ const at = (place?: Place) => (place ? ` in ${place}` : '')
 type Words = Record<RoundPromise, (...facts: never[]) => string>
 
 /**
- * Every sentence that says what preparing again or the next round does, or what to do first. The
+ * Every sentence that says what preparing again, the next round or the runner does, or what to do first. The
  * server's tests keep each by its key, so a sentence like these is only ever written here.
  */
 export const PROMISES = {
@@ -79,6 +79,22 @@ export const PROMISES = {
     'Clear the PDF chosen for this Part, or choose another, before preparing again.',
   other_gone: () =>
     'Preparing again sends this only once the other datasheet is gone from InvenTree.',
+
+  check_passed: (starts: string, once: string) =>
+    `The runner keeps checking and ${starts} once ${once}.`,
+  check_restarted: (started: string, writer: string) =>
+    `${started} once the runner is restarted with ${writer}’s token.`,
+  provenance_sent: () =>
+    'The files are sent once the round has finished, unless it was cancelled. A file that can’t be attached changes nothing the round did.',
+  provenance_again: (mayBeThere = false) =>
+    `Try again sends each file that isn’t attached.${mayBeThere ? ' It first looks in InvenTree for any that may be there already.' : ''}`,
+  provenance_stopped: () =>
+    'They wait for Try again, or for the runner to work on this round again.',
+  provenance_cancelled: () => 'A cancelled round’s files aren’t sent by themselves.',
+  provenance_deleted: (one = true) =>
+    one
+      ? 'The record was deleted in InvenTree, so it gets no file.'
+      : 'The records were deleted in InvenTree, so they get no file.',
 } satisfies Words
 
 /** How the words of a step that was never sent begin, by whether any round still can. */

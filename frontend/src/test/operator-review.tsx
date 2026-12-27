@@ -244,6 +244,8 @@ export function manualClient(): ManualClient {
     start: vi.fn(),
     cancel: vi.fn(),
     recover: vi.fn(),
+    attachRecordFiles: vi.fn(),
+    stopRecordFiles: vi.fn(),
   } as unknown as ManualClient
 }
 

@@ -560,6 +560,8 @@ const manualClient = {
   start: unsupported,
   cancel: unsupported,
   recover: unsupported,
+  attachRecordFiles: unsupported,
+  stopRecordFiles: unsupported,
 }
 const noSteps = {
   questions: 0,

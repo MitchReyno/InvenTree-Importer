@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 
 const SRC = join(__dirname, '..')
 
-/** How a sentence reads when it says what preparing, the next round or an approval does or needs. */
+/** How a sentence reads when it says what preparing, a round, an approval or the runner does or needs. */
 const PROMISE = new RegExp(
   [
     /[Pp]repar(?:e|es|ing) (?:\S+ ){0,3}again/,
@@ -13,6 +13,10 @@ const PROMISE = new RegExp(
     /before (?:preparing|approving)/,
     /[Aa]pproval (?:never |doesn’t |only )?(?:add|appl|change|fill|make|send|set)/,
     /only after (?:you )?approv/,
+    /Try again sends each/,
+    /keeps checking/,
+    /(?:is|are|isn’t|aren’t|starts) (?:sent )?(?:by \S*sel(?:f|ves)|once the r)/,
+    /gets? no file/,
   ]
     .map(({ source }) => source)
     .join('|'),
@@ -81,6 +85,9 @@ test('the search finds a promise in text or JSX, over lines, and not in a commen
     'const b = `It isn’t sent again.`',
     '<p>\n  Correct it, then prepare\n  the lots again.\n</p>',
     'const c = `${has}, and approval never adds another.`',
+    'const d = `${why} The runner keeps checking.`',
+    '<p>A stopped file isn’t sent by itself.</p>',
+    'const e = `Try again sends each file.`',
     '<p>\n  Clear it before{" "}\n  approving.\n</p>'.replaceAll('"', "'"),
   ]
   for (const planted of found) {

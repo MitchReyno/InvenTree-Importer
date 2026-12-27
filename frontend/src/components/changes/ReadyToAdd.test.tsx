@@ -185,6 +185,28 @@ describe('ReadyToAdd', () => {
     expect(screen.getAllByText(/Not added in/)).toHaveLength(1)
   })
 
+  it('says that provenance files are attached, in one line and no row', async () => {
+    const counts: ManualPreviewDto['record_file_counts'] = [{ model: 'stockitem', count: '3' }]
+    const { unmount } = setup()
+    await screen.findByRole('button', { name: 'Tree' })
+
+    const rows = () => screen.getAllByRole('listitem').length
+
+    const without = rows()
+    expect(screen.queryByText(/provenance/)).toBeNull()
+    unmount()
+
+    setup({ shown: { ...preview(lots), record_file_counts: counts } })
+    await screen.findByRole('button', { name: 'Tree' })
+    expect(rows()).toBe(without)
+    const region = screen.getByRole('region', { name: 'What will change in InvenTree' })
+    expect(within(region).getByText(/^Also attaches up to 3 provenance files/)).toBeVisible()
+    expect(region).toHaveTextContent('3 new · 1 update')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tree' }))
+    expect(screen.getByRole('tree')).not.toHaveTextContent(/provenance/)
+    expect(within(region).getByText(/^Also attaches/)).toBeVisible()
+  })
+
   it('names a designated server in the approval action, and shows no test-target note', async () => {
     setup({
       writesTo: {

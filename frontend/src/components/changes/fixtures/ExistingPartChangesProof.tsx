@@ -1,4 +1,4 @@
-import type { ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
+import type { ManualPreviewDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Main } from '#/components/AppLayout'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -39,26 +39,52 @@ const workspace = (runs: ManualRunDto[]) =>
     preparations_truncated: false,
   }) as unknown as ManualWorkspaceDto
 
-const round = (n: number, results: Results): ManualRunDto => ({
+type Files = NonNullable<ManualRunDto['record_files']>
+
+/** Two of a round's provenance files, one attached and one as `extra` says. */
+const files = (reason: Files['unattached'][number]['reason'], extra: Partial<Files>): Files => ({
+  state: 'ended',
+  ended: 'failed',
+  total: 2,
+  attached: 1,
+  unattached: [{ model: 'stockitem', pk: '7101', reason }],
+  can_attach: extra.state === undefined,
+  can_stop: extra.state !== undefined,
+  ...extra,
+})
+
+const attached = files('not_sent', {
+  ended: 'done',
+  attached: 2,
+  unattached: [],
+  can_attach: false,
+})
+
+const round = (n: number, results: Results, record_files?: Files): ManualRunDto => ({
   ...partRun(results),
+  ...(record_files ? { record_files } : {}),
   run_id: `60000000-0000-4000-8000-00000000000${n}`,
   round_number: String(n),
 })
 
 const rounds = [
-  round(1, MADE),
-  round(2, {
-    ...MADE,
-    tolerance: {
-      conflict: 'existing_value_changed',
-      existing_record: { pk: '3001', value: '2%' },
+  round(1, MADE, attached),
+  round(
+    2,
+    {
+      ...MADE,
+      tolerance: {
+        conflict: 'existing_value_changed',
+        existing_record: { pk: '3001', value: '2%' },
+      },
+      manufacturerPart: {
+        conflict: 'manufacturer_part_present',
+        existing_record: { pk: '8001', value: 'RC-OTHER' },
+      },
+      supplierPart: {},
     },
-    manufacturerPart: {
-      conflict: 'manufacturer_part_present',
-      existing_record: { pk: '8001', value: 'RC-OTHER' },
-    },
-    supplierPart: {},
-  }),
+    files('refused', {}),
+  ),
   round(3, {
     ...MADE,
     manufacturerPart: LOST,
@@ -71,8 +97,24 @@ const rounds = [
     manufacturerPart: refusal(),
     supplierPart: {},
   }),
-  round(5, { ...MADE, tolerance: kept('3001'), manufacturerPart: NOT_MADE, supplierPart: {} }),
-  round(6, { ...MADE, manufacturerPart: kept('8101'), supplierPart: {} }),
+  round(
+    5,
+    { ...MADE, tolerance: kept('3001'), manufacturerPart: NOT_MADE, supplierPart: {} },
+    files('not_sent', { state: 'queued', ended: null, waiting_on: 'server_version_unreadable' }),
+  ),
+  round(
+    6,
+    { ...MADE, manufacturerPart: kept('8101'), supplierPart: {} },
+    files('not_sent', { ended: 'stopped' }),
+  ),
+  round(7, MADE, files('not_sent', { state: 'sending', ended: null })),
+]
+
+const COUNTS: ManualPreviewDto['record_file_counts'] = [
+  { model: 'part', count: '1' },
+  { model: 'manufacturerpart', count: '1' },
+  { model: 'supplierpart', count: '1' },
+  { model: 'stockitem', count: '1' },
 ]
 
 const nothing = () => undefined
@@ -95,7 +137,7 @@ export function ExistingPartChangesProof() {
           <ReadyToAdd
             batch={partBatch}
             workspace={workspace([])}
-            preview={partPreview}
+            preview={{ ...partPreview, record_file_counts: COUNTS }}
             busy={false}
             choose={nothing}
             prepareLots={nothing}
