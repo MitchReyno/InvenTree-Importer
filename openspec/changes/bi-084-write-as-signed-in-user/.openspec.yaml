@@ -11,4 +11,6 @@ x-planning:
   decision: Idea
   prerequisites:
     - bi-083-sign-in-with-inventree
-  conditions: Needs writes to InvenTree 1.7.0 or later. This change owns that until it has a change of its own.
+    - bi-085-write-to-inventree-1-7
+  conditions: Needs writes to InvenTree 1.7.0 or later, which
+    bi-085-write-to-inventree-1-7 plans.
