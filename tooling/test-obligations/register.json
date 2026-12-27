@@ -1,5 +1,11 @@
 {
-  "queryHelpers": ["appendEvent", "applyGrantPlan", "idempotent", "retainedResponse"],
+  "queryHelpers": [
+    "appendEvent",
+    "applyGrantPlan",
+    "idempotent",
+    "readTransaction",
+    "retainedResponse"
+  ],
   "transportFiles": ["contracts/src/client-policy.ts", "contracts/src/client-runtime.ts"],
   "entryPoints": [
     {
@@ -103,7 +109,7 @@
     {
       "file": "intake-server/src/agents/session/session-list.repository.ts",
       "kind": "integration-test",
-      "test": "intake-server/src/agents/agent-session-rows.integration.test.ts"
+      "test": "intake-server/src/agents/session/sessions.service.rows.integration.test.ts"
     },
     {
       "file": "intake-server/src/agents/session/session-transition.service.ts",
@@ -266,8 +272,8 @@
       "specs": ["agents-overview"],
       "process": false,
       "server": [
-        "intake-server/src/agents/agent-session-rows.integration.test.ts",
-        "intake-server/src/agents/session-failures.integration.test.ts"
+        "intake-server/src/agents/session-failures.integration.test.ts",
+        "intake-server/src/agents/session/sessions.service.rows.integration.test.ts"
       ],
       "ui": []
     },

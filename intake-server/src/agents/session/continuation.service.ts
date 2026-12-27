@@ -13,7 +13,7 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { inboxRefusal } from '#/agents/tools/inbox.service.ts'
-import { lotGroupOf } from '#/processing/lot-groups.service.ts'
+import { lotGroupsOf, type LotGroup } from '#/processing/lot-groups.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.service.ts'
 import { readStageHolds, type StageHolds } from '#/processing/field-questions.service.ts'
@@ -331,10 +331,19 @@ export async function readContinuations(
     return continuations
   }
   const facts = await readFacts(client, views)
-  for (const fact of facts) {
-    if (readsGates(fact)) {
-      fact.gates = await readGates(client, fact, holds)
-    }
+  const gated = facts.filter(readsGates)
+  const attemptIds = [...new Set(gated.map((fact) => fact.view.attemptId))]
+  const scanned = await queuedScanTakes(client, attemptIds)
+  const groups = attemptIds.length
+    ? await lotGroupsOf(client, attemptIds)
+    : new Map<string, LotGroup>()
+  for (const fact of gated) {
+    const { attemptId } = fact.view
+    fact.gates = await readGates(client, fact, {
+      scanned: scanned.has(attemptId),
+      group: groups.get(attemptId),
+      holds,
+    })
   }
   const read = await unarchivedEligibility(client, config, facts, eligibility, holds)
   for (const fact of facts) {
@@ -424,7 +433,7 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
 async function readGates(
   client: PoolClient,
   fact: ViewFacts,
-  holds: StageHolds,
+  { scanned, group, holds }: { scanned: boolean; group: LotGroup | undefined; holds: StageHolds },
 ): Promise<ContinuationGates> {
   const action = gateAction(fact)!
   const { attemptId } = fact.view
@@ -432,8 +441,6 @@ async function readGates(
   const reads = async (jobId: string) =>
     (await inboxRefusal(client, jobId, attemptId, false)) === null
 
-  const scanned = await queuedScanTakes(client, attemptId)
-  const group = await lotGroupOf(client, attemptId)
   if (!group) {
     const gate = await claimGate(
       client,
@@ -529,10 +536,13 @@ async function resumeFacts(client: PoolClient, fact: ViewFacts) {
   return { ...row, attemptId: fact.view.attemptId, turnCount: fact.turnCount }
 }
 
-/** Whether the wake sweep's queued scan takes the attempt past Match (`attemptNotHeld`). */
-async function queuedScanTakes(client: PoolClient, attemptId: string) {
-  const rows = await selectQueuedScanTakes(client, attemptId)
-  return rows[0]?.takes ?? false
+/** The attempts the wake sweep's queued scan takes past Match (`attemptNotHeld`). */
+async function queuedScanTakes(client: PoolClient, attemptIds: readonly string[]) {
+  if (!attemptIds.length) {
+    return new Set<string>()
+  }
+  const rows = await selectQueuedScanTakes(client, attemptIds)
+  return new Set(rows.filter((row) => row.takes).map((row) => row.attemptId))
 }
 
 async function sealedInput(client: PoolClient, attemptId: string) {
