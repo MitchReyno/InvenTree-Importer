@@ -405,7 +405,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 A turn SHALL count as crashed when its CLI stops or a message can't be delivered, and that settles its session `interrupted`. The third in a row SHALL settle the session `failed` with that turn's code, and it SHALL NOT be woken again. A turn that settles any other way SHALL reset the count. A requeued turn, and losing or stopping the app's worker, SHALL leave it unchanged.
 
-A turn whose VM worker is gone SHALL count only when a named cause other than a lost connection explains it. Unread items follow "A message stays with the session it names".
+A turn whose VM worker is gone SHALL count only when a named cause other than a lost connection explains it.
 
 #### Scenario: A message that crashes the CLI every time
 
