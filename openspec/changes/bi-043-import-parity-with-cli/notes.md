@@ -3054,3 +3054,20 @@ On `0cece3ceb`. The browser pass is the coordinator's, over the states of D12.
 - [#1503](https://github.com/MitchReyno/InvenTree-Importer/issues/1503), since [#58](https://github.com/MitchReyno/InvenTree-Importer/pull/58): a Part an earlier round made is still shown as new and editable.
 
 A round that only kept what InvenTree had also stays in attention. That is Pre-existing, no issue has it, and it isn't changed here.
+
+It has one now: [#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505). [#1504](https://github.com/MitchReyno/InvenTree-Importer/issues/1504) was filed from the same look: Records lists parameters a round already set as not supported yet, seen in an archived batch.
+
+**[#1401](https://github.com/MitchReyno/InvenTree-Importer/issues/1401) is fixed here.** Added counted any round with an optional check. `needsSomebody` goes by `recoverable`, which counts a check only once it found something missing or changed.
+
+### Coordinator's pass before round 3 on the pages (2026-12-27)
+
+On `c44d7e6bd`. The product code was read, except the rendering of Records' editors.
+
+| Tried                                                                      | Result                                                                                                       |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A confirmed effect found missing or changed, in a round otherwise finished | Still needs somebody, by `recoverable`                                                                       |
+| A round cut short with nothing listed as not made                          | Still needs somebody: `takenUp` is false with nothing to take up                                             |
+| Every step taken up, one of them only never sent                           | Nobody is needed. A later round's own state speaks for it                                                    |
+| A claimed lot with no complete effect, once claims are looked up for it    | Preparing and approving already refused it. Only the pages learn of it                                       |
+| A value of spaces where a change expects one                               | `gone`, as in Records, which has no Confirm for it                                                           |
+| The reason words of each conflict against the promises' server cases       | 50 PostgreSQL tests in the seven files on promises and released claims pass, with 2,203 frontend and 83 unit |
