@@ -453,10 +453,11 @@ export function ProcessingWorkspace({
   /**
    * `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words.
    * `fromDrawer` commands were sent from the open drawer, which then shows their refusal.
+   * `answering` commands leave a refused answer to its form, which keeps the draft and says why.
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false } = {},
+    { startFresh = false, fromDrawer = false, answering = false } = {},
   ) {
     if (!commandReadAvailable()) {
       throw new Error('processing_fresh_read_required')
@@ -469,14 +470,13 @@ export function ProcessingWorkspace({
     setBusy(true)
     setRefusal(null)
     let commandFailed = false
-    let refusedAnswer: IntakeRequestError | null = null
+    let refusedAnswer: unknown = null
     let refusedFresh: string | undefined
     try {
       await work()
     } catch (failure) {
       commandFailed = true
-      // The server read the answer and refused it; its form marks the step and keeps the draft.
-      refusedAnswer = confirmedAnswerRefusal(failure)
+      refusedAnswer = answering && confirmedAnswerRefusal(failure) ? failure : null
       refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
       if (refusedForAccess(failure)) {
         // A read would wait for access, and nothing changed for one to show.
@@ -541,7 +541,7 @@ export function ProcessingWorkspace({
         )
       }
 
-      await perform(save, { fromDrawer })
+      await perform(save, { fromDrawer, answering: true })
       // The reload remounts Processing; an open drawer comes back, focused as it would have been.
       if (sessionJobId === null) {
         drawerRestore?.disarm()

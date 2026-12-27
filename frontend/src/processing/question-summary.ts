@@ -63,17 +63,30 @@ export function answerPayloadText(payload: SessionAnswerPayloadDto) {
 export const ANSWER_NOT_CONFIRMED =
   'Not sent: the server didn’t answer, so it may or may not be saved. Your answer is kept; Try again sends this same answer, and discard clears only the local draft.'
 
-/**
- * The server read the answer and refused it, so nothing was saved and the draft can be fixed. Any
- * other failure leaves the outcome unknown, and only the exact answer may be sent again.
- */
-export function confirmedAnswerRefusal(failure: unknown): IntakeRequestError | null {
-  const refused =
-    failure instanceof IntakeRequestError &&
-    failure.status === 422 &&
-    failure.code === 'invalid_answer'
+/** The question moved on: closed, saved with another answer, gone, or its saved lot changed. */
+const MOVED_ON: Record<string, number> = {
+  stale_question: 412,
+  revision_conflict: 412,
+  payload_conflict: 409,
+  question_not_found: 404,
+}
 
-  return refused ? failure : null
+/**
+ * Why the server refused a session answer, or null when the outcome is unknown and only the exact
+ * answer may be sent again. The server gives each of these after looking for an earlier send of
+ * the same answer, so nothing was saved.
+ */
+export function confirmedAnswerRefusal(
+  failure: unknown,
+): { kind: 'invalid'; stepId?: string } | { kind: 'stale' } | null {
+  if (!(failure instanceof IntakeRequestError)) {
+    return null
+  }
+  if (failure.status === 422 && failure.code === 'invalid_answer') {
+    return { kind: 'invalid', stepId: failure.stepId }
+  }
+
+  return MOVED_ON[failure.code] === failure.status ? { kind: 'stale' } : null
 }
 
 /** What an answer changed, as the history says it: "Lot quantity set to 380 (estimated) · note added". */

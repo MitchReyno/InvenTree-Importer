@@ -363,6 +363,27 @@ test('a refused stepped answer whose refresh then fails says it wasn’t accepte
   expect(within(form).getByLabelText('Your answer')).toHaveValue('Bent leads')
 })
 
+test('an answer refused because its question moved on keeps the draft and isn’t called unconfirmed', async () => {
+  const user = userEvent.setup()
+  const { client } = mountSessionDrawer(steppedResearchSnapshot())
+  client.answer.mockRejectedValueOnce(new IntakeRequestError(412, 'stale_question'))
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question: Packet A and stock #1712',
+  })
+  await user.click(within(form).getByRole('radio', { name: /Same tube as stock #1712/ }))
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.type(within(form).getByLabelText('Your answer'), 'Bent leads')
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
+
+  expect(await within(form).findByText(/This question is superseded/)).toBeVisible()
+  expect(within(form).getByText('Bent leads')).toBeVisible()
+  expect(within(form).queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(screen.queryByText(/not confirmed/)).toBeNull()
+  expect(client.answer).toHaveBeenCalledOnce()
+})
+
 test('a stepped answer sent from the drawer leaves Needs you and shows in the history beside an earlier answer', async () => {
   const user = userEvent.setup()
   const answered = steppedResearchSnapshot()
