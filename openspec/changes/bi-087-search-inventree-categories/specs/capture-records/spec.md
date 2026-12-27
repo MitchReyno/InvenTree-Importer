@@ -2,9 +2,9 @@
 
 ## ADDED Requirements
 
-### Requirement: A category observation keeps its path
+### Requirement: A category observation keeps its path and kind
 
-An observation of a category SHALL also keep the category's path as InvenTree gave it. The path is for telling categories apart. It SHALL NOT take part in comparing an observation with a later read, so moving or renaming a parent category doesn't make a prepared or approved plan stale. An observation without a path SHALL stay usable.
+An observation of a category SHALL also keep the category's path and whether it holds only subcategories, as InvenTree gave them. Neither SHALL take part in comparing an observation with a later read, so moving or renaming a parent category doesn't make a prepared or approved plan stale. An observation without them SHALL stay usable.
 
 #### Scenario: Parent renamed after the read
 

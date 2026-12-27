@@ -43,3 +43,9 @@ A category that InvenTree marks as holding only subcategories SHALL be listed bu
 - **GIVEN** InvenTree marks "Semiconductors" as holding only subcategories
 - **WHEN** it is found from a Part's category picker, and from a new category's parent picker
 - **THEN** the first lists it as unavailable for Parts, and the second lets it be chosen
+
+#### Scenario: Parent-only category already in the batch
+
+- **GIVEN** the operator chose "Semiconductors", which holds only subcategories, as a new category's parent
+- **WHEN** they open a Part's category picker, with InvenTree unreachable
+- **THEN** "Semiconductors" is listed and can't be chosen

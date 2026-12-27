@@ -35,13 +35,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the operator finds a category by name, path or ID from any picker, in a new batch too.
 
-- Scope and approach: design D1 to D3. `contracts/src/catalogue.ts` and `capture.ts`; `inventory/transport.ts`; `capture/catalogue.ts`, `read.ts`, `routes.ts`, `observations.repository.ts` and a migration for the path; the category list in the InvenTree fakes; a `CategoryPicker` used in the six places design D2 names. Remove `ReadCategory` and the two frontend `TODO(#1407)`.
+- Scope and approach: design D1 to D3. `contracts/src/catalogue.ts` and `capture.ts`; `inventory/transport.ts`; `capture/catalogue.ts`, `read.ts`, `routes.ts`, `observations.repository.ts` and a migration for the path and `structural`; the category list in the InvenTree fakes; a `CategoryPicker` used in the six places design D2 names. Remove `ReadCategory` and the two frontend `TODO(#1407)`.
 
 - Prerequisites: this plan merged.
 
 - Acceptance: the deltas for `capture-reference-selection`, `capture-records` and `inventory-target-protection`.
 
-- TDD approach: RED cases for the list path and its refusals; a category page decoded with its path and `structural`, and each malformed row refused; the routes answering `category`; an observation keeping its path, and a changed path leaving a preparation alone; the picker finding a category in an empty batch, telling two with one name apart, keeping the earlier choice when a read fails or is overtaken, and refusing a parent-only category for a Part. They fail because `category` is not a catalogue model and the pickers list only what the batch holds.
+- TDD approach: RED cases for the list path and its refusals; a category page decoded with its path and `structural`, and each malformed row refused; the routes answering `category`; an observation keeping its path and kind, and a change of either leaving a preparation alone; the picker finding a category in an empty batch, telling two with one name apart, keeping the earlier choice when a read fails or is overtaken, and refusing a parent-only category for a Part, found by search or already in the batch. They fail because `category` is not a catalogue model and the pickers list only what the batch holds.
 
 - Verification: `pnpm test`, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:readability`, `pnpm build`, and `pnpm db:intake test:files` for the catalogue and preparation files. Flow tests: `capture-references` and `target-protection` through `capture-catalogue.integration.test.ts`.
 
@@ -69,7 +69,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the deltas for `processing-agent-sessions` and `review-records`.
 
-- TDD approach: RED cases for a new batch whose Research session finds, reads and cites an existing category; one with InvenTree unreachable, one with no web process, and one answered late; the lookup limit and the operator's room; no lock held during a wait; the covering rule's table; each mark reaching Review and Processing, and an older row showing none; the pack text and digests. They fail because `read_vocabulary` reads only the batch and nothing records a check. Then the seeded sequence test in the design.
+- TDD approach: RED cases for a new batch whose Research session finds, reads and cites an existing category; one with InvenTree unreachable, one with no web process, and one answered late; the lookup limit and the operator's room; no lock held during a wait; the covering rule's table; each mark reaching the four places D6 names, a parent-only category refused by ID when already held, and an older row showing none; the pack text and digests. They fail because `read_vocabulary` reads only the batch and nothing records a check. Then the seeded sequence test in the design.
 
 - Verification: as task 1, with the exchange, grants, stage tool, stage policy and Processing read files, and the sequence test at `TEST_PROFILE=deep`. Flow test: `processing-stages` gains the exchange test in `tooling/test-obligations/register.json`.
 

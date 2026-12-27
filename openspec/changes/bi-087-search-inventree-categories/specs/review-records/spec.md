@@ -6,8 +6,8 @@
 
 When Research publishes a new category, the server SHALL record what the session's own searches established about its name:
 
-- **checked:** a search whose words are all in the proposed name was answered in full, and no category has that name;
-- **name taken:** such a search returned a category with that name, in any case;
+- **name taken:** any of them returned a category with that name, in any case;
+- **checked:** otherwise, one whose words are all in the proposed name was answered in full;
 - **unchecked:** anything else, including no search, no answer or a partial list.
 
 The record SHALL come from the server, never from the agent.
@@ -42,7 +42,7 @@ Review and Processing SHALL say beside a proposed new category when it is unchec
 
 #### Scenario: Name taken elsewhere in the tree
 
-- **GIVEN** Research's search returned "Modules/Memory" and it proposed a new "Memory"
+- **GIVEN** Research's search for "module memory" returned "Modules/Memory" and it proposed a new "Memory"
 - **WHEN** the operator opens the Part
 - **THEN** the proposed category says InvenTree already has one with that name
 

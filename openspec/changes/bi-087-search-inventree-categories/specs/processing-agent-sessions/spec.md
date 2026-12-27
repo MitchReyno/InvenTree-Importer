@@ -22,7 +22,7 @@
 
 - **GIVEN** InvenTree marks "Semiconductors" as holding only subcategories
 - **WHEN** Research asks for it by ID
-- **THEN** the call is refused, saying to choose a category under it, and nothing is read into the batch
+- **THEN** the call is refused, saying to choose a category under it, whether or not the batch already holds it, and nothing is read into the batch
 
 #### Scenario: Another stage
 
