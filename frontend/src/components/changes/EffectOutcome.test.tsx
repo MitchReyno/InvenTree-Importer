@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { EffectOutcome } from './EffectOutcome'
+import { lostAnswers } from './fixtures/catalogue-round'
 import { MADE, partRun, type Results } from './fixtures/existing-part-round'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
@@ -64,25 +65,114 @@ test('a recorded conflict says why nothing was written, and offers no retry', ()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
-test('an effect needing manual inspection tells the operator to check the Part in InvenTree', () => {
+test('a refused update says what it left as it was, and offers nothing', () => {
+  const step = { inputs: {}, stock_item: '7104', remote_pks: ['7104'] }
+  for (const [effect, text] of [
+    [
+      fill({ remote_pks: ['5501'], refused_fields: ['data'] }),
+      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      fill({ kind: 'part_image', remote_pks: ['144'], refused_fields: ['image'] }),
+      'InvenTree refused the new image, so the Part’s image wasn’t changed. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      fill({ ...step, kind: 'link_stock_barcode', verification: 'missing_or_changed' }),
+      'InvenTree refused this change, so the stock item’s barcode wasn’t changed. It isn’t sent again. Set it on the stock item in InvenTree instead.',
+    ],
+    [
+      fill({ ...step, kind: 'stock_tags' }),
+      'InvenTree refused this change, so the stock item’s tags weren’t changed. It isn’t sent again. Set it on the stock item in InvenTree instead.',
+    ],
+  ] as const) {
+    const { unmount } = render(
+      <EffectOutcome effect={{ ...effect, rejected: true }} busy={false} recover={() => {}} />,
+    )
+    expect(screen.getByText(text)).toBeVisible()
+    expect(screen.queryByText(/Attributed IDs|Latest inspection/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    unmount()
+  }
+})
+
+test('a photo ruled out by a refused barcode link blames the link, not a missing record', () => {
+  const photo = fill({
+    kind: 'stock_attachment',
+    inputs: {},
+    stock_item: '7104',
+    not_sent_because: 'not_made',
+  })
+  render(<EffectOutcome effect={photo} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByText(
+      'Not sent, and never will be: stock item #7104 was never linked to this line’s intake barcode.',
+    ),
+  ).toBeVisible()
+})
+
+test('a manufacturer part ruled out blames its manufacturer', () => {
+  for (const [because, text] of [
+    ['not_made', 'its manufacturer was never added.'],
+    ['kept_as_found', 'its manufacturer was kept as it is, not as this round planned it.'],
+  ] as const) {
+    const effect = fill({
+      kind: 'add_manufacturer_part',
+      inputs: {},
+      not_sent_because: because,
+    })
+    const { unmount } = render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+    expect(screen.getByText(`Not sent, and never will be: ${text}`)).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    unmount()
+  }
+})
+
+test('a reply that named two records leaves them to the operator in InvenTree', () => {
   render(
     <EffectOutcome
-      effect={fill({
-        kind: 'datasheet_fill',
-        label: 'Add datasheet to MCU-0012',
-        certainty: 'unknown',
-        manual_inspection: true,
-      })}
+      effect={line({ kind: 'create_stock', remote_pks: ['7101', '7102'], recovery_action: null })}
       busy={false}
       recover={() => {}}
     />,
   )
   expect(
     screen.getByText(
-      'It isn’t known whether this was written, and nothing here can check it. Look at Part 144 in InvenTree. It is never sent again.',
+      'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. It is never sent again.',
     ),
   ).toBeVisible()
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('a record that differs is named with its fields, and can be kept as it is', () => {
+  const answer = vi.fn()
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'create_stock',
+        label: 'Packet A',
+        recovery_action: 'verify_effect',
+        effect_answers: {
+          lost: null,
+          check: {
+            remote_pk: '7101',
+            found: 'differs',
+            fields: ['purchase_price'],
+            keepable: true,
+          },
+        },
+      })}
+      busy={false}
+      recover={() => {}}
+      answer={answer}
+    />,
+  )
+  expect(
+    screen.getByText('The record #7101 differs from what was sent in its purchase price.'),
+  ).toBeVisible()
+  expect(screen.queryByText(/^Latest inspection/)).not.toBeInTheDocument()
+  // Its record is known, so there is nothing to look for.
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Keep #7101 as it is' }))
+  expect(answer).toHaveBeenCalledExactlyOnceWith({ kind: 'keep_as_found', remote_pk: '7101' })
 })
 
 const line = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
@@ -391,7 +481,7 @@ test('an unsent effect whose record was deleted says it never will be sent, with
   ).toBeVisible()
 })
 
-test('a lost stock photo upload names the stock item to inspect', () => {
+test('an upload InvenTree didn’t confirm may have been kept, whether its reply was lost or a 400', () => {
   render(
     <EffectOutcome
       effect={line({
@@ -401,18 +491,22 @@ test('a lost stock photo upload names the stock item to inspect', () => {
         remote_pks: [],
         verification: null,
         recovery_action: null,
-        manual_inspection: true,
+        effect_answers: lostAnswers(),
         stock_item: '7101',
       })}
+      lost={{ noun: 'attachment', look: 'a file on stock item #7101', listPath: null }}
       busy={false}
       recover={() => {}}
+      answer={() => {}}
     />,
   )
   expect(
     screen.getByText(
-      'It isn’t known whether this was written, and nothing here can check it. Look at stock item #7101 in InvenTree. It is never sent again.',
+      'It isn’t known whether InvenTree kept this. Look there for a file on stock item #7101. It is never sent again.',
     ),
   ).toBeVisible()
+  expect(screen.queryByText(/nothing was created/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Nothing was made' })).toBeEnabled()
 })
 
 test('a lost tags update offers another read, then the tags again', () => {
@@ -571,12 +665,15 @@ test('a refused change names what InvenTree held, and that nothing was changed',
 test('a supplier part ruled out by its manufacturer part blames that, not the Part', () => {
   changeRow(
     3,
-    { supplierPart: { dependency_conflict: true } },
-    { neededPart: 'RC0603 · Yageo', waitingFor: ['the new manufacturer “SEEQ”'] },
+    { manufacturerPart: { conflict: 'part_not_purchaseable' } },
+    {
+      neededPart: { name: 'RC0603 · Yageo', kept: false },
+      waitingFor: ['the new manufacturer “SEEQ”'],
+    },
   )
   expect(
     screen.getByText(
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was not added.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added.',
     ),
   ).toBeVisible()
 })

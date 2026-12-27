@@ -199,6 +199,8 @@ describe('stage-effects-apply', () => {
           actorId: ACTOR,
           cancelVersion: 0n,
           kind: 'verify_effect',
+          remotePk: null,
+          ruledOutPks: null,
         }),
       state: async () =>
         (await supportedStates(run.pool, RUN, plan)).find(
@@ -336,6 +338,18 @@ describe('stage-effects-apply', () => {
     assert.strictEqual((await run.state()).certainty, 'confirmed')
   })
 
+  test('a checkbox is confirmed by the value InvenTree keeps for the word sent', async () => {
+    for (const [data, outcome] of [
+      ['True', 'matches'],
+      ['False', 'missing_or_changed'],
+    ]) {
+      const run = await parameterReplyLost()
+      const body = { ...emptyRow(data!), template_detail: { checkbox: true } }
+      await run.verify([{ call: PARAMETER_CALL, reply: { status: 200, body } }])
+      assert.deepEqual(run.outcomes(), [outcome])
+    }
+  })
+
   test('a new parameter is written once its Part shows none, and needs no check', async () => {
     // Only a `/3` plan sends `part.part`, and only the owned fake takes it: InvenTree 1.5.0 is
     // sent `part` (`parameter_create.json`). `effectsFakeRequest` answers with the row it stored.
@@ -364,6 +378,22 @@ describe('stage-effects-apply', () => {
     ])
     const { certainty, remotePks } = await run.state()
     assert.deepEqual([next, certainty, remotePks], ['continue', 'confirmed', [EMPTY_PARAMETER]])
+    assert.deepEqual(run.checks(), [])
+  })
+
+  test('a refused fill leaves the parameter as it was, and is neither checked nor sent again', async () => {
+    const run = startRun(steps.emptyParameter)
+    const refusal = { data: ['Could not convert 1% to ohm'] }
+    const next = await run.apply([
+      partFound,
+      emptyParameterListed,
+      parameterUpdated({ status: 400, body: refusal }),
+    ])
+    const { certainty, rejected, refusedFields } = await run.state()
+    assert.deepEqual(
+      [next, certainty, rejected, refusedFields],
+      ['continue', 'none', true, ['data']],
+    )
     assert.deepEqual(run.checks(), [])
   })
 

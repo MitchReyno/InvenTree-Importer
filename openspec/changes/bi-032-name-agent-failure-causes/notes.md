@@ -1135,7 +1135,7 @@ Each copy runs one probe. No new event class was found.
 - **Reproduced first.** With the limit switched off, one unread message ran all seven turns the test allows. With it on, three.
 - **Reach.** A crash on a VM already failed the session on its first turn. The loop needs a host session, or a failed delivery on either.
 - **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down.
-- **Migration number.** #1434 also adds `0099`. Whichever merges second renumbers.
+- **Migration number.** Written as `0099` and renumbered `0100` when `main` was merged, since #1434 took `0099` first.
 
 ### Review round 1 (Codex, `90ae3c208`)
 
@@ -1147,6 +1147,10 @@ Each copy runs one probe. No new event class was found.
 
 - **Nothing blocking.**
 - **Fixed:** the requirement read as if every CLI crash left the session `interrupted`, and as if a requeue cleared the count. It now covers only crashes that settle `interrupted`, and says a requeue keeps the count, as the design's table does.
+
+### First full CI run (at `b5712281c`)
+
+- **The header's unit test failed.** `active-sessions.service.test.ts` builds `agent_session` rows by hand, without the new column. Only the settlement and failure unit tests had been run locally. It has the column now, and the whole unit suite ran before the next push. Search for others: `grep -rn "startup_timeouts"`.
 
 ### Impact and adversarial pass
 

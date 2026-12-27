@@ -1,18 +1,22 @@
 import type { PoolClient } from 'pg'
 import type { MatchKeyDto } from '@invimport/contracts'
+import { approvedStock } from '#/execution/authority.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { companiesAgree, mpnKey, strongKey } from './keys.ts'
 import { decodeRequest, type MatchRequest } from './state.service.ts'
 import { selectCompetingLots, selectContributionApprovals } from './local-reads.repository.ts'
 
 /** A stock operation that approved the lot's original contribution, and what came of it. */
-export interface ContributionApproval {
+export type ContributionApproval = {
   runId: string
   /** The batch the approving preparation belongs to, whose Changes list the run. */
   batchId: string
-  /** The approver's actor and target context are this operator's, so the run can be read. */
-  readable: boolean
-  /** Confirmed remote stock PKs, and whether any create is still uncertain. */
+} & (ReadableContribution | { readable: false })
+
+/** The approver's actor and target context are this operator's, so the run can be read. */
+interface ReadableContribution {
+  readable: true
+  /** The stock item the run made or kept for it, and whether its create is still uncertain. */
   confirmedStock: string[]
   uncertain: boolean
 }
@@ -34,13 +38,32 @@ export async function contributionApprovals(
     config.targetContextId,
     config.targetId,
   )
-  return rows.rows.map((row) => ({
-    runId: row.run_id,
-    batchId: row.batch_id,
-    readable: row.readable,
-    confirmedStock: [...new Set(row.confirmed ?? [])].sort(),
-    uncertain: row.uncertain,
-  }))
+  const approvals: ContributionApproval[] = []
+  for (const row of rows.rows) {
+    const approval = { runId: row.run_id, batchId: row.batch_id }
+    // Another actor's run, or one under an earlier target context, isn't this operator's to read.
+    approvals.push(
+      row.readable
+        ? {
+            ...approval,
+            readable: true,
+            ...(await contributionStock(client, row.run_id, row.operation_key)),
+          }
+        : { ...approval, readable: false },
+    )
+  }
+  return approvals
+}
+
+/** What became of an approved contribution, by the run's own state of its stock create. */
+async function contributionStock(client: PoolClient, runId: string, operationKey: string) {
+  const lines = await approvedStock(client, runId)
+  const line = lines.find((operation) => operation.operationKey === operationKey)
+  const uncertain = line?.certainty === 'unknown'
+  return {
+    confirmedStock: line?.remotePk && !uncertain ? [line.remotePk] : [],
+    uncertain,
+  }
 }
 
 /** Another batch's lot whose own search keys share a strong key with this one. */

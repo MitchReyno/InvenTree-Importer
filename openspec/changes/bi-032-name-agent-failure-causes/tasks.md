@@ -244,7 +244,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 
 - [x] 8.1 RED: `crashed-turns.integration.test.ts` reproduces the repeated wakes, with a seeded sequence of turn endings and messages.
 
-- [x] 8.2 GREEN: migration `0099`, `crashedTurnsAfter` and the limit in settlement.
+- [x] 8.2 GREEN: migration `0100`, `crashedTurnsAfter` and the limit in settlement.
 
 - [ ] 8.3 Reviewed, CI green and merged; #527 closed and draft #822 closed as replaced.
 

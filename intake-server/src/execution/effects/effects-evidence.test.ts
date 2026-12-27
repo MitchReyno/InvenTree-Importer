@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import {
   attributedPks,
+  differingFields,
   fieldsMatch,
   replyRules,
   sameDecimal,
@@ -66,6 +67,13 @@ describe('effects-evidence', () => {
     assert.isFalse(fieldsMatch({ image: null }, { image: true }))
   })
 
+  test('the fields that differ are named, one it lacks among them', () => {
+    const body = { name: 'R1', category: '5', copy_category_parameters: false, units: 'ohm' }
+
+    assert.deepEqual(differingFields({ name: 'R2', category: 5 }, body), ['name', 'units'])
+    assert.deepEqual(differingFields({ name: 'R1', category: 5, units: 'ohm' }, body), [])
+  })
+
   test("InvenTree's own spelling of a quantity or model matches only for /4", () => {
     const body = { quantity: '7', model_type: 'part' }
     const row = { quantity: 7.0, model_type: 'part.part' }
@@ -75,6 +83,26 @@ describe('effects-evidence', () => {
     assert.isFalse(fieldsMatch({ ...row, model_type: 'part' }, body, real))
     assert.isTrue(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }, real))
     assert.isFalse(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }))
+  })
+
+  test('a location is no difference on an item sent with none, as its Part may have a default', () => {
+    const rules = replyRules('bench-effects-plan/4', 'create_stock', true)
+    const unplaced = { part: '5', location: null }
+
+    assert.isTrue(fieldsMatch({ part: 5, location: 12 }, unplaced, rules))
+    assert.isTrue(fieldsMatch({ part: 5, location: null }, unplaced, rules))
+    assert.deepEqual(differingFields({ part: 6, location: 12 }, unplaced, rules), ['part'])
+    assert.deepEqual(differingFields({ part: 5 }, unplaced, rules), ['location'])
+    assert.isFalse(fieldsMatch({ part: 5, location: 12 }, { part: '5', location: '43' }, rules))
+    assert.isFalse(fieldsMatch({ part: 5, location: 12 }, unplaced), 'earlier plans compare it')
+  })
+
+  test('a checkbox’s value is compared as InvenTree stores it, only for /4', () => {
+    const row = { data: 'True', template_detail: { checkbox: true } }
+
+    assert.isTrue(fieldsMatch(row, { data: 'Yes' }, real))
+    assert.isFalse(fieldsMatch(row, { data: 'No' }, real))
+    assert.isFalse(fieldsMatch(row, { data: 'Yes' }))
   })
 
   test('stock details read back as InvenTree answers them: a number for status and price', () => {
