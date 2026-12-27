@@ -56,6 +56,20 @@ test('a lot is given a ready version, or none', async () => {
   ])
 })
 
+test('a chosen file InvenTree would refuse for its size says so', () => {
+  const large = { media_type: 'application/pdf', byte_size: String(12 * 1024 * 1024) } as const
+  const book = photoEvidence(2, 'book.pdf', { versions: [photoVersion(0x102, 2, large)] })
+  const chosen = { id: mediaId(7), subject_id: partId, mode: 'selected' as const }
+  const { container } = show(
+    partId,
+    [{ ...chosen, version_id: ready, destination: 'part_attachment' }],
+    book,
+  )
+  expect(container).toHaveTextContent(
+    'It is over 10 MiB, the most InvenTree takes. Cut out the pages you need in Capture, then choose them instead.',
+  )
+})
+
 test('a shared Part’s attachment goes to the Part, and can be put back to not chosen', async () => {
   const { container, edit } = show(partId, [
     {

@@ -1,10 +1,10 @@
 import {
+  extractedPages,
   observationCropRevision,
   renditionDimensions,
   type MediaRenditionSize,
 } from '@invimport/contracts/media'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
-import { extractedPages } from './page-extract'
 import { mediaResource, observationCrop } from './types'
 
 /** How an image is shown, which bounds the largest size worth loading. */

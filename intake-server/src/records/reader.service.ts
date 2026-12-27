@@ -5,12 +5,13 @@ import {
   DEFAULT_DECISION_SETTINGS,
   lotLocationGroups,
   fetchedCopiesOf,
+  largeVersionsOf,
   mediaKindsOf,
   projectRecords,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
@@ -64,8 +65,7 @@ export function recordsReader(
   // Attention (`withProcessing`) needs each job's questions; Records alone reads no session table,
   // so a `sessions` hint needn't refresh it.
   const read = (batchId: string, requireProcessing: boolean) =>
-    transaction(pool, async (client) => {
-      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    readTransaction(pool, async (client) => {
       await prepareMediaTransaction(client)
       const capture = await captureInTransaction(client, binding, batchId)
       const snapshot = capture.snapshot
@@ -184,8 +184,16 @@ export async function recordsIn(
           }),
         )
       : [],
-    datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
-    ...(media ? { partAttachments: partAttachmentModes(media.snapshot) } : {}),
+    ...(media
+      ? {
+          datasheets: [...datasheetVersions(media.snapshot)].map(([subjectId, versionId]) => ({
+            subjectId,
+            versionId,
+          })),
+          largeVersions: largeVersionsOf(media.snapshot),
+          partAttachments: partAttachmentModes(media.snapshot),
+        }
+      : {}),
     ...(media && processingConfig ? { fetchedCopies: fetchedCopiesOf(media.snapshot) } : {}),
     fillConfirmations: fillsOf(confirmed),
     changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>

@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { validate, type ManualPreviewDto } from '@invimport/contracts'
 import { id } from '#test/support/effects-run-plan.ts'
-import { datasheetPlan, LARGE_BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
+import { BOOK, datasheetPlan, LARGE_BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   changesPlan,
@@ -12,6 +12,8 @@ import { partAttachmentsPreview, supportedEffectsPreview } from '#/review/effect
 import { accountsForPlan, preparationTree } from './preparation-tree.ts'
 
 const names = {
+  evidence: (evidenceId: string) => (evidenceId === BOOK.evidenceId ? 'timers.pdf' : undefined),
+  pages: (versionId: string) => (versionId === PAGES.versionId ? 'pages 140–142' : undefined),
   template: (pk: string) => (pk === '201' ? 'Resistance' : undefined),
   record: (model: string, pk: string) =>
     model === 'company' && pk === '72' ? 'DigiKey' : undefined,
@@ -85,6 +87,21 @@ describe('existing-part-tree', () => {
     assert.deepEqual(details('new'), [null, null, null, null])
   })
 
+  test('a new Part’s two files are named and in order, on the Part and its manufacturer part', () => {
+    const { nodes } = treeFor(datasheetPlan('new').plan)
+    const files = nodes.filter(({ kind }) => kind === 'attachment')
+    const on = (kind: string) =>
+      nodes.find((node) => node.kind === kind && node.state === 'new')!.key
+    const labels = [
+      'Datasheet · timers.pdf · pages 140–142',
+      'Datasheet (full document) · timers.pdf',
+    ]
+    assert.deepEqual(
+      files.map((node) => [node.label, node.parent_key]),
+      ['part', 'manufacturer_part'].flatMap((kind) => labels.map((name) => [name, on(kind)])),
+    )
+  })
+
   test('a manufacturer part’s datasheet is under it, whether it is new or already there', () => {
     for (const on of ['added', 'held'] as const) {
       const { plan, nodes } = treeFor(datasheetPlan(on).plan)
@@ -93,14 +110,17 @@ describe('existing-part-tree', () => {
       assert.deepEqual(
         files.map((node) => [node.label, node.state, node.parent_key]),
         [
-          ['Datasheet · Datasheet PDF', 'new', parent.key],
-          ['Datasheet (full document) · Datasheet PDF', 'new', parent.key],
+          ['Datasheet · timers.pdf · pages 140–142', 'new', parent.key],
+          ['Datasheet (full document) · timers.pdf', 'new', parent.key],
         ],
       )
       assert.strictEqual(parent.parent_key, `part:pk:${plan.operations[0]!.part}`)
       if (on === 'held') {
         assert.deepInclude(parent, { label: 'Manufacturer part #88', state: 'update' })
-        assert.lengthOf(parent.changes!, 2)
+        assert.deepEqual(parent.changes, [
+          { field: 'Datasheet', before: null, after: 'timers.pdf · pages 140–142' },
+          { field: 'Datasheet (full document)', before: null, after: 'timers.pdf' },
+        ])
       }
       assert.isTrue(accountsForPlan(plan, nodes), on)
       assert.isFalse(

@@ -35,12 +35,13 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.strictEqual(forReadLevel(at('14'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
     const { record_files: _files, record_file_counts: _counts, ...twelve } = read()
+    assert.deepEqual(forReadLevel(at('13'), read()) as unknown, twelve)
     assert.deepEqual(forReadLevel(at('12'), read()) as unknown, twelve)
     const {
       extract_failure: _failure,
@@ -131,7 +132,7 @@ describe('read-level', () => {
     const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
     const value = { versions: [original, crop, extract], derivations: [extract] }
 
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.strictEqual(forReadLevel(at('14'), value), value)
     assert.deepEqual(forReadLevel(at('12'), value), value)
     assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })

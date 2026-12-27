@@ -162,6 +162,7 @@ None.
   - catalogue creates;
   - expected-value parameter changes.
 - `capture-media`: datasheet page extracts and fetched datasheet copies.
+- `processing-lot-forming`: a fetched datasheet doesn't wake the lead session.
 - `inventory-target-protection`:
   - capability gating for the new kinds;
   - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on Parts, stock items, manufacturer parts, supplier parts and companies).

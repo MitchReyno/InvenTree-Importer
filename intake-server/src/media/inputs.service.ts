@@ -17,6 +17,7 @@ import { sha256 } from '#/digest.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
+import { isLeadEvidence } from './lead-evidence.ts'
 import { mediaSnapshot } from './read.service.ts'
 import { MediaInputUnavailableError, type MediaInputBlockerCode } from './input-errors.ts'
 
@@ -197,12 +198,14 @@ type Evidence = MediaSnapshotDto['evidence']
 
 /**
  * The batch scope skips evidence still preparing; it arrives later as new evidence. It also skips
- * a PDF too long to preview, since the lead reads only page previews.
+ * a PDF too long to preview, since the lead reads only page previews, and a datasheet fetched for a
+ * known lot.
  */
 function readyEvidence(snapshot: MediaSnapshotDto): Evidence {
   return snapshot.evidence.filter((evidence) => {
     const originals = evidence.versions.filter((version) => version.kind === 'original')
-    return originals.length > 0 && originals.every((version) => version.state === 'ready')
+    const ready = originals.length > 0 && originals.every((version) => version.state === 'ready')
+    return ready && isLeadEvidence(evidence)
   })
 }
 

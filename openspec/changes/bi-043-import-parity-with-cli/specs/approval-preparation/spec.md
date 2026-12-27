@@ -225,6 +225,42 @@ When a confirmed extract's whole document is over 10 MiB, preparation SHALL plan
 - **WHEN** it is prepared
 - **THEN** the plan attaches the extract as `Datasheet` to the Part and its manufacturer part, plans no `Datasheet (full document)`, and Review says why.
 
+### Requirement: A Part's files are listed in one order
+
+A plan SHALL list a Part's datasheet before the whole document it was cut from, on the Part and on its manufacturer part, whatever their keys. A plan with one file for each Part SHALL keep the order it had.
+
+#### Scenario: The same Part prepared in two batches
+
+- **GIVEN** the same new Part, with pages `140-142` of a data book, in two batches
+- **WHEN** each is prepared
+- **THEN** both plans list `Datasheet` first and `Datasheet (full document)` second.
+
+### Requirement: A missing datasheet's block says how to clear it
+
+`datasheet_file_required` SHALL name what Research found. For a PDF of the batch it SHALL say to choose that file as the Part's attachment in Lots. For an address alone it SHALL say to use Fetch PDF or, once a copy is fetched, to choose that copy. With neither, it SHALL say to add the PDF in Capture and choose it. When the file or the copy is over 10 MiB it SHALL say to cut out pages instead.
+
+#### Scenario: Research found the batch's own file
+
+- **GIVEN** Research names a retained PDF of the batch as a new Part's datasheet, and none is chosen
+- **WHEN** the lot is prepared
+- **THEN** the block says to choose that file as the Part's attachment, and doesn't mention Fetch PDF.
+
+#### Scenario: A datasheet with no file or address
+
+- **GIVEN** Research says it found a datasheet but gives neither a file nor an address
+- **WHEN** the lot is prepared
+- **THEN** the block says to add the PDF in Capture and choose it, and doesn't mention Fetch PDF.
+
+### Requirement: A Part's lots go by one datasheet
+
+When a Part has several lots, the block, the fill and the record's Fetch PDF SHALL all go by the same one: a file any lot's Research named, else the first address, else neither.
+
+#### Scenario: Two lots of one Part
+
+- **GIVEN** a Part whose first lot's Research found only an address, and whose second lot's named a PDF of the batch
+- **WHEN** both lots are prepared
+- **THEN** both blocks and the record's fill say to choose the batch's file, and the record offers no Fetch PDF.
+
 ### Requirement: Existing-Part datasheets stay gaps fills
 
 An existing Part SHALL get a datasheet only as a gaps fill, unchanged from "Datasheet fills are attachments", and that fill's file MAY be a retained extract.

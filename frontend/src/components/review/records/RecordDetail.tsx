@@ -296,6 +296,7 @@ export function RecordDetail({
         <DatasheetFetch
           batchId={batch.id}
           offer={record.datasheet_fetch}
+          hasPart={record.part_ids.length > 0}
           disabled={disabled}
           report={reportFor(`${record.key}:datasheet`)}
         />

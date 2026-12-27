@@ -4,7 +4,14 @@ import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.servi
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
+import { markFetched } from '#test/support/fetched-media.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { transaction } from '#/db/database.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { awaitingFirstExamine } from '#/processing/examine-evidence.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import { bothProviders } from '#test/support/agent-settings-batch.ts'
 
 useSystemClock()
 
@@ -130,6 +137,57 @@ describe('examine-trigger', () => {
         inbox.rows.map((row) => [row.kind, row.actor_id, row.payload.version_id]),
         [['evidence', null, back.version]],
       )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a fetched datasheet is the lead’s only once it is linked or grouped, removed and restored or not', async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    try {
+      const { batch } = await fixture.seedCapture()
+      const lot = batch.lots[0]!
+      const { pool } = fixture.db
+      const sweep = () => triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      await grantMedia(pool, fixture.api.name, 'api')
+      const media = mediaEditor(fixture.api.pool, fixture.config, batch.id)
+      const fetched = async (label: string) => {
+        const file = await seedPhoto(fixture, batch.id, { width: 612, height: 792 }, label)
+        await markFetched(pool, file.evidence, `https://maker.example/${label}.pdf`)
+        return file
+      }
+      const linked = await fetched('linked')
+      const grouped = await fetched('grouped')
+
+      // Alone they start no lead, and Match isn't told to wait for one.
+      assert.deepEqual((await sweep()).created, [])
+      const waiting = await transaction(pool, (client) => awaitingFirstExamine(client, batch.id))
+      assert.isFalse(waiting)
+
+      await seedPhoto(fixture, batch.id, { width: 768, height: 512 }, 'Packet')
+      assert.lengthOf((await sweep()).created, 1)
+      assert.deepEqual(await sweep(), { created: [], notified: [], failed: [] })
+      const [lead] = await leadJobs(fixture, batch.id)
+      const told = async () => {
+        const { rows } = await pool.query<{ evidence: string }>(
+          `SELECT payload->>'evidence_id' AS evidence FROM agent_session_inbox
+           WHERE session_lineage_id=$1`,
+          [lead.id],
+        )
+        return rows.map((row) => row.evidence)
+      }
+
+      // Nor is it told of one taken away and brought back.
+      const evidence_ids = [linked.evidence]
+      await media.applied({ kind: 'remove', evidence_ids })
+      await media.applied({ kind: 'restore', evidence_ids })
+      assert.deepEqual(await told(), [])
+
+      const link = { kind: 'link', evidence_id: linked.evidence, subject_id: lot.id } as const
+      await media.applied({ ...link, linked: true })
+      const bench = (await media.applied({ kind: 'group', label: 'Bench' })).groups[0]!
+      await media.applied({ kind: 'move', evidence_id: grouped.evidence, group_id: bench.id })
+      assert.sameMembers((await sweep()).notified, [linked.version, grouped.version])
     } finally {
       await fixture.dispose()
     }
@@ -320,5 +378,36 @@ describe('examine-trigger', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  describe('waiting for a provider', () => {
+    test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async (t) => {
+      const fixture = await processingFixture({ profileId: 'native-agent/2' })
+      try {
+        const capture = await fixture.seedCapture()
+        await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
+        const log = captureLogs(t)
+        // An earlier sweep's failure left the batch to retry.
+        const retrying = new Set([capture.batch.id])
+        const sweep = () =>
+          triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0, retrying })
+
+        assert.deepEqual((await sweep()).created, [])
+        assert.strictEqual(log.records.length, 0)
+        assert.deepEqual([...retrying], [capture.batch.id])
+
+        await saveAgentSettings(fixture.api.pool, fixture.config, {
+          ...bothProviders('0'),
+          stage_selections: { examine: { provider: 'codex', model: 'gpt-6-astra' } },
+        })
+        assert.strictEqual((await sweep()).created.length, 1)
+        assert.deepEqual(
+          log.records.map((record) => [record.event, record.batch_id]),
+          [['examine_trigger_recovered', capture.batch.id]],
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    })
   })
 })

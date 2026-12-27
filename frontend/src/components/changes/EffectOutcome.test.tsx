@@ -642,6 +642,11 @@ test('a manufacturer part’s datasheet says what was there, or what was deleted
   expect(text(file({ conflict: 'datasheet_present' }))).toBe(
     'Not written: manufacturer part #88 had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
   )
+  // The run's own pages went first, so whoever added one may have done it after them.
+  const book = { manufacturer_part: '88', comment: 'Datasheet (full document)' }
+  expect(text(file({ inputs: book, conflict: 'datasheet_present' }))).toBe(
+    'Not written: manufacturer part #88 had a datasheet in InvenTree that this run didn’t add. Nothing was changed, and it isn’t sent again.',
+  )
   expect(text(fill({ kind: 'datasheet_fill', conflict: 'datasheet_present' }))).toMatch(
     /^Not written: the Part had a datasheet/,
   )

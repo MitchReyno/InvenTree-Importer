@@ -1,10 +1,18 @@
 import {
+  extractedPages,
   isUsableVersion,
+  overInvenTreeLimit,
+  pageRangeText,
   PDF_EXTRACT_MAX_PAGES,
+  PDF_SOURCE_MAX_PAGES,
   pdfExtractRangeRefusal,
   type PdfExtractFailureDto,
 } from '@invimport/contracts/media'
-import type { MediaSnapshotDto, MediaVersionDto } from '@invimport/contracts'
+import {
+  TOO_LARGE_FOR_INVENTREE,
+  type MediaSnapshotDto,
+  type MediaVersionDto,
+} from '@invimport/contracts'
 
 type Derivation = MediaSnapshotDto['derivations'][number]
 
@@ -25,19 +33,65 @@ export const canCutPages = (version: MediaVersionDto) =>
   version.media_type === 'application/pdf' &&
   isUsableVersion(version)
 
-export function pageRangeText({ first_page: first, last_page: last }: PageRange) {
-  return first === last ? `page ${first}` : `pages ${first}–${last}`
+/** What a PDF's size leaves the operator to do with it, or null when nothing needs saying. */
+export function documentSizeText(version: MediaVersionDto) {
+  const large = overInvenTreeLimit(version.byte_size)
+  if (version.kind === 'derived') {
+    return large && extractedPages(version)
+      ? `These pages are ${TOO_LARGE_FOR_INVENTREE}. Cut fewer from the original.`
+      : null
+  }
+  if (!canCutPages(version)) {
+    return null
+  }
+  if (large) {
+    return `The whole file is ${TOO_LARGE_FOR_INVENTREE}. Cut out the pages you need below.`
+  }
+  return isUnpreviewed(version) ? 'It can still be attached whole, or cut below.' : null
 }
 
-/** The pages an extract holds, or null for any other version. */
-export function extractedPages(version: Pick<MediaVersionDto, 'recipe'>) {
-  return version.recipe?.version === 'pdf-page-extract/1' ? pageRangeText(version.recipe) : null
+const UNPREVIEWED = 'too long or too large to preview'
+
+/** A version's state as the operator reads it; a usable file with no previews isn't at fault. */
+export function versionStateText(version: Pick<MediaVersionDto, 'kind' | 'media_type' | 'state'>) {
+  return isUnpreviewed(version) ? UNPREVIEWED : wordedState(version.state)
+}
+
+/** Whether a file is usable whole though the decoder made no previews of it. */
+export const isUnpreviewed = (version: Pick<MediaVersionDto, 'kind' | 'media_type' | 'state'>) =>
+  version.state !== 'ready' && isUsableVersion(version)
+
+const wordedState = (state: MediaVersionDto['state']) => state.replaceAll('_', ' ')
+
+/**
+ * The crops and extracts of a list, oldest first, that aren't made: each still being made, and a
+ * failure until the same crop, or any pages of the same file, are asked for again.
+ */
+export function unfinishedDerivations(derivations: readonly Derivation[]) {
+  const newest = new Map(derivations.map((item) => [tryKey(item), item]))
+  return derivations.filter(
+    (item) =>
+      item.state === 'queued' || (item.state !== 'ready' && newest.get(tryKey(item)) === item),
+  )
+}
+
+/** What a later try replaces: any cut of the file, or the same crop, sent from canonical bytes. */
+const tryKey = ({ recipe, evidence_id: file }: Derivation) =>
+  recipe.version === 'pdf-page-extract/1' ? file : JSON.stringify(recipe)
+
+/** What a version of a file is, beside the file's own name. */
+export function versionKindText(version: Pick<MediaVersionDto, 'kind' | 'recipe'>) {
+  if (version.kind === 'original') {
+    return 'Original'
+  }
+  const pages = extractedPages(version)
+  return pages ? `P${pages.slice(1)}` : 'Documentary crop'
 }
 
 /** What a crop or extract still being made, or refused, says on Capture. */
 export function derivationText({ recipe, state, extract_failure: failure }: Derivation) {
   if (recipe.version !== 'pdf-page-extract/1') {
-    return `Crop preparation: ${state.replaceAll('_', ' ')}`
+    return `Crop preparation: ${wordedState(state)}`
   }
   const pages = pageRangeText(recipe)
   if (failure) {
@@ -53,6 +107,9 @@ export function parsePageRange(first: string, last: string, length: number): Pag
     return 'Enter whole page numbers, starting from 1.'
   }
   const [first_page, last_page] = pages.map(Number)
+  if (Math.max(first_page, last_page) > PDF_SOURCE_MAX_PAGES) {
+    return `Enter page numbers up to ${PDF_SOURCE_MAX_PAGES}. Pages of a longer document can’t be cut.`
+  }
   if (length && Math.max(first_page, last_page) > length) {
     return `This document has ${length} pages.`
   }

@@ -21,11 +21,21 @@ const receipt: MediaReceiptDto = {
   version: photoVersion(3, 2, { media_type: 'application/pdf', state: 'queued', pages: [] }),
 }
 
-function show(shown: Offer = offer, media: Partial<MediaClient> = {}, disabled = false) {
+function show(
+  shown: Offer = offer,
+  media: Partial<MediaClient> = {},
+  { disabled = false, hasPart = true } = {},
+) {
   const fetchDatasheet = vi.fn<NonNullable<MediaClient['fetchDatasheet']>>(async () => receipt)
   const report = vi.fn()
   render(
-    <DatasheetFetch batchId={mediaId(1)} offer={shown} disabled={disabled} report={report} />,
+    <DatasheetFetch
+      batchId={mediaId(1)}
+      offer={shown}
+      hasPart={hasPart}
+      disabled={disabled}
+      report={report}
+    />,
     { clients: { media: { fetchDatasheet, ...media } as MediaClient } },
   )
 
@@ -125,10 +135,13 @@ test('a fetch still running counts as unsaved work', async () => {
 
 test.each([
   ['preparing', /still being checked/, false],
-  ['usable', /Cut out the pages you need/, false],
+  ['usable', /Choose it, or pages cut from it in Capture/, false],
+  ['too large', /over 10 MiB, the most InvenTree takes. Cut out the pages you need/, false],
   ['unusable', /can’t be opened as a PDF/, true],
-] as const)('a %s copy is linked, and fetched again only if it is no use', (state, says, again) => {
-  show({ ...offer, copy: { evidence_id: mediaId(2), state } })
+] as const)('a copy %s is linked, and fetched again only if it is no use', (is, says, again) => {
+  const copy =
+    is === 'too large' ? { state: 'usable' as const, too_large: true as const } : { state: is }
+  show({ ...offer, copy: { evidence_id: mediaId(2), ...copy } })
 
   expect(screen.getByRole('status')).toHaveTextContent(says)
   expect(screen.getByRole('link', { name: 'Open the copy' })).toHaveAttribute(
@@ -136,6 +149,22 @@ test.each([
     `#${mediaId(1)}/capture/${mediaId(2)}`,
   )
   expect(screen.queryByRole('button', { name: 'Fetch PDF' }) !== null).toBe(again)
+})
+
+test('before anything is fetched, a confirmed Part’s record says a file must still be chosen', () => {
+  show()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Use Fetch PDF on this record or add the PDF in Capture, then choose it as the attachment under “Edit shared Part” in Lots.',
+  )
+  expect(screen.queryByRole('link', { name: 'Open the copy' })).toBeNull()
+})
+
+test('with no Part yet it can still be fetched, and says to confirm the Part first', () => {
+  show(offer, {}, { hasPart: false })
+  expect(button('Fetch PDF')).toBeEnabled()
+  expect(screen.getByRole('region', { name: 'Datasheet file' })).toHaveTextContent(
+    'then confirm the Part and choose it as the attachment under “Edit shared Part” in Lots.',
+  )
 })
 
 test('an address no page may link to is shown as text', () => {
@@ -146,7 +175,7 @@ test('an address no page may link to is shown as text', () => {
 })
 
 test('waits while records are out of date', () => {
-  show(offer, {}, true)
+  show(offer, {}, { disabled: true })
   expect(button('Fetch PDF')).toBeDisabled()
 })
 

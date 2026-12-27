@@ -3,8 +3,6 @@ import type { MatchAttachment } from './match-reads.ts'
 
 /** The comment a Part's datasheet attachment carries, as the importer and the executor write it. */
 export const DATASHEET_COMMENT = 'Datasheet'
-/** The comment of the whole document beside a datasheet cut from it, as the importer writes it. */
-export const FULL_DATASHEET_COMMENT = 'Datasheet (full document)'
 
 /**
  * Whether a Part attachment is its datasheet: its comment starts "Datasheet", ignoring case and

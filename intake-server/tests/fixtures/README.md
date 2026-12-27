@@ -14,7 +14,7 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
 `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
 `manualFixture({ fourth: true })` provisions a `/4` deployment on it, and `pnpm dev`'s mock runs it (`src/dev/fake-main.ts`).
 
-`tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `tests/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into four groups:
+`tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `src/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into four groups:
 
 - **Recorded routes** (`RECORDED_ROUTES`) answer from the recordings. On them, a request the recordings don't cover gets 501 `fake_unmodelled` rather than a guessed answer.
   Attachment and Part image downloads follow the local stack's media proxy as task 7 recorded it (`sequence_media_proxy_download.json`, `sequence_part_image_proxy_download.json`): any known token, writer or reader, gets the uploaded bytes with `Content-Disposition: attachment`, no token or an unknown one gets the recorded 401, and a missing file gets the recorded empty 404 (`sequence_deleted_attachment_file.json`).
@@ -25,12 +25,12 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
   Match's stock list holds the stock runs created beside the seeds. Its other lists leave out the Parts and company parts runs created ([#1357](https://github.com/MitchReyno/InvenTree-Importer/issues/1357)).
 - **Every other route** gets 501 `fake_unmodelled`.
 
-**`pnpm dev`'s mock** seeds Part 29 and its category at each start (`mock-catalogue.ts`), since Match and a Part image `PATCH` need a held Part. `tests/dev/mock-catalogue.integration.test.ts` prepares and applies a lot on it.
+**`pnpm dev`'s mock** seeds Part 29 and its category at each start (`mock-catalogue.ts`), since Match and a Part image `PATCH` need a held Part. `src/dev/mock-catalogue.integration.test.ts` prepares and applies a lot on it.
 
 ### The `/5` behaviour
 
 `inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fifth: true })` runs an `owned-fake-effects/5` deployment on it.
-`tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
+`src/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
 
 Four rules hold for every request, so a new one needs only its row, its handler and its replay:
 
@@ -135,6 +135,13 @@ After the attempts it clears faults, lands every lost link and applies offered r
 `FOURTH_SEQUENCE_SEEDS` widens its seed search, and `FOURTH_SEQUENCE_FIRST_SEED` starts it later, so a wide search can run as several processes.
 `FOURTH_SEQUENCE_PROFILE=lost_links` keeps every link send lost until a late commit, so seeds reach a lost resend and a label that stops one; run the search in both profiles.
 `FOURTH_SEQUENCE_TRACE=1` prints each passing seed's events, to check what a profile reaches.
+
+## Recorded InvenTree 1.7.8
+
+`inventree-1.7.8/` holds every request recorded from 1.5.0, sent again, and the requests 1.7 adds. Template creates, attachment deletes and the scan history are now sent by a superuser, and stock details no longer include `notes`. No fake answers from it yet. `src/inventory/inventree-1.7.8-recordings.test.ts` pins what the app has to follow.
+
+- `minimal` is a non-staff writer with the roles designation asks for, plus add and change on part categories, and nothing else. Record a new write with it, so any other missing permission shows.
+- `docs/InvenTree API.yaml` is 1.7.8's schema. The 1.5.0 tests read the statuses its schema declared from `inventree-1.5.0-statuses.json`.
 
 ## Browser fixtures
 

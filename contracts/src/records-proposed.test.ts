@@ -1,6 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import type { MediaEvidenceDto, MediaVersionDto } from './media.ts'
-import { fetchedCopiesOf, parameterReadings } from './records-proposed.ts'
+import { parameterReadings } from './records-proposed.ts'
 
 const reading = (pk: string | null, value: string, extra: object = {}) => ({
   template: pk === null ? null : { pk },
@@ -78,36 +77,5 @@ describe('parameterReadings', () => {
     const many = Array.from({ length: 12 }, (_, index) => reading('1', `${index} V`))
     const [only] = shown(many)
     assert.deepEqual([only.others.length, only.origins.length], [8, 8])
-  })
-})
-
-describe('fetchedCopiesOf', () => {
-  const url = 'https://example.com/mcu.pdf'
-
-  function fetched(id: string, at: string, state: MediaVersionDto['state'], from = url) {
-    const original = { id: `${id}-v`, kind: 'original', media_type: 'application/pdf', state }
-    return {
-      id,
-      fetched_from: { url: from, fetched_at: at },
-      versions: [original as MediaVersionDto],
-    } as MediaEvidenceDto
-  }
-
-  test('gives the newest copy of each address, and whether it can be chosen', () => {
-    const uploaded = { ...fetched('u', '', 'ready'), fetched_from: undefined }
-    const copies = fetchedCopiesOf({
-      evidence: [
-        fetched('new', '2026-12-02T00:00:00.000Z', 'limit_exceeded'),
-        fetched('old', '2026-12-01T00:00:00.000Z', 'malformed'),
-        fetched('queued', '2026-12-01T00:00:00.000Z', 'queued', 'https://example.com/a.pdf'),
-        fetched('locked', '2026-12-01T00:00:00.000Z', 'encrypted', 'https://example.com/b.pdf'),
-        uploaded,
-      ],
-    })
-    assert.deepEqual(Object.fromEntries(copies), {
-      [url]: { evidence_id: 'new', state: 'usable' },
-      'https://example.com/a.pdf': { evidence_id: 'queued', state: 'preparing' },
-      'https://example.com/b.pdf': { evidence_id: 'locked', state: 'unusable' },
-    })
   })
 })

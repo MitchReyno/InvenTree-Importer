@@ -14,7 +14,7 @@ import { formParts, parseAttachmentMultipart, type FormPart } from './part-attac
 
 // The files `/5` uploads: attachments, Part images and company logos.
 
-/** `docs/InvenTree API.yaml`: `Attachment.comment`. */
+/** 1.5.0's API schema: `Attachment.comment`. */
 const MAX_COMMENT_LENGTH = 250
 
 /** The types of file `/5` attaches, by the extension Caddy would serve each under. */
@@ -88,7 +88,7 @@ export function imageForm(
   return { body, image: { extension, bytes: file.bytes } }
 }
 
-/** An upload whose framing and fields the recordings or `docs/InvenTree API.yaml` cover, or null. */
+/** An upload whose framing and fields the recordings or 1.5.0's API schema cover, or null. */
 export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
   let upload: Upload
   let fields

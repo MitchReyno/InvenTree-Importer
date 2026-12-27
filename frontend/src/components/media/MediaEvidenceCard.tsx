@@ -2,11 +2,32 @@ import type { MediaIdentityLabels } from '#/media/identity-labels'
 import { useEffect, useRef } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import type { MediaEvidenceDto, MediaSnapshotDto, MediaVersionDto } from '@invimport/contracts'
-import { Button, DebugDetails, Link, PhotoStage, Small, Subheading } from '#/components/ui'
+import {
+  webPageUrlAccepted,
+  type MediaEvidenceDto,
+  type MediaSnapshotDto,
+  type MediaVersionDto,
+} from '@invimport/contracts'
+import { documentPage } from '@invimport/contracts/media'
+import {
+  Button,
+  DebugDetails,
+  EventTime,
+  Link,
+  PhotoStage,
+  Small,
+  Subheading,
+} from '#/components/ui'
 import { mediaResource } from '#/media/types'
 import { previewImage } from '#/media/images'
-import { canCutPages, derivationText, type PageRange } from '#/media/page-extract'
+import {
+  canCutPages,
+  derivationText,
+  documentSizeText,
+  unfinishedDerivations,
+  versionStateText,
+  type PageRange,
+} from '#/media/page-extract'
 import { PageRangeForm } from './PageRangeForm'
 
 /** The file viewer's page stage: one height for every page, so the dialog never jumps. */
@@ -50,6 +71,7 @@ export function MediaEvidenceCard({
   return (
     <Card>
       <Subheading>{labels.evidence.get(evidence.id)}</Subheading>
+      {evidence.fetched_from && <FetchedFrom {...evidence.fetched_from} />}
       {evidence.versions.map((version) => (
         <Version
           key={version.id}
@@ -62,7 +84,7 @@ export function MediaEvidenceCard({
             <strong>Linked version: {names.versions.get(version.id)}</strong>
           )}
           <Small>
-            {labels.versions.get(version.id)} · {version.state.replaceAll('_', ' ')}
+            {labels.versions.get(version.id)} · {versionStateText(version)}
           </Small>
           {version.pages.map((page) => (
             <figure key={page.page}>
@@ -75,7 +97,7 @@ export function MediaEvidenceCard({
                     'card',
                     `min(100vw, ${Math.ceil((PREVIEW_HEIGHT * page.width) / page.height)}px)`,
                   )}
-                  alt={`${evidence.label}, ${version.kind}, page ${page.page}`}
+                  alt={`${evidence.label}, ${version.kind}, page ${documentPage(version, page.page)}`}
                   fit="contain"
                   fallback={
                     <Missing>
@@ -86,7 +108,7 @@ export function MediaEvidenceCard({
                 />
               </Preview>
               <figcaption>
-                {page.width} × {page.height} source pixels · page {page.page}
+                {page.width} × {page.height} source pixels · page {documentPage(version, page.page)}
               </figcaption>
               {version.kind === 'original' && (
                 <Button disabled={disabled} onClick={() => onCrop(version, page.page)}>
@@ -95,11 +117,7 @@ export function MediaEvidenceCard({
               )}
             </figure>
           ))}
-          {canCutPages(version) && version.state !== 'ready' && (
-            <Small>
-              Too long or too large to preview. It can still be attached whole, or cut below.
-            </Small>
-          )}
+          {documentSizeText(version) && <Small>{documentSizeText(version)}</Small>}
           {extract && canCutPages(version) && (
             <>
               <PageRangeForm
@@ -108,13 +126,11 @@ export function MediaEvidenceCard({
                 onExtract={(range) => extract.onExtract(version, range)}
                 onDirtyChange={extract.onDirtyChange}
               />
-              {extract.derivations
-                .filter((item) => item.state !== 'ready')
-                .map((item) => (
-                  <Small key={item.id} role="status">
-                    {derivationText(item)}
-                  </Small>
-                ))}
+              {unfinishedDerivations(extract.derivations).map((item) => (
+                <Small key={item.id} role="status">
+                  {derivationText(item)}
+                </Small>
+              ))}
             </>
           )}
           <Link href={mediaResource(batchId, 'versions', version.id)} download>
@@ -135,6 +151,27 @@ export function MediaEvidenceCard({
     </Card>
   )
 }
+
+/** Where Fetch PDF got a file, and when. */
+function FetchedFrom({ url, fetched_at }: NonNullable<MediaEvidenceDto['fetched_from']>) {
+  return (
+    <Source>
+      Fetched from{' '}
+      {webPageUrlAccepted(url) ? (
+        <Link href={url} target="_blank" rel="noopener noreferrer">
+          {url}
+        </Link>
+      ) : (
+        url
+      )}{' '}
+      · <EventTime at={fetched_at} />
+    </Source>
+  )
+}
+
+const Source = styled(Small)`
+  overflow-wrap: anywhere;
+`
 
 const Card = styled.article`
   display: grid;

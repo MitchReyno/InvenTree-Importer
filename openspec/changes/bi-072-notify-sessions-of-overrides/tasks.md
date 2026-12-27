@@ -89,7 +89,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale; and, with Research's parts of the identity (`match-identity-parts.integration.test.ts`), a count correction leaving an amendment current, and staling a noted `research/1` that cites the observation while the lot goes on. They fail because today every correction stales the identity.
 
-- Verification: the new cases and `intake-server/tests/processing/stable-identity.integration.test.ts`, `stage-outputs-stale-edits.integration.test.ts` and `facts-identity-sequence.integration.test.ts` through `pnpm db:intake test:files`, its sequence at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework` (`facts-identity-sequence.integration.test.ts`, updated: an observation edit no longer breaks the identity unless it changes a reading or region).
+- Verification: the new cases and `intake-server/src/processing/stable-identity.integration.test.ts`, `stage-outputs-stale-edits.integration.test.ts` and `facts-identity-sequence.integration.test.ts` through `pnpm db:intake test:files`, its sequence at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework` (`facts-identity-sequence.integration.test.ts`, updated: an observation edit no longer breaks the identity unless it changes a reading or region).
 
 - Risks and decisions: the basis rows change shape, so the PR states that existing batches must be removed first and names them; `pnpm dev:wipe-batches` removes them.
 
@@ -117,7 +117,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED integration cases, each with a valid control: a blocking question raising the issue and clearing on its answer, on replacement and on release; `blocks_approval` on a question with no subject refused; each flag kind; a flag on a lot the session does not read, an empty or long text, and a ninth open flag of one kind refused, while a lot with eight open suggestions still takes a problem; the lead flagging and asking a blocking question about any live lot of its batch, refused for a retired lot or a Part, and withdrawing its own flag from its next session; a repeated flag returning the first; withdrawal by the raising lineage's next session and refusal from another lineage; the operator resolving with and without a reason; a retired lot blocking nothing; approval refusing a preparation made before a flag. They fail because nothing blocks today.
 
-- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `approval-prepare` (`intake-server/tests/records/records-proposed.integration.test.ts`, extended with a flagged problem and a blocking question).
+- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `approval-prepare` (`intake-server/src/review/approve-preparation.service.proposed-records.integration.test.ts`, extended with a flagged problem and a blocking question).
 
 - Risks and decisions: whether approval's locked step holds the capture lock a flag takes is confirmed in 3.1.
 
@@ -241,7 +241,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a seeded sequence test runs the override and wake invariants of design "Verification strategy" after every step.
 
-- Scope and approach: a new integration test beside `intake-server/tests/processing/facts-identity-sequence.integration.test.ts`, using its pattern: a publish uses the lead's last read, so an operator event after the read and before the publish lands between two tool calls of one turn. Events: the lead reading and publishing facts and identities at several values; the operator's quantity, packaging, date code and condition edits, a Confirm, a field answer, an agent question's answer, a batch default change, an identity confirmation, a Match decision; Research publishing an amendment or a catalogue manufacturer choice and the app merging an amendment; a write reaching two writers; count, same-item, reading and region corrections; a regroup; evidence removal; a settings save; an item steered into a turn with and without a later tool call; a session finishing; a turn ending with a quiet item pending; a flag and a blocking question raised after a notice, by a lot session and by the lead; a cancel; the wake sweep with the database clock moved past the quiet period. It prints the seed and the sequence on failure.
+- Scope and approach: a new integration test beside `intake-server/src/processing/facts-identity-sequence.integration.test.ts`, using its pattern: a publish uses the lead's last read, so an operator event after the read and before the publish lands between two tool calls of one turn. Events: the lead reading and publishing facts and identities at several values; the operator's quantity, packaging, date code and condition edits, a Confirm, a field answer, an agent question's answer, a batch default change, an identity confirmation, a Match decision; Research publishing an amendment or a catalogue manufacturer choice and the app merging an amendment; a write reaching two writers; count, same-item, reading and region corrections; a regroup; evidence removal; a settings save; an item steered into a turn with and without a later tool call; a session finishing; a turn ending with a quiet item pending; a flag and a blocking question raised after a notice, by a lot session and by the lead; a cancel; the wake sweep with the database clock moved past the quiet period. It prints the seed and the sequence on failure.
 
 - Prerequisites: 5, 6, 7.
 
@@ -407,7 +407,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - Acceptance: "A stale match note leaves the lot in Match", "What a lot is doesn't rely on its quantity" and "A stale amendment holds the lot" in the `processing-match` delta.
 
-- TDD approach: RED integration cases in `intake-server/tests/processing/match-identity-parts.integration.test.ts`: a noted `research/1` naming the quantity, then a quantity edit, an answered quantity question, and an edit while the match question its key found is open; an amendment naming the quantity. They fail because Match holds the lot and the amendment is taken. A stale amendment still holding is the control.
+- TDD approach: RED integration cases in `intake-server/src/processing/match-identity-parts.integration.test.ts`: a noted `research/1` naming the quantity, then a quantity edit, an answered quantity question, and an edit while the match question its key found is open; an amendment naming the quantity. They fail because Match holds the lot and the amendment is taken. A stale amendment still holding is the control.
 
 - Verification: that file, `identify.integration.test.ts` and the Match, stage output and records files that read the gate, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flow: `processing-rework`.
 
@@ -461,7 +461,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - Acceptance: "No outcome carries across identities" (modified) and "An operator's identifiers stay their own" in the `processing-match` delta.
 
-- TDD approach: RED through the answer route in `intake-server/tests/processing/match-identity-parts.integration.test.ts` and `match.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
+- TDD approach: RED through the answer route in `intake-server/src/processing/match-identity-parts.integration.test.ts` and `match.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
 
 - Verification: those files and the files that read the gate or Match's identity work, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework`.
 

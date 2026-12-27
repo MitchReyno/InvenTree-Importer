@@ -273,6 +273,22 @@ export function assertPdfExtractRecipe(value: unknown): asserts value is PdfExtr
   }
 }
 
+export function pageRangeText(range: { first_page: number; last_page: number }) {
+  const { first_page: first, last_page: last } = range
+  return first === last ? `page ${first}` : `pages ${first}–${last}`
+}
+
+/** The source pages cut pages hold, or null for any other version. */
+export function extractedPages(version: { recipe: MediaDerivedRecipeDto | null }) {
+  return version.recipe?.version === 'pdf-page-extract/1' ? pageRangeText(version.recipe) : null
+}
+
+/** A page's number in the document the operator has: cut pages are numbered from one of their own. */
+export function documentPage(version: { recipe: MediaDerivedRecipeDto | null }, page: number) {
+  const { recipe } = version
+  return recipe?.version === 'pdf-page-extract/1' ? recipe.first_page + page - 1 : page
+}
+
 /** Why a page range can't be cut from any document, or null; the source's length isn't known here. */
 export function pdfExtractRangeRefusal(range: { first_page: number; last_page: number }) {
   const pages = range.last_page - range.first_page + 1
@@ -468,6 +484,7 @@ export const DATASHEET_FETCH_REFUSALS = [
   'datasheet_address_refused',
   'datasheet_redirected',
   'datasheet_unreachable',
+  'datasheet_check_failed',
   'datasheet_timed_out',
   'datasheet_not_pdf',
   'datasheet_too_large',
@@ -540,6 +557,21 @@ export const mediaSchemas = {
   MediaEdit,
   MediaDatasheetFetch,
   MediaRemovalImpact,
+}
+
+/** InvenTree's comment on a whole document beside the datasheet pages cut from it. */
+export const FULL_DATASHEET_COMMENT = 'Datasheet (full document)'
+
+/**
+ * InvenTree 1.5.0 refuses an attachment or image over this, its default for
+ * `INVENTREE_UPLOAD_MAX_SIZE`. A `/5` plan's bytes are read by it, so another limit needs a new
+ * plan version.
+ */
+export const INVENTREE_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024
+export const INVENTREE_UPLOAD_LIMIT = `${INVENTREE_UPLOAD_LIMIT_BYTES / 1024 / 1024} MiB`
+
+export function overInvenTreeLimit(byteSize: string) {
+  return Number(byteSize) > INVENTREE_UPLOAD_LIMIT_BYTES
 }
 
 /**

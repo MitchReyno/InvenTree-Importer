@@ -1,0 +1,28 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole. Admin is a staff superuser.",
+  "name": "template_create_choices",
+  "request": {
+    "method": "POST",
+    "path": "/api/parameter/template/",
+    "token": "admin",
+    "body": {
+      "name": "bi085-recording-grade",
+      "choices": "Commercial, Industrial, Military"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 3,
+      "name": "bi085-recording-grade",
+      "units": "",
+      "description": "",
+      "model_type": null,
+      "checkbox": false,
+      "choices": "Commercial, Industrial, Military",
+      "selectionlist": null,
+      "enabled": true,
+      "unique": 0
+    }
+  }
+}

@@ -33,12 +33,13 @@ import { markReviewed } from './mark-reviewed.service.ts'
 import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
+import { cutPages } from '#/media/projection.ts'
+import { batchVersions, labelBatchEvidence } from '#/media/reads.service.ts'
 import {
   attachRecordFiles,
   stopRecordFiles,
   type RecordFilesCommand,
 } from './record-files.service.ts'
-import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparation/preparations.repository.ts'
 import {
@@ -75,7 +76,7 @@ async function draftNames(
 }
 
 /**
- * The names a plan keeps only as keys: its Part images' and datasheets' evidence labels, and
+ * The names a plan keeps only as keys: the labels of its Parts' files, the pages cut from them, and
  * its parameter fills' and changes' templates as the batch observed them.
  */
 async function stageNames(
@@ -87,6 +88,7 @@ async function stageNames(
     return {}
   }
   const evidenceIds = [
+    ...plan.partAttachments.map((transfer) => transfer.version.evidenceId),
     ...(plan.partImages ?? []).map((image) => image.version.evidenceId),
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
@@ -99,6 +101,15 @@ async function stageNames(
   const evidenceRows = evidenceIds.length
     ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])
     : []
+  const cut = plan.evidence.filter(
+    ({ kind, mediaType }) => kind === 'derived' && mediaType === 'application/pdf',
+  )
+  const pages = cut.length
+    ? cutPages(
+        await batchVersions(client, batchId),
+        cut.map(({ versionId }) => versionId),
+      )
+    : new Map<string, string>()
   const templateRows = templates.length
     ? await captureTemplateLabels(client, batchId, templates)
     : []
@@ -106,6 +117,7 @@ async function stageNames(
   const templateLabels = new Map(templateRows.map((value) => [value.pk, value.label]))
   return {
     evidence: (evidenceId) => evidenceLabels.get(evidenceId),
+    pages: (versionId) => pages.get(versionId),
     template: (pk) => templateLabels.get(pk),
   }
 }

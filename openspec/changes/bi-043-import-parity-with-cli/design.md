@@ -261,6 +261,10 @@ With a page range, the extract takes `Datasheet` and the whole document takes `D
 
 **A document InvenTree can't take.** InvenTree 1.5.0 refuses an upload over 10 MiB, its default (`INVENTREE_UPLOAD_MAX_SIZE`). Data books of that size are the main reason to cut pages, so an extract whose whole document is over the limit is planned alone, and Review says the whole stays only in this app. One function, `wholeDocument`, decides this for preparation, the plan decoder and Review from the size recorded in the plan's evidence. The decoder refuses pages without their book when it would fit, and with it when it wouldn't. An extract over the limit, or a whole PDF chosen as the datasheet, still blocks.
 
+Every page says so before the operator chooses one. The limit is one constant (`INVENTREE_UPLOAD_LIMIT_BYTES`), and one function, `datasheetAdvice`, words the next step for Records and for preparation's block. It looks at what Research gave (an address, a PDF of the batch, both or neither), the file's or its fetched copy's size and state, and whether there is a Part yet. A Part's attachment can be chosen only once the Part is confirmed, so a proposed Part's record says to confirm it first and still offers the fetch. A Part's lots can each have a datasheet, so `foundDatasheet` picks one for the record, the fill and the block: a file, else the first address, else neither. The record always shows the advice, and it says "this record" there and "the Part's record" elsewhere. It names the "Edit shared Part" button in Lots, since no address opens that form.
+
+**Which file is which.** A Part's files are ordered by each selection's first key, then the pages before the whole document, so the two never swap and a plan with one file for each Part keeps its bytes. Ready to add and Added give each file its role, name, source pages and record. The names come from the batch's media, so the sealed preview and the plan don't change.
+
 The limit is part of what a `/5` plan's bytes mean, on the fake deployment and a real one alike. A server set to take larger files still gets no book over 10 MiB, and one set to take smaller files refuses the upload when it is sent. Reading the server's setting would need a new plan version.
 
 **When the manufacturer part isn't made.** Its files are ruled out by D11's one rule, as a supplier part of it is, and a whole document is ruled out with its pages. A manufacturer part or pages deleted since rule them out as a deleted record does. A lost manufacturer part the operator names gets its files. Each upload settles as D11 says an upload does.
@@ -283,10 +287,11 @@ The extract is retained as a derived version of the original, in the crops' deri
 **Fetched copies.** Fetch PDF is an operator command:
 
 - the request names the URL the operator saw, and the server refuses it unless it is the one in the lot's current Research proposal, before the fetch and again after it;
-- the fetch runs outside any transaction under the research policy, restored from before #1052 (canonical public URL, DNS pinned to a public address, protected origins refused, no redirect followed, 20 MiB and 30 seconds at most);
+- the fetch runs outside any transaction under the research policy, restored from before #1052 (canonical public URL, DNS pinned to a public address, protected origins refused or the fetch stopped when one's name can't be looked up, no redirect followed, 20 MiB and 30 seconds at most);
 - three limits end in order, so the reason always reaches the page: the fetch at 30 seconds, its connection at 50 and the browser at 60. The server goes on when the browser has gone, and a repeat of the command answers with the copy it kept;
 - it judges the reply by its bytes, since many sites serve a PDF as another type or none. A web page (`text/html`, `application/xhtml+xml`) is refused by its type, and anything else as soon as its first bytes aren't `%PDF-`. The API never launches decoders, so the copy is then decoded like an upload, and one the decoder can't open can't be selected;
-- the retained media records the URL and fetch time as its source. It isn't linked to the lot, since a new input would run the lot's agents again; Records offers it by its source instead.
+- the retained media records the URL and fetch time as its source. It isn't linked to the lot, since a new input would run the lot's agents again; Records offers it by its source instead;
+- it doesn't wake Examine's lead either, as it was found for a lot already formed. `isLeadEvidence` and its SQL, `leadEvidenceSql`, leave it out of the lead's manifest, the trigger, Start's wait for a first Examine, and the notices of a removal or restore, unless the lead already knows of it. Once the operator links or groups it, it counts as an upload does. The Map doesn't count it among the files no lot uses.
 
 It never runs without the operator's action, and only from a Research datasheet URL on the record.
 

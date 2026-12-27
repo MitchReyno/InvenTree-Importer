@@ -14,7 +14,8 @@ import {
 } from '#/execution/effects/stage-effects-plan.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { evidence, EXISTING_PART, id, part, SCOPE, SOURCE } from './effects-run-plan.ts'
 import { changesPlanInput, manufacturerPartAddition } from './existing-part-changes.ts'
 

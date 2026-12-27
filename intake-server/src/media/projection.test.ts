@@ -2,10 +2,15 @@ import { validate, type MediaSnapshotDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { croppedFrom, originalVersion } from '#test/support/media-inputs.ts'
+import { croppedFrom, originalVersion, pagesFrom } from '#test/support/media-inputs.ts'
 import { canonicalMedia } from './canonical.ts'
 import type { MediaInputVersion } from './input-manifest.ts'
-import { projectMediaSnapshot, retainedDerivedRecipe, type MediaRows } from './projection.ts'
+import {
+  cutPages,
+  projectMediaSnapshot,
+  retainedDerivedRecipe,
+  type MediaRows,
+} from './projection.ts'
 
 const BATCH = testId('b', 1)
 const LOTS = [testId('a', 1), testId('a', 2)] as const
@@ -197,6 +202,16 @@ describe('projection', () => {
       state: 'unsupported',
       extract_failure: 'page_range_out_of_bounds',
     })
+  })
+
+  test('cut pages are named by the pages they came from, and nothing else is', () => {
+    const book = { ...originalVersion(4), mediaType: 'application/pdf' as const }
+    const pages = pagesFrom(book, 5)
+    const rows = [row(photos[0]), row(crop), row(book), row(pages)]
+    const every = rows.map(({ id }) => id)
+
+    assert.deepEqual([...cutPages(rows, every)], [[pages.versionId, 'pages 3–4']])
+    assert.strictEqual(cutPages(rows, [book.versionId]).size, 0)
   })
 
   test('recipe bytes that do not match, or are half there, are corrupt', () => {

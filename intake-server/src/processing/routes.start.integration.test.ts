@@ -535,4 +535,44 @@ describe('the Processing start command on a session profile', () => {
       assert.strictEqual(peer?.attempt, group.attempt_id)
     })
   })
+
+  describe('restarting a job', () => {
+    const EXACT_REVISION = '9007199254740993'
+
+    const NEXT_REVISION = '9007199254740994'
+
+    test('a restarted job increments its revision exactly above the safe integer range', async () => {
+      const fixture = await processingFixture()
+      try {
+        const capture = await fixture.seedCapture()
+        const start = async () => {
+          const response = await fixture.http(
+            `/batches/${capture.batch.id}/processing`,
+            {
+              schema_version: 'bench-intake-processing/1',
+              expected_capture_revision: capture.batch.revision,
+              subject_ids: [capture.packetA.id],
+              stages: ['research'],
+            },
+            randomUUID(),
+          )
+          assert.strictEqual(response.status, 202)
+          const snapshot = await fixture.http(`/batches/${capture.batch.id}/processing`)
+          assert.strictEqual(snapshot.status, 200)
+          return (snapshot.value as ProcessingSnapshotDto).jobs[0]
+        }
+        const first = await start()
+        await fixture.db.pool.query('UPDATE processing_job SET revision=$2 WHERE id=$1', [
+          first.id,
+          EXACT_REVISION,
+        ])
+        const second = await start()
+        assert.strictEqual(second.id, first.id)
+        assert.strictEqual(second.revision, NEXT_REVISION)
+        assert.notStrictEqual(second.attempt_id, first.attempt_id)
+      } finally {
+        await fixture.dispose()
+      }
+    })
+  })
 })

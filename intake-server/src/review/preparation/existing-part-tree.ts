@@ -1,6 +1,6 @@
 import type { PreparationNodeDto } from '@invimport/contracts'
+import { INVENTREE_UPLOAD_LIMIT } from '@invimport/contracts/media'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { SERVER_UPLOAD_LIMIT } from '#/execution/effects/stock-steps.ts'
 import type { CatalogueRef } from '#/execution/effects/catalogue-plan.ts'
 import {
   existingPartChangeKey,
@@ -16,7 +16,7 @@ import {
 /** What the row of a datasheet says when the document it was cut from isn't sent with it. */
 export function wholeLeftOut(datasheet: MediaPlanEvidence, evidence: Iterable<MediaPlanEvidence>) {
   return wholeDocument(datasheet, evidence) === 'too_large'
-    ? `The whole document isn’t sent: InvenTree takes files up to ${SERVER_UPLOAD_LIMIT}, so it stays only in this app.`
+    ? `The whole document isn’t sent: InvenTree takes files up to ${INVENTREE_UPLOAD_LIMIT}, so it stays only in this app.`
     : null
 }
 
@@ -25,16 +25,17 @@ export const datasheetNodeKey = (operationKey: string) => `manufacturer_datashee
 
 /**
  * Each datasheet under its manufacturer part, which has its own row unless InvenTree has it
- * already. `partKey` names the row of the Part one of those is of.
+ * already. `partKey` names the row of the Part one of those is of, and `gains` is what a file
+ * adds to its manufacturer part.
  */
 export function manufacturerDatasheetNodes(
   datasheets: readonly ManufacturerDatasheet[],
   {
-    evidence,
+    fileName,
     partKey,
     versions,
   }: {
-    evidence: (id: string) => string
+    fileName: (version: MediaPlanEvidence) => string
     partKey: (part: string) => string
     versions: readonly MediaPlanEvidence[]
   },
@@ -43,13 +44,15 @@ export function manufacturerDatasheetNodes(
     const { manufacturerPart, part, version } = item
     const key = datasheetNodeKey(manufacturerDatasheetKey(item))
     const role = datasheetComment(item.document)
+    const name = fileName(version)
     const file = {
       key,
       kind: 'attachment' as const,
-      label: `${role} · ${evidence(version.evidenceId)}`,
+      label: `${role} · ${name}`,
       state: 'new' as const,
       detail: wholeLeftOut(version, versions),
       part_subject_id: item.partSubjectId,
+      gains: { field: role, after: name },
     }
     if ('operationKey' in manufacturerPart) {
       const parent = part
@@ -64,6 +67,7 @@ export function manufacturerDatasheetNodes(
       state: 'exists' as const,
       part_subject_id: item.partSubjectId,
       parent_key: partKey(part!),
+      gains: null,
     }
     return [held, { ...file, parent_key: held.key }]
   })

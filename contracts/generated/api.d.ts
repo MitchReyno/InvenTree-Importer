@@ -9525,6 +9525,8 @@ export interface components {
                 copy?: {
                     evidence_id: string;
                     state: "preparing" | "usable" | "unusable";
+                    /** @constant */
+                    too_large?: true;
                 };
             };
             location_proposal?: {
@@ -10360,7 +10362,7 @@ export interface components {
             attributed_stock_ids: string[];
             cancellation_requested: boolean;
             dispatch_state: "not_requested" | "queued" | "running" | "finished" | "interrupted";
-            dispatch_waiting?: "writer_identity_changed" | "writer_identity_unreadable";
+            dispatch_waiting?: "server_version_unsupported" | "server_version_unreadable" | "writer_identity_changed" | "writer_identity_unreadable";
             attachments?: {
                 artifact_key: string;
                 lot_id: string;

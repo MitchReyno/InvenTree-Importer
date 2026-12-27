@@ -25,9 +25,9 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * steps that answer or a refusal rules out;
  * level 12 reads page extracts of a PDF, why one failed, where a fetched file came from, and the
  * datasheet a record can fetch;
- * level 13 reads how many provenance files a preparation can attach, and what became of a round's.
+ * level 14 reads how many provenance files a preparation can attach, and what became of a round's.
  */
-export const READ_LEVEL = 13
+export const READ_LEVEL = 14
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

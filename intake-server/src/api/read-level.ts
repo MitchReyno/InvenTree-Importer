@@ -16,7 +16,7 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * attention read; level 11 added the answers an unknown effect takes, and what they and refusals
  * rule out, and where InvenTree put stock sent with no location, to the run reads; level 12 added
  * why a page extract failed, and where a fetched file came from, to the media snapshot, and the
- * datasheet address a Part can fetch to the records read; level 13 added how many provenance files
+ * datasheet address a Part can fetch to the records read; level 14 added how many provenance files
  * a preparation can attach, and what became of a round's, to the preparation and run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
@@ -49,8 +49,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   extract_failure: 12,
   fetched_from: 12,
   datasheet_fetch: 12,
-  record_file_counts: 13,
-  record_files: 13,
+  record_file_counts: 14,
+  record_files: 14,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

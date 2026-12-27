@@ -2268,6 +2268,314 @@ On `91f8793ba`, over the whole change since `48a23de73`.
 
 **Impact check.** `publicSourceAddress` has one caller, `pinSource`. IPv4 addresses are judged as before.
 
+### Review round 1 of the datasheets PR and its fixes (2026-12-27)
+
+On `e7da4bca8`. All `Introduced`, all fixed here. The rule behind 1, 2 and 4: advice about a datasheet was fixed text that didn't look at the file's size, whether there is a Part or what Research gave. `contracts/src/datasheet-advice.ts` now makes that decision for every page and for preparation.
+
+| Finding                                                                 | Fix                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A PDF over 10 MiB was offered whole                                  | One limit in contracts (`INVENTREE_UPLOAD_LIMIT_BYTES`). `datasheet_fetch.copy` gains `too_large`. Capture, the fetched copy, the attachment picker, the fill and preparation's block all say to cut pages. A fill whose chosen PDF is too large was shown as ready; it is `needs_file` now |
+| 2. "The attachment" led to the lot's own                                | Always "the Part's attachment". With no Part: confirm it first. That is the order the app allows: `select_attachment` answers 404 for a Part the batch doesn't have. The advice shows before the fetch too                                                                                  |
+| 3. A failed cut stayed after its retry worked                           | `unfinishedDerivations`, used by the evidence card and the workspace, which now names the file. Crops get it too                                                                                                                                                                            |
+| 4. "Use Fetch PDF" for a file of the batch                              | The block looks at the same offer the record makes, over all of the Part's active lots, copies included                                                                                                                                                                                     |
+| 5. A fetched PDF woke Examine's lead                                    | `isLeadEvidence`, and `leadEvidenceSql` for the queries. See the readers below                                                                                                                                                                                                              |
+| 6. Cut pages called a "Documentary crop"                                | `versionKindText`, used by the Images card and the evidence viewer                                                                                                                                                                                                                          |
+| 7. The site was blamed when our own server's name didn't resolve        | Its own code, `datasheet_check_failed`, and a log line naming the host                                                                                                                                                                                                                      |
+| 8. Pages up to 9999 were accepted; a whole document's row said "before" | `PDF_SOURCE_MAX_PAGES` with its own message; for a whole document, "had a datasheet in InvenTree that this run didn't add"                                                                                                                                                                  |
+
+**Impact check: texts about a datasheet.** Searched `datasheet`, `Fetch PDF`, `attach`, `cut` and `10 MiB` in the message strings of contracts, server and frontend.
+
+| Text                                                                                                                                                  | Result                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `records-proposed.ts` fill details; `stage-plan.service.ts` `datasheet_file_required`; `DatasheetFetch.tsx`                                           | Now from `datasheetAdvice`                                                   |
+| `prepare-selection.service.ts` `attachment_exceeds_server_limit`; `SubjectAttachmentChoice.tsx`                                                       | Now share `smallerFileAdvice`. The picker said nothing of size before        |
+| `MediaEvidenceCard.tsx`                                                                                                                               | Now `documentSizeText`, for cut pages over the limit too                     |
+| `change-standing.ts` `MAKER_PART_USED`                                                                                                                | Said "chosen for this lot"; now "as its Part's attachment"                   |
+| `stage-plan.service.ts` `datasheet_present`; `datasheet-placement.ts` `datasheet_choice_required`, `datasheet_unknown`; `datasheet_transfer_conflict` | Name the Part's attachment or the record already; none depends on size       |
+| `PageRangeForm.tsx` help; `page-extract.ts` failures; `command-failure.ts` fetch refusals                                                             | True for any file; "add it in Capture" is right with or without a Part       |
+| `existing-part-tree.ts` "The whole document isn't sent"; `part-attachments.service.ts`; `part-attachment-index.service.ts`                            | Describe a prepared plan, so the size is already decided                     |
+| `MediaUpload.tsx` "up to 20 MiB each"                                                                                                                 | The upload limit of this app, which is right: a larger file can still be cut |
+| `EffectOutcome.tsx`; `ProcessingJobCard.tsx`; agent tool rules (`handlers.service.ts`, `server.ts`)                                                   | Outcomes, or text for agents. None asks the operator to choose a file        |
+
+**Impact check: readers of evidence the lead has not covered.** Searched `readyUnobservedOriginals`, `kind='original'`, `scopeMediaInputs`, `mediaSnapshot(`, `evidenceRestored`, `evidenceRemoved` and `unused`.
+
+| Reader                                                                                    | Now                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `selectExamineCandidates` (starts or wakes the lead), `selectUncoveredVersions` (notices) | Leave it out, through the shared SQL                                                                                       |
+| `selectAwaitingFirstExamine` (Start's `match_waiting`)                                    | Leaves it out, so Start never waits for a lead that won't come                                                             |
+| `scopeMediaInputs` at batch scope (the lead's manifest, brief notes, start fresh)         | Leaves it out. A lot's scope still takes a linked one                                                                      |
+| `evidenceRestored`                                                                        | Skips it                                                                                                                   |
+| `evidenceRemoved`                                                                         | Tells the lead only if an item was its to examine, or it relied on one                                                     |
+| A skipped batch (`media_batch.revision`)                                                  | Linking and grouping raise the revision, so it is looked at again                                                          |
+| The quiet period                                                                          | Still counts its decode, so a fetch can delay a sweep by up to 20 s                                                        |
+| The Map's "in no lot" count and the batch's tab count (`review-map.ts`)                   | Leave it out: it warned about a file that is where it should be. **Decision:** it stays in the Map and can be linked there |
+| Records, preparation, image selection, attachment choice (`mediaSnapshot`)                | Unchanged: any file of the batch                                                                                           |
+
+**Impact check: the rest.** `INVENTREE_UPLOAD_LIMIT_BYTES` replaced the constant in `stock-steps.ts`; its readers are the plan decoder, `existing-part-tree.ts` and preparation. `effects-capability.ts` keeps its literal, which is retained bytes. `FULL_DATASHEET_COMMENT` moved to contracts for the outcome text, and its bytes are the same. Versions named by kind: `identity-labels.ts` already used `extractedPages`.
+
+**Tests.** `stage-preparation.integration.test.ts` gives a new Part each of file, file with address, and address, at 2 KiB and 12 MiB, not chosen, chosen whole, chosen as pages and declined, and checks the block's advice against what preparing then does. A Part that isn't confirmed can't be prepared, so that half is in `datasheet-advice.test.ts` and `DatasheetFetch.test.tsx`. `examine-trigger.integration.test.ts` checks that the two forms of the lead's rule agree.
+
+**Limits.** Preparation checks the 10 MiB only for a `/4` or `/5` plan, so on a `/3` fake target the advice is stricter than preparation. A failed cut shows until any newer cut of the same file is asked for.
+
+**Adversarial pass over the fixes.**
+
+| Tried                                                                         | Result                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The longest advice in an issue's 256 characters                               | The over-limit file's was 259. Shortened, and the test checks every one                                                                                        |
+| A 256-character file name in `attachment_exceeds_server_limit`                | Over the message's limit, `Pre-existing` and made likelier by the longer text. **Fixed:** `quotedLabel`, shared with the photo issue that already cut its name |
+| A proposed Part before any fetch                                              | The page said nothing of confirming the Part until a copy was there. **Fixed**                                                                                 |
+| A lead that relied on a fetched file since unlinked, then the file is deleted | It is told, though the file is no longer its to examine, and in the lead's own words                                                                           |
+| A fetched file linked, unlinked, grouped, ungrouped, deleted and restored     | The two forms of the rule agree at each step, and the lead hears only while it is linked or grouped                                                            |
+| Linking after a sweep has skipped the batch                                   | The next sweep tells the lead                                                                                                                                  |
+| A cut queued twice, failed twice, or failed after one that worked             | The queued one or the newest failure is shown. A later failure still shows after an earlier success, as the operator asked again                               |
+| A fetched copy deleted between the record's read and preparing                | Both read the batch's present files, so preparing says to fetch it again                                                                                       |
+| A copy fetched for one lot of a shared Part, with another lot's block         | Both look over all of the Part's lots, so the block names the copy the record shows                                                                            |
+| Many addresses for one of our own hosts                                       | All are compared. Before, more than the fetch's own limit refused the address as unsafe                                                                        |
+
+**Between calls.** Nothing here adds a call between a read and a write. Restoring now reads the media after it has regrouped the item, in the same transaction and under the batch's media lock.
+
+**Coordinator's pass before round 2**, on `0fe6fff21`, reading all the fixes:
+
+| Tried                                                                  | Result                                                                       |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Two PDFs cut at the same pages, one failing                            | Each keeps its own failure: the recipe names its source version              |
+| The order "newest failure" relies on                                   | The read sorts by recipe, then time, so tries of one recipe are oldest first |
+| The operator uploads a PDF that was also fetched                       | Two items. The upload is the lead's to examine, the fetched one isn't        |
+| The advice when the lot shown and the lot that gave the address differ | The block asks `datasheetFetch` over the same lots as the record             |
+| `main`'s #1463, which gives a batch with no lead its Research values   | Meets none of these rules: Records and preparation both gain the values      |
+
+**Guards proved by removing each.** The copy's and the chosen file's size, "confirm the Part", the block's file text, the newest failure, the page limit, Capture's and the picker's size text, the version names, our own host's code, the whole document's outcome, the Map, the lead's manifest, the trigger's SQL, restore, and both halves of removal. Each failed a test named for it; the size in preparation's block failed only the combination test.
+
+### Review round 2 of the datasheets PR and its fixes (2026-12-27)
+
+On `9f5ff1c41`. All `Introduced`, all fixed here.
+
+| Finding                                                                        | Fix                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1. A datasheet with neither an address nor a file was described as an address | Confirmed it can be stored: `ResearchV1.datasheet` requires only `sources`, in the published schema too, and the handlers refuse only an address in a session without web access and sources that weren't delivered. `FoundDatasheet` has a third kind, `neither`, with its own advice. The advice is a `switch` and the fill's state a `Record`, so a new kind fails to compile |
+| N1. "Only a web address" when another lot's Research named the batch's file    | One order for all of a Part's lots: a file, else the first address, else neither. `foundDatasheet` alone decides it, and gives the record's `datasheet_fetch`, the fill and the block                                                                                                                                                                                            |
+| M2. A fetched PDF linked again after Start fresh never reached the lead        | `leadHasVersionSql`, used by both queries: the current attempt's pins, or a notice to the job                                                                                                                                                                                                                                                                                    |
+
+**Decisions.**
+
+- **A file ends the offer to fetch.** A record offered Fetch PDF while another lot had the file, so its text would have contradicted the fill. One lot with both a file and an address already offered no fetch. Now a Part's lots are treated as one.
+- **Among files,** one InvenTree takes is named before one it refuses for its size.
+- **A photo named as the datasheet counts as neither.** The schema and the handlers let `version` be a photo, and the advice then said to cut pages from it. With an address beside it, the address is named and offered.
+- **An existing Part's fill and offer look at all its active lots,** as the block does. Before, the fill looked only at the lots filling it, and the offer only at the lots deciding for it.
+
+**Impact check: "pinned once" taken as "the lead has it".** Searched `media_command_pin`, `mediaCommandPins`, `lockBatchMediaInputs`, `kind='evidence'`, `selectEvidenceItems`, `selectDeliveredVersions`, `evidenceRestored` and "opening manifest" in the server.
+
+| Match                                                                                                                            | Result                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `selectExamineCandidates`, `selectUncoveredVersions`                                                                             | Both took any attempt's pins. **Fixed**                                                                             |
+| `pins.repository.ts`, `locked-inputs.service.ts`                                                                                 | One command's own pins                                                                                              |
+| `blobs.repository.ts`                                                                                                            | Keeps bytes any command pinned, which is right                                                                      |
+| `selectAwaitingFirstExamine`                                                                                                     | Asks only what is observed                                                                                          |
+| `evidence-scope.service.ts`, `brief-read.service.ts`, `selectEvidenceItems`, `selectEvidenceVersions`, `selectDeliveredVersions` | Read the current attempt's manifest, and the job's notices                                                          |
+| `evidenceRestored`                                                                                                               | Tells the lead whatever it had before, since it was told of the removal. Its comment said "pinned" and is corrected |
+| `releasedPages`, `deliveredPages`                                                                                                | By attempt already                                                                                                  |
+
+**Attempts and notices.**
+
+- A lead gets a new attempt only through Start fresh. A resumed session or a restarted worker keeps its attempt, so its pins still count. A superseded attempt is never the current one, and the lead's job always has a current one.
+- A notice belongs to the job. A later attempt that isn't given it again, because an earlier one acknowledged it, still has the file: its brief lists it and `fetch_evidence` allows it. So notices of any attempt count, and nothing is told twice.
+- The trigger holds the batch's lock and the job's row before it reads the current attempt, and Start fresh takes the same lock, so neither can land between the other's read and write.
+
+**Impact check: callers of the datasheet's rule.** Searched `foundDatasheet`, `datasheetFetch`, `datasheetAdvice`, `existingPartFills`, `datasheet_fetch` and `LargeVersions`.
+
+| Match                                                             | Result                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `records-projection.ts` (new, unset, existing and proposed Parts) | All through `foundFor`                                                    |
+| `records-proposed.ts`                                             | Given what was found, and no longer picks                                 |
+| `lot-fields.ts`                                                   | Reads only parameter fills, so it passes none. The type named this caller |
+| `stage-plan.service.ts`                                           | Names each Part's once, over all its lots, and reads their Research once  |
+| `DatasheetFetch.tsx`                                              | Shows the advice for the address it offers                                |
+| `SubjectAttachmentChoice.tsx`                                     | Uses only `smallerFileAdvice`                                             |
+| `datasheet-fetch.service.ts`                                      | Checks the lot's own address, which the offer still names                 |
+
+**Tests.**
+
+- `stage-plan.datasheet.test.ts` runs the whole product for two lots of one Part, 1,080 cases: what each lot's Research gave (nothing, neither, address, file, both, a photo), five states of the first lot's copy with another for the second's, three pairs of sizes, and a new or existing Part. Records and preparation run on the same inputs. For each case the block, the fill and the record's own text must be the same words, and name only what the app offers. A second test runs the same 540 inputs for lots with no Part.
+- `stage-preparation.integration.test.ts` gains neither, and another lot's file.
+- `examine-trigger.sequence.integration.test.ts` has the finding's sequence, and 4 seeds of link, unlink, group, ungroup, remove, restore, observe, read, Start fresh and sweep over three fetched files and an upload.
+  - **At the start and at Start fresh:** the manifest is exactly the ready evidence that is the lead's.
+  - **After each sweep:** the lead was told of exactly the files that are its own, unobserved and in neither its manifest nor a notice. The notices held are exactly those and one for each restore.
+  - Without the fix, seed 3 fails.
+
+**Adversarial pass over the fixes.**
+
+| Tried                                                                                     | Result                                                                                             |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A Part with many lots, each blocked                                                       | The first draft read every lot's Research for every block. **Fixed:** once for a Part              |
+| A lot adding stock whose Research found the only datasheet, beside a lot filling the Part | The record offered the fetch while the fill named none. **Fixed:** the fill names it               |
+| Match moving on after validation, so no lot's current Research has one                    | The block names the lot's own                                                                      |
+| Another lot retired or excluded                                                           | Left out by Records and preparation alike                                                          |
+| The two lots' addresses in different copy states                                          | The text follows the first address, which is the one offered                                       |
+| A file removed after Research named it                                                    | Its proposal goes stale, so it is no longer named                                                  |
+| A notice unread when the file is unlinked and the lead started fresh                      | The new session still reads it, though the file isn't its to examine then. Told once, and harmless |
+| Linked again before any sweep                                                             | Same as a sweep after both: told once if the new manifest lacks it                                 |
+| Start fresh between the trigger's candidate read and its transaction                      | The files are chosen again inside the transaction                                                  |
+
+**Coordinator's pass before round 3**, on `958a0d5e2`, reading the fixes:
+
+| Tried                                                                                                | Result                                                                   |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A photo and an address in one lot's Research: the page offers the fetch, and the server must take it | It checks the lot's own address and doesn't look at the file, so it does |
+| A named file whose kind isn't known                                                                  | Stays a file; only a known photo is passed over                          |
+| A Part whose named file is chosen for no lot and whose other lot adds stock only                     | The offer, the fill and the block all look at the Part's active lots     |
+| `main`'s #1468 and #1399 beside these fixes                                                          | Neither touches datasheets, pins or notices                              |
+
+**Between calls.** Nothing here adds a call between a read and a write.
+
+**Limit.** With media turned off, the texts still name Capture and Fetch PDF, as they did. No attachment can be chosen there at all.
+
+**Guards proved by removing each.** Neither's words, its place after an address, a file before an address, the photo, "any file InvenTree takes", the block's look at all lots, neither's fill state, the end of the offer, the fill's look at all lots, the current attempt in each query, the earlier notice, and the manifest. Each failed a test. The candidate query's own guard failed only the finding's sequence, since a batch usually has another file due.
+
+### Review round 3 of the datasheets PR and its fixes (2026-12-27)
+
+Round 3 read `958a0d5e2` with `main` merged, and found two nitpicks.
+
+| Finding                                                                                                                                                                                                            | Fix                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1. A fetched file the lead had was deleted with its group's other files gone by `ungroup`, restored and linked. The restore was silent, so the lead last heard that the file was deleted. Introduced by this PR | `toldToLead` decides for removals and restores alike: the file is the lead's own, or the lead knows of it. One query asks the second part, with `leadHasVersionSql`                                                  |
+| R3-2. Test Research values had empty source lists, which the contract refuses                                                                                                                                      | `researchDatasheet` builds a whole `research/1` and checks it against the schema. The product test checks each shape it gives. That also found a name without its confidence. No `sources: []` this PR added is left |
+
+**The rule goes one step past what the coordinator asked for.** Asked: its own, or it already has it. A file deleted before the lead was given it, then ungrouped and restored, is neither, so the restore was silent. Linked and then sealed by Start fresh, it isn't told by the next check, while the new session still reads the unread notice that it was deleted. So a notice of its deletion counts as knowing of it. The cost is that the lead can be told a file is back that isn't its own then.
+
+**The lead's notice names only what it is told of.** It listed every file deleted together, so an unlinked fetched file was named too, and would then have counted as known. A lead told only because it relied on a file it no longer has gets its stale proposals and no file names. A lot's sessions still get every name.
+
+**Impact check.** Searched `evidenceRemoved`, `evidenceRestored`, `tellsLead`, `isLeadEvidence`, `leadHasVersionSql` and "to examine" in the server, its docs and the specs.
+
+| Match                                                                                   | Result                                                                                     |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `removal-edit.service.ts`                                                               | The only caller of both. It passes the lead's own files, and the shared rule adds the rest |
+| `selectExamineCandidates`, `selectUncoveredVersions`                                    | Unchanged. A notice of deletion doesn't count as having the file there                     |
+| `inputs.service.ts`, `examine-evidence.service.ts`, `leadEvidenceSql`                   | What is the lead's own is unchanged                                                        |
+| `synthetic-lead-batch.ts`, `synthetic-lead.sequence.test.ts`, `host-releases.sequence…` | Model photos, which are always the lead's own, so what they cite still holds               |
+| `media.md`, `processing/ARCHITECTURE.md`, `design.md`                                   | Said "its to examine". **Corrected**                                                       |
+| Specs                                                                                   | None said when a fetched file's removal is told. **Added** to `processing-stage-pipeline`  |
+
+**Grants.** The query reads `media_version`, `media_command_pin`, `processing_job`, `processing_attempt` and `agent_session_inbox`. `grantMedia(…, 'api')`, which every media edit needs, gives the first two, and `grantProcessing(…, 'api')` the rest. The hooks ask `processingVisible` first, so without Processing the query never runs. The unit test for that now passes real files and still counts one query each.
+
+**Tests.** The sequence generator gains ungrouping the whole group, and now runs a `/7` lead, since only its notices name files. After every event it checks that the lead was told of exactly the deletions it should have been, and that its notices don't last say "deleted" of any present file.
+
+**Adversarial pass.**
+
+| Tried                                                                 | Result                                                                                                                                                     |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deleted before delivery, ungrouped, restored, linked, Start fresh     | Failed under the rule as asked. **Fixed**, and a regression                                                                                                |
+| Several files deleted or restored together, with only some the lead's | Named and told by file. A unit test                                                                                                                        |
+| Removed, restored and removed again                                   | The revision keys each notice, as before                                                                                                                   |
+| A `/6` lead                                                           | Its notice names no file, so only its own and what it has count                                                                                            |
+| The lead's session cancelled between the removal and the restore      | Nobody is told of the restore, so a lead then started fresh can still read that the file was deleted. Same for a photo on `main`, so Pre-existing and left |
+| A check or Start fresh between the rule's read and the notice         | Neither can land: the edit, the check and Start fresh each lock the batch first                                                                            |
+
+**Guards proved by removing each.** The lead's own files, what it has, the notice of deletion, the names, the restore's filter, and telling the lead only when a file qualifies. Each failed a test. Asking the restore only what is the lead's own, as before, failed the regression and seed 3.
+
+### Problems filming found on the pages, and their fixes (2026-12-27)
+
+The coordinator filmed `9f5ff1c41` on the real app and listed nine problems. All are Introduced by this PR or made common by it.
+
+| Problem                                                                                     | Fix                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A data book too long to preview read "The preview couldn't be made" and "limit exceeded" | `versionStateText` and `isUnpreviewed` word it once for every surface                                                                                                                               |
+| 2. A refused cut stayed after a cut of other pages worked                                   | `tryKey`: a cut is forgotten once any newer cut of its file is asked for. A crop still goes by its recipe                                                                                           |
+| 3. The record said nothing of the choice still to make                                      | The advice always shows. The lot's readiness is **not** changed, see below                                                                                                                          |
+| 4. "The Part's record", read on that record                                                 | `readOn` in `datasheetAdvice`                                                                                                                                                                       |
+| 5. "The Part's attachment in Lots" was hard to find                                         | The advice names "Edit shared Part". No route opens that form, so there is nothing to link to                                                                                                       |
+| 6. The Part's two files swapped between runs                                                | `part-attachments.service.ts` sorted every transfer by `partTransferKey`. It now sorts selections and keeps each one's files together, pages first. `stage-plan.service.ts` sorts stock photos only |
+| 7. Changes didn't tell the files apart                                                      | Role, name, pages and record on each row. Added's box now lists only files an earlier round had sent, which have no row of their own                                                                |
+| 8. A fetched copy didn't say so                                                             | "Fetched from", with its link and time                                                                                                                                                              |
+| 9. Previews of cut pages were numbered from 1                                               | `documentPage` gives the source's number in labels only                                                                                                                                             |
+
+**Not kept: the document's page count.** The decoder throws only the reason when a range is past the end, and the table stores only a reason from a fixed list. So the refusal can't say how many pages there are.
+
+**What counting the lot as needing the operator would take.** Readiness is worked out in `review/model.ts` from what Review holds, with no Match facts. Everything `stageScope` finds is found on preparing only: a required stock or Part image does the same. Counting this one needs a new decision code in the Records contract, a `choose` state for a Part that is otherwise new or existing, and the same rule in `materialize`. That needs each lot's Match decision, the target's datasheet, the current Research, the attachment choice and whether `/5` is on, read for the workspace, the operator's review and marking reviewed. It is about ten files and a decision on whether marking reviewed is then refused. Left for the coordinator.
+
+**Impact check: a file's state.** Searched `.state`, `state !== 'ready'`, `limit_exceeded`, `isUsableVersion` and "preview couldn" in the frontend.
+
+| Match                                                                                            | Result                                             |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `EvidenceTile`, `EvidenceFileTile`, `MediaEvidenceCard`, `EvidenceViewer`, `ProcessingImageCard` | **Changed** to the shared words                    |
+| `RegionStage`, `BriefObservations`, `BriefStageLists`, `PhotoViewDetails`, `images-review.ts`    | Photos and crops, or no version at hand. Unchanged |
+| `RemovalDialog`, `DeletedFiles`, `SubjectAttachmentChoice`, `MediaCropDialog`                    | Show no state                                      |
+
+**Impact check: page labels.** Searched `page.page`, `Page ${` and "Document page". `MediaEvidenceCard` and `EvidenceViewer` changed their words. The picker's values, evidence references and `extractedPages`' other readers keep the extract's own numbers or already gave the source's.
+
+**Impact check: the order.** Searched `partTransferKey`, `partAttachments` and `part_attachments`.
+
+| Match                                                                                             | Result                                                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `effects-plan.ts` decoder, `partTransferEffects`, `partAttachmentsPreview`, `preparation-tree.ts` | Follow the plan's order and check none                                                            |
+| `manufacturerDatasheetEffects`                                                                    | Already pages first                                                                               |
+| `/1` to `/4` plans                                                                                | One file for each selection, so the order and bytes are the same. The golden plans pass unchanged |
+| `lost-records.ts`                                                                                 | Finds a file by its key                                                                           |
+
+**Impact check: Added.** `partTransferEffects` gives a step to every file but one already sent, so every file is in the box or has a row, never both, under any plan. Added now reads the batch's media, without polling. `ReadyToAdd` still doesn't.
+
+**Pre-existing, filed and not fixed here:** #1482 (a running import says it failed while a write waits, `TODO` at `reportedRunState`), #1483 (files lose their names in InvenTree) and #1484 (small texts).
+
+**Adversarial pass.**
+
+| Tried                                                    | Result                                                                       |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Cut A asked, cut B asked before A finishes, then A fails | A's failure never shows, by the rule as decided. **Limit**                   |
+| A crop of a photo beside a failed crop with other bounds | Both still show: only cuts go by file                                        |
+| A file that failed for good, with the "too long" words   | They need a usable file, so a malformed PDF still says it failed             |
+| Advice with the button named, at its longest             | It passed 256 characters at first. Shortened, and the test checks every case |
+| Two Parts with two files each, over eight seeded batches | Pages first each time, though a whole document's key sorts first in some     |
+| The batch's files not read, or refused, on Added         | Rows keep the words they had, and the box says "Selected file"               |
+| A sent file since deleted from the batch                 | Still named, from the deleted files' versions                                |
+| A manufacturer part known only by its number             | "manufacturer part #88", not "manufacturer part Manufacturer part #88"       |
+| A new Part's image step, whose Part is empty             | Named by the Part's own create                                               |
+| A fetched address the browser shouldn't open             | Shown as text                                                                |
+
+**Between calls.** File names and pages are read in the transaction that reads the plan, and no write follows them. Added's media and run reads are separate, so a name can appear a moment after its row.
+
+**Stock photos** in Added also gain their file's name, since the batch's files are read there anyway.
+
+**Guards proved by removing each.** A cut going by its file, the "too long" words and the tile's, the source's page number in the helper, the card and the picker, "Fetched from", `readOn`, the advice shown before a fetch, the order, pages in the server's names, By type's record, the title's file and the record in Added, the box's filter, and Added reading the batch's files and passing them on. Each failed a test. The last two failed none at first, so the workflow test gained a case.
+
+**Coordinator's pass before round 4**, on `e643aee70` merged with `main` after #1453 moved the tests:
+
+| Tried                                                          | Result                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A refused cut hidden by an older one, if the list has no order | The server lists cuts by the time they were asked for, so a later one is newer        |
+| Two files deleted together, one the lead's and one not         | The notice names only the lead's. A relied-on file is in its manifest, so it is named |
+| A long file name in a row's label or change                    | Clipped where the label and the change are added                                      |
+| Page lookups on a plan with no cut pages                       | No read is made                                                                       |
+| Added, with the batch's files read there                       | Read once and not polled. Approve still doesn't read them                             |
+| Tests this branch added in the old folder                      | None after the merge: only shared helpers remain under `tests/`                       |
+
+**Left, Pre-existing:** #1492. A lot counts as ready though preparing it stops on its datasheet. `main` does this too, and counting it needs new reads for each lot and a new decision in the contract.
+
+### Review round 4 of the datasheets PR and its fix (2026-12-27)
+
+Round 4 read `aebd5dfd9`, `e643aee70` and `e311ef745`. Round 3's two nitpicks are closed. One new finding, from earlier in the PR:
+
+- **R4-1, Important, Introduced, fixed.** A `/5` plan can put two files on each of ten new Parts, but the preview and the run each listed at most ten. Six or more such Parts failed to prepare with a general error and no way on. Both lists now share one limit, `MAX_PART_FILES` for each selected lot, and the plan's own check uses the same constant.
+
+**Siblings.** Every `maxItems` of `manual.ts` against what a `/5` plan can hold:
+
+| List                                                           | Most a plan holds                                 | Result                                        |
+| -------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- |
+| `part_attachments`, preview and run                            | 20                                                | Was 10. Fixed                                 |
+| `evidence` (64), `attachments` (80), `supported_effects` (410) | The same, each checked before the preview is made | Unchanged, and over it says what to do        |
+| `effects`, `part_outputs`, `operations`                        | 10 lots                                           | Unchanged                                     |
+| `catalogue_notes` (200)                                        | One for each new catalogue record, at most 200    | Unchanged                                     |
+| Recovery's key lists (10)                                      | 410 effects                                       | Shorter, but the page sends one key at a time |
+
+**Coordinator's pass on the fix.** The new test failed on the old limit with a general error. It prepares ten new Parts with cut pages, approves them and reads the round, since a limit raised only on the preview would have failed there. Retained previews hold ten or fewer, so they stay valid, and no plan bytes change.
+
+Round 4's follow-up on `f525c81c7` found nothing blocking. A later round that uses 20 files again re-reads them within the same 30 seconds, so on a slow link it can stop before sending anything, and fewer lots gets past it.
+
+### After the datasheets PR's first full CI run (2026-12-27)
+
+- **Table ownership.** The policy check failed: `leadEvidenceSql` read only media's tables from Processing's repository, and the map lacked the round 2 to 4 reads. The fragment moved to `media/lead-evidence.repository.ts`, and its comparison with `isLeadEvidence` moved beside it as a test. The statements' text is the same. The map gains one entry, for `selectEvidenceLeadKnows`, and drops one, as `selectUncoveredVersions` now names only Processing's table itself.
+- **Missed locally** because `pnpm test:policy` wasn't among the checks run before each push. It is now.
+- **By type.** The second film showed a long "on manufacturer part …" wrapping to the left edge, under the pill, as if it were another row. A row's label and detail now wrap together beside the pill.
+- **Left:** "Inspect known original effect: …" buttons wrap when a title is long. Longer titles already did.
+
 ## PR-G: provenance and the import archive, design (2026-12-27)
 
 Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten. D7 was approved the same day. The maintainer then left the archive out ("Import archive left out" below).
@@ -2492,3 +2800,18 @@ One finding blocks. All are Introduced by this change, and all are fixed here.
 | The database lost between the two decisions                              | The pass fails and the request is as it was                                                         |
 | An attachment whose stored file is really gone                           | It stays not known until someone deletes it. Accepted, and in `record-files.md`                     |
 | A file that is over, or one just made, in the new order                  | The first is skipped, the second goes first                                                         |
+
+### Merge of datasheets and main (2026-12-27)
+
+The datasheets head with main was merged, then main's squash of the datasheets PR as already merged.
+
+| Conflict                    | Resolved                                                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts/src/manual.ts`   | Both: this change's provenance schemas, and main's shared list of Part files                                                                       |
+| `records/reader.service.ts` | `recordsIn` stays split out for the basis. Main's datasheets and large files are passed inside it, so the basis reads the same Records as the page |
+| `review/manual.service.ts`  | Imports only                                                                                                                                       |
+| `notes.md`                  | Main's datasheets notes come first                                                                                                                 |
+
+- **Read level 14** is this change's. Prepare again takes 13 and merges first, so 13 reads as 12 here.
+- **Main's new step values need no giver:** every step it sends is still in the table, which its test compares.
+- **The migration stays 0102.** No test of this change has a name main moved, apart from the fifth fake's, which Git followed.

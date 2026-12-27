@@ -1,6 +1,7 @@
 import '#/time/install.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
+import { fieldQuestionMemory } from './processing/field-question-memory.ts'
 import { headerWork } from './header/work.service.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
@@ -301,8 +302,9 @@ async function main(configure: typeof processingConfig) {
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
+      const fieldQuestions = fieldQuestionMemory()
       registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId),
+        headerWork(db.pool, headerConfig, batchId, fieldQuestions),
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,

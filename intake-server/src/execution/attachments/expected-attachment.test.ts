@@ -1,7 +1,8 @@
 import { assert, describe, test } from 'vitest'
 import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { BOOK, datasheetPlan, PAGES, placedKeys } from '#test/support/manufacturer-datasheets.ts'
-import { DATASHEET_COMMENT, FULL_DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { expectedAttachment } from './expected-attachment.ts'
 import { partTransferKey } from './part-attachment-plan.ts'
 

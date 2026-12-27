@@ -1,0 +1,15 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "stock_read_deleted_reader",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/31/",
+    "token": "reader"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "detail": "No StockItem matches the given query."
+    }
+  }
+}

@@ -42,7 +42,7 @@ const DEFAULT_CURRENCY = String(recorded('currency_exchange').base_currency)
 
 /** `stock_create_packaging_too_long.json` and `stock_create_batch_too_long.json`. */
 const REFUSED_LENGTHS: Record<string, number> = { packaging: 50, batch: 100 }
-/** `docs/InvenTree API.yaml`: `StockItem.notes`. The refusal of longer notes is unrecorded. */
+/** 1.5.0's API schema: `StockItem.notes`. The refusal of longer notes is unrecorded. */
 const MAX_NOTES_LENGTH = 50_000
 
 type FieldResult = { stored: Json } | { refused: Json } | { unmodelled: string }

@@ -19749,6 +19749,10 @@
                         "type": "string"
                       }
                     ]
+                  },
+                  "too_large": {
+                    "const": true,
+                    "type": "boolean"
                   }
                 }
               }
@@ -23771,7 +23775,7 @@
             }
           },
           "part_attachments": {
-            "maxItems": 10,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManualPartAttachment"
@@ -24870,7 +24874,7 @@
             ]
           },
           "part_attachments": {
-            "maxItems": 10,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManualPartAttachment"
@@ -25099,6 +25103,14 @@
           },
           "dispatch_waiting": {
             "anyOf": [
+              {
+                "const": "server_version_unsupported",
+                "type": "string"
+              },
+              {
+                "const": "server_version_unreadable",
+                "type": "string"
+              },
               {
                 "const": "writer_identity_changed",
                 "type": "string"

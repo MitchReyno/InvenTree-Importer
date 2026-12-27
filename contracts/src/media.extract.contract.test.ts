@@ -3,8 +3,11 @@ import { assert, describe, test } from 'vitest'
 import {
   assertPdfExtractOutputHeader,
   assertPdfExtractRecipe,
+  documentPage,
+  extractedPages,
   isUsableVersion,
   MediaEdit,
+  pageRangeText,
   PDF_EXTRACT_TOOLCHAIN,
   pdfExtractRangeRefusal,
   PdfExtractRecipe,
@@ -39,6 +42,17 @@ describe('media: page extracts', () => {
         'invalid_extract_recipe',
       )
     }
+  })
+
+  test('cut pages keep the numbers they have in the document they came from', () => {
+    assert.strictEqual(extractedPages({ recipe }), 'pages 140–142')
+    assert.strictEqual(pageRangeText({ first_page: 7, last_page: 7 }), 'page 7')
+    assert.deepEqual(
+      [1, 2, 3].map((page) => documentPage({ recipe }, page)),
+      [140, 141, 142],
+    )
+    assert.isNull(extractedPages({ recipe: null }))
+    assert.strictEqual(documentPage({ recipe: null }, 2), 2)
   })
 
   test('a range is refused backwards or over 30 pages', () => {

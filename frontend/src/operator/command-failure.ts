@@ -69,6 +69,8 @@ const FETCH_REFUSALS: Record<DatasheetFetchRefusal, string> = {
     'That address sends the reader to another one, which isn’t followed. Open it in your browser, then add the PDF in Capture.',
   datasheet_unreachable:
     'The address didn’t answer with a file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_check_failed:
+    'The server couldn’t look up the name of one of its own servers, which it does before any fetch, so nothing was asked of that site. Try again, or download the PDF yourself and add it in Capture. If it goes on, the server’s log names the host.',
   datasheet_timed_out:
     'The address took too long to send the file. Try again, or download the PDF yourself and add it in Capture.',
   datasheet_not_pdf:

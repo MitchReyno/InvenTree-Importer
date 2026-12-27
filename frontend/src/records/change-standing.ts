@@ -25,7 +25,7 @@ const AS_CONFIRMED: Found = { kind: 'as_confirmed' }
 const NOTHING_LEFT = 'Nothing is left to do here.'
 /** What approval still does with a manufacturer part InvenTree has (`manufacturerDatasheetScope`). */
 export const MAKER_PART_USED =
-  'A supplier part added with it links to it, and a datasheet chosen for this lot goes on it if it has none.'
+  'A supplier part added with it links to it, and a datasheet chosen as its Part’s attachment goes on it if it has none.'
 
 /** What was read of a list where nothing can be changed, and whether preparing may find it can. */
 export type Blocked<Row> = { rows: readonly Row[] | null; rechecked: boolean }

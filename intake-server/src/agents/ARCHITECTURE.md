@@ -83,7 +83,7 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
 
 `held-capacity.service.ts` runs in the session worker once it holds the actor's supervisor lock (`worker.service.ts`). It reads every held slot and decides each from the slot's record.
 A slot is released only when its turn started nothing outside a worker (`none`) or when the paired guest answers `worker_removed` to the existing removal probe (`inspectTerminal` with `requireReap`) for the recorded command (`confirmReaped` in `shared-vm/coordinator.ts`), within 45 s per turn (`STARTUP_REAP_CHECK_MS`), which covers a tool guest started on demand for the probe.
-Unset, that constant is the budget. `INTAKE_TEST_REAP_CHECK_MS` replaces it for one test worker. Turns are asked about one at a time, so a restart starts one such guest at a time.
+Turns are asked about one at a time, so a restart starts one such guest at a time.
 The release is one `UPDATE` clearing what `releaseSessionSlot` clears, only while the slot still holds that exact turn and record, and every read and write of the check runs on the supervisor lock's own connection, so a worker that lost the lock releases nothing.
 The release's transaction also interrupts the session (`interruptSessionState`) and appends one stream event after the slot update, in both modes, so a start refused for another slot leaves no released session running; the start's later `interruptRunningSessions` sweep skips any session still holding a slot.
 A slot of another target or context is kept and never probed. A claim records the turn it committed, and settlement changes a session only while its turn count and slot still hold the settled turn.

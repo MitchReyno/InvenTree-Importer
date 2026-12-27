@@ -563,6 +563,20 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Adding now')
   })
 
+  it('a round held by the server’s version names that check, in the round and in the strip', () => {
+    setup(
+      [fourthRound(7, { ...UNSENT, dispatch: 'queued', waiting: 'server_version_unsupported' })],
+      [],
+      WORKSHOP,
+    )
+    expect(screen.getByRole('region', { name: 'Round 7' })).toHaveTextContent(
+      'Round 7 · Queued, waiting for the server version check',
+    )
+    expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent(
+      'Waiting for the server version check',
+    )
+  })
+
   it('a waiting round cancelled before the runner settles it shows it stopping, not waiting', () => {
     setup(
       [

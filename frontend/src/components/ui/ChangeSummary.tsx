@@ -27,8 +27,10 @@ export function ChangeSummary({ sections }: { sections: ChangeSection[] }) {
             {section.items.map((item) => (
               <li key={item.id}>
                 {item.pill}
-                {item.href ? <a href={item.href}>{item.label}</a> : <span>{item.label}</span>}
-                {item.detail && <Detail>{item.detail}</Detail>}
+                <Record>
+                  {item.href ? <a href={item.href}>{item.label}</a> : <span>{item.label}</span>}
+                  {item.detail && <Detail>{item.detail}</Detail>}
+                </Record>
               </li>
             ))}
           </ul>
@@ -61,7 +63,6 @@ const Section = styled.section`
   }
   li {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     gap: ${space[4]};
     overflow-wrap: anywhere;
@@ -77,6 +78,15 @@ const Section = styled.section`
   }
 `
 
+/** A long detail wraps under its own record, not under the pill. */
+const Record = styled.div`
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 ${space[4]};
+  min-width: 0;
+`
 const Detail = styled.span`
   white-space: pre-line;
   color: ${color.muted};

@@ -1,13 +1,8 @@
 import type { PoolClient } from 'pg'
+import type { ResearchDatasheet } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { selectCurrentLotProposals, selectLotProposals } from './proposals.repository.ts'
-
-/** What Research gave as the lot's datasheet: a web address, a retained file, or both. */
-export interface ResearchDatasheet {
-  url?: string
-  version?: { version_id: string }
-}
 
 /** The datasheet of the newest `research/1` proposal among these, newest first. */
 function datasheetOf(rows: readonly { value_bytes: Buffer; value_digest: Buffer }[]) {
@@ -33,7 +28,12 @@ export async function researchDatasheet(
   return datasheetOf((await selectLotProposals(client, lotId, facts)).rows)
 }
 
+/** Research's datasheet for the lot as Match has it now. */
+export async function currentDatasheet(client: PoolClient, lotId: string) {
+  return datasheetOf((await selectCurrentLotProposals(client, lotId)).rows)
+}
+
 /** The web address of Research's datasheet for the lot as Match has it now. */
 export async function currentDatasheetUrl(client: PoolClient, lotId: string) {
-  return datasheetOf((await selectCurrentLotProposals(client, lotId)).rows)?.url
+  return (await currentDatasheet(client, lotId))?.url
 }
