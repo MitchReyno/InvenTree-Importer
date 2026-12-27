@@ -449,7 +449,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Scope and approach:
   - **One helper** (`execution/claims.service.ts`) says which claim is live, from the run's own settled steps. Every reader in D12's table asks it. Nothing about a release is stored.
-  - **Migration 0101:** the claims' unique keys include the run, and `replaces_run_id` chains each claim to the one it follows, so the database still refuses two claims racing for one key. It also adds the reason `earlier_stock_found`.
+  - **Migration `released_claims`:** the claims' unique keys include the run, and `replaces_run_id` chains each claim to the one it follows, so the database still refuses two claims racing for one key. It also adds the reason `earlier_stock_found`.
   - **Reservation** checks for a live claim under the target and source locks.
   - **"Nothing was made":** a new Part or record keeps its name, parent or pair (`claim_name_changed`), and a new stock create is looked for first (`earlier_stock_found`), with the answer's own reads and rules.
   - **A partly made round on an existing Part:** a change, fill or added part it made counts as done, and one undone in InvenTree since asks to be confirmed again (`made_change_undone`).
@@ -472,7 +472,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 15.2 RED: add the preparation, approval and sequence tests above.
 
-- [x] 15.3 GREEN: the helper, migration 0101 and the reservation check, then every server reader in D12's table.
+- [x] 15.3 GREEN: the helper, migration `released_claims` and the reservation check, then every server reader in D12's table.
 
 - [x] 15.4 The guards for "Nothing was made": the kept name, and the look before a new stock create.
 

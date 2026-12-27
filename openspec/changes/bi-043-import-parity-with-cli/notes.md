@@ -2618,7 +2618,7 @@ On `844dc74af`. Searched `intake-server/src` for the four claim tables by SQL na
 
 ### Facts checked for the design
 
-- **A gap in migration numbers is fine.** `migrate` runs every file in the folder that isn't recorded, in name order, and compares only the digests of recorded ones. So 0101 can be applied before 0100 exists, and 0100 after it. Both may list the conflict reasons again, so whichever merges second must hold both sets; `migrate.integration.test.ts` fails if a reason is lost.
+- **A gap in migration numbers is fine.** `migrate` runs every file in the folder that isn't recorded, in name order, and compares only the digests of recorded ones. So a later number can be applied before an earlier one exists, and the earlier one after it. Both may list the conflict reasons again, so whichever merges second must hold both sets; `migrate.integration.test.ts` fails if a reason is lost.
 - **InvenTree refuses a second Part of the same name.** The model only refuses when neither IPN nor revision is null (`part/models.py:1061`), but the create serializer defaults both to empty text (`part/serializers.py:813`), and the app sends neither. The name is compared exactly.
 - **A company** is refused for the same name with the same email (`company/models.py:122`), and the app sends no email. **A location or category** is refused for the same name under the same parent (`InvenTree/models.py:1265`). **A template** is refused for the same name in any case (`common/models.py:2720`). **A category link** is refused for the same pair (`part/models.py:374`).
 - **A create can outlast five minutes.** D11 already has this limit, and it is why the new round looks for the item again.
@@ -2788,7 +2788,7 @@ On `8619c72f1`. Nothing blocking. All are fixed.
 Main at `c48fc74ce`, with 20 files in conflict. The branch had no datasheets code, so it is an ordinary merge. Main also brought the server version check ([#1479](https://github.com/MitchReyno/InvenTree-Importer/pull/1479)) and the tests moved beside their code. Generated contracts were generated again.
 
 - **Read level.** Main took 12, so the facts of task 15 are 13. `earlier_stock_found` moved with them.
-- **Migration 0101** needs nothing for datasheets: 0100 already lists the new kind, and it adds no conflict reason. 0101's list has `datasheet_present`.
+- **Migration `released_claims`** needs nothing for datasheets: 0100 already lists the new kind, and it adds no conflict reason. Our list has `datasheet_present`. Only the file's own name has its number, 0101, since other open PRs use that number too.
 - **Tests.** Main moved `match-validation.integration.test.ts` beside its code, and git carried this branch's cases with it. Nothing of this branch is left in `intake-server/tests` but supports, fixtures and one functional test.
 - **Table ownership.** The policy project passes with no change to the map.
 - **Sequence tests.** `profile.ts` keeps this branch's two released seeds and both of main's.

@@ -27,7 +27,7 @@ export const supportedOperations = pgTable(
 )
 
 /**
- * Migration 0101 lets a later run claim what a settled run never made: in this table, the two
+ * Migration `released_claims` lets a later run claim what a settled run never made: in this table, the two
  * identity tables and `executor_operation`, `replacesRunId` is the run whose claim a row follows.
  */
 export const partTransfers = pgTable(
@@ -178,8 +178,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
 // upload whose own record is gone, which `/5` tags use too; 0092 a `/5` stock item that held other
 // tags. 0098 adds what stops a `/5` change to an existing Part; 0099 a lost create the operator
-// said made nothing, and a record they kept as it is; 0101 an item an earlier run of the lot may
-// have made.
+// said made nothing, and a record they kept as it is; `released_claims` an item an earlier run of
+// the lot may have made.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
