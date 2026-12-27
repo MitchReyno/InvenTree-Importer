@@ -2,11 +2,13 @@ import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { estimate, facts, ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { recordsReader } from './reader.service.ts'
+import { randomUUID } from 'node:crypto'
+import { MPN, matchFixture, operatorLots, existingPart } from '#test/support/match-lots.ts'
 
 useSystemClock()
 
@@ -56,5 +58,57 @@ describe('records reader', () => {
       held.questions.filter((question) => question.lot_id === led.lot.id).map((q) => q.field),
       ['quantity'],
     )
+  })
+
+  describe('a Part choice committed during the read', () => {
+    test('a Records read sees one snapshot: a Part choice committed between its reads never puts the new Part’s decision on the old record', async (t) => {
+      const { fixture, reader } = await matchFixture(t)
+      const { capture, a } = await operatorLots(fixture, MPN)
+      assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
+      const batchId = capture.batch.id
+      const { part, edit } = await existingPart(fixture, batchId, '29')
+      await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
+      const later = randomUUID()
+      await fixture.db.pool.query(
+        `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label)
+     VALUES($1,$2,$3,$4,'part','30','Existing 30')`,
+        [later, batchId, fixture.config.targetId, fixture.config.targetContextId],
+      )
+      const scope = {
+        actorId: fixture.config.actorId,
+        targetId: fixture.config.targetId,
+        targetContextId: fixture.config.targetContextId,
+      }
+      // After Capture is read, the operator switches the Part to 30, committing its decision.
+      let switched = false
+      const read = recordsReader(fixture.api.pool, scope, fixture.config, false, {
+        afterCapture: async () => {
+          await edit({
+            kind: 'part',
+            id: part.id,
+            choice: {
+              mode: 'set',
+              value: {
+                observation_id: later,
+                target_context_id: fixture.config.targetContextId,
+                model: 'part',
+                pk: '30',
+              },
+            },
+          })
+          switched = true
+        },
+      })
+      const records = await read(batchId)
+      assert.strictEqual(switched, true)
+      const record = records.records.find((item) => item.key === `part:${part.id}`)!
+      assert.deepEqual(record.mapped, { model: 'part', pk: '29' })
+      assert.strictEqual(record.match_target?.part_pk, '29')
+      // The next read sees the switch whole.
+      const after = await recordsReader(fixture.api.pool, scope, fixture.config, false)(batchId)
+      const now = after.records.find((item) => item.key === `part:${part.id}`)!
+      assert.deepEqual(now.mapped, { model: 'part', pk: '30' })
+      assert.strictEqual(now.match_target?.part_pk, '30')
+    })
   })
 })

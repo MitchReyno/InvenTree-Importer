@@ -1,16 +1,13 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Which of a lot's Match identity parts must be current for its stages, its match question and its
-// preparation: Examine's identity and Research's amendments, not a research/1 whose match note
-// gave search keys.
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { BatchMatchDto, CaptureSnapshotDto, EvidenceReadingsDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { matchGate } from '#/processing/match/gate.service.ts'
+import { applyPendingIdentityWork } from './identity-work.service.ts'
+import { matchGate } from './gate.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { matchIdentityCurrent } from '#/processing/match/validation.service.ts'
-import { decodeIdentity, readMatch } from '#/processing/match/state.service.ts'
+import { matchIdentityCurrent } from './validation.service.ts'
+import { decodeIdentity, readMatch } from './state.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
@@ -28,10 +25,12 @@ import {
 useSystemClock()
 
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
+
 const QUANTITY = ['identity', 'quantity']
 
 /** The key Research's match note adds, and an InvenTree Part only that key finds. */
 const NOTED_KEY = '1N914'
+
 const FOUND_BY_NOTE = {
   parts: [{ pk: 914, name: 'Small signal diode', ipn: 'DIO-0914' }],
   manufacturerParts: [
@@ -288,6 +287,7 @@ const COUNT_TO_LEAD = {
   reason:
     'The operator corrected an observation’s count (or same-item mark), which doesn’t change what its lot is; publish the lot’s facts again.',
 }
+
 const COUNT_TO_RESEARCH = {
   fields: ['quantity'],
   reason:
@@ -313,6 +313,7 @@ async function answer(lot: Lot, option: string) {
     steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: option } }],
   })
 }
+
 const answerNewPart = (lot: Lot) => answer(lot, 'new_part')
 
 async function checkAgain(lot: Lot, step: string) {
@@ -349,7 +350,10 @@ async function runs(lot: Lot, stages: Record<string, string>) {
   }
 }
 
-describe('match-identity-parts', () => {
+// Which of a lot's Match identity parts must be current for its stages, its match question and its
+// preparation: Examine's identity and Research's amendments, not a research/1 whose match note
+// gave search keys.
+describe('identity work beside stale outputs', () => {
   test('a quantity edit stales a noted research/1 and tells its session, and the lot goes on', async (t) => {
     const lot = await researched(t)
     const noted = await lot.merge(await lot.noted({ fields: QUANTITY }), 'keep')
@@ -428,6 +432,7 @@ describe('match-identity-parts', () => {
     ['add_stock_1', { images: 'stock' }],
     ['fill_gaps_1', { research: 'gaps', images: 'stock' }],
   ] as const
+
   for (const [option, stages] of DECISIONS) {
     test(`${option} on the Part a match note found runs the lot’s stages, and checking again keeps it`, async (t) => {
       const lot = await researched(t)
@@ -536,6 +541,7 @@ describe('match-identity-parts', () => {
     ['a quantity edit', { fields: ['identity', 'quantity'] }, (lot) => lot.setQuantity('480')],
     ['a count correction', { observation: true }, (lot) => lot.correct({ visible_count: 2 })],
   ] satisfies [string, Reliance, (lot: Lot) => Promise<unknown>][]
+
   for (const [what, rests, stale] of STALED_BEFORE_MERGE) {
     test(`a note waiting to be merged when ${what} stales its output still gives its key`, async (t) => {
       const lot = await researched(t)
