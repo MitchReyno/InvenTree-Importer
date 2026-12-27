@@ -14,7 +14,12 @@ import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
 import { dispatchWaiting, reportedRunState } from './run-state.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
-import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
+import {
+  partAttachmentsPreview,
+  recordFileCountsPreview,
+  supportedEffectsPreview,
+} from './effects-preview.ts'
+import { recordFilesRead } from './record-files-read.service.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
@@ -131,7 +136,9 @@ export async function retainedPreparation(
     isEffectsPlan(plan) &&
     (canonical(checked.supported_effects) !== canonical(supportedEffectsPreview(plan)) ||
       canonical(checked.part_attachments) !==
-        canonical(partAttachmentsPreview(plan, checked.effects)))
+        canonical(partAttachmentsPreview(plan, checked.effects)) ||
+      canonical(checked.record_file_counts ?? null) !==
+        canonical(recordFileCountsPreview(plan) ?? null))
   ) {
     fail('retained_preparation_corrupt', 409)
   }
@@ -636,6 +643,14 @@ export async function manualRunSnapshot(
       ...again?.get(item.operationKey),
     }
   })
+  const recordFiles =
+    isEffectsPlan(preparation.plan) &&
+    (await recordFilesRead(client, config, {
+      runId,
+      plan: preparation.plan,
+      states: supported!,
+      dispatch: dispatchResult[0],
+    }))
   const result: ManualRunDto = {
     run_id: runId,
     batch_id: row.batch_id,
@@ -660,6 +675,7 @@ export async function manualRunSnapshot(
       ? { part_outputs: partOutputs, supported_effects: supportedEffects }
       : {}),
     ...(preparation.plan.version !== 'bench-stock-plan/1' ? { attachments } : {}),
+    ...(recordFiles ? { record_files: recordFiles } : {}),
     cursor: { stream_id: row.stream_id, sequence: streamResult[0].head },
   }
   validate('ManualRun', result)

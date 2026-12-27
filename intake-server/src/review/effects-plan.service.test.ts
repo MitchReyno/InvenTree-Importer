@@ -9,6 +9,7 @@ import type { EffectsDeployment } from '#/execution/effects/effects-source.servi
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { reviewVectorSnapshot, VECTOR_LOT_A } from '#test/support/review-vectors.ts'
 import { knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import { namingBasis } from './record-basis.service.ts'
 import { materialize, type ManualMaterial } from './model.ts'
 
 describe('effects plan', () => {
@@ -133,7 +134,7 @@ describe('effects plan', () => {
       [],
       await bindings(value),
     )
-    const bytes = Buffer.from(canonical(plan))
+    const bytes = Buffer.from(canonical(namingBasis(plan, 'b'.repeat(64))))
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
 

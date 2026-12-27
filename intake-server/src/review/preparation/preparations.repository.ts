@@ -6,6 +6,7 @@ import {
   manualApprovals,
   manualPreparationLots,
   manualPreparationMedia,
+  manualPreparationRecordBases,
   manualPreparationReviews,
   manualPreparations,
   manualPrepareCommands,
@@ -365,5 +366,29 @@ export function selectPreparationMedia(client: PoolClient, batchId: string, prep
         ),
       )
       .orderBy(asc(manualPreparationMedia.subjectId)),
+  )
+}
+
+export function insertPreparationBasis(
+  client: PoolClient,
+  preparationId: string,
+  basis: { bytes: Buffer; digest: Buffer },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .insert(manualPreparationRecordBases)
+      .values({ preparationId, basisBytes: basis.bytes, basisDigest: basis.digest }),
+  )
+}
+
+export function selectPreparationBasis(client: Pool | PoolClient, preparationId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        basis_bytes: manualPreparationRecordBases.basisBytes,
+        basis_digest: manualPreparationRecordBases.basisDigest,
+      })
+      .from(manualPreparationRecordBases)
+      .where(eq(manualPreparationRecordBases.preparationId, preparationId)),
   )
 }

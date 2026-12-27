@@ -4,7 +4,7 @@
 
 **Include** — Attachment children, supervised record creation, gap fills, barcode attribution and failure handling by plan version.
 
-**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers, [existing-Part changes](existing-part-changes.md) for what `/5` changes on a Part InvenTree has and [datasheets](datasheets.md) for the files it places.
+**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers, and for `/5` its guides to [existing-Part changes](existing-part-changes.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
 
 ## Additive retained attachment children
 

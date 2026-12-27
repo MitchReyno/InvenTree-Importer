@@ -52,6 +52,21 @@ describe('grants', () => {
     }
   })
 
+  test('the operator asks for provenance files and stops them; only apply writes one', () => {
+    const files = (purpose: Purpose, privilege: string) =>
+      tables(purpose, privilege).filter((table) => table.startsWith('executor_record_file'))
+
+    assert.deepEqual(files('approval', 'INSERT'), ['executor_record_file_request'])
+    assert.deepEqual(files('approval', 'UPDATE'), [
+      'executor_record_file_request.stop_requested',
+      'executor_record_file_request.dispatch_sequence',
+      'executor_record_file_request.actor_id',
+    ])
+    assert.notInclude(files('apply', 'INSERT'), 'executor_record_file_request')
+    assert.lengthOf(files('apply', 'INSERT'), 4)
+    assert.deepEqual([...files('apply', 'UPDATE'), ...files('delivery', 'INSERT')], [])
+  })
+
   test('only a runtime role is granted anything', async () => {
     const { pool, queries } = fakePool([
       { match: 'to_regclass', reply: () => [{ relation: 'present' }] },

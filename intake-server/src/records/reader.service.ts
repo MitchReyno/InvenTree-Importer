@@ -72,74 +72,12 @@ export function recordsReader(
       const capture = await captureInTransaction(client, binding, batchId)
       const snapshot = capture.snapshot
       await options.afterCapture?.()
-      const readProcessing = processingConfig
-        ? () =>
-            processingSnapshot(client, processingConfig, snapshot, {
-              startFresh: true,
-              sessions: requireProcessing,
-            })
-        : undefined
-      const processing = readProcessing
-        ? requireProcessing
-          ? await readProcessing()
-          : await optional(client, 'records_processing', readProcessing)
-        : undefined
-      // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
-      const match =
-        processingConfig && processing?.pipeline === 'match'
-          ? await optional(client, 'records_match', () =>
-              batchMatchIn(client, processingConfig, snapshot),
-            )
-          : undefined
-      const lotIds = snapshot.lots.map((lot) => lot.id)
-      const confirmed = match ? await parameterConfirmations(client, batchId, lotIds) : []
-      const chosen = match
-        ? await companyPartChoices(client, batchId, snapshotTargets(snapshot, lotIds))
-        : []
-      // A `/7` lot's values are used by the settings as they are now; earlier batches have none.
-      const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
-      const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
-      const rounds = match ? await batchLotRounds(client, binding, batchId, snapshot.lots) : []
-      const stageEffects = (await options.stageEffects?.(client)) ?? false
-      const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
-      const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
-      const stockDetails = (await options.stockDetails?.(client)) ?? false
-      const records = projectRecords({
-        capture: snapshot,
-        processing,
-        lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
-        // Which cited versions are photos; without media every version counts as a document.
-        ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
-        ...(match ? { match } : {}),
-        partImages: media ? partImagesOf(media) : [],
-        ...(media
-          ? {
-              datasheets: [...datasheetVersions(media.snapshot)].map(([subjectId, versionId]) => ({
-                subjectId,
-                versionId,
-              })),
-              largeVersions: largeVersionsOf(media.snapshot),
-              partAttachments: partAttachmentModes(media.snapshot),
-            }
-          : {}),
-        ...(media && processingConfig ? { fetchedCopies: fetchedCopiesOf(media.snapshot) } : {}),
-        fillConfirmations: fillsOf(confirmed),
-        changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>
-          expected ? [{ ...value, expected }] : [],
-        ),
-        companyParts: chosen.map(({ lotId, partPk, role, choice }) => ({
-          lot_id: lotId,
-          part_pk: partPk,
-          role,
-          choice,
-        })),
-        lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
-        existingPartChanges,
-        stageEffects,
-        catalogueCreation,
-        stockDetails,
-        settings,
-      })
+      const { records, processing, match, settings } = await recordsIn(
+        client,
+        { binding, processingConfig, mediaEnabled, options },
+        snapshot,
+        requireProcessing,
+      )
       // The stage counts, live lots and Match work count from this transaction alone, so a row's
       // parts agree.
       // Attention lists field questions and flags beside the agents' questions; Records alone
@@ -180,6 +118,93 @@ export function recordsReader(
     (await read(batchId, false)).records
 
   return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
+}
+
+export interface RecordsSource {
+  binding: CaptureBinding
+  processingConfig: ProcessingConfig | undefined
+  mediaEnabled: boolean
+  options?: RecordsReadOptions
+}
+
+/** Records of a snapshot the caller's transaction read, with what they were worked out from. */
+export async function recordsIn(
+  client: PoolClient,
+  { binding, processingConfig, mediaEnabled, options = {} }: RecordsSource,
+  snapshot: CaptureSnapshotDto,
+  requireProcessing = false,
+) {
+  const batchId = snapshot.id
+  const readProcessing = processingConfig
+    ? () =>
+        processingSnapshot(client, processingConfig, snapshot, {
+          startFresh: true,
+          sessions: requireProcessing,
+        })
+    : undefined
+  const processing = readProcessing
+    ? requireProcessing
+      ? await readProcessing()
+      : await optional(client, 'records_processing', readProcessing)
+    : undefined
+  // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
+  const match =
+    processingConfig && processing?.pipeline === 'match'
+      ? await optional(client, 'records_match', () =>
+          batchMatchIn(client, processingConfig, snapshot),
+        )
+      : undefined
+  const lotIds = snapshot.lots.map((lot) => lot.id)
+  const confirmed = match ? await parameterConfirmations(client, batchId, lotIds) : []
+  const chosen = match
+    ? await companyPartChoices(client, batchId, snapshotTargets(snapshot, lotIds))
+    : []
+  // A `/7` lot's values are used by the settings as they are now; earlier batches have none.
+  const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
+  const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
+  const rounds = match ? await batchLotRounds(client, binding, batchId, snapshot.lots) : []
+  const stageEffects = (await options.stageEffects?.(client)) ?? false
+  const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
+  const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
+  const stockDetails = (await options.stockDetails?.(client)) ?? false
+  const records = projectRecords({
+    capture: snapshot,
+    processing,
+    lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
+    // Which cited versions are photos; without media every version counts as a document.
+    ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
+    ...(match ? { match } : {}),
+    partImages: media ? partImagesOf(media) : [],
+    ...(media
+      ? {
+          datasheets: [...datasheetVersions(media.snapshot)].map(([subjectId, versionId]) => ({
+            subjectId,
+            versionId,
+          })),
+          largeVersions: largeVersionsOf(media.snapshot),
+          partAttachments: partAttachmentModes(media.snapshot),
+        }
+      : {}),
+    ...(media && processingConfig ? { fetchedCopies: fetchedCopiesOf(media.snapshot) } : {}),
+    fillConfirmations: fillsOf(confirmed),
+    changeConfirmations: confirmed.flatMap(({ expected, ...value }) =>
+      expected ? [{ ...value, expected }] : [],
+    ),
+    companyParts: chosen.map(({ lotId, partPk, role, choice }) => ({
+      lot_id: lotId,
+      part_pk: partPk,
+      role,
+      choice,
+    })),
+    lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
+    existingPartChanges,
+    stageEffects,
+    catalogueCreation,
+    stockDetails,
+    settings,
+  })
+
+  return { records, processing, match, settings, media }
 }
 
 type Media = Awaited<ReturnType<typeof mediaOf>>

@@ -165,10 +165,9 @@ export async function fifthUploadRefusal(client: Client, upload: Upload): Promis
 }
 
 /**
- * The name an upload's file is stored under. Read from the source, not recorded: `rename_attachment`
- * (common/models.py:1920) keeps the name in the record's own folder, and Django's
- * `Storage.get_alternative_name` (django/core/files/storage/base.py) adds `_` and seven random
- * letters or digits before the extension while that name is taken. The fake counts instead.
+ * The name an upload's file is stored under. A name the record already has gets `_` and seven random
+ * letters or digits before the extension (1.7.8's `stock_attachment_upload_same_name.json`, recorded
+ * for a stock item). The fake counts instead.
  */
 export async function storedFilename(client: Client, upload: Upload) {
   const { name, ext } = parse(upload.filename)

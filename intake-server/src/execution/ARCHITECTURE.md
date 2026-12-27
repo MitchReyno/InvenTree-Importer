@@ -54,6 +54,7 @@ Secrets travel over private IPC, not command arguments or inherited root environ
 
 `ownership.service.ts` combines that host claim with a **dedicated, never-reconnected** advisory PG connection keyed by immutable deployment.
 Connection loss stops new sends even though the OS child may still survive. Another advisory client acquiring the now-free PG lock is not physical exclusion: the retained host claim still blocks a replacement.
+The supervisor starts the same child, under the same claim, to send a settled round's [provenance files](record-files.md). They have their own journal and never write the run's.
 Only the supervisor that has observed its own child's exit releases its claim. Supervisor SIGKILL, failed claim publication or ambiguous child startup retains the claim indefinitely.
 There is deliberately no heartbeat timeout, stale PID test or automatic lock stealing. No automated stranded-claim recovery command is provided; trusted operational quiescence/reaping and reconciliation are prerequisites for a future procedure.
 
@@ -73,7 +74,7 @@ Guard-establishing upserts, exact cancellation/attempt aggregates and compare-an
 Nullable left joins retain unresolved attempts, and cancellation versions stay BigInt internally with exact decimal text at the original attachment/recovery interfaces.
 No transaction, retry, checkout, dispatch order or authority rule is added by this mapping layer.
 
-Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `cutover` (with the target and origin claims), `sources`, `guards`, `approvals`, `runs`, `operations`, `claims`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
+Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `cutover` (with the target and origin claims), `sources`, `guards`, `approvals`, `runs`, `operations`, `claims`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, `record-files/record-files` and `record-files/record-file-requests`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
 The writer's advisory lock and ping are in `writer-lock.repository.ts` and still run on the dedicated writer connection.
 Use cases are the `*.service.ts` files, which call those repositories on the caller's pool or client in the order the statements ran before.
 Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts`, `attachments/model.ts` and `effects/model.ts`, since a repository imports no service.
@@ -160,8 +161,9 @@ It is held by an owned-disposable target like the earlier owned-fake capabilitie
 Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
 Migration `0098` admits the three changes to an existing Part and their conflicts.
+The `record_files` migration adds the tables that keep a round's provenance files, their requests and what the preparation knew.
 Tests provision the owned one with `manualFixture({ fifth: true })`. Nothing else does yet: designation and `pnpm dev` still make `/4` deployments.
-Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md) and [datasheets](datasheets.md) have their own guides.
+Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 
 ## Qualification on a real server
 

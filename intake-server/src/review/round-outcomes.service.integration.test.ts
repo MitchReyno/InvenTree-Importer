@@ -14,6 +14,8 @@ import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { finishRound } from '#test/support/losing-rounds.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
+import { readRun, startRun } from '#test/support/manual-dispatch.ts'
+import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
 
@@ -207,6 +209,47 @@ describe('round-outcomes.service', () => {
       results.map(({ kind }) => String(kind)),
       ['link_stock_barcode'],
     )
+  })
+})
+
+describe('a round’s provenance files', () => {
+  test('never make the round need somebody, whether they wait, are sent, stopped or done', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture } = batch
+    const { needing } = pages(fixture, batch.batchId, batch.a)
+    const runId = await batch.approved(await batch.prepared([batch.a]))
+    const files = async () => (await readRun(fixture, runId)).record_files!
+    const nobody = { failed: 0, uncertain: 0, listed: [], header: [] }
+    const assertNobody = async (expected: Partial<Awaited<ReturnType<typeof files>>>) => {
+      assert.deepInclude(await files(), expected)
+      assert.deepEqual(await needing(), nobody)
+    }
+
+    await applyDispatched(fixture, await startRun(fixture, runId))
+    await assertNobody({ state: 'queued', ended: null, attached: 0 })
+
+    const { revision } = await readRun(fixture, runId)
+    const stop = await fixture.http(`/runs/${runId}/stop-record-files`, {
+      expected_run_revision: revision,
+    })
+    assert.strictEqual(stop.status, 200, JSON.stringify(stop.value))
+    await assertNobody({ state: 'stopping' })
+    await sendFiles(fixture)
+    await assertNobody({ state: 'ended', ended: 'stopped', attached: 0 })
+
+    const again = await fixture.http(`/runs/${runId}/attach-record-files`, {
+      expected_run_revision: (await readRun(fixture, runId)).revision,
+    })
+    assert.strictEqual(again.status, 200, JSON.stringify(again.value))
+    let sending = false
+    await sendFiles(fixture, {
+      checkpoint: async () => {
+        sending ||= (await files()).state === 'sending'
+        assert.deepEqual(await needing(), nobody)
+      },
+    })
+    assert.isTrue(sending)
+    await assertNobody({ state: 'ended', ended: 'done', unattached: [] })
   })
 })
 

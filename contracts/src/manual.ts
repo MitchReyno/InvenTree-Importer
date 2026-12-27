@@ -131,6 +131,72 @@ const capability = Type.Union([
   Type.Literal('inventree-effects/1'),
   Type.Literal('inventree-effects/2'),
 ])
+const recordFileModel = Type.Union([
+  Type.Literal('part'),
+  Type.Literal('manufacturerpart'),
+  Type.Literal('supplierpart'),
+  Type.Literal('stockitem'),
+  Type.Literal('company'),
+])
+/** Which of the runner's checks on InvenTree and its writer doesn't pass for now. */
+const writerWait = Type.Union(
+  (
+    [
+      'server_version_unsupported',
+      'server_version_unreadable',
+      'writer_identity_changed',
+      'writer_identity_unreadable',
+    ] as const
+  ).map((value) => Type.Literal(value)),
+)
+/** A round's provenance files: one for each record it wrote to, apart from its effects. */
+const recordFiles = object({
+  /**
+   * `waiting` for the round to settle, `queued` or `sending` while the runner has them to send,
+   * `stopping` once the operator asked, or `ended`.
+   */
+  state: Type.Union(
+    (['waiting', 'queued', 'sending', 'stopping', 'ended'] as const).map((value) =>
+      Type.Literal(value),
+    ),
+  ),
+  /** Why the last sending ended, for a state of `ended`. */
+  ended: Type.Union([
+    Type.Union(
+      (
+        [
+          'done',
+          'failed',
+          'stopped',
+          'cancelled',
+          'not_settled',
+          'unavailable',
+          'interrupted',
+        ] as const
+      ).map((value) => Type.Literal(value)),
+    ),
+    Type.Null(),
+  ]),
+  /** Why `queued` files aren't being sent, while the runner's check doesn't pass. */
+  waiting_on: Type.Optional(writerWait),
+  total: Type.Integer({ minimum: 0 }),
+  attached: Type.Integer({ minimum: 0 }),
+  unattached: Type.Array(
+    object({
+      model: recordFileModel,
+      pk: PositivePk,
+      reason: Type.Union(
+        (
+          ['not_sent', 'refused', 'not_allowed', 'not_known', 'changed', 'record_deleted'] as const
+        ).map((value) => Type.Literal(value)),
+      ),
+    }),
+    // Each file's record has a step of its own.
+    { maxItems: MAX_SUPPORTED_EFFECTS },
+  ),
+  can_attach: Type.Boolean(),
+  can_stop: Type.Boolean(),
+})
 /** The files a round puts on its lots' Parts, as its preview and its run both list them. */
 const partAttachments = Type.Array(ManualPartAttachment, {
   maxItems: MAX_SELECTED_LOTS * MAX_PART_FILES,
@@ -157,6 +223,13 @@ export const ManualPreview = object({
       minItems: 1,
       maxItems: MAX_CATALOGUE_DRAFTS,
     }),
+  ),
+  /** How many records of each kind can get a provenance file; absent from plans without them. */
+  record_file_counts: Type.Optional(
+    Type.Array(
+      object({ model: recordFileModel, count: Type.String({ pattern: '^[1-9][0-9]{0,2}$' }) }),
+      { minItems: 1, maxItems: 5 },
+    ),
   ),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
@@ -238,6 +311,7 @@ export const ManualRun = object({
   ),
   part_attachments: Type.Optional(partAttachments),
   part_outputs: Type.Optional(Type.Array(PartOutput, { maxItems: 10 })),
+  record_files: Type.Optional(recordFiles),
   supported_effects: Type.Optional(
     Type.Array(SupportedEffectResult, { maxItems: MAX_SUPPORTED_EFFECTS }),
   ),
@@ -250,18 +324,7 @@ export const ManualRun = object({
     ),
   ),
   /** Why a queued dispatch has not started yet, while the runner refuses to start it. */
-  dispatch_waiting: Type.Optional(
-    Type.Union(
-      (
-        [
-          'server_version_unsupported',
-          'server_version_unreadable',
-          'writer_identity_changed',
-          'writer_identity_unreadable',
-        ] as const
-      ).map((value) => Type.Literal(value)),
-    ),
-  ),
+  dispatch_waiting: Type.Optional(writerWait),
   attachments: Type.Optional(
     Type.Array(
       object({
