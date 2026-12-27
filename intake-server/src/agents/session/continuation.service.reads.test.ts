@@ -8,7 +8,7 @@ describe('readContinuations', () => {
   const views = [1, 2].map((n) => ({ attemptId: testId('a', n), jobId: testId('2', n) }))
   const config = {} as ProcessingConfig
 
-  /** Two idle lot groups' sessions that every lot has left. */
+  /** Two finished lot groups that every lot has since left; their attempts stay ready. */
   function leftGroups() {
     const asked: { scan: (readonly unknown[])[]; groups: (readonly unknown[])[] } = {
       scan: [],
@@ -23,9 +23,9 @@ describe('readContinuations', () => {
             attempt_id: attemptId,
             job_id: jobId,
             batch_id: testId('b', 1),
-            session_state: 'waiting_input',
+            session_state: 'finished',
             turn_count: '1',
-            attempt_state: 'running',
+            attempt_state: 'ready',
             current_attempt_id: attemptId,
             paused: false,
             archived: false,
@@ -49,11 +49,30 @@ describe('readContinuations', () => {
         match: 'from "agent_session" inner join "processing_attempt"',
         reply: (values) => {
           asked.scan.push(values)
-          return views.map(({ attemptId }) => [attemptId, true])
+          return views.map(({ attemptId }) => [attemptId, false])
         },
       },
-      // The groups' members and their work: none are left.
-      { match: /processing_attempt_lot|processing_lot_work/, reply: () => [] },
+      // `selectLotGroupMembers`: the lots that left are still listed
+      {
+        match: 'from "processing_attempt_lot" inner join "processing_job"',
+        reply: () =>
+          views.map(({ attemptId, jobId }, index) => [
+            attemptId,
+            jobId,
+            testId('1', index + 1),
+            'superseded',
+            'finished',
+            false,
+            true,
+          ]),
+      },
+      // `selectJobMembership`
+      {
+        match: 'from "processing_job" left join "processing_attempt_lot"',
+        reply: () => [[true, 'finished', false]],
+      },
+      // `selectAttemptMembers`: only active ones, so none
+      { match: 'm.input_id, m.state', reply: () => [] },
     ])
     return { pool, asked }
   }
