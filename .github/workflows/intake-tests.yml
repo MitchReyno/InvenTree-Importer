@@ -396,6 +396,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         if: ${{ always() }}
+      # TODO(#1445): a lone shard's report downloads without its directory and reads as missing.
       - uses: actions/download-artifact@v7
         if: ${{ always() }}
         continue-on-error: true
