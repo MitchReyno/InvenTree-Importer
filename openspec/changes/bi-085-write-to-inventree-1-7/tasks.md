@@ -6,7 +6,7 @@
 - Related changes: [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md), [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/proposal.md), [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) and [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`inventory-target-protection`](specs/inventory-target-protection/spec.md), [`apply-execution`](specs/apply-execution/spec.md) and [`approval-preparation`](specs/approval-preparation/spec.md) deltas.
 - Reuse decision: extend BI-042's recordings, fake and executor. No new package.
-- Tasks are written for WM-1 to WM-6 as recommended. Revise them if Mitch decides otherwise.
+- Decisions WM-1 to WM-6 are settled in the proposal.
 
 ## Completion and commit ordering
 
@@ -16,7 +16,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Task | Type                       | Outcome                                                 | Prerequisites                                              |
 | ---- | -------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
-| 1    | Investigation and fixtures | 1.7.x replies recorded for every request the app sends  | WM-1 to WM-6 decided                                       |
+| 1    | Investigation and fixtures | 1.7.x replies recorded for every request the app sends  | None                                                       |
 | 2    | Behaviour                  | The server's version is checked before every dispatch   | 1                                                          |
 | 3    | Behaviour                  | `/5` and its fake follow 1.7.x: notes and templates     | 1; BI-043's lost-write recovery (#1434) merged             |
 | 4    | Tooling and docs           | The local InvenTree runs 1.7.x, and sign-in works on it | 2 and 3; Mitch's yes to the wipe                           |
@@ -40,7 +40,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: run the newest 1.7 release in a separate throwaway Compose project with its own ports and volumes, so the local InvenTree isn't touched. Reuse the cases behind `tests/fixtures/inventree-1.5.0/`. Trim secrets and host names. Commit the recordings beside the 1.5.0 ones, and update `docs/InvenTree API.yaml` to the recorded version.
 
-- Prerequisites: WM-1 to WM-6 decided. Pulling the InvenTree image needs Mitch's yes.
+- Prerequisites: none. Pulling the InvenTree image needs Mitch's yes.
 
 - Acceptance: each row of the proposal's difference table is confirmed or corrected from a recording.
 

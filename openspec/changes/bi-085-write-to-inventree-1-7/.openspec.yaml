@@ -9,11 +9,12 @@ x-planning:
   priority: Unassessed
   # Most /4 requests look unchanged on 1.7.x; the cost is in recording it, stock notes and the stack.
   size: L
-  decision: Proposed
+  decision: Planned
   prerequisites:
     - bi-042-write-to-real-inventree
-  conditions: WM-1 to WM-6 need Mitch's decision. Tasks 1 to 4 should merge before
+  conditions: Tasks 1 to 4 should merge before
     bi-043-import-parity-with-cli's task 8, which then proves `/5` on 1.7.x.
   intent: Bench Intake can write only to InvenTree 1.5.0, which has security holes
     fixed in 1.7.x. Write to 1.7.x instead, check the server's version before every
     dispatch, and prove sign-in on the same version.
+  evidence: Mitch accepted WM-1 to WM-6 on 2026-12-27.

@@ -98,12 +98,12 @@ None.
 
 ## Open decisions and assumptions
 
-These need Mitch. Each has a recommendation, and the plan is written as if it were accepted.
+Mitch accepted all six recommendations on 2026-12-27. The wipe in WM-5 still needs a yes at the time, once what it deletes is listed.
 
-- **WM-1: Which 1.7.x versions may be written to?** Recommended: API 570 at the tested patch or newer, so 1.7.8 or whatever is newest when task 1 runs.
+- **WM-1: Which 1.7.x versions may be written to?** Decided: API 570 at the tested patch or newer, so 1.7.8 or whatever is newest when task 1 runs.
   InvenTree releases a patch about weekly. Allowing only tested patches would stop writes after most upgrades. A newer patch could still change something, but each reply is checked against the plan, so the likely result is a run that stops for checking, not a wrong record.
-- **WM-2: Should 1.5.0 stay writable?** Recommended: no. Supporting both means two sets of recordings, two fakes and two ways to save notes, to keep a version with known holes. A real server on 1.5.0 would have to be upgraded before it is designated.
-- **WM-3: What happens to a new parameter template on a real server?** Recommended: block it before approval and ask for it to be made in InvenTree first. The alternative is to make the writer a staff user, which also lets its token change InvenTree's global settings.
-- **WM-4: Which comes first, this or BI-043's task 8?** Recommended: this change's tasks 1 to 4, then BI-043's task 8, which then proves `/5` once, on 1.7.x. Otherwise `/5` is proven on 1.5.0 and has to be proven again.
-- **WM-5: May the local InvenTree be wiped for the upgrade?** Recommended: yes. BI-043's task 8 already plans a wipe, and an upgraded database can't go back to 1.5.0. Anything worth keeping can be exported first. The wipe itself still needs a yes at the time.
-- **WM-6: Who builds the runner for a real server?** Recommended: a separate change, planned next. It is a deployment task with its own secrets, volumes and recovery steps. This change can be proven on the local InvenTree without it, but **no real server can be written to until both are done**.
+- **WM-2: Should 1.5.0 stay writable?** Decided: no. Supporting both means two sets of recordings, two fakes and two ways to save notes, to keep a version with known holes. A real server on 1.5.0 would have to be upgraded before it is designated.
+- **WM-3: What happens to a new parameter template on a real server?** Decided: block it before approval and ask for it to be made in InvenTree first. The alternative is to make the writer a staff user, which also lets its token change InvenTree's global settings.
+- **WM-4: Which comes first, this or BI-043's task 8?** Decided: this change's tasks 1 to 4, then BI-043's task 8, which then proves `/5` once, on 1.7.x. Otherwise `/5` is proven on 1.5.0 and has to be proven again.
+- **WM-5: May the local InvenTree be wiped for the upgrade?** Decided: yes. BI-043's task 8 already plans a wipe, and an upgraded database can't go back to 1.5.0. Anything worth keeping can be exported first. The wipe itself still needs a yes at the time.
+- **WM-6: Who builds the runner for a real server?** Decided: a separate change, planned next. It is a deployment task with its own secrets, volumes and recovery steps. This change can be proven on the local InvenTree without it, but **no real server can be written to until both are done**.

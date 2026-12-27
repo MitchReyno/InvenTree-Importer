@@ -25,7 +25,7 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 - *Only exact tested releases.* InvenTree has been releasing about weekly, so most upgrades would stop writes.
 - *API version only.* It would accept every earlier 1.7 release. They have known holes, and some have different stock rules.
 
-**Accepted.** A later 1.7 patch can change behaviour before anyone tests it. The reply checks turn most of that into a run that stops and asks, not a wrong record. WM-1 asks Mitch to accept this.
+**Accepted.** A later 1.7 patch can change behaviour before anyone tests it. The reply checks turn most of that into a run that stops and asks, not a wrong record. Mitch accepted this (WM-1).
 
 ### V2. The version is checked before every dispatch
 
@@ -48,7 +48,7 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 
 **Rejected.** *A `/6` for 1.7.x.* It would keep a `/5` that no server may use.
 
-**If `/5` is provisioned first** (WM-4 declined), its manifests are sealed into approvals and can't change in place. This design then needs new capability versions and another wipe.
+**If `/5` is provisioned first** (against WM-4), its manifests are sealed into approvals and can't change in place. This design then needs new capability versions and another wipe.
 
 ### V4. Stock notes are an effect of their own
 
@@ -153,4 +153,4 @@ A server that was designated on 1.5.0 can't be moved. It is upgraded first, and 
 - **BI-043's later uploads.** Its PR-F and PR-G may merge after task 1. If so, they record their requests against 1.7.
 - **1.8.** It is in development. Supporting it is a new capability entry and new recordings, not a new design.
 - **The real server still needs a runner.** Outside `pnpm dev`, no packaged runner writes to an external InvenTree (`tooling/deployment/release.md`, "Designating a writable InvenTree"). No change owns that, and this one doesn't either.
-- **Decisions for Mitch:** WM-1 to WM-6 in the proposal.
+- **Decisions:** WM-1 to WM-6 in the proposal are settled.
