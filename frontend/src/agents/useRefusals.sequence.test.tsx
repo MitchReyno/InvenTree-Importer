@@ -432,4 +432,4 @@ test('random presses, answers, reads, saves and closings keep the rule', async (
   } finally {
     executed.report()
   }
-}, 120_000)
+})

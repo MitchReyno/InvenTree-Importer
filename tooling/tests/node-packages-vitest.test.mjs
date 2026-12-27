@@ -221,9 +221,9 @@ test('writes a temporary directory', () => {
 
 test('the deep contract comparison has its own deadline and keeps the optimiser capped', () => {
   const byName = new Map(vitestProjects('contracts').map(({ test }) => [test.name, test]))
-  assert.equal(byName.get('contract').testTimeout, 60_000)
+  assert.equal(byName.get('contract').testTimeout, 120_000)
   assert.deepEqual(byName.get('contract').execArgv, [])
-  assert.equal(byName.get('deep').testTimeout, 15 * 60_000)
+  assert.equal(byName.get('deep').testTimeout, 18 * 60_000)
   assert.deepEqual(byName.get('deep').execArgv, ['--max-opt=1'])
   assert.equal(byName.get('unit').execArgv.includes('--max-opt=1'), false)
 })

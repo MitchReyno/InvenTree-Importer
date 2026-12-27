@@ -16,6 +16,7 @@ export function DeveloperSection() {
   return (
     <SettingsSection
       title="Developer"
+      // TODO(#1442): sign-in mode has no Dev mode menu.
       lead="Tools for working on Bench Intake. Also in the Dev mode menu in the masthead."
     >
       <SettingsCard aria-label="Debug mode">

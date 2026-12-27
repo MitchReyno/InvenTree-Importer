@@ -755,57 +755,53 @@ test('a shortened list of preparations says so and how to approve an older one',
   ).toHaveTextContent('To approve an older one, prepare its lots again.')
 })
 
-test(
-  'poll failure retains the selected review and disables commands until a later verified read',
-  { timeout: 10000 },
-  async () => {
-    const client = fakeClient()
-    const retained = await client.workspace(batchId)
-    let available = true
-    vi.mocked(client.workspace).mockImplementation(async () => {
-      if (!available) {
-        throw new Error('owned_read_unavailable')
-      }
-      return retained
-    })
-    vi.mocked(client.workspace).mockClear()
-    const user = userEvent.setup()
-    render(
-      <BatchCommandsProvider
-        value={batchCommands({
-          edit: vi.fn(async () => undefined),
-          reload: vi.fn(async () => undefined),
-        })}
-      >
-        <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />
-      </BatchCommandsProvider>,
-    )
-    await screen.findByRole('checkbox', { name: 'Select Packet A' })
-    await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
-    expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
-    available = false
-    await screen.findByText(/Showing the last retained snapshot/, {}, { timeout: 4000 })
-    expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
-    expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeDisabled()
-    expect(client.workspace).toHaveBeenCalledTimes(2)
+test('poll failure retains the selected review and disables commands until a later verified read', async () => {
+  const client = fakeClient()
+  const retained = await client.workspace(batchId)
+  let available = true
+  vi.mocked(client.workspace).mockImplementation(async () => {
+    if (!available) {
+      throw new Error('owned_read_unavailable')
+    }
+    return retained
+  })
+  vi.mocked(client.workspace).mockClear()
+  const user = userEvent.setup()
+  render(
+    <BatchCommandsProvider
+      value={batchCommands({
+        edit: vi.fn(async () => undefined),
+        reload: vi.fn(async () => undefined),
+      })}
+    >
+      <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />
+    </BatchCommandsProvider>,
+  )
+  await screen.findByRole('checkbox', { name: 'Select Packet A' })
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
+  expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
+  available = false
+  await screen.findByText(/Showing the last retained snapshot/, {}, { timeout: 4000 })
+  expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeDisabled()
+  expect(client.workspace).toHaveBeenCalledTimes(2)
 
-    await act(async () => {
-      focusManager.setFocused(false)
-      focusManager.setFocused(true)
-      onlineManager.setOnline(false)
-      onlineManager.setOnline(true)
-    })
-    expect(client.workspace).toHaveBeenCalledTimes(2)
-    expect(client.review).not.toHaveBeenCalled()
-    available = true
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled(),
-      { timeout: 4000 },
-    )
-    expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
-    expect(client.review).not.toHaveBeenCalled()
-  },
-)
+  await act(async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+  })
+  expect(client.workspace).toHaveBeenCalledTimes(2)
+  expect(client.review).not.toHaveBeenCalled()
+  available = true
+  await waitFor(
+    () => expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled(),
+    { timeout: 4000 },
+  )
+  expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
+  expect(client.review).not.toHaveBeenCalled()
+})
 
 test.each([
   ['the remembered preparation when it is still current', [prep, 'newer'], prep],

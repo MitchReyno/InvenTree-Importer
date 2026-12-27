@@ -56,15 +56,19 @@ A change to the first line, a tool pragma anywhere in the file in any letter cas
 Most tests that read a source file as text are not re-run for a comment-only change; the intake-server audits that scan server source (`event-kinds`, `session-failures` and `capture-boundaries`) run in **Lint / Typecheck** instead.
 
 The intake server's tests are one group, **Intake Tests** (`intake-tests.yml`), with a check for each kind: **Intake Tests / Unit**, **Policy**, **Integration** and **Functional**.
-Unit and Policy are one job each and publish their own test speed report. Integration runs as four shards named **Integration (1/4)** to **(4/4)**, and Functional as four parallel shards plus **Functional (serial)**.
+Unit and Policy are one job each. Integration runs as four shards named **Integration (1/4)** to **(4/4)**, and Functional as four parallel shards plus **Functional (serial)**.
 The check named for the kind alone is the rollup: it publishes the shards' combined report and fails unless every shard passed.
 **Test / Packages and tooling** runs the contracts, tooling, test kit and media decoder checks.
+**Test speed** compares the timings of all these jobs with the [budgets](test-runners.md#speed-budgets) once they have finished.
 
 Each integration and functional shard starts a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`) and uses explicit fake/sandbox settings, never Docker development credentials or root `.env`. See [testing tiers](../intake-server/TESTING.md).
 
 ## Before merging
 
-Obtain independent review of the exact head and wait for every selected check to pass. This project rule also covers jobs outside GitHub’s required list. A skipped job provides no test evidence.
+Obtain independent review of the exact head and wait for every selected check to pass. This project rule also covers jobs outside GitHub’s required list, except **Test speed**. A skipped job provides no test evidence.
+
+A failed **Test speed** does not block a merge, but read its report first. If the change made the tests slow, fix them. Otherwise link the [known issue](KNOWN_ISSUES.md) that tracks the slow test on the PR, or file one. Do not rerun the test jobs just to turn it green.
+
 A draft skips heavier jobs. Marking it ready after clean review triggers the full selection. Wait for that run.
 A run skips them only when its event says draft and the pull request still is one when the run reads it; a failed read runs them. **Draft check** ends a run that skipped, and fails when the pull request is not known to be a draft.
 If it fails, use the newer run or re-run all jobs, because re-running only the failed jobs keeps the skip.
