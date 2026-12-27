@@ -66,6 +66,10 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Code review, round 6**, at `a336998b1`, for the merge that made the picker's fields read level 16: nothing blocks. Its one suggestion, a level 15 assertion for main's own field, is added with task 2.
 
+**CI at `a336998b1`** failed one integration test that this change doesn't touch, the known race #659: a late answer to an earlier status request was counted against a replayed one. The test now waits for the requests already sent and counts only its own request's answers, which fixes #659 and #426. Injecting a late answer failed the old test and passes the new one, and a worker that answers replays still fails it.
+
+**Code review, round 7**, at `f74c1eda0`, for that test fix: nothing blocks.
+
 ## Task 2
 
 **2.1, call sites.** `readVocabulary` has one caller, the tool; `catalogueVocabulary` three, the brief, the tool and its lookup. `addProposal` has one caller, `propose`. A pack change needs a migration for both profiles and the digests in `stage-policy.service.ts`. The host text parity test passed without an edit, because no changed line is one the host text rewrites.
