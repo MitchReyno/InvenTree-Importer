@@ -1155,9 +1155,8 @@ Each copy runs one probe. No new event class was found.
 
 - **Smaller than draft #822.** That draft kept the session `interrupted` and taught each reader about the limit. Settling it `failed` reuses what a failed session already does, so no contract, page or sweep query changes. The draft's other fixes (lock order of a wake, delivery receipts, group standing) are not carried over.
 - **Reproduced first.** With the limit switched off, one unread message ran all seven turns the test allows. With it on, three.
-- **Reach.** A host CLI that crashes, a failed delivery on either route, and a VM turn whose worker is gone with no recorded outcome. A CLI crash the VM guest reports already failed the session on its first turn. The first drafts of this entry and the PR left out the lost VM worker, found while merging #1468.
-- **A lost VM worker counts.** The turn may have caused the loss, for example by using all the container's memory, and it repeats in the same way. A healthy session is failed only by three losses in a row, and a VM that is unreachable already fails a turn at once.
-- **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down.
+- **Reach.** A host CLI that crashes, a failed delivery on either route, and a VM turn the coordinator stopped for what its guest sent. A CLI crash the VM guest reports already failed the session on its first turn. A lost VM worker also woke the session without a limit, and still does.
+- **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down, the app's or its own on the VM.
 - **Migration number.** Written as `0099` and renumbered `0100` when `main` was merged, since #1434 took `0099` first.
 
 ### Review round 1 (Codex, `90ae3c208`)
@@ -1174,6 +1173,13 @@ Each copy runs one probe. No new event class was found.
 ### First full CI run (at `b5712281c`)
 
 - **The header's unit test failed.** `active-sessions.service.test.ts` builds `agent_session` rows by hand, without the new column. Only the settlement and failure unit tests had been run locally. It has the column now, and the whole unit suite ran before the next push. Search for others: `grep -rn "startup_timeouts"`.
+
+### Review round 3 (Codex, `053f0ae89`)
+
+- **Fixed, blocking:** a VM turn whose worker was gone with no recorded outcome counted as a crash. A relay that drops and recovers gives the same answer, so three drops in a row would have failed a healthy session. The coordinator now throws `VmWorkerLost` when only a lost connection explains it, and settlement leaves the count.
+- **Fixed:** the unit case used an error shape the coordinator never makes. It now uses the coordinator's two shapes, and the turn-end test pins which one a dropped connection gives.
+- **Rule for both kinds of worker:** a loss that every session on the worker shares isn't counted. Sites, by `grep -rn "agent_process_failed\|agent_delivery_failed" intake-server/src/agents`: the host adapters and failed deliveries count; the journal probe's removal counts unless the connection was lost; the cancelled probe is stopped already.
+- **Impact of the fix:** `VmWorkerLost` is a `NativeSessionError` with the same code, so what is stored and shown doesn't change. `stoppedTurnFailure` replaces `stoppedTurnInterruption`, which had one caller. The sequence test gained the lost worker as an event.
 
 ### Impact and adversarial pass
 

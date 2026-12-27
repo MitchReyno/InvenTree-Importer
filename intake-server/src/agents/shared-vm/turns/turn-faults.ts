@@ -9,6 +9,7 @@ import {
   FRAME_FAILURES,
   frameFailure,
   NativeSessionError,
+  VmWorkerLost,
 } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { RunnerFrameError, type FrameFault, type Frames } from '#/agents/shared-vm/frames.ts'
@@ -188,14 +189,14 @@ export function turnInterruption(error: unknown): NativeSessionError | undefined
 }
 
 /**
- * The same for a turn whose guest is confirmed gone. A lost connection says nothing there: the
- * guest stopping is what lost it, and is the failure already.
+ * How a turn whose guest is confirmed gone failed. A lost connection explains nothing there: the
+ * guest stopping is what lost it.
  */
-export function stoppedTurnInterruption(error: unknown) {
+export function stoppedTurnFailure(error: unknown) {
   if (error instanceof RunnerFrameError && error.connectionLost) {
-    return undefined
+    return new VmWorkerLost()
   }
-  return turnInterruption(error)
+  return new NativeSessionError('agent_process_failed', { cause: turnInterruption(error) })
 }
 
 /**

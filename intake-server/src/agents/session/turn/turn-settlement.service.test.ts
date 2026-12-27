@@ -1,5 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
-import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { NativeSessionError, VmWorkerLost } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
   SessionCapacityUnavailable,
@@ -121,16 +121,17 @@ describe('turn-settlement', () => {
       return crashedTurnsAfter(end, 2)
     }
 
-    // A VM turn whose worker is gone with no recorded outcome, as the coordinator reports it.
-    const vmWorkerGone = new NativeSessionError('agent_process_failed', {
-      cause: new NativeSessionError('agent_vm_unavailable'),
+    // The VM guest was stopped for what the turn sent, as the coordinator reports it.
+    const refusedFrame = new NativeSessionError('agent_process_failed', {
+      cause: new NativeSessionError('agent_protocol_invalid'),
     })
 
-    for (const error of [crash, undelivered, crashedAtStartup, vmWorkerGone]) {
+    for (const error of [crash, undelivered, crashedAtStartup, refusedFrame]) {
       assert.strictEqual(after(error, RUNNING), 3)
       assert.strictEqual(after(error, SHUTDOWN), 2)
       assert.strictEqual(after(error, CANCELLED), 2)
     }
+    assert.strictEqual(after(new VmWorkerLost(), RUNNING), 2)
     assert.strictEqual(after(refused, RUNNING), 0)
     assert.strictEqual(crashedTurnsAfter({ kind: 'ran', next: 'finished' }, 2), 0)
   })

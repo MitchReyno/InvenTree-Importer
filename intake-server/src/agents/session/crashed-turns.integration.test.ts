@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { recordingScheduler, readContinuation, send } from '#test/support/continuation.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { NativeSessionError, VmWorkerLost } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { interruptSession, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -17,7 +17,7 @@ import { transaction } from '#/db/database.ts'
 useSystemClock()
 
 describe('crashed-turns', () => {
-  const ENDINGS = ['crash', 'finish', 'timeout', 'shutdown'] as const
+  const ENDINGS = ['crash', 'finish', 'timeout', 'shutdown', 'vmLost'] as const
   type Ending = (typeof ENDINGS)[number]
 
   async function world(t: Parameters<typeof testCleanup>[0]) {
@@ -54,6 +54,9 @@ describe('crashed-turns', () => {
                 await during()
                 if (ending === 'crash') {
                   throw new NativeSessionError('agent_process_failed')
+                }
+                if (ending === 'vmLost') {
+                  throw new VmWorkerLost()
                 }
                 if (ending === 'timeout') {
                   throw new NativeSessionError('agent_turn_failed', {
@@ -178,6 +181,17 @@ describe('crashed-turns', () => {
     )
     assert.deepEqual(await state(), { state: 'interrupted', crashed: 1 })
     assert.isTrue(await sweep())
+  })
+
+  test('a session that loses its VM worker again and again is still resumed', async (t) => {
+    const { turn, sweep, state, message } = await world(t)
+    await message()
+    await turn('vmLost')
+    for (let lost = 0; lost < 3; lost++) {
+      assert.isTrue(await sweep())
+      assert.strictEqual((await turn('vmLost')).state, 'interrupted')
+    }
+    assert.deepEqual(await state(), { state: 'interrupted', crashed: 0 })
   })
 
   test('a third crash after the attempt was cancelled settles as cancelled', async (t) => {

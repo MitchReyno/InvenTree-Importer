@@ -403,7 +403,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 ### Requirement: A session whose turns keep crashing fails
 
-A turn that settles its session `interrupted` because its CLI crashed or a message couldn't be delivered SHALL count as crashed. The third in a row SHALL settle the session `failed` with that turn's failure code, and it SHALL NOT be woken again. Its unread items follow "A message stays with the session it names". A turn that settles any other way SHALL reset the count. A requeued turn, and stopping or losing the worker, SHALL leave it unchanged.
+A turn that settles its session `interrupted` because its CLI crashed or a message couldn't be delivered SHALL count as crashed. The third in a row SHALL settle the session `failed` with that turn's failure code, and it SHALL NOT be woken again. Its unread items follow "A message stays with the session it names". A turn that settles any other way SHALL reset the count. A requeued turn, and stopping or losing the app's worker or the VM's, SHALL leave it unchanged.
 
 #### Scenario: A message that crashes the CLI every time
 
@@ -422,6 +422,12 @@ A turn that settles its session `interrupted` because its CLI crashed or a messa
 - **GIVEN** a session whose last two turns crashed
 - **WHEN** the worker is stopped or lost during its next turn
 - **THEN** the session is `interrupted`, and the wake sweep still resumes it
+
+#### Scenario: The VM worker is lost again and again
+
+- **GIVEN** a session with an unread message on a VM whose connection keeps dropping
+- **WHEN** each of its turns ends with its VM worker gone and no recorded outcome
+- **THEN** the session stays `interrupted` and is resumed each time
 
 #### Scenario: Cancelled before the third crash settles
 

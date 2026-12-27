@@ -1,6 +1,10 @@
 import type { PoolClient } from 'pg'
 import type { SessionFailureDto, SessionStateDto } from '@invimport/contracts'
-import { failureCauseCode, NativeSessionError } from '#/agents/failures/failure-model.ts'
+import {
+  failureCauseCode,
+  NativeSessionError,
+  VmWorkerLost,
+} from '#/agents/failures/failure-model.ts'
 import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
@@ -38,7 +42,7 @@ interface FailureIntent {
 
 /**
  * How a turn's driver ended, with the state it asks for and the failure to describe. `crashed`: the
- * turn was interrupted by its own failure, not by its worker stopping or a cancellation.
+ * turn was interrupted by its own failure, not by losing or stopping its worker or a cancellation.
  */
 export type SettlingTurnEnd =
   /** No free runner connection: nothing was sent, so there is no failure. */
@@ -115,7 +119,8 @@ export function classifyTurnEnd(error: unknown, signals: TurnSignals): TurnEnd {
     return { kind: 'unstarted', next: 'queued' }
   }
   const next = stateAfter(error, signals)
-  const crash = next === 'interrupted' && !signals.stopped ? { crashed: true as const } : {}
+  const ownFailure = next === 'interrupted' && !signals.stopped && !(error instanceof VmWorkerLost)
+  const crash = ownFailure ? { crashed: true as const } : {}
   if (!signals.stopped && failureCauseCode(error) === 'agent_admission_timeout') {
     // By its own code, whatever wrapped it.
     const timeout = new NativeSessionError('agent_admission_timeout')
@@ -125,8 +130,8 @@ export function classifyTurnEnd(error: unknown, signals: TurnSignals): TurnEnd {
 }
 
 /**
- * The crashed turns in a row once a turn that ended so settles. One stopped with its worker, or
- * cancelled, says nothing of whether the session would crash again, so it leaves the count.
+ * The crashed turns in a row once a turn that ended so settles. One that lost its worker,
+ * stopped with it or was cancelled says nothing of whether the session would crash again, so it leaves the count.
  */
 export function crashedTurnsAfter(end: SettlingTurnEnd, crashedTurns: number) {
   if (end.kind !== 'unstarted' && end.crashed) {
