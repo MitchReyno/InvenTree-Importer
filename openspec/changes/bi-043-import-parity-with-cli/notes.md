@@ -3913,6 +3913,10 @@ None was run here. `tests/execution/designation.functional.test.ts` and `src/dev
 - An empty list for a reason other than permission: each kind is shown first with the permission.
 - A failed section: the rest still run, and what needed it says it wasn't made. A token in an error never reaches the output.
 
+### Merge of the local InvenTree on 1.7
+
+BI-085's branch was merged at `0f127f34c`. The only conflict was the guide's paragraph on old mock namespaces, which keeps this change's plan 5 and BI-085's warning about the reset. Its sentence about `INTAKE_DEV_ADMIN_URL` comes from the branch's next commit, word for word.
+
 ### Open items
 
 - Task 8.3's run, and designating the local stack (8.2).

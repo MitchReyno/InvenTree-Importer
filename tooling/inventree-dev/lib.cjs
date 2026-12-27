@@ -181,6 +181,16 @@ async function ownedVolume(ctx, name) {
   return Boolean(found)
 }
 
+/**
+ * Whether an image from before 1.7 made the instance. It is wiped for 1.7, never upgraded in place,
+ * and only a person decides that. One whose first init never finished has no tokens to tell by, so
+ * any other image counts: its server never started, and a reset loses nothing.
+ */
+function madeEarlier(state) {
+  const unfinished = state?.tokens === null && state.image !== IMAGE
+  return unfinished || EARLIER_TOKEN.test(state?.tokens?.reader ?? '')
+}
+
 async function readState(ctx) {
   const text = await readPrivate(join(ctx.stateDir, FILES.state))
   if (text === undefined) return undefined
@@ -190,10 +200,10 @@ async function readState(ctx) {
   } catch {
     throw refuse('invalid_inventree_dev_state')
   }
-  // The stack is wiped for 1.7, never upgraded in place, and only a person decides that.
-  if (EARLIER_TOKEN.test(state?.tokens?.reader ?? '')) {
-    ctx.log(
-      'This local InvenTree was made by an earlier image, and is not upgraded. To wipe it and start again, run `pnpm inventree:dev reset --yes`; add `--database-server` to wipe the intake databases too.',
+  if (madeEarlier(state)) {
+    // Never on stdout, and without backticks: a shell evaluates what `env` prints.
+    ctx.warn(
+      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm inventree:dev reset --yes',
     )
     throw refuse('inventree_dev_reset_required')
   }
@@ -582,8 +592,7 @@ async function upUnlocked(ctx, options = {}) {
       composeArgs(ctx, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '60', ...services),
       { quiet: true },
     )
-  // A stack from before the proxy publishes port 4320 from inventree-server, which releases it
-  // only when recreated, so the proxy that takes the port over starts after.
+  // The proxy starts only once the server it passes requests to is healthy.
   const server = await started('inventree-server', 'inventree-worker')
   if (server.status !== 0) {
     await logTail(ctx, 'inventree-server', state)
@@ -731,10 +740,15 @@ async function status(ctx) {
       ])
     ).stdout,
   )
-  const state = await readState(ctx)
+  const ready = async () => ((await readState(ctx))?.tokens ? 'ready' : 'not set up')
+  // The containers are listed even when `readState` has just explained that a reset is needed.
+  const condition = await ready().catch((error) => {
+    if (error.message !== 'inventree_dev_reset_required') throw error
+    return 'needs a reset'
+  })
   ctx.log(
     [
-      `Local InvenTree: ${ORIGIN} (${state?.tokens ? 'ready' : 'not set up'})`,
+      `Local InvenTree: ${ORIGIN} (${condition})`,
       ...rows.map((row) => `  ${row.Names}: ${row.Status}`),
     ].join('\n'),
   )
