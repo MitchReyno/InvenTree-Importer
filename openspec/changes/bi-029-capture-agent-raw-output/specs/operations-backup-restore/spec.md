@@ -2,7 +2,7 @@
 
 ### Requirement: Operations coherent archive
 
-Backup SHALL capture one consistent cut of the application and scheduler database, without the rows of `agent_session_raw_output`, and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
+Backup SHALL capture one consistent cut of the application and scheduler database, without the rows of `agent_session_raw_output`, `access_login` and `access_session`, and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
 
 #### Scenario: Successful backup
 

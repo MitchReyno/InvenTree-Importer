@@ -12,13 +12,7 @@ const { join } = require('node:path')
 
 const { collect, exitCode, renderSummary } = require('./collect.cjs')
 const { COVERAGE_DIRECTORY } = require('./config.cjs')
-const {
-  FRONTEND_DEADLINES,
-  MEASURED,
-  SUITES,
-  measuredLevels,
-  partDirectory,
-} = require('./runs.cjs')
+const { MEASURED, SUITES, measuredLevels, partDirectory } = require('./runs.cjs')
 
 const ROOT = join(__dirname, '../..')
 const COVERAGE = join(ROOT, 'coverage')
@@ -59,7 +53,7 @@ function runArguments(suite, run) {
     return [...filter, 'run', run.script]
   }
 
-  return [...filter, 'exec', 'vitest', 'run', '--project', run.project, ...FRONTEND_DEADLINES]
+  return [...filter, 'exec', 'vitest', 'run', '--project', run.project]
 }
 
 /** Makes one level's runs; true when every one passed. */

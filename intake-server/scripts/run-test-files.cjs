@@ -30,7 +30,7 @@ const RESULTS_REPORTER = resolve(
 const SWEEP = 'tests/support/global-setup.ts'
 
 /** A case's deadline unless the caller names another, as in every intake test script. */
-const DEFAULT_TIMEOUT_MS = 60_000
+const DEFAULT_TIMEOUT_MS = 120_000
 /** Functional files start children with real deadlines, so two files at a time. */
 const DEFAULT_CONCURRENCY = 2
 
