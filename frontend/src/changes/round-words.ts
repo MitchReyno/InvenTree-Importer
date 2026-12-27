@@ -197,7 +197,7 @@ export const REASONS: ReasonTable = {
     first: (step) =>
       step.kind === 'manufacturer_datasheet'
         ? { text: PROMISES.other_gone() }
-        : advice(PROMISES.pdf_cleared, step),
+        : advice(PROMISES.pdf_cleared_if_there, step),
     stopsAgain: false,
     byHand: false,
   },
@@ -354,7 +354,7 @@ const KEPT_CHECKED_AGAIN: ReadonlySet<StepKind> = new Set([
 export function afterKeeping({ kind }: Pick<Stopped, 'kind'>): Advice | null {
   // Preparing stops on an upload that InvenTree doesn't have as it was sent.
   if (kind === 'datasheet_fill') {
-    return beforeAgain({ kind, conflict: 'datasheet_present' })
+    return advice(PROMISES.pdf_cleared, { kind })
   }
   return KEPT_CHECKED_AGAIN.has(kind) ? advice(PROMISES.checked_again, { kind }) : null
 }

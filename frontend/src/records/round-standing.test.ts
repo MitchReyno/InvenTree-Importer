@@ -528,7 +528,7 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       /gone from InvenTree\. Preparing checks InvenTree again\.$/,
     )
     expect(file('datasheet', { conflict: 'datasheet_present' })?.text).toBe(
-      'The Part already had a datasheet. Clear the PDF chosen for the Part in Lots, then prepare again.',
+      'The Part already had a datasheet. If it is still there, clear the PDF chosen for the Part in Lots. Then prepare again.',
     )
     expect(file('part_image', { conflict: 'image_present' })?.text).toMatch(
       /Preparing again leaves the Part’s image as it is\.$/,
@@ -558,7 +558,11 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       'InvenTree refused the datasheet. Prepare again if you fixed it there.',
     )
     expect(file('part_image', { outcome: 'kept' })).toMatchObject({ tone: 'neutral' })
-    expect(file('datasheet', { outcome: 'kept' })).toMatchObject({ tone: 'warn', text: REPLACE })
+    // Another PDF would still stop on the kept one.
+    expect(file('datasheet', { outcome: 'kept' })).toMatchObject({
+      tone: 'warn',
+      text: 'Clear the PDF chosen for the Part in Lots, then prepare again.',
+    })
     expect(file('part_image', { rejected: true }, { claimed_by: ADDED })?.text).toBe(
       'InvenTree refused the image, and every lot it could go with is in a round already. Add it to the Part in InvenTree.',
     )

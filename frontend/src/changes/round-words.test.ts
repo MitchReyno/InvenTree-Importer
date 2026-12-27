@@ -149,7 +149,7 @@ describe('what to do before preparing again', () => {
     ],
     [
       { kind: 'datasheet_fill', conflict: 'datasheet_present' },
-      'Clear the PDF chosen for the Part in Lots, then prepare again.',
+      'If it is still there, clear the PDF chosen for the Part in Lots. Then prepare again.',
       'Lots',
     ],
     [
