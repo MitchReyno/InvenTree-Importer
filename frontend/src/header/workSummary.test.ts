@@ -302,6 +302,31 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Import failed · 1', state: 'failed', idle: false })
     })
 
+    it('names an import at work before another that failed, with or without counts', () => {
+      const running = importRun({
+        id: 'd0000000-0000-4000-8000-0000000000f2',
+        batch_id: batch,
+        state: 'running',
+      })
+      const data = read({ work: [failedImport, running] })
+      for (const counts of [counted(match({})), undefined]) {
+        expect(workSummary({ ...inBatch, data, counts })).toMatchObject({
+          headline: 'Import working',
+          state: 'working',
+          importId: running.id,
+          detail: 'Import failed · 1',
+        })
+      }
+      // What Processing failed still leads, and what waits for the operator does too.
+      const research = { research: { ...step, jobs: 1, failed: 1 } }
+      expect(workSummary({ ...inBatch, data, counts: counted(match({}), research) })).toMatchObject(
+        {
+          headline: 'Research failed · 1',
+          detail: 'Import failed · 1',
+        },
+      )
+    })
+
     it('says no agent working once the newer counts show the turn finished', () => {
       // The older header read still has Research's session holding the lane.
       const stale = read({

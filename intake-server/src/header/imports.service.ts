@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { HeaderWorkDto } from '@invimport/contracts'
+import { needsSomebody, type HeaderWorkDto } from '@invimport/contracts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { importHeaderRuns } from '#/review/reads.service.ts'
 import { manualRunSnapshot } from '#/review/runs.service.ts'
@@ -13,6 +13,10 @@ export async function importHeaderWork(client: PoolClient, config: ManualConfig,
   for (const row of runs.slice(0, IMPORT_RUNS)) {
     const run = await manualRunSnapshot(client, config, row.id)
     if (run.state === 'settled_complete' && row.batchId !== batchId) {
+      continue
+    }
+    // Later rounds took up all it fell short in, so they are the work.
+    if (run.state === 'settled_incomplete' && !needsSomebody(run)) {
       continue
     }
     work.push({

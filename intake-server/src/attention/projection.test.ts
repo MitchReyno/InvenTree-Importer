@@ -164,7 +164,7 @@ describe('projection', () => {
 
   function run(n: number, state: string, certainty: string) {
     const ids = { run_id: id(n), preparation_id: id(n) }
-    return { ...ids, state, effect_certainty: certainty, operations: [] }
+    return { ...ids, state, effect_certainty: certainty, operations: [{ certainty }] }
   }
 
   const manual = {
@@ -180,7 +180,7 @@ describe('projection', () => {
     runs: [
       run(5, 'settled_complete', 'confirmed'),
       run(6, 'recovery_required', 'unknown'),
-      run(7, 'settled_complete', 'mixed'),
+      run(7, 'stopping', 'unknown'),
     ],
     preparations: [],
     preparations_truncated: false,
@@ -331,6 +331,42 @@ describe('projection', () => {
     ]) {
       assert.deepEqual(read(run), { title: 'A run needs recovery', failed: 1 })
     }
+  })
+
+  test('a round needs nobody once later rounds took up all it fell short in', () => {
+    const again = { prepared_again: { round_number: '2', run_id: id(7) } }
+    const refused = { certainty: 'none', recovery_action: null, rejected: true }
+    const kept = { certainty: 'none', recovery_action: null, conflict: 'record_kept_as_found' }
+    const made = { certainty: 'confirmed', recovery_action: null }
+    const listed = (...effects: object[]) => {
+      const run = {
+        run_id: id(6),
+        state: 'settled_incomplete',
+        effect_certainty: 'mixed',
+        operations: [{ certainty: 'none', recovery_allowed: false }],
+        dispatch_state: 'finished',
+        supported_effects: effects,
+      }
+      const attention = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: { ...manual, runs: [run] } as unknown as ManualWorkspaceDto,
+        records,
+      })
+      const items = attention.items.filter((item) => item.group === 'result').length
+      assert.strictEqual(attention.changes.failed, items)
+      return items
+    }
+
+    assert.strictEqual(listed(made, { ...refused, ...again }), 0)
+    assert.strictEqual(listed(made, { ...refused, ...again }, kept), 0)
+    assert.strictEqual(listed(made, { ...refused, ...again }, refused), 1)
+    assert.strictEqual(listed({ ...refused, ...again }, { ...made, certainty: 'unknown' }), 1)
+    assert.strictEqual(
+      listed({ ...refused, ...again }, { certainty: 'none', recovery_action: 'resume_effect' }),
+      1,
+    )
   })
 
   test('a run whose dispatch is running needs nobody yet, whatever it hasn’t heard back', () => {

@@ -1,6 +1,7 @@
 import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
+  needsSomebody,
   onlyKept,
   questionView,
   recoverable,
@@ -46,7 +47,6 @@ const STEP_LABEL: Record<string, string> = {
 const FAILED_JOB_STATES = new Set(['failed', 'interrupted'])
 
 const FAILED_RUN_STATES = new Set(['recovery_required', 'settled_incomplete'])
-const UNCERTAIN_CERTAINTY = new Set(['unknown', 'mixed'])
 
 /** Open agent questions: those that hold a lot's approval first, then the oldest. */
 function questionItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
@@ -231,14 +231,6 @@ function runTitle(run: ManualWorkspaceDto['runs'][number]) {
   return onlyKept(run) ? 'You kept what InvenTree had' : 'Some changes weren’t made'
 }
 
-/** A running dispatch may still answer what isn't known, so its run waits for nobody yet. */
-function needsSomebody(run: ManualWorkspaceDto['runs'][number]) {
-  return (
-    run.dispatch_state !== 'running' &&
-    (FAILED_RUN_STATES.has(run.state) || UNCERTAIN_CERTAINTY.has(run.effect_certainty))
-  )
-}
-
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
   return manual.runs.filter(needsSomebody).map((run) => ({
     key: `result:${run.run_id}`,
@@ -301,7 +293,9 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const approved = new Set(
     sources.review.lots.filter((lot) => lot.approved).map((lot) => lot.lot_id),
   )
-  const failed = sources.manual.runs.filter((run) => FAILED_RUN_STATES.has(run.state)).length
+  const failed = sources.manual.runs.filter(
+    (run) => needsSomebody(run) && FAILED_RUN_STATES.has(run.state),
+  ).length
 
   return {
     batch_id: sources.batchId,

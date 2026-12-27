@@ -531,7 +531,10 @@ describe('openBatchView over two reads in either order', () => {
       const laneHeld = header.active_sessions.some((session) => session.occupies_lane)
       const states = [
         ...activeRows,
-        ...imports.filter((state) => ACTIVE.includes(state)),
+        ...imports
+          .filter((state) => ACTIVE.includes(state))
+          // An import at work leads what another failed.
+          .filter((state) => state !== 'failed' || !imports.includes('working')),
         ...(laneHeld ? ['working' as const] : []),
       ]
       const expected = mostPressing(states)

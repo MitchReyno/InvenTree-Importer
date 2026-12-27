@@ -1092,6 +1092,45 @@ describe('Added', () => {
     expect(within(same).queryByRole('link', { name: /See in/ })).toBeNull()
   })
 
+  it('a round whose unmade steps a later one took is counted nowhere, and still says what it did', () => {
+    const refused = fourthRound(4, {
+      stock: { certainty: 'none', rejected: true },
+      link: NONE,
+      dispatch: 'finished',
+    })
+    const next = fourthRound(5, {
+      stock: { certainty: 'confirmed', pk: '7104' },
+      link: { certainty: 'confirmed', pk: '7104' },
+      dispatch: 'finished',
+    })
+    const later = { round_number: '5', run_id: next.run_id }
+    const taken = {
+      ...refused,
+      supported_effects: refused.supported_effects!.map((effect) => ({
+        ...effect,
+        prepared_again: later,
+      })),
+    }
+
+    const pills = () => screen.getByRole('region', { name: 'Outcome' }).textContent
+
+    setup([taken, next])
+    expect(pills()).toContain('0 not made')
+    expect(pills()).toContain('0 refused by InvenTree')
+    expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
+    expect(within(round).getAllByText(/Prepared again in/).length).toBeGreaterThan(0)
+    cleanup()
+
+    const [stock, link] = taken.supported_effects
+    const { prepared_again: _, ...left } = link!
+    setup([{ ...taken, supported_effects: [stock!, left] }, next])
+    expect(pills()).toContain('1 not made')
+    expect(pills()).toContain('0 refused by InvenTree')
+    expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
+  })
+
   it('a refused barcode link leads to its lot, and the item it was for is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const

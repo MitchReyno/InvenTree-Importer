@@ -1,5 +1,12 @@
 import { assert, describe, test } from 'vitest'
-import type { BatchRecordsDto, ManualRunDto, OperatorReviewDto } from '@invimport/contracts'
+import type {
+  BatchAttentionDto,
+  BatchRecordsDto,
+  ManualRunDto,
+  ManualWorkspaceDto,
+  OperatorReviewDto,
+} from '@invimport/contracts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
@@ -27,6 +34,23 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
       const { records } = await read<BatchRecordsDto>(`/batches/${batchId}/records`)
       return records.find((item) => item.match_target)!
     },
+    /** The rounds that ask for somebody, in the batch's attention and in the header. */
+    needing: async () => {
+      const { items, changes } = await read<BatchAttentionDto>(`/batches/${batchId}/attention`)
+      const config = fixture.config as unknown as HeaderReadConfig
+      const { work } = await headerWork(fixture.api.pool, config, batchId)
+      return {
+        failed: changes.failed,
+        listed: items.filter(({ group }) => group === 'result').map(({ route }) => route),
+        header: work
+          .filter(({ kind, state }) => kind === 'import' && state !== 'settled_complete')
+          .map(({ id }) => id),
+      }
+    },
+    blocking: async () => {
+      const { lots } = await read<ManualWorkspaceDto>(`/batches/${batchId}/manual`)
+      return lots.find(({ lot_id }) => lot_id === lotId)!.issues.map(({ code }) => code)
+    },
     effects: async (runId: string) =>
       (await read<ManualRunDto>(`/runs/${runId}`)).supported_effects!,
   }
@@ -36,14 +60,15 @@ describe('round-outcomes.service', () => {
   test('each page says what a refused round did, and which round took it up', async (t) => {
     const batch = await releasedBatch(t)
     const { accepted, companyPart, company, price, round, valueChange } = batch
-    const { lot, part, effects } = pages(batch.fixture, batch.batchId, batch.a)
+    const { lot, part, effects, needing } = pages(batch.fixture, batch.batchId, batch.a)
     assert.notProperty(await lot(), 'last_round')
     await accepted(valueChange(tolerance, '1%'))
     const mouser = await company(supplier)
     await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
     await price(REFUSED_PRICE)
 
-    const first = await round()
+    // The other lot is added, so the second round is all that is left of it.
+    const first = await round([batch.a, batch.b])
 
     const one = { round_number: '1', run_id: first.runId }
     const refused = await lot()
@@ -69,6 +94,11 @@ describe('round-outcomes.service', () => {
     assert.isTrue(again.get('create_stock'))
     assert.isTrue(again.get('link_stock_barcode'))
     assert.isUndefined(again.get('parameter_change'))
+    assert.deepEqual(await needing(), {
+      failed: 1,
+      listed: [`${batch.batchId}/changes/added/${first.runId}`],
+      header: [first.runId],
+    })
 
     await accepted(valueChange(tolerance, '2%', { base: '1%' }))
     assert.isTrue((await part()).part_changes![0]!.last_planned!.confirmed_since)
@@ -88,10 +118,25 @@ describe('round-outcomes.service', () => {
     assert.deepEqual(later[1]!.last_planned, { ...one, outcome: 'made', planned: 'SKU-1' })
     assert.deepEqual(later[0]!.claimed_by, added.last_round)
     const earlier = await effects(first.runId)
-    const stock = earlier.find(({ kind }) => kind === 'create_stock')!
+    const stock = earlier.find(({ kind, rejected }) => kind === 'create_stock' && rejected)!
     assert.deepEqual(stock.prepared_again, two)
     assert.notProperty(stock, 'may_prepare_again')
     assert.isTrue((await effects(second.runId)).every((effect) => !effect.may_prepare_again))
+    // All the first round fell short in is the second's.
+    assert.deepEqual(await needing(), { failed: 0, listed: [], header: [] })
+  })
+
+  test('an added lot stays claimed once it can no longer be prepared as it is', async (t) => {
+    const batch = await releasedBatch(t)
+    const { blocking } = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.round()
+    assert.include(await blocking(), 'original_contribution_already_approved')
+
+    await batch.accepted({ kind: 'defaults', location: { mode: 'unset' } })
+
+    const codes = await blocking()
+    assert.include(codes, 'location_required')
+    assert.include(codes, 'original_contribution_already_approved')
   })
 
   test('a lot never sent names the step that ruled it out', async (t) => {

@@ -16,7 +16,7 @@ import {
   PageStack,
 } from '#/components/ui'
 import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
-import { notMade } from '@invimport/contracts'
+import { needsSomebody, unanswered } from '@invimport/contracts'
 import { fileNames } from '#/changes/file-effects'
 import type {
   CaptureSnapshotDto,
@@ -27,15 +27,7 @@ import type {
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
-import {
-  activeRun,
-  uncertain,
-  needsAttention,
-  refused,
-  roundSummary,
-  RoundOutcome,
-  waitingFor,
-} from './RoundOutcome'
+import { activeRun, uncertain, roundSummary, RoundOutcome, waitingFor } from './RoundOutcome'
 import type { ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
@@ -92,8 +84,8 @@ export function Added({
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
   const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
-  const unmade = runs.reduce((total, run) => total + notMade(run).length, 0)
-  const refusals = runs.reduce((total, run) => total + refused(run).length, 0)
+  const unmade = runs.flatMap(unanswered)
+  const refusals = unmade.filter((effect) => effect.rejected)
   const claimed = claimedLotIds(workspace)
   // The rest are in no prepared selection, and no round added them or still can.
   const placed = new Set([
@@ -103,11 +95,11 @@ export function Added({
   const notIncluded = batch.lots.filter((lot) => !lot.retired && !placed.has(lot.id))
   const shown = focusedRunId ? (focused ? [focused] : []) : runs
 
-  const attention = runs.filter(needsAttention).length
+  const attention = runs.filter(needsSomebody).length
   const ordered = [...shown].sort(
-    (first, second) => Number(needsAttention(second)) - Number(needsAttention(first)),
+    (first, second) => Number(needsSomebody(second)) - Number(needsSomebody(first)),
   )
-  const rounds = filter === 'attention' ? ordered.filter(needsAttention) : ordered
+  const rounds = filter === 'attention' ? ordered.filter(needsSomebody) : ordered
   const reasons = new Map(leftOutLots(workspace).map((lot) => [lot.lotId, lot.reason]))
   const ready = readyLotIds(workspace)
 
@@ -127,8 +119,10 @@ export function Added({
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
-        <Pill tone={unmade ? 'warn' : 'neutral'}>{unmade} not made</Pill>
-        <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
+        <Pill tone={unmade.length ? 'warn' : 'neutral'}>{unmade.length} not made</Pill>
+        <Pill tone={refusals.length ? 'bad' : 'neutral'}>
+          {refusals.length} refused by InvenTree
+        </Pill>
         {activity && <span>{activity}</span>}
       </Strip>
       <Columns>

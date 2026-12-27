@@ -222,13 +222,6 @@ export function manualService(
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const capture = await captureInTransaction(client, config, batchId)
         const binding = await deploymentBinding(client, config)
-        const allMaterial = await materializeWithMedia(
-          client,
-          config,
-          capture.snapshot,
-          capture.snapshot.lots.map((value) => value.id),
-          false,
-        )
         const source = {
           targetId: config.targetId,
           sourceId: capture.sourceId,
@@ -237,7 +230,8 @@ export function manualService(
         const history = await stockSourceHistory(
           client,
           source,
-          allMaterial.effects.map((value) => value.contribution_key),
+          // A claimed lot that can't be prepared as it is now is still claimed.
+          capture.snapshot.lots.map((value) => value.contribution_key),
         )
         const blockingRun = history.runs.find(
           (value) => value.state === 'queued' || value.state === 'recovery_required',
