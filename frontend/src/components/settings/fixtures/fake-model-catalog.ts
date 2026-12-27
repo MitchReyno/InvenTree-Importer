@@ -183,7 +183,7 @@ export function fakeModelCatalog(state: FixtureListState) {
     provider: AgentProviderId,
     authentication: AgentProviderCatalogDto['authentication'],
   ): AgentProviderCatalogDto {
-    const read = (provider === 'claude' ? claudeList : codexList)
+    const read = provider === 'claude' ? claudeList : codexList
     if (authentication === 'api_key') {
       return { ...read('current'), authentication, source: 'api', cli_version: null }
     }

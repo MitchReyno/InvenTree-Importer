@@ -115,6 +115,21 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.isEmpty(await sent('/api/part/category/'))
   })
 
+  test('a category moved since it was read leaves the lot ready', async (t) => {
+    const { fixture, capture, fake, prepared } = await catalogueBatch(t)
+    const read = capture.batch.observations.find(({ pk }) => pk === String(COMPONENTS))!
+    assert.deepInclude(read, { path: read.label, structural: false })
+    await fake.seedMatch({ categories: [{ pk: 5001, name: 'Stores' }] })
+    const { pool } = fixture.db
+    await pool.query('UPDATE fake_match_category SET parent = 5001 WHERE pk = $1', [COMPONENTS])
+    const again = await fixture.http(`/batches/${capture.batch.id}/observations`, {
+      model: 'category',
+      pk: String(COMPONENTS),
+    })
+    assert.strictEqual(again.value.path, `Stores/${read.label}`)
+    await prepared()
+  })
+
   test('a name that differs only in case is noted, and holds nothing', async (t) => {
     const { fake, prepared, applied } = await catalogueBatch(t)
     await fake.seedMatch({ categories: [{ pk: 5001, name: 'MEMORY', parent: COMPONENTS }] })

@@ -317,7 +317,8 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const unknown = supported.some(({ certainty }) => certainty === 'unknown')
   const complete = supported.every(({ certainty }) => certainty === 'confirmed')
   // The stock is added once every change is made or over (`existing-part-changes.md`).
-  const added = !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
+  const added =
+    !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
   const stock = added ? 'confirmed' : 'none'
   const stockPks = added ? ['7101'] : []
   return {

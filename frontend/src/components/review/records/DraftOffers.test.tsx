@@ -178,6 +178,27 @@ describe('taking a proposal the batch already drafts', () => {
     ])
   })
 
+  it('drafts a category under a parent-only one, which a Part can’t go in', async () => {
+    const user = userEvent.setup()
+    const base = batchWith()
+    const batch = {
+      ...base,
+      observations: base.observations.map((item) =>
+        item.pk === '82' ? { ...item, structural: true } : item,
+      ),
+    }
+    show(batch, partRecord([{ field: 'category', name: 'Film', reason: null }]))
+    await pickOption(user, 'Parent of Film', 'Capacitors')
+    expect(
+      screen.getByRole('button', { name: /Create Film as a new category under Capacitors/ }),
+    ).toBeEnabled()
+    await user.click(picker('Move to category'))
+    expect(screen.getByRole('option', { name: /^Capacitors/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
   it('offers both readings of one template apart', () => {
     const errors = vi.spyOn(console, 'error')
     const reading = { field: 'parameter', name: 'Resistance', reason: null, template: resistance }

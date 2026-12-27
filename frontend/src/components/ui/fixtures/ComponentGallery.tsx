@@ -84,7 +84,13 @@ const SLIP_REGION = standIn(544, 60, 0)
 const ROW_FILES = [
   { name: 'IMG_4410.jpg', photo: standIn(300, 400, 30), ratio: 0.75 },
   { name: 'IMG_4411.jpg', photo: standIn(400, 300, 200), ratio: 4 / 3 },
-  { name: 'receipt.pdf', photo: standIn(310, 800, 60), ratio: 0.75, kind: 'document', clamped: 'tall' },
+  {
+    name: 'receipt.pdf',
+    photo: standIn(310, 800, 60),
+    ratio: 0.75,
+    kind: 'document',
+    clamped: 'tall',
+  },
   { name: 'IMG_4412.jpg', photo: standIn(300, 400, 330), ratio: 0.75 },
   { name: 'reel-label.jpg', photo: standIn(900, 250, 160), ratio: 2.4, clamped: 'wide' },
   { name: 'IMG_4413.jpg', photo: standIn(400, 300, 260), ratio: 4 / 3 },

@@ -9,9 +9,10 @@ import {
 } from '@invimport/contracts'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import {
   TOP_LEVEL,
+  TOP_LEVEL_CHOICE,
   categoryChoices,
   manufacturerClash,
   offerChange,
@@ -103,17 +104,15 @@ export function DraftOffers({
         return (
           <div key={key}>
             {offer.field === 'category' && (
-              <ChoicePicker
+              <CategoryPicker
+                batch={batch}
                 label={`Parent of ${offer.name}`}
-                noun="categories"
+                use="parent"
                 placeholder="Choose a parent…"
-                choices={[
-                  { value: TOP_LEVEL, label: 'Top level' },
-                  ...categories.map(({ value, label }) => ({ value, label })),
-                ]}
+                fixed={TOP_LEVEL_CHOICE}
                 value={parent ? referenceChoice(parent) : TOP_LEVEL}
                 disabled={disabled || busy}
-                onChange={(value) => setParents({ ...parents, [key]: value })}
+                onChange={(value) => setParents((now) => ({ ...now, [key]: value }))}
               />
             )}
             <Button

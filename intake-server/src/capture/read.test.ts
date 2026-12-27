@@ -35,6 +35,34 @@ describe('capture-read', () => {
     )
   })
 
+  test('a category read keeps its path and kind beside its mapping', async () => {
+    const read = (row: object) =>
+      captureRead(async () => new Response(JSON.stringify({ pk: 12, name: 'Memory', ...row })))({
+        model: 'category',
+        pk: '12',
+      })
+    const base = { label: 'Memory', mapping: { kind: 'category' as const } }
+    assert.deepEqual(await read({ pathstring: 'ICs/Memory', structural: false }), {
+      ...base,
+      path: 'ICs/Memory',
+      structural: false,
+    })
+    assert.deepEqual(await read({}), base)
+    for (const row of [
+      { pathstring: '' },
+      { pathstring: 7 },
+      { pathstring: 'x'.repeat(251) },
+      { pathstring: 'ICs\u0000/Memory' },
+      { structural: 'no' },
+    ]) {
+      await expect(read(row), JSON.stringify(row)).rejects.toThrow(/inventory_read_unavailable/)
+    }
+    const location = captureRead(
+      async () => new Response('{"pk":12,"name":"Drawer","pathstring":"Bench/Drawer"}'),
+    )
+    assert.deepEqual(await location({ model: 'location', pk: '12' }), { label: 'Drawer' })
+  })
+
   test('a refused answer whose body has already failed keeps the upstream status in its log record', async (t) => {
     const log = captureLogs(t)
     const body = new ReadableStream({

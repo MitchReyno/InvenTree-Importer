@@ -115,6 +115,69 @@ describe('catalogue', () => {
     )
   })
 
+  /** A row of `/api/part/category/` (`category_list_for_parent.json`), as far as it is read. */
+  function category(pk: number, pathstring: string, more: object = {}) {
+    const name = pathstring.split('/').at(-1)!
+    return { pk, name, description: '', pathstring, parent: null, structural: false, ...more }
+  }
+
+  test('a category search keeps each match’s path and kind, and a typed ID is read exactly', async () => {
+    const lists: ListOperation[] = []
+    const reads: ReadOperation[] = []
+    const rows = [
+      category(12, 'ICs/Memory', { parent: 5 }),
+      category(5, 'ICs', { structural: true, description: null }),
+    ]
+    const catalogue = reader(
+      async (operation) => {
+        lists.push(operation)
+        return page(rows)
+      },
+      async (operation) => {
+        reads.push(operation)
+        return new Response(JSON.stringify(rows[0]))
+      },
+    )
+    const found = await catalogue.search('category', '12')
+    validate('CatalogueSearch', found)
+    assert.deepEqual(lists, [{ kind: 'list_categories', limit: 50, offset: 0, search: '12' }])
+    assert.deepEqual(reads, [{ kind: 'get_category', pk: '12' }])
+    const memory = {
+      kind: 'category' as const,
+      pk: '12',
+      name: 'Memory',
+      description: '',
+      path: 'ICs/Memory',
+      parent_pk: '5',
+      structural: false,
+    }
+    assert.deepEqual(found.results, [
+      memory,
+      { ...memory, pk: '5', name: 'ICs', path: 'ICs', parent_pk: null, structural: true },
+    ])
+    assert.deepEqual(found.exact_id, { status: 'found', record: memory })
+    assert.strictEqual((await catalogue.candidates('category')).candidates.length, 2)
+  })
+
+  test('a category row without its path or kind makes the search unavailable', async () => {
+    for (const more of [
+      { pathstring: undefined },
+      { pathstring: '' },
+      { pathstring: 'x'.repeat(251) },
+      { structural: undefined },
+      { parent: 'root' },
+    ]) {
+      const rows = [category(12, 'Memory', more)]
+      await expect(
+        reader(async () => page(rows)).search('category', 'Memory'),
+        JSON.stringify(more),
+      ).rejects.toThrow(/catalogue_unavailable/)
+    }
+    const longest = [category(12, 'Memory', { pathstring: 'x'.repeat(250) })]
+    const kept = await reader(async () => page(longest)).search('category', 'Memory')
+    assert.strictEqual(kept.results.length, 1)
+  })
+
   test('candidate snapshot is independent of strict search and bounded with visible truncation', async () => {
     const lists: ListOperation[] = []
     const names = Array.from({ length: 620 }, (_, index) => `Location ${index}`)
@@ -244,9 +307,16 @@ describe('catalogue', () => {
       search: 'a&b=c',
     })
     await transport.list(binding, { kind: 'list_supplier_companies', limit: 50, offset: 0 })
+    await transport.list(binding, {
+      kind: 'list_categories',
+      limit: 50,
+      offset: 0,
+      search: 'ICs memory',
+    })
     assert.deepEqual(urls, [
       'http://127.0.0.1:9/api/stock/location/?limit=100&offset=200&ordering=name&search=a%26b%3Dc',
       'http://127.0.0.1:9/api/company/?is_supplier=true&limit=50&offset=0&ordering=name',
+      'http://127.0.0.1:9/api/part/category/?limit=50&offset=0&ordering=name&search=ICs+memory',
     ])
     for (const operation of [
       { kind: 'list_locations', limit: 0, offset: 0 },
@@ -272,7 +342,7 @@ describe('catalogue', () => {
         { kind: 'list_locations', limit: 1, offset: 0 },
       ),
     ).rejects.toThrow(/target_binding_mismatch/)
-    assert.strictEqual(urls.length, 2)
+    assert.strictEqual(urls.length, 3)
   })
 
   test('bounded body reader cancels a stalled or oversized target body', async () => {

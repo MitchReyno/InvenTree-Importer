@@ -1,8 +1,9 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
-import { observed, referenceTo } from '#/records/model'
+import { categoryChoices } from '#/records/catalogue-drafts'
 import { Link, Small } from '#/components/ui'
-import { ChoicePicker, Input, Label } from '#/forms'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
+import { Input, Label } from '#/forms'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
@@ -23,8 +24,7 @@ export function PartDecision({ batch, subject, proposed, save, disabled, report 
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const categories = observed(batch, 'category')
-  const category = categories.find((item) => item.id === draft.category)
+  const category = categoryChoices(batch).find((item) => item.value === draft.category)
   return (
     <>
       <Small>
@@ -49,12 +49,12 @@ export function PartDecision({ batch, subject, proposed, save, disabled, report 
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         />
       </Label>
-      <ChoicePicker
+      <CategoryPicker
+        batch={batch}
         label="Existing category"
+        use="part"
+        placeholder="Search categories by name or ID"
         clearable
-        noun="categories"
-        placeholder="Choose an observed category…"
-        choices={categories.map((item) => ({ value: item.id, label: item.label }))}
         value={draft.category}
         disabled={disabled || busy}
         onChange={(value) => setDraft({ ...draft, category: value })}
@@ -71,7 +71,7 @@ export function PartDecision({ batch, subject, proposed, save, disabled, report 
           }
           const spec = {
             name: draft.name.trim(),
-            category: referenceTo(category),
+            category: category.reference,
             parameters: [],
             manufacturer: null,
             supplier: null,

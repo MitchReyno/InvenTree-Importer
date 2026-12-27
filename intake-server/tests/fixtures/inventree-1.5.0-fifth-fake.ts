@@ -36,6 +36,7 @@ import { createParameter, parameterDetail, patchParameter } from './inventree-1.
 import {
   LOCATIONS,
   locationDetail,
+  CATEGORIES,
   locationList,
   SUPPLIERS,
   supplierList,
@@ -206,7 +207,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'part/category',
-    [filtered({ parent: id }, NAMED), filtered({ top_level: is('true') }, NAMED)],
+    [filtered({ parent: id }, NAMED), filtered({ top_level: is('true') }, NAMED), CATEGORIES],
     `category_list_*.json, D4, ${TRANSPORT}`,
     categoryList,
   ),

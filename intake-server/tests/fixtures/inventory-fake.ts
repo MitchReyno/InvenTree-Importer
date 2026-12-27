@@ -18,6 +18,7 @@ import {
 } from './inventree-1.5.0-fake.ts'
 import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
 import {
+  categoryPath,
   renameCatalogueRecord,
   seedCatalogue,
   setCompanyRoles,
@@ -669,10 +670,13 @@ async function matchRecord(pool: Pool, url: string) {
   if (part) {
     return fullPart(row)
   }
+  const path = await categoryPath(pool, String(row.pk))
   return {
     pk: Number(row.pk),
     name: row.name,
+    description: '',
     parent: row.parent === null ? null : Number(row.parent),
+    pathstring: path.map(({ name }) => name).join('/'),
     structural: false,
   }
 }

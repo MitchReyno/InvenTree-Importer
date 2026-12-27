@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
-import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
+import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   DRAFT_KIND_LABELS,
   NO_DRAFT_EDITS,
-  TOP_LEVEL,
-  categoryChoices,
+  TOP_LEVEL_CHOICE,
   draftConflicts,
   draftEditChange,
   draftOf,
@@ -151,8 +151,6 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
     )
   }
 
-  const parents = categoryChoices(batch).filter((item) => item.value !== `draft:${saved.draft_id}`)
-
   return (
     <Fieldset>
       <legend>New {kind}</legend>
@@ -169,14 +167,13 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
       {changed('name')}
       {saved.kind === 'category' && (
         <>
-          <ChoicePicker
+          <CategoryPicker
+            batch={batch}
             label="Parent category"
-            noun="categories"
+            use="parent"
             placeholder="Choose a parent…"
-            choices={[
-              { value: TOP_LEVEL, label: 'Top level' },
-              ...parents.map(({ value, label }) => ({ value, label })),
-            ]}
+            fixed={TOP_LEVEL_CHOICE}
+            exclude={{ draft_id: saved.draft_id, kind: 'category' }}
             value={shown.parent}
             disabled={off}
             onChange={(value) => type({ parent: value })}

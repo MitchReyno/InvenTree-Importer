@@ -94,7 +94,6 @@ function draftChoices<K extends Draft['kind']>(batch: CaptureSnapshotDto, kind: 
 }
 
 /** Observed categories, then the batch's category drafts. */
-// TODO(#1407): empty for a new batch, which leaves an identity answer no category to pick.
 export function categoryChoices(
   batch: CaptureSnapshotDto,
 ): CatalogueChoice<CategoryReferenceDto>[] {
@@ -153,6 +152,7 @@ export function linkChoices(
 // The draft editor: what the operator typed per field, each with the saved value it began from.
 
 export const TOP_LEVEL = 'top'
+export const TOP_LEVEL_CHOICE = [{ value: TOP_LEVEL, label: 'Top level' }] as const
 
 /** A draft's fields as the editor shows them; choices are the comma-separated text typed. */
 export type DraftText = {
