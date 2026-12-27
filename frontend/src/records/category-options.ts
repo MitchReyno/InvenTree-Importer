@@ -250,6 +250,7 @@ export function matchingGroups(
   const held = { options: listed.sort(compare) }
   inventree.options.sort(compare)
   // One that can't be chosen brings its group no further forward; Enter on it does nothing.
+  // TODO(#1516): a held category's outdated path ties with the category there now, and leads.
   const [ownBest, foundBest] = [held, inventree].map(({ options }) =>
     options.find(({ disabled }) => !disabled),
   )

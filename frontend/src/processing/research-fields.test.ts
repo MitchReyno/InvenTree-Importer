@@ -25,6 +25,22 @@ describe('researchFields', () => {
     ])
   })
 
+  it('notes a new category InvenTree wasn’t checked for, or already has', () => {
+    const note = (check?: 'checked' | 'name_exists' | 'unchecked') => {
+      const fields = researchFields(researchedPart, 'p', photos, check)!
+      expect(fields.filter((field) => 'note' in field).every(({ key }) => key === 'category')).toBe(
+        true,
+      )
+      const field = fields.find(({ key }) => key === 'category')
+      return field?.kind === 'value' ? field.note : undefined
+    }
+
+    expect(note('unchecked')).toMatch(/Not checked against InvenTree/)
+    expect(note('name_exists')).toMatch(/already has/)
+    expect(note('checked')).toBeUndefined()
+    expect(note()).toBeUndefined()
+  })
+
   it('keeps why a value was chosen and the other value its sources gave', () => {
     const field = researchFields(researchedPart, 'p', photos)?.at(-1)
 

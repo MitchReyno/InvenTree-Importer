@@ -62,7 +62,9 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Impact of that fix.** `known` replaces `name` and `path` and is read by `closeness` alone. What is shown and what is stored are unchanged.
 
-**Code review, round 6**, at `a336998b1`, for the merge that made these fields read level 16: nothing blocks.
+**Code review, round 5**, at `3afc2ff40`: nothing blocks. One smaller finding is filed as #1516.
+
+**Code review, round 6**, at `a336998b1`, for the merge that made the picker's fields read level 16: nothing blocks. Its one suggestion, a level 15 assertion for main's own field, is added with task 2.
 
 **CI at `a336998b1`** failed one integration test that this change doesn't touch, the known race #659: a late answer to an earlier status request was counted against a replayed one. The test now waits for the requests already sent and counts only its own request's answers, which fixes #659 and #426. Injecting a late answer failed the old test and passes the new one, and a worker that answers replays still fails it.
 
@@ -70,6 +72,38 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **CI at `f74c1eda0`** passed except Test speed, which is not required. Four unit files this change doesn't touch went over the 2.6 s budget in its runs, and two of them did in main's. They are listed in `allow.json` under #1101.
 
+## Task 2
+
+**2.1, call sites.** `readVocabulary` has one caller, the tool; `catalogueVocabulary` three, the brief, the tool and its lookup. `addProposal` has one caller, `propose`. A pack change needs a migration for both profiles and the digests in `stage-policy.service.ts`. The host text parity test passed without an edit, because no changed line is one the host text rewrites.
+
+**Departures.**
+
+- The mark shows in three places, not four. A lot's category field holds existing categories only, so a new one never reaches it. D6 is corrected.
+- The runner's insert is written as SQL. Drizzle names every column, which the runner's column grant refuses, and that grant keeps it from storing an outcome.
+- `category_check`, and the path on a brief's category, need read level 17, because an older tab's schemas refuse an unknown field.
+- `deep.yml` gains the sequence test's file.
+
+**Impact check before review.** Every reader of a proposal row was followed: the Processing read, the session's history, and Review's records, which share one projection. The operator review and preparation don't read the check. Leaving a parent-only category out of `catalogueVocabulary` also leaves it out of the brief, as D4 asks. The session page's brief read returns the vocabulary, so its new `path` has a read level too.
+
+**Adversarial pass.** The deep run of the sequence test (60 seeds of 30 steps) passes. Its first run filled the test database's disk at seed 54, because every seed kept its database until the test ended, so each seed now drops its own. Eleven mutants of the lookup, the tool, the check and the projection were tried. Two survived, and a test was added for each: a held category that InvenTree has since made parent-only gets no reference, and a later page never searches InvenTree.
+
+**Code review of task 2, round 1**, at `e245a7e56`: nothing blocks. All five smaller findings are fixed:
+
+- Two task lines still held the issue's TODO marker, which fails CI's closing-reference check. They are reworded.
+- Of two reads of one category, Research could be given the older one, because the choice went by name and ID. It now goes by read order. A category renamed after the batch read it stays the operator's to choose again, which the design now says.
+- Two Research sessions can each save the same category. Either can be cited, so the design records it as accepted.
+- Only the code kept a settled lookup as it is. A trigger does now.
+- Review's note could be read as about the category the Part has. It is now part of the sentence that names the proposed one.
+
+**Impact check of those fixes.** The held categories have two readers, the read by ID and a search's references, and both now take the latest. The brief lists every read, so it has no choice to make. Every write to a lookup already asks for a pending row, so the trigger refuses nothing the code does. The other two places that show the note name the category beside it.
+
+**Code review of task 2, round 2**, at `681291c51`: nothing blocks. Review's note followed the agent's reason, which may not end in a full stop, so it now comes before it. The deep sequence run passes with the trigger.
+
+**Code review of task 2, round 3**, at `15dfd306b`: nothing blocks.
+
+**CI at `15dfd306b`** failed one tooling test, made by this change: the sequence test's entry in `deep.yml` set a timeout, which only a moved file may, and the test counts the entries. The timeout is gone and the count is 8. The tooling suite had not been run locally.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
+- \#1516 (Medium, introduced): a category that moved after the batch read it ties with one created since at its old path, and the batch's is chosen first. It needs both changes in InvenTree while the batch is open.
