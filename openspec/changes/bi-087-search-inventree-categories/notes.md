@@ -97,6 +97,8 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Impact check of those fixes.** The held categories have two readers, the read by ID and a search's references, and both now take the latest. The brief lists every read, so it has no choice to make. Every write to a lookup already asks for a pending row, so the trigger refuses nothing the code does. The other two places that show the note name the category beside it.
 
+**Code review of task 2, round 2**, at `681291c51`: nothing blocks. Review's note followed the agent's reason, which may not end in a full stop, so it now comes before it. The deep sequence run passes with the trigger.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.

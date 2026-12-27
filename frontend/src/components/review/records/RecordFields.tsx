@@ -216,8 +216,8 @@ function Source({
           <Small key={index}>
             Proposed {item.value}: {item.why}
             {item.nearest && ` Instead: ${item.nearest}`}
-            {item.reason && ` Proposed because: ${item.reason}`}
             {item.category_check && ` ${categoryCheckText(item.category_check) ?? ''}`}
+            {item.reason && ` Proposed because: ${item.reason}`}
           </Small>
         ))}
     </Stack>
