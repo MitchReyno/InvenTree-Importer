@@ -1,0 +1,302 @@
+import { assert, describe, test, type TestContext } from 'vitest'
+import { CHANGE_PROMISES, type ChangePromise } from '@invimport/contracts'
+import { answerEffect } from '#test/support/create-answers.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { finishRound } from '#test/support/losing-rounds.ts'
+import { releasedBatch } from '#test/support/released-batch.ts'
+import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+
+useSystemClock()
+
+const { tolerance, power, maker, supplier } = PART_144
+const MOVED = '7%'
+
+type Batch = Awaited<ReturnType<typeof releasedBatch>>
+type Step = Awaited<ReturnType<Batch['states']>>[number]
+
+/**
+ * A round that is refused the lot's stock, so the lot can go again; `meanwhile` is what someone does
+ * in InvenTree between its approval and its sends.
+ */
+async function released(batch: Batch, meanwhile: () => Promise<unknown> = async () => {}) {
+  await batch.price(REFUSED_PRICE)
+  const runId = await batch.approved(await batch.prepared())
+  await meanwhile()
+  await batch.apply(runId)
+  await batch.price(TAKEN_PRICE)
+  const states = await batch.states(runId)
+  return (kind: Step['kind']) => states.find((state) => state.kind === kind)!
+}
+
+async function valueBatch(t: TestContext) {
+  const batch = await releasedBatch(t)
+  await batch.accepted(batch.valueChange(tolerance, '1%'))
+  return batch
+}
+
+/** Someone deletes the parameter a value replaces. */
+const deleteTolerance = ({ fixture }: Batch) =>
+  fixture.db.pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [tolerance.pk])
+
+async function supplierBatch(t: TestContext) {
+  const batch = await releasedBatch(t)
+  const choice = { company: await batch.company(supplier), number: 'SKU-1' }
+  await batch.accepted(batch.companyPart('supplier', choice))
+  const clear = () => batch.accepted(batch.companyPart('supplier', null, { base: choice }))
+  return { ...batch, choice, clear }
+}
+
+/** A lot that fills the Part's missing power, which InvenTree gives a value or loses by hand. */
+async function fillBatch(t: TestContext) {
+  const batch = await releasedBatch(t, { option: 'fill_gaps_1' })
+  const fill = (value: string | null, base: string | null = null) => ({
+    ...batch.valueChange({ pk: 1, template: power, data: 'x' }, value, { base }),
+    expected: undefined,
+  })
+  await batch.accepted(fill('0.1 W'))
+  const match = async () => {
+    const path = `/batches/${batch.batchId}/match/checks`
+    const { status } = await batch.fixture.http(path, { lot_ids: [batch.a] })
+    assert.strictEqual(status, 202)
+    await batch.decide(batch.a)
+  }
+  return { ...batch, fill, match }
+}
+
+/** The Part's manufacturer part from Yageo, as InvenTree has it, and the lot's choice of another. */
+async function otherNumber(t: TestContext) {
+  const batch = await releasedBatch(t)
+  const choice = { company: await batch.company(maker), number: 'MPN-1' }
+  await batch.accepted(batch.companyPart('manufacturer', choice))
+  const seed = () =>
+    batch.fake.seedMatch({
+      manufacturerParts: [
+        {
+          pk: 601,
+          part: 144,
+          mpn: 'MPN-2',
+          manufacturer: maker.pk,
+          manufacturer_name: maker.name,
+        },
+      ],
+    })
+  await released(batch, seed)
+  assert.deepEqual(await batch.codes(), ['company_part_present'])
+  return { ...batch, choice }
+}
+
+type Case = (t: TestContext) => Promise<void>
+
+/** A promise made in more than one state has a case for each. */
+const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
+  async confirmed_or_cleared(t) {
+    const batch = await valueBatch(t)
+    const step = await released(batch, () => batch.setValue(tolerance, MOVED))
+    assert.strictEqual(step('parameter_change').conflict, 'existing_value_changed')
+    assert.deepEqual(await batch.codes(), ['existing_value_changed'])
+
+    const moved = { ...tolerance, data: MOVED }
+    await batch.accepted(batch.valueChange(moved, '1%', { base: '1%' }))
+    assert.include(await batch.planned(), 'parameter_change')
+
+    await batch.accepted(batch.valueChange(moved, null, { base: '1%' }))
+    assert.notInclude(await batch.planned(), 'parameter_change')
+  },
+
+  cleared: {
+    async 'its parameter is gone'(t) {
+      const batch = await valueBatch(t)
+      const step = await released(batch, () => deleteTolerance(batch))
+      assert.strictEqual(step('parameter_change').conflict, 'parameter_missing')
+      assert.deepEqual(await batch.codes(), ['existing_value_gone'])
+
+      await batch.accepted(batch.valueChange(tolerance, null, { base: '1%' }))
+
+      assert.notInclude(await batch.planned(), 'parameter_change')
+    },
+    async 'someone filled it in'(t) {
+      const batch = await fillBatch(t)
+      const step = await released(batch, () =>
+        batch.fake.seedMatch({
+          parameters: [
+            { pk: 3009, template: power, data: '0.25 W', model_type: 'part', model_id: 144 },
+          ],
+        }),
+      )
+      assert.strictEqual(step('parameter_fill').conflict, 'parameter_present')
+      assert.deepEqual(await batch.codes(), ['parameter_fill_no_longer_missing'])
+
+      await batch.accepted(batch.fill(null, '0.1 W'))
+
+      assert.notInclude(await batch.planned(), 'parameter_fill')
+    },
+  },
+
+  cleared_first: {
+    async 'its Part has another number'(t) {
+      const { accepted, companyPart, choice, planned } = await otherNumber(t)
+
+      await accepted(companyPart('manufacturer', null, { base: choice }))
+
+      assert.notInclude(await planned(), 'add_manufacturer_part')
+    },
+    async 'a round made it, and its parameter is gone since'(t) {
+      const batch = await valueBatch(t)
+      const step = await released(batch)
+      assert.strictEqual(step('parameter_change').certainty, 'confirmed')
+      await deleteTolerance(batch)
+      assert.deepEqual(await batch.codes(), ['existing_value_gone'])
+
+      await batch.accepted(batch.valueChange(tolerance, null, { base: '1%' }))
+
+      assert.notInclude(await batch.planned(), 'parameter_change')
+    },
+  },
+
+  async number_chosen(t) {
+    const { accepted, companyPart, choice, planned } = await otherNumber(t)
+
+    await accepted(companyPart('manufacturer', { ...choice, number: 'MPN-2' }, { base: choice }))
+
+    assert.notInclude(await planned(), 'add_manufacturer_part')
+  },
+
+  async held_already(t) {
+    const batch = await releasedBatch(t)
+    const choice = { company: await batch.company(maker), number: 'MPN-1' }
+    await batch.accepted(batch.companyPart('manufacturer', choice))
+    const step = await released(batch)
+    assert.strictEqual(step('add_manufacturer_part').certainty, 'confirmed')
+
+    assert.notInclude(await batch.planned(), 'add_manufacturer_part')
+  },
+
+  async part_unlocked(t) {
+    const batch = await valueBatch(t)
+    const step = await released(batch, () => batch.fake.lockPart('144'))
+    assert.strictEqual(step('parameter_change').conflict, 'part_locked')
+    assert.include(await batch.codes(), 'part_locked')
+
+    await batch.fake.lockPart('144', false)
+
+    assert.include(await batch.planned(), 'parameter_change')
+  },
+
+  async part_purchaseable(t) {
+    const batch = await supplierBatch(t)
+    const step = await released(batch, () => batch.fake.setPurchaseable('144', false))
+    assert.strictEqual(step('add_supplier_part').conflict, 'part_not_purchaseable')
+    assert.include(await batch.codes(), 'part_not_purchaseable')
+
+    await batch.fake.setPurchaseable('144', true)
+
+    assert.include(await batch.planned(), 'add_supplier_part')
+  },
+
+  async other_or_fixed(t) {
+    const batch = await supplierBatch(t)
+    const { accepted, companyPart, company, choice, fake } = batch
+    const isSupplier = (pk: number, is: boolean) =>
+      fake.setCompanyRoles(String(pk), { manufacturer: pk === maker.pk, supplier: is })
+    const step = await released(batch, () => isSupplier(supplier.pk, false))
+    assert.strictEqual(step('add_supplier_part').conflict, 'company_role_missing')
+    assert.isNotEmpty(await batch.codes())
+
+    await isSupplier(supplier.pk, true)
+    assert.include(await batch.planned(), 'add_supplier_part')
+
+    await isSupplier(supplier.pk, false)
+    await isSupplier(maker.pk, true)
+    const other = { company: await company(maker), number: 'SKU-2' }
+    await accepted(companyPart('supplier', other, { base: choice }))
+    assert.include(await batch.planned(), 'add_supplier_part')
+  },
+
+  async checked_again(t) {
+    const batch = await valueBatch(t)
+    await released(batch, () => batch.setValue(tolerance, MOVED))
+
+    await batch.setValue(tolerance, tolerance.data)
+
+    assert.include(await batch.planned(), 'parameter_change')
+  },
+
+  async kept_sent_again(t) {
+    const batch = await supplierBatch(t)
+    const { fake, fixture } = batch
+    const { pool } = fixture.db
+    await batch.price(REFUSED_PRICE)
+    const runId = await batch.approved(await batch.prepared())
+    await fake.fault('supplier_part_create_lost')
+    await batch.apply(runId)
+    await fake.fault('none')
+    const lost = (await batch.states(runId)).find(({ kind }) => kind === 'add_supplier_part')!
+    const { rows } = await pool.query(
+      `UPDATE fake_supported SET body = body || '{"SKU": "SKU-9"}'
+       WHERE family = 'supplier' RETURNING pk::text`,
+    )
+    const remotePk = rows[0].pk as string
+    await answerEffect(batch, runId, lost.operationKey, { kind: 'name_record', remotePk })
+    await answerEffect(batch, runId, lost.operationKey, { kind: 'keep_as_found', remotePk })
+    await finishRound(pool, batch, runId)
+    await batch.price(TAKEN_PRICE)
+    await fake.deleteOwnRecord('supplier', remotePk)
+
+    assert.include(await batch.planned(), 'add_supplier_part')
+
+    await batch.clear()
+    assert.notInclude(await batch.planned(), 'add_supplier_part')
+  },
+
+  async undone_confirmed(t) {
+    const batch = await valueBatch(t)
+    const step = await released(batch)
+    assert.strictEqual(step('parameter_change').certainty, 'confirmed')
+    await batch.setValue(tolerance, tolerance.data)
+    assert.deepEqual(await batch.codes(), ['made_change_undone'])
+
+    await batch.accepted(batch.valueChange(tolerance, '1%', { base: '1%' }))
+    assert.include(await batch.planned(), 'parameter_change')
+
+    await batch.accepted(batch.valueChange(tolerance, null, { base: '1%' }))
+    assert.notInclude(await batch.planned(), 'parameter_change')
+  },
+
+  async matched_again(t) {
+    const batch = await fillBatch(t)
+    const step = await released(batch)
+    await batch.match()
+    await batch.fake.deleteOwnRecord('parameter', step('parameter_fill').remotePks[0]!)
+    assert.deepEqual(await batch.codes(), ['made_change_undone'])
+
+    await batch.match()
+    await batch.accepted(batch.fill('0.1 W', '0.1 W'))
+
+    assert.include(await batch.planned(), 'parameter_fill')
+  },
+
+  async sent_if_gone(t) {
+    const batch = await fillBatch(t)
+    const step = await released(batch)
+
+    await batch.accepted(batch.fill('0.1 W', '0.1 W'))
+    assert.notInclude(await batch.planned(), 'parameter_fill')
+
+    await batch.fake.deleteOwnRecord('parameter', step('parameter_fill').remotePks[0]!)
+    assert.include(await batch.planned(), 'parameter_fill')
+  },
+}
+
+describe('what the pages promise of a change to an existing Part', () => {
+  for (const [key, promise] of Object.entries(CHANGE_PROMISES)) {
+    const kept = CASES[key as ChangePromise]
+    if (typeof kept === 'function') {
+      test(promise, kept)
+      continue
+    }
+    for (const [state, each] of Object.entries(kept)) {
+      test(`${promise}: ${state}`, each)
+    }
+  }
+})

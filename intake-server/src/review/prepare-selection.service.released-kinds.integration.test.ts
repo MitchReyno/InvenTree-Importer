@@ -1,19 +1,15 @@
 import { assert, describe, test } from 'vitest'
 import type { BatchRecordsDto, ManualRunDto } from '@invimport/contracts'
-import { settleRun } from '#/execution/apply.service.ts'
-import { loadRun } from '#/execution/authority.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { decodeEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { neverMade, resumable } from '#/execution/effects/state-rules.ts'
+import { neverMade } from '#/execution/effects/state-rules.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { answerUnknowns } from '#test/support/create-answers.ts'
 import { BATCHES, kindsOf, VERSIONS, type KindsBatch } from '#test/support/every-kind-batches.ts'
+import { loseSends } from '#test/support/losing-rounds.ts'
 import { approveOf, importRounds } from '#test/support/rounds.ts'
 import { prepare, prepared } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
-
-class Lost extends Error {}
 
 function roundsOf({ fixture, batchId, lotId }: KindsBatch) {
   const { pool } = fixture.db
@@ -36,44 +32,10 @@ function roundsOf({ fixture, batchId, lotId }: KindsBatch) {
     return decodeEffectsPlan(rows[0].plan_bytes, rows[0].plan_digest)
   }
 
-  /** Applies a round that loses every send of these kinds, which then made nothing by the operator's word. */
-  const losing = async (runId: string, loses: (kind: string) => boolean) => {
-    const checkpoint = async (phase: string, request: string, intentId?: string) => {
-      if (phase !== 'intent_committed' || request !== 'create') {
-        return
-      }
-      const { rows } = await pool.query(
-        'SELECT operation_key AS key FROM executor_supported_intent WHERE id = $1',
-        [intentId],
-      )
-      const sent = (await rounds.states(runId)).find((item) => item.operationKey === rows[0].key)
-      if (loses(sent!.kind)) {
-        throw new Lost()
-      }
-    }
-    let recoveryIds: string[] = []
-    for (;;) {
-      await rounds.apply(runId, { recoveryIds, checkpoint }).catch(async (error: unknown) => {
-        if (!(error instanceof Lost)) {
-          throw error
-        }
-        // As the runner settles a round it was stopped in.
-        await settleRun(pool, await loadRun(pool, runId))
-      })
-      await answerUnknowns(rounds, runId)
-      const states = await rounds.states(runId)
-      const next = states.find((state) => state.certainty === 'none' && !neverMade(state))
-      if (!next) {
-        return states
-      }
-      assert.isTrue(resumable(next), JSON.stringify(next))
-      recoveryIds = [await rounds.recover(runId, next.operationKey, 'resume_effect')]
-    }
-  }
-
   return {
     approve,
-    losing,
+    losing: (runId: string, loses: (kind: string) => boolean) =>
+      loseSends(pool, rounds, runId, loses),
     planOf,
     next: () => prepare(fixture, batchId, [lotId]),
     first: async () => rounds.approved(await prepared(fixture, batchId, [lotId])),

@@ -2928,7 +2928,7 @@ On `095599eba`, Codex's findings on [#1500](https://github.com/MitchReyno/InvenT
 | A dispatch left `running` by #1352 reads as working                    | Minor     | Introduced   | In D12's limits. The fault itself is Pre-existing                                                                                      |
 | Records and Added differed for a record kept as found                  | Minor     | Introduced   | `onceNeeded` gives both                                                                                                                |
 | "Unlock the Part" after it was unlocked                                | Nitpick   | Introduced   | "Prepare again." once the page's read shows it                                                                                         |
-| A deleted datasheet had no way on                                      | Nitpick   | Introduced   | The next round adds it again. A server test covers it                                                                                  |
+| A deleted datasheet had no way on                                      | Nitpick   | Introduced   | The next round adds it again. Wrong, see round 2                                                                                       |
 | "Not included" left out released lots                                  | Not given | Pre-existing | Uses the workspace's own issue for a claimed lot, from the same read as the rounds                                                     |
 
 **Checked, and right as they are.**
@@ -2967,3 +2967,90 @@ On `1549aa907`, then merged with main at `d5e044296`, which holds released claim
 | A Part-level image whose lots are in two rounds, one added and one waiting | The waiting one speaks, so nothing says to change it in InvenTree                        |
 | A filled value of a lot its round may still give back                      | The pill stands alone                                                                    |
 | A shared step whose lots are all added, retired or claimed                 | Keeps the server's way on. `may_prepare_again` is false there, so nothing is shown       |
+
+### Review round 2 of the pages, and the first browser pass (2026-12-27)
+
+On `0cece3ceb`. The browser pass is the coordinator's, over the states of D12.
+
+**Round 2.** All fixed.
+
+| Finding                                                              | Severity  | Origin                                  | Fix                                                                                                                                                    |
+| -------------------------------------------------------------------- | --------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A deleted datasheet said the next round adds it again                | Important | Introduced                              | Says to clear the PDF or choose another. The upload keeps its claim, so preparing stops. The test that passed because the block was outside it is gone |
+| An added lot whose inherited location was removed was "Not included" | Important | Pre-existing read, Introduced on a page | The workspace looks claims up for every lot. `round-outcomes.service.integration.test.ts` removes the batch's location after a round                   |
+| A datasheet kept as found said nothing, and blocks                   | Minor     | Introduced                              | The same sentence, with the warning tone                                                                                                               |
+
+**The browser.** All Introduced unless marked, and fixed.
+
+| Seen                                                                        | Fix                                                                                                                              |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| "Correct it in Review" led to a page without the control                    | `placeOf` names the page for each kind and field, and `placeHref` links to it. The stock item's record says the same             |
+| A batch whose second round added all still read as failed                   | `needsSomebody`, one rule for Added, attention and the header                                                                    |
+| "Import failed" led for the whole of a running round                        | An ordering change: a working import leads, and a failed one is its detail                                                       |
+| What InvenTree has was said two or three times                              | Said once, by `saysHeld`                                                                                                         |
+| A filled value lost its pill once confirmed again or taken by another round | A made value keeps it. The new sentence fits `stage-plan.service.ts`: made and still there is done, whatever was confirmed since |
+| An added lot warned on fields where nothing was confirmed                   | One neutral sentence for the lot                                                                                                 |
+| The claim's own issue counted as blocking (Pre-existing)                    | Left out where the round's sentence says it                                                                                      |
+| "It is never sent again" on a stock item whose reply was lost               | Limited to the round                                                                                                             |
+| "InvenTree refused its all ."                                               | `__all__` and `non_field_errors` name no field, and have their own words                                                         |
+| A fill already there said only that preparing checks again                  | Names the value and says to clear it. Its issue opens the Part's record                                                          |
+| An excluded lot's steps opened Records with nothing selected                | They link to the lot                                                                                                             |
+| An item that turned up: ticked, "Ready, not prepared yet", "sends this too" | `stopsAgain` decides all three                                                                                                   |
+| A Part unlocked since: the fill still said to unlock it                     | The fill reads the Part, as the changes do                                                                                       |
+| The step's row and the stock line both explained the reason                 | The row says only "Not added by this round."                                                                                     |
+| "Confirm it again" for a parameter that is gone                             | `existing_value_gone`, which says to clear it. The page and the server follow the same rule for a value                          |
+| Advice in an archived batch                                                 | Each sentence is kept with its facts apart from its advice, and an archived batch shows the facts                                |
+| "Change it on the Part" where nothing is there                              | "Add it" there, in both pages                                                                                                    |
+
+**Why the tests passed.** Each sentence was tested alone. The pages now have tests for pairs: heading and sentence, pill and list, note and issue panel, header and round.
+
+**The search that missed one.** "sent again" was searched to find the endings of steps never made. "It is never sent again" on a step whose result is unknown was listed as staying true, since the run never sends it again. A later round can, once the operator says nothing was made. Searched again as `never|again` over `frontend/src/changes` and `frontend/src/components/changes`:
+
+| Match                                                          | Result                                                      |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| `EffectOutcome.tsx`, an unknown stock item and an unknown file | Limited to the round                                        |
+| `existing-part-results.ts`, two unknown updates                | Limited to the round                                        |
+| `RoundOutcome.tsx`, the note over recovery                     | "Nothing is created again" now speaks of the round          |
+| Those of a record that was made, or that a rule never remakes  | Right. They moved to `never_again`, which has a server case |
+
+**The class: a page promising what the server doesn't do.** Every such sentence is now in `frontend/src/changes/promises.ts`, keyed by `ROUND_PROMISES` in the contracts. A key without words or without a server case doesn't compile, and `promises.policy.test.ts` finds sentences written elsewhere. The server's cases found these false or impossible to follow, all fixed:
+
+- A company part or value already there said "Check it in Review". Only clearing it lets the lot be prepared.
+- An existing Part's datasheet or image already there had the same advice. The PDF is cleared in Lots, and preparing leaves the image as it is.
+- A fill whose parameter is gone needs nothing done, since preparing checks InvenTree again.
+- A record kept as found that others need must be replaced by another, or preparing stops with `prior_record_unconfirmed`.
+- A deleted Part or location sent the operator to the record, not to where it is chosen.
+- A refused barcode linked to a page with no control for it.
+- "Correct it if you need to" after a refusal, which stops again unless corrected.
+- "Preparing again sends this too" for the steps of a stock item that stops the next round.
+- "One approval sets…" for a filled value InvenTree still has.
+
+**What was searched.**
+
+- `needsAttention`, `notMade(`, `settled_incomplete` and `effect_certainty` over all sources: Added, attention and the header use the rule. The batch list's round is the newest, which nothing takes up. Commands and claims read the journal and don't change.
+- `original_contribution_already_approved`: preparation and approval still refuse by it. On the pages, `review-model.ts` leaves it out where a round speaks for the lot, `ManualWorkspace` keeps its lots out of "Not included", and `ReviewQueue` and `model.ts` tell an added lot by it. All now get it for a claimed lot that can't be prepared.
+- `refused_fields` and `refusedFields`: both headings are dropped where the server reads the reply, so no page can meet them.
+- `existing_value_changed`: the preparation issue, the journal's conflict, which stays one reason, and the pages' lists. `existing_value_gone` is in each list that names the issue.
+- `last_planned` and `claimed_by` over `frontend/src`: the two standing modules, and the four components of Records that ask them.
+
+**Pass to break it.**
+
+| Tried                                                                        | Result                                                                                  |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| A clean second round, both lots in and nothing kept                          | Nothing left in attention or the header                                                 |
+| One step taken up and one not                                                | Still listed                                                                            |
+| An unknown step beside steps taken up                                        | Still listed                                                                            |
+| A second round still running over a failed first with something not taken up | The header leads with the running one                                                   |
+| A parameter emptied, or longer than the page can hold                        | `existing_value_gone` too. Before, the page had no Confirm and the blocker asked for it |
+| A value changed by a round, then its parameter deleted                       | Clearing it frees the lot                                                               |
+| A fill someone else made, then cleared                                       | Planned without it                                                                      |
+| A parameter gone and a value confirmed for another                           | Only the gone one is named                                                              |
+| An archived batch, for every standing                                        | A test fails on any fact that says what to do                                           |
+
+**Left open, all Pre-existing.** Each has a `TODO` where it lives.
+
+- [#1501](https://github.com/MitchReyno/InvenTree-Importer/issues/1501), from [#109](https://github.com/MitchReyno/InvenTree-Importer/pull/109): Added still says a stock item was added after it was deleted.
+- [#1502](https://github.com/MitchReyno/InvenTree-Importer/issues/1502), from [#309](https://github.com/MitchReyno/InvenTree-Importer/pull/309), repeated on main at `d5e044296`: one lookup for the revision before a save.
+- [#1503](https://github.com/MitchReyno/InvenTree-Importer/issues/1503), since [#58](https://github.com/MitchReyno/InvenTree-Importer/pull/58): a Part an earlier round made is still shown as new and editable.
+
+A round that only kept what InvenTree had also stays in attention. That is Pre-existing, no issue has it, and it isn't changed here.
