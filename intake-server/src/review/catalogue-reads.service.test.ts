@@ -19,7 +19,6 @@ import {
   catalogueNotes,
   madeCatalogueReads,
   madeReceipt,
-  madeRecordIssue,
   madeRecordUsable,
   observeCatalogueClashes,
   requireCatalogueReads,
@@ -352,17 +351,7 @@ describe('catalogue-reads.service', () => {
       }
     })
 
-    test('are named when one is gone or can’t be used, and a retained read must be of one', () => {
-      for (const [found, code] of [
-        [true, 'target_choice_changed'],
-        [false, 'inventory_read_unavailable'],
-      ] as const) {
-        const issue = madeRecordIssue(materialOf(catalogue), eprom, found)
-        validate('ManualIssue', issue)
-        assert.strictEqual(issue.code, code)
-        assert.strictEqual(issue.catalogue!.draft_id, DRAFTS.eprom.draftId)
-        assert.include(issue.message, '“EPROM”')
-      }
+    test('a retained read must be of one', () => {
       const receipt = { model: 'category', pk: '602', outcome: 'found', label: 'Renamed' } as const
       const read = (mapping: object) => Buffer.from(JSON.stringify({ ...receipt, mapping }))
       const category = { kind: 'category' } as const

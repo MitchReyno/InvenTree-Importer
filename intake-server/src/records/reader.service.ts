@@ -10,6 +10,7 @@ import {
   projectRecords,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
+  type LotPartRounds,
 } from '@invimport/contracts'
 import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
@@ -20,6 +21,7 @@ import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
+import { batchLotRounds, type LotRounds } from '#/review/round-outcomes.service.ts'
 import {
   datasheetVersions,
   fillsOf,
@@ -97,6 +99,7 @@ export function recordsReader(
       // A `/7` lot's values are used by the settings as they are now; earlier batches have none.
       const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
+      const rounds = match ? await batchLotRounds(client, binding, batchId, snapshot.lots) : []
       const stageEffects = (await options.stageEffects?.(client)) ?? false
       const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
       const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
@@ -108,19 +111,7 @@ export function recordsReader(
         // Which cited versions are photos; without media every version counts as a document.
         ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
         ...(match ? { match } : {}),
-        partImages: media
-          ? media.images.flatMap((selection) =>
-              selection.images.flatMap((image) => {
-                if (image.role !== 'part_image') {
-                  return []
-                }
-                const crop = croppedVersion(media.snapshot, image, selection.lotId)
-                return 'versions' in crop
-                  ? [{ lotId: selection.lotId, versionId: crop.versions[0].versionId }]
-                  : []
-              }),
-            )
-          : [],
+        partImages: media ? partImagesOf(media) : [],
         ...(media
           ? {
               datasheets: [...datasheetVersions(media.snapshot)].map(([subjectId, versionId]) => ({
@@ -142,6 +133,7 @@ export function recordsReader(
           role,
           choice,
         })),
+        lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
         existingPartChanges,
         stageEffects,
         catalogueCreation,
@@ -188,6 +180,56 @@ export function recordsReader(
     (await read(batchId, false)).records
 
   return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
+}
+
+type Media = Awaited<ReturnType<typeof mediaOf>>
+
+/** Each lot's confirmed Part image, uploaded as its crop. */
+function partImagesOf({ snapshot, images }: Media) {
+  return images.flatMap((selection) =>
+    selection.images.flatMap((image) => {
+      if (image.role !== 'part_image') {
+        return []
+      }
+      const crop = croppedVersion(snapshot, image, selection.lotId)
+      return 'versions' in crop
+        ? [{ lotId: selection.lotId, versionId: crop.versions[0].versionId }]
+        : []
+    }),
+  )
+}
+
+/** Whether a file a lot's round planned is still the one chosen for its Part. */
+function chosenFiles({ lots }: CaptureSnapshotDto, media: Media | undefined) {
+  const images = media ? partImagesOf(media) : []
+  const datasheets = media ? datasheetVersions(media.snapshot) : new Map<string, string>()
+
+  return (lotId: string, kind: 'part_image' | 'datasheet', versionId: string) => {
+    if (kind === 'part_image') {
+      return images.some((image) => image.lotId === lotId && image.versionId === versionId)
+    }
+    const part = lots.find((lot) => lot.id === lotId)?.part_subject_id
+    return (datasheets.get(lotId) ?? (part && datasheets.get(part))) === versionId
+  }
+}
+
+/** A lot's rounds as Records reads them: each step by the field it is for. */
+function partRounds(
+  { steps, ...lot }: LotRounds,
+  chosen: ReturnType<typeof chosenFiles>,
+): LotPartRounds {
+  return {
+    ...lot,
+    steps: steps.map(({ key, round }) => {
+      const changed = 'versionId' in key && !chosen(lot.lot_id, key.kind, key.versionId)
+      return {
+        kind: key.kind === 'company' ? (`${key.role}_part` as const) : key.kind,
+        part_pk: key.part,
+        ...(key.kind === 'parameter' ? { template_pk: key.template } : {}),
+        round: changed ? { ...round, confirmed_since: true } : round,
+      }
+    }),
+  }
 }
 
 async function mediaOf(client: PoolClient, binding: CaptureBinding, snapshot: CaptureSnapshotDto) {

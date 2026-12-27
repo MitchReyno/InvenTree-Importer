@@ -273,22 +273,6 @@ function knownPk(catalogue: Catalogue, reference: CatalogueRef) {
     : (catalogue.find((item) => item.draftId === reference.draftId)?.prior?.pk ?? null)
 }
 
-export function madeRecordIssue(
-  material: Pick<ManualMaterial, 'catalogue'>,
-  binding: CatalogueBinding,
-  found: boolean,
-) {
-  const problem = found
-    ? 'can no longer be used. Look at it in InvenTree, or draft a new one.'
-    : 'couldn’t be read in InvenTree. Prepare again. If it was deleted there, draft a new one.'
-  return draftIssue(
-    found ? 'target_choice_changed' : 'inventory_read_unavailable',
-    `The record an earlier round made for ${draftName(binding)} ${problem}`,
-    binding,
-    lotOfDraft(material, binding.draftId),
-  )
-}
-
 /** The receipt a read of an earlier run's record must hold, whatever the record is called now. */
 export function madeReceipt(catalogue: Catalogue, binding: CatalogueBinding, bytes: Buffer) {
   const { label, mapping } = strictJson(bytes.toString('utf8')) as {

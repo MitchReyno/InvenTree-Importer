@@ -1,3 +1,4 @@
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
@@ -46,6 +47,7 @@ export async function checkedSelection(
   config: ManualConfig,
   batchId: string,
   input: ManualScopeDto,
+  claims: ClaimsReader = claimsReader(client),
 ) {
   const capture = await lockedCapture(client, config, batchId)
   if (capture.snapshot.revision !== input.expected_batch_revision) {
@@ -131,7 +133,14 @@ export async function checkedSelection(
     )
   }
   issues.push(
-    ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
+    ...(await historyIssues(
+      client,
+      config,
+      capture.source,
+      material,
+      capture.guard.activeRunId,
+      claims,
+    )),
   )
   return { capture, material, binding, issues }
 }

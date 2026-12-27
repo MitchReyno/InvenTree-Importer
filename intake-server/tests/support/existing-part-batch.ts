@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto'
 import { assert, type TestContext } from 'vitest'
 import type { CompanyPartChoiceDto, ManualPreviewDto } from '@invimport/contracts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
+import { approveOf } from './rounds.ts'
 import { confirmImages, crops } from './stage-images.ts'
 import {
   answer,
@@ -135,18 +135,7 @@ export async function existingPartBatch(
     )
     return decodeEffectsPlan(rows[0].plan_bytes, rows[0].plan_digest)
   }
-  const approve = (preview: ManualPreviewDto) =>
-    fixture.http(
-      `/preparations/${preview.id}/approvals`,
-      {
-        preparation_id: preview.id,
-        expected_plan_sha256: preview.plan_sha256,
-        expected_review_fingerprint: preview.review_fingerprint,
-        selected_lot_ids: preview.selected_lot_ids,
-        expected_target_revision: preview.target_revision,
-      },
-      randomUUID(),
-    )
+  const approve = approveOf(fixture)
   const apply = async (preview: ManualPreviewDto, options?: InProcessApply) => {
     const { status, value } = await approve(preview)
     assert.strictEqual(status, 200, JSON.stringify(value))

@@ -11,7 +11,7 @@
 Commit the next per-lot generation with its identity and keys before doing any network work. A stable Examine identity, operator identifiers, binding drift or Check again can request a search.
 The API sweep resumes unsettled requests after restart. It listens for committed events and polls as fallback. See [scheduling](sweep-schedule.ts) and [drift suppression](drift-memory.ts) for retry timing.
 
-Check original contributions locally. With strong keys, compare other batches and read inventory outside the transaction. A failed read makes the search unavailable. See [keys](keys.ts) for normalisation. An MPN alone is weak. A batch code can narrow stock but cannot establish identity.
+Check original contributions locally. Only a [live claim](../../execution/claims.md) counts as approved, so a lot is searched again once its round is over without adding it. With strong keys, compare other batches and read inventory outside the transaction. A failed read makes the search unavailable. See [keys](keys.ts) for normalisation. An MPN alone is weak. A batch code can narrow stock but cannot establish identity.
 
 Only the latest generation settles, under Capture, media and Match locks, together with the question or outcome and queued stages. Preserve equivalent outcome revisions.
 A result keeps every manufacturer Part each found or chosen Part lists (`part_identities`), for the notices of a decision for that Part. The lot may be any of them, so an agent's MPN or maker that one lists stands, and only a value they all share replaces another.

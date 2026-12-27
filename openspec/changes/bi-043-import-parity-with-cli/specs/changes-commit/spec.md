@@ -113,3 +113,25 @@ A create with no retained record SHALL take an InvenTree ID or link, or "Nothing
 - **GIVEN** a category the operator named, whose description differs from what was sent
 - **WHEN** Added renders
 - **THEN** it names the field that differs, and offers another ID, "Nothing was made" and "Keep it as it is".
+
+### Requirement: Preparing again what a round never made
+
+Added, Records, the lot page and Ready to add SHALL say, from one claim, what a round did with a lot and its changes, name that round, and give the same way on. A lot whose claim was released SHALL be listed as ready to add, marked with the round and the reason. A lot whose claim is live SHALL NOT be.
+
+#### Scenario: Refused lot listed again
+
+- **GIVEN** round 2 settled with a lot's stock refused for its currency
+- **WHEN** the operator opens Ready to add
+- **THEN** the lot is listed with "Not added in round 2" and the refused currency as the reason.
+
+#### Scenario: Prepared again since
+
+- **GIVEN** the lot was then approved in round 3
+- **WHEN** the operator opens round 2 in Added
+- **THEN** the refused line says it was prepared again in round 3, links to it, and gives no other way on.
+
+#### Scenario: InvenTree can't be read
+
+- **GIVEN** a confirmed change in Records
+- **WHEN** the page's read of InvenTree fails
+- **THEN** the change says it wasn't checked, and not that it is confirmed.

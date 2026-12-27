@@ -8,6 +8,7 @@ import {
 } from './preparation/preparations.repository.ts'
 import { selectPreparationReads } from './target-reads.repository.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
+import { preparedAgain } from './round-outcomes.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
@@ -588,6 +589,15 @@ export async function manualRunSnapshot(
     return { stock_item: line.remotePks[0] }
   }
 
+  const again =
+    isEffectsPlan(preparation.plan) && supported
+      ? await preparedAgain(client, config, {
+          runId,
+          batchId: row.batch_id,
+          plan: preparation.plan,
+          states: supported,
+        })
+      : null
   const supportedEffects = supported?.map((item) => {
     const effect = isEffectsPlan(preparation.plan)
       ? preparation.plan.effects.find((effect) => effect.operationKey === item.operationKey)
@@ -616,6 +626,7 @@ export async function manualRunSnapshot(
         { inactive, recoveryRequired: journal.state === 'recovery_required' },
         supported,
       ),
+      ...again?.get(item.operationKey),
     }
   })
   const result: ManualRunDto = {

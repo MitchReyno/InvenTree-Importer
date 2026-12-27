@@ -57,6 +57,10 @@ export interface ValidationStanding {
   /** The InvenTree Part add stock or fill what's missing targets. */
   targetPartPk: string | null
   covered: Map<string, CoveredPart>
+  /** What the outcome decided for the lot's target, which its stock's Part agrees with. */
+  decided: DecidedTarget
+  /** The Part an earlier round made for the lot's draft, which its stock goes to. */
+  madePartPk: string | null
   /** The outcome is the operator's choice of their lot's existing Part, decided with no search. */
   chosen?: boolean
 }
@@ -225,7 +229,7 @@ export async function validationStanding(
       'Match recorded this lot as already imported, so it isn’t approved again.',
     )
   }
-  const target = decidedTarget(outcome)
+  const target = decidedTarget(outcome, coveredParts(outcome.covered, undefined).keys())
   if (!targetAgrees(target, resolved)) {
     return refusal('match_target_disagrees', targetDisagreement(target, resolved))
   }
@@ -264,6 +268,8 @@ export async function validationStanding(
         (await answeredQuestion(client, outcome.questionId)) ??
           decodeResult(decided?.resultBytes ?? null, decided?.resultDigest ?? null),
       ),
+      decided: target,
+      madePartPk: resolved.kind === 'prior' ? resolved.pk : null,
       chosen: decided ? decodeRequest(decided.requestBytes).reason === 'operator_choice' : false,
     },
   }
@@ -377,14 +383,15 @@ export type ValidationFinding =
 
 /**
  * Pass 3's findings against the lot's settled outcome. A clear verdict covers no candidate; a
- * decision covers the Parts its question showed and their stock with the lot's batch code. A
+ * decision covers the Parts its question showed and their stock with the lot's batch code. The
+ * Part an earlier round made for the lot is covered too, but none of its stock. A
  * Part the outcome didn't cover, a covered Part's stock that is new or whose quantity changed,
  * an add-stock target no longer found, or an approval of the lot's original contribution blocks.
  * Only a new Part decision may be validated without a strong key, besides the operator's choice
  * of an existing Part, which blocks only when that Part can't be read or is gone.
  */
 export function validationFindings(
-  standing: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'>,
+  standing: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered' | 'madePartPk'>,
   found: Pick<ValidationSearch, 'candidates' | 'contribution' | 'chosenPart'>,
 ): ValidationFinding[] {
   const findings: ValidationFinding[] = []
@@ -413,7 +420,7 @@ export function validationFindings(
   const parts = found.candidates.filter((candidate) => candidate.kind === 'part')
   for (const candidate of parts) {
     const covered = standing.covered.get(candidate.part.pk)
-    if (!covered) {
+    if (!covered && candidate.part.pk !== standing.madePartPk) {
       findings.push({
         kind: 'part_not_covered',
         part_pk: candidate.part.pk,
@@ -423,7 +430,7 @@ export function validationFindings(
     }
     for (const item of candidate.stock) {
       const changed =
-        !covered.stock.has(item.pk) ||
+        !covered?.stock.has(item.pk) ||
         (covered.stock.get(item.pk) !== undefined && covered.stock.get(item.pk) !== item.quantity)
       if (changed) {
         findings.push({ kind: 'stock_not_covered', part_pk: candidate.part.pk, stock_pk: item.pk })

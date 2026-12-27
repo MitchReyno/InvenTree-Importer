@@ -239,7 +239,7 @@ function effectNeeds({ operationKey, dependencies }: EffectsPlan['effects'][numb
 }
 
 /** Every step of a plan after the ones it needs: its effects, its stock lines, then their steps. */
-function everyStep(plan: EffectsPlan): StepNeeds[] {
+export function everyStep(plan: EffectsPlan): StepNeeds[] {
   return [
     ...plan.effects.filter((effect) => !isStockStepKind(effect.kind)).map(effectNeeds),
     ...plan.operations.map((line) => ({
@@ -268,7 +268,7 @@ function followedSteps(plan: EffectsPlan): StepNeeds[] {
  * `/5` plan follows every such create; before it, only a stock line's new location counts. Stock
  * steps aren't marked: their unconfirmed line already holds them (`dependencyUnconfirmed`).
  */
-function neverMade(plan: EffectsPlan, states: readonly SupportedState[]) {
+function withoutDeletedCreates(plan: EffectsPlan, states: readonly SupportedState[]) {
   return withDependants(
     followedSteps(plan),
     states,
@@ -318,7 +318,7 @@ export function withDeletedTargets(
       ? { ...state, targetDeleted: true }
       : state
   })
-  const ruledOut = neverMade(plan, marked)
+  const ruledOut = withoutDeletedCreates(plan, marked)
   return marked.map((state) =>
     ruledOut.has(state.operationKey) ? { ...state, targetDeleted: true } : state,
   )
@@ -360,9 +360,43 @@ export function withUnmadeNeeds(plan: EffectsPlan, states: SupportedState[]) {
   })
 }
 
+/** The step whose settling ruled this one out (`ruledOutBy`), or undefined for any other step. */
+export function rulingStep(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, ruledOutBy }: Pick<SupportedState, 'operationKey' | 'ruledOutBy'>,
+) {
+  const steps = everyStep(plan)
+  return ruledOutBy === null
+    ? undefined
+    : states.find(
+        (state) =>
+          settledWithout(state) === ruledOutBy &&
+          withDependants(steps, states, [state]).has(operationKey),
+      )
+}
+
 /** Whether a step never sent will never be, whatever ruled it out. */
 export function neverSent(state: Pick<SupportedState, 'targetDeleted' | 'ruledOutBy'>) {
   return state.targetDeleted || state.ruledOutBy !== null
+}
+
+/**
+ * Whether a step certainly made nothing and never will: InvenTree refused it, the operator said
+ * nothing was made, or it was never sent and something settled it or ruled it out. Each comes from
+ * the append-only journal, so it stays true, and a later run may make the record instead.
+ */
+export function neverMade(
+  state: Pick<
+    SupportedState,
+    'certainty' | 'rejected' | 'conflict' | 'createIntentId' | 'targetDeleted' | 'ruledOutBy'
+  >,
+) {
+  if (state.certainty !== 'none') {
+    return false
+  }
+  const settledUnsent = state.createIntentId === null && (state.conflict || neverSent(state))
+  return state.rejected || state.conflict === 'create_not_made' || Boolean(settledUnsent)
 }
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */

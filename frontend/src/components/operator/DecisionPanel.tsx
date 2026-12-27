@@ -226,13 +226,22 @@ export function DecisionPanel({
   }
 
   const [excluding, setExcluding] = useState(false)
-  // The question being answered is pinned, so a later read cannot drop the draft or its retry.
+  // The question being answered is pinned, so a later read cannot drop its draft or retry.
   const [answering, setAnswering] = useState<OpenQuestion | null>(null)
   const answeringNow = answering ? questionInRead(processing, answering.id) : undefined
   const answeringAnother =
     answering !== null && openQuestion !== null && openQuestion.id !== answering.id
   // With nothing typed there is nothing to lose, so the question offered now can be opened instead.
   const canOpenAnswer = !answering || (answeringAnother && !drafts.isDirty('answer'))
+  // A clean form follows a moved revision, so discarding a draft offers the current context.
+  // TODO(#1476): a clean form whose question has closed stays open, empty and without a warning.
+  if (
+    answeringNow?.question.state === 'open' &&
+    answeringNow.captureRevision !== answering?.captureRevision &&
+    !drafts.isDirty('answer')
+  ) {
+    setAnswering(answeringNow)
+  }
   const [restructure, setRestructure] = useState<RestructureKind | null>(null)
   const sharing = batch.lots.filter(
     (other) =>
@@ -316,7 +325,7 @@ export function DecisionPanel({
       {answerQuestion && answering && (
         <>
           <QuestionAnswer
-            key={answering.id}
+            key={`${answering.id}:${answering.captureRevision}`}
             batchId={batch.id}
             lot={lot.label}
             question={answering.question}

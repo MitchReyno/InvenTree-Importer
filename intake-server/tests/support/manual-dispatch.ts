@@ -80,6 +80,11 @@ async function newestDispatch(fixture: Fixture, runId: string) {
 /** An approved and started run of a fresh capture, and what the fake has served so far. */
 export async function startedDispatch(fixture: Fixture) {
   const { runId } = await approvedRun(fixture)
+  return startRun(fixture, runId)
+}
+
+/** Starts an approved run, as the operator's Add does. */
+export async function startRun(fixture: Fixture, runId: string) {
   const queued = await fixture.http(`/runs/${runId}/start`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
   })

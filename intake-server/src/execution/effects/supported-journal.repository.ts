@@ -252,8 +252,8 @@ export function selectSentCreateIntent(
   current: { createIntentId: string | null },
   runId: string,
 ) {
-  return pool.query<{ request_bytes: Buffer; request_digest: Buffer }>(
-    `SELECT request_bytes,request_digest FROM executor_supported_intent
+  return pool.query<{ request_bytes: Buffer; request_digest: Buffer; created_at: Date }>(
+    `SELECT request_bytes,request_digest,created_at FROM executor_supported_intent
        WHERE id=$1 AND run_id=$2 AND kind='create'`,
     [current.createIntentId, runId],
   )
@@ -266,5 +266,15 @@ export function selectFirstSupportedIntent(client: Pool | PoolClient, runId: str
       .from(supportedIntents)
       .where(eq(supportedIntents.runId, runId))
       .limit(1),
+  )
+}
+
+/** When each of these requests was about to be sent. */
+export function selectIntentTimes(client: Pool | PoolClient, ids: string[]) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ id: supportedIntents.id, sentAt: supportedIntents.createdAt })
+      .from(supportedIntents)
+      .where(inArray(supportedIntents.id, ids)),
   )
 }

@@ -17,7 +17,7 @@ A `/5` plan attaches a lot's datasheet as the importer does, to a new Part and t
 - one made with a new Part, or added to an existing Part by the same plan;
 - one InvenTree has, when a lot chose its company and its attachments show no datasheet. A list that isn't read whole blocks the lot.
 
-A Part an earlier run made gets none there. An existing Part itself gets one only as a gaps fill.
+A Part an earlier run made gets none there, and nor does a manufacturer part this lot's earlier round already gave the same file, even if someone has since deleted it. An existing Part itself gets one only as a gaps fill.
 
 ## The re-read
 

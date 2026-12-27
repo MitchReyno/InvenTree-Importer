@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream'
 import { assert, describe, expect, test } from 'vitest'
-import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { NativeSessionError, VmWorkerLost } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { Frames, RunnerFrameError } from '#/agents/shared-vm/frames.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
@@ -17,7 +17,7 @@ import {
   refusalOf,
   sendRefusal,
   speaksTurnFaults,
-  stoppedTurnInterruption,
+  stoppedTurnFailure,
   throwRefusal,
   turnInbox,
   turnInterruption,
@@ -107,13 +107,22 @@ describe('turn-faults', () => {
       [new RunnerFrameError('runner_disconnected'), 'agent_vm_unavailable', undefined],
       [refused('invalid_manifest'), 'agent_input_invalid', 'agent_input_invalid'],
       [refused('runner_frame_limit'), 'agent_frame_capacity', 'agent_frame_capacity'],
+      [refused('runner_disconnected'), 'agent_vm_unavailable', 'agent_vm_unavailable'],
       [refused('worker_unconfirmed'), undefined, undefined],
       [refused('agent_admission_timeout'), undefined, undefined],
       [new Error('private text'), undefined, undefined],
     ]
     for (const [error, pending, stopped] of cases) {
       assert.strictEqual(turnInterruption(error)?.code, pending, String(error))
-      assert.strictEqual(stoppedTurnInterruption(error)?.code, stopped, String(error))
+      const failure = stoppedTurnFailure(error)
+      const { cause } = failure as { cause?: NativeSessionError }
+      assert.deepEqual(
+        [failure.code, cause?.code],
+        ['agent_process_failed', stopped],
+        String(error),
+      )
+      const named = stopped !== undefined && stopped !== 'agent_vm_unavailable'
+      assert.strictEqual(failure instanceof VmWorkerLost, !named, String(error))
     }
   })
 

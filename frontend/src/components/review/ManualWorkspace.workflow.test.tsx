@@ -19,6 +19,7 @@ import {
   type PreparationIssuePageDto,
   type ManualPreviewDto,
   type ManualRunDto,
+  type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import type { ManualClient } from '#/manual/types'
 import { previewNodes } from '#/changes/model'
@@ -26,6 +27,7 @@ import { PreparationIssues } from './PreparationIssues'
 import { catalogueBatch, catalogueIssues } from '#/components/changes/fixtures/catalogue-round'
 import { ManualWorkspace } from './ManualWorkspace'
 import { Added } from '#/components/changes/Added'
+import { clientFixture, snapshot as processingSnapshot } from '#/test/processing-workspace'
 import { batchCommands } from '#/test/batch-commands'
 import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
 import type { MediaClient } from '#/media/types'
@@ -267,7 +269,9 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     ],
   }
   rerender(<Results runs={[uncertain]} busy={false} command={command} />)
-  expect(screen.getByText('Its result isn’t known yet; it is never created again.')).toBeVisible()
+  expect(
+    screen.getByText('Its result isn’t known yet; this round never creates it again.'),
+  ).toBeVisible()
   expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
@@ -1217,6 +1221,11 @@ const UNUSABLE_FROM_AN_EARLIER_ROUND = [
     message:
       'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
   },
+  {
+    code: 'claim_name_changed',
+    message:
+      'You said an earlier round made nothing for a new Part or record these lots need, and it has been renamed or moved since. If that answer was wrong, InvenTree would have both. Change it back, or choose another for these lots: a Part in Review › Records, a location or supplier in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
+  },
 ]
 for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
   test(`a preparation refused with ${code} says where to look and what to change`, async () => {
@@ -1238,6 +1247,66 @@ for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
     expect(navigate).not.toHaveBeenCalled()
   })
 }
+
+test.each([
+  [500, 'internal_error', 'The command outcome is not confirmed.'],
+  // An agent's flag raised after this page's read.
+  [409, 'warning_unresolved', 'The command was not accepted.'],
+])('a command answered %i %s says “%s”', async (status, code, message) => {
+  const client = fakeClient()
+  const user = userEvent.setup()
+  render(<ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="review" />)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+  vi.mocked(client.review).mockRejectedValue(new IntakeRequestError(status, code))
+  await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+})
+
+test('a refused answer reads Processing again, and discarding it takes the current context', async () => {
+  const user = userEvent.setup()
+
+  const reading = (revision: string) =>
+    checked<ProcessingSnapshotDto>('ProcessingSnapshot', {
+      ...processingSnapshot,
+      batch_id: batchId,
+      capture_revision: revision,
+      jobs: processingSnapshot.jobs.map((job) => ({
+        ...job,
+        subject_id: a,
+        questions: job.questions.map((question) => ({ ...question, subject_id: a })),
+      })),
+    })
+
+  const moved = String(BigInt(batch.revision) + 1n)
+  const processing = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(reading(batch.revision)),
+  }
+  processing.answer.mockImplementationOnce(() => {
+    processing.read.mockResolvedValue(reading(moved))
+    return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
+  })
+  render(
+    <ManualWorkspace batch={batch} client={fakeClient()} navigate={vi.fn()} stage="review" />,
+    {
+      clients: { processing },
+    },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Show Packet A' }))
+  await user.click(await screen.findByRole('button', { name: 'Answer here' }))
+
+  const form = () => screen.getByRole('form', { name: 'Pinned application question' })
+
+  await user.type(within(form()).getByLabelText('Quantity'), '9')
+  await user.click(within(form()).getByRole('button', { name: 'Send answer' }))
+  expect(await within(form()).findByText(/Its saved context changed/)).toBeVisible()
+  expect(within(form()).getByLabelText('Quantity')).toHaveValue('9')
+
+  await user.click(within(form()).getByRole('button', { name: 'Discard unsaved answer' }))
+  // The form follows the moved revision, so a new draft isn't behind it.
+  await user.type(within(form()).getByLabelText('Quantity'), '12')
+  expect(within(form()).queryByText(/Its saved context changed/)).toBeNull()
+})
 
 test('a command refused for access says so and doesn’t wait for a read', async () => {
   const client = fakeClient()

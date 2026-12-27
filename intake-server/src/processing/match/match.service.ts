@@ -28,6 +28,7 @@ import {
   followCorrections,
   recordIdentityCorrections,
 } from './correction.service.ts'
+import { contributionApprovals } from './local-reads.service.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
 import { questionAmendmentCurrent } from './modes.service.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
@@ -50,7 +51,7 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
-import { selectOpenQuestionRequest } from './questions.repository.ts'
+import { selectBatchQuestion, selectOpenQuestionRequest } from './questions.repository.ts'
 import { updateMatchReopened } from './match.repository.ts'
 
 /** The keys the lot's latest request searched with. */
@@ -305,7 +306,8 @@ export type DriftScan = { searched: string[]; pageFilled: boolean }
 /**
  * Requests a search for each lot of this actor, target and context whose Capture binding is no
  * longer the one Match last searched or decided for, whatever path changed it: a relink, a draft's
- * identifiers, a Review move. Its stages wait at the gate until that search settles.
+ * identifiers, a Review move. Its stages wait at the gate until that search settles. A lot asked
+ * about as already approved is searched again once that round is over without adding it.
  *
  * With a memory, a lot already looked at is left out while its batch's stream head is unchanged,
  * and the page takes the lots that have waited longest since they were last looked at or written.
@@ -367,11 +369,11 @@ async function requestBatchSearches(
   for (const lotId of [...lotIds].sort()) {
     looks.push({ lotId, streamId, head: before.head, lookedAt: before.at })
     const row = await lockMatch(client, lotId)
-    if (
-      !row ||
-      searchPending(row) ||
-      sameBinding(await currentBinding(client, lotId), row.binding)
-    ) {
+    if (!row || searchPending(row)) {
+      continue
+    }
+    const drifted = !sameBinding(await currentBinding(client, lotId), row.binding)
+    if (!drifted && !(await contributionReleased(client, config, row))) {
       continue
     }
     const now = await identityNow(client, capture.snapshot, lotId, row)
@@ -393,6 +395,18 @@ async function requestBatchSearches(
     await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   }
   return { looks, searched }
+}
+
+/** Whether the lot's open question is that a round claims it, and none does any more. */
+async function contributionReleased(client: PoolClient, config: ProcessingConfig, row: MatchRow) {
+  if (!row.questionId) {
+    return false
+  }
+  const [question] = await selectBatchQuestion(client, row.questionId, row.batchId)
+  if (question?.state !== 'open' || question.kind !== 'contribution') {
+    return false
+  }
+  return !(await contributionApprovals(client, config, row.lotId)).length
 }
 
 /** Whether this role can read Match: a deployment whose capture role can't has no Processing. */
