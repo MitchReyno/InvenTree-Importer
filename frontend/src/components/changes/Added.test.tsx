@@ -14,22 +14,30 @@ import type { ApprovalTarget } from '#/header/approval-target'
 import { eventTimeText } from '#/components/ui'
 import { Added } from './Added'
 import {
+  BARCODE_KEY,
   BATCH_ID,
   DRAFTS,
   KEYS,
   LOST,
+  LOT,
+  NOT_MADE,
   PARAMETER_KEY,
   PART_KEY,
   RULED_OUT,
+  SENDING,
   catalogueBatch,
   catalogueRun,
   categoryDeleted,
   changedBefore,
+  contradictedStock,
+  kept,
+  lostAnswers,
   madeBefore,
   refusal,
 } from './fixtures/catalogue-round'
 import {
   BATCH_ID as PART_BATCH,
+  DIFFERS,
   MADE,
   PART,
   partBatch,
@@ -116,7 +124,7 @@ const uncertain = run(2, {
       label: 'Create mapped parameter',
       dependencies: [],
       inputs: {},
-      certainty: 'unknown',
+      certainty: 'none',
       remote_pks: [],
       verification: null,
       recovery_action: null,
@@ -299,7 +307,7 @@ describe('Added', () => {
     certainty: Certainty
     pk?: string
     verification?: SupportedEffectResultDto['verification']
-    /** InvenTree refused it (400): unknown, with no record attributed. */
+    /** InvenTree refused it (400), so it made nothing; a link still names its item. */
     rejected?: true
     /** InvenTree said the Part is deleted. */
     deleted?: true
@@ -364,7 +372,10 @@ describe('Added', () => {
    *   read-back is verified, one whose read-back found no owner resent
    *   (`review/supported-effect-result.ts`, `linkRecovery`);
    * - a stock create never sent on a Part proven deleted is marked `target_deleted` and offers
-   *   nothing (`state-rules.ts` `withDeletedTargets`);
+   *   nothing (`state-rules.ts` `withDeletedTargets`), and one whose Part InvenTree refused is
+   *   marked `not_sent_because` (`withDependants`);
+   * - an unknown create with no record takes the operator's answers once the dispatch is over
+   *   (`effects/create-answers.ts` `recordLost`);
    * - the result passes the `ManualRun` contract, as `runs.service.ts` validates it.
    */
   function fourthRound(n: number, facts: RoundFacts): ManualRunDto {
@@ -388,15 +399,16 @@ describe('Added', () => {
       if (value.deleted && value.kind !== 'create_part') {
         throw new Error('only a Part is proven deleted here')
       }
-      if (value.rejected && (value.certainty !== 'unknown' || value.pk)) {
-        throw new Error('a refused create is unknown with no record attributed')
+      const isLink = value.kind === 'link_stock_barcode'
+      if (value.rejected && (value.certainty !== 'none' || isLink !== Boolean(value.pk))) {
+        throw new Error('a refused create names no record, and a refused link its item')
       }
       if ((value.verification || value.deleted) && !value.pk) {
         throw new Error('an inspection or a deletion needs the record attributed to the effect')
       }
     }
     const cancelled = facts.cancelled ?? false
-    const sent = effects.some((value) => value.certainty !== 'none')
+    const sent = effects.some((value) => value.certainty !== 'none' || value.rejected)
     const journal =
       unknown >= 0
         ? 'recovery_required'
@@ -426,11 +438,17 @@ describe('Added', () => {
     const targetDeleted = (value: Step) =>
       value.kind === 'create_stock' && value.certainty === 'none' && Boolean(facts.part?.deleted)
 
+    // What a refused create was needed for never is sent (`withDependants`).
+    const neverMade = (value: Step): boolean => {
+      const needed = effects.find((effect) => effect.key === value.after)
+      return needed !== undefined && (needed.rejected === true || neverMade(needed))
+    }
+
     const stockPk = facts.stock.pk ?? null
     const stockConfirmed = facts.stock.certainty === 'confirmed' && stockPk !== null
 
     const recovery = (value: Step): SupportedEffectResultDto['recovery_action'] => {
-      if (active || targetDeleted(value)) {
+      if (active || targetDeleted(value) || value.rejected || neverMade(value)) {
         return null
       }
       if (value.kind === 'link_stock_barcode' && value.certainty === 'unknown' && value.pk) {
@@ -499,6 +517,10 @@ describe('Added', () => {
         ...(value.rejected ? { rejected: true as const } : {}),
         ...(value.kind === 'link_stock_barcode' && stockConfirmed ? { stock_item: stockPk } : {}),
         ...(targetDeleted(value) ? { target_deleted: true as const } : {}),
+        ...(neverMade(value) ? { not_sent_because: 'not_made' as const } : {}),
+        ...(!active && value.certainty === 'unknown' && !value.pk
+          ? { effect_answers: lostAnswers() }
+          : {}),
       })),
     })
     validate('ManualRun', round)
@@ -807,7 +829,7 @@ describe('Added', () => {
     ],
     [
       'refused by InvenTree',
-      { part: { certainty: 'unknown', rejected: true }, ...UNSENT, dispatch: 'finished' },
+      { part: { certainty: 'none', rejected: true }, ...UNSENT, dispatch: 'finished' },
       'InvenTree refused this Part, so it was not created.',
     ],
   ] satisfies [string, RoundFacts, string][])(
@@ -976,101 +998,120 @@ describe('Added', () => {
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
   })
 
-  it('links only a value InvenTree refused to Review, and says it cannot be sent yet', () => {
+  it('links only a value InvenTree refused to Review, and says how else to add it', () => {
     setup([uncertain])
     expect(
       screen.getAllByRole('link', { name: /See in Review/ }).map((link) => link.textContent),
     ).toEqual(['See in Review: Create mapped parameter'])
-    expect(screen.getByText(/InvenTree refused this value.*cannot be sent yet/)).toBeVisible()
+    expect(
+      screen.getByText(
+        'InvenTree refused this value, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+      ),
+    ).toBeVisible()
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent(
       '1 refused by InvenTree',
     )
   })
 
-  it('a round held only by a refusal says so, and a refused stock item is not uncertain', () => {
-    const held = run(4, {
-      state: 'recovery_required',
-      effect_certainty: 'unknown',
-      operations: [operation(lotC, 'unknown', null)],
-      supported_effects: [
-        {
-          operation_key: lotC,
-          part_subject_id: lotC,
-          kind: 'create_stock',
-          label: 'Create stock',
-          dependencies: [],
-          inputs: {},
-          certainty: 'unknown',
-          remote_pks: [],
-          verification: null,
-          recovery_action: null,
-          rejected: true,
-        },
-      ] as ManualRunDto['supported_effects'],
-    })
-    setup([held])
+  it('a round whose only failure is a refusal has stopped, and counts nothing as uncertain', () => {
+    const refusedLine = { certainty: 'none', rejected: true } as const
+    setup([fourthRound(4, { stock: refusedLine, link: NONE, dispatch: 'finished' })])
     const round = screen.getByRole('region', { name: 'Round 4' })
-    expect(round).toHaveTextContent('InvenTree refused a value in this round')
-    expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
+    expect(round).toHaveTextContent('Round 4 · Some changes weren’t made')
+    expect(round).not.toHaveTextContent(/isn’t known|hasn’t confirmed|stays open/)
     expect(round).toHaveTextContent('InvenTree refused this stock item, so it was not created.')
-    expect(
-      within(round).getByRole('link', { name: 'See in Review: Create stock' }),
-    ).toHaveAttribute('href', `#${batch.id}/review/lots/${lotC}`)
+    expect(round).toHaveTextContent(
+      'Not sent, and never will be: a record it needs was never made.',
+    )
+    expect(within(round).getByRole('link', { name: 'See in Review: Packet D' })).toHaveAttribute(
+      'href',
+      `#${batch.id}/review/lots/${lotD}`,
+    )
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('0 uncertain')
     expect(strip).toHaveTextContent('1 refused by InvenTree')
     expect(screen.getByRole('list', { name: 'Activity' })).toHaveTextContent(
-      'Round 4 approved: InvenTree refused a value',
+      'Round 4 approved: some changes weren’t made, 0 stock items added',
     )
   })
 
-  it('a refused new Part, location or attachment says so and links where it is set', () => {
-    const effect = (n: number, kind: string, label: string) => ({
-      operation_key: id(n),
-      part_subject_id: kind === 'create_location' ? id(40) : partSubject,
+  it('a refused barcode link leads to its lot, and the item it was for is still added', () => {
+    const stock = { certainty: 'confirmed', pk: '7104' } as const
+    const link = { certainty: 'none', rejected: true, pk: '7104' } as const
+    setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(round).toHaveTextContent('Stock item 7104 added')
+    expect(round).toHaveTextContent(
+      'InvenTree refused this change, so the stock item’s barcode wasn’t changed.',
+    )
+    expect(
+      within(round).getByRole('link', {
+        name: 'See in Review: Link the stock item to its intake barcode',
+      }),
+    ).toHaveAttribute('href', `#${batch.id}/review/lots/${lotD}`)
+  })
+
+  it('a refused Part image or value fill leads to its Part record', () => {
+    const effects = (['part_image', 'parameter_fill'] as const).map((kind, at) => ({
+      operation_key: id(811 + at),
+      part_subject_id: partSubject,
       kind,
-      label,
+      label: kind,
       dependencies: [],
-      inputs: {},
-      certainty: 'unknown',
-      remote_pks: [],
+      inputs: { part: '144' },
+      certainty: 'none' as const,
+      remote_pks: ['144'],
       verification: null,
       recovery_action: null,
-      rejected: true,
-    })
+      rejected: true as const,
+    }))
+    setup([run(5, { state: 'settled_incomplete', supported_effects: effects })])
+    for (const { label } of effects) {
+      expect(screen.getByRole('link', { name: `See in Review: ${label}` })).toHaveAttribute(
+        'href',
+        `#${batch.id}/review/records/part/${partSubject}`,
+      )
+    }
+  })
 
-    const held = run(5, {
-      state: 'recovery_required',
-      effect_certainty: 'unknown',
-      part_outputs: [
-        {
-          operation_key: id(810),
-          label: 'Carbon film resistor',
-          usable: false,
-          certainty: 'unknown',
-          remote_pks: [],
-          verification: null,
-        },
-      ] as unknown as ManualRunDto['part_outputs'],
-      supported_effects: [
-        effect(810, 'create_part', 'Create one shared Part'),
-        effect(811, 'create_location', 'Create new stock location'),
-        effect(812, 'part_attachment', 'Attach selected file to Part'),
-      ] as ManualRunDto['supported_effects'],
-    })
-    setup([held])
+  it('a refused new Part links where it is set, and promises none of its stock', () => {
+    setup([
+      fourthRound(5, {
+        part: { certainty: 'none', rejected: true },
+        ...UNSENT,
+        dispatch: 'finished',
+      }),
+    ])
     const round = screen.getByRole('region', { name: 'Round 5' })
-    expect(round).toHaveTextContent('InvenTree refused this Part, so it was not created.')
-    expect(round).not.toHaveTextContent('isn’t known yet')
     expect(
-      within(round).getByRole('link', { name: 'See in Review: Create one shared Part' }),
+      within(round).getByRole('link', { name: /^See in Review: Create one shared Part/ }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
+    expect(round).toHaveTextContent(
+      'Not created, and never will be: a record it needs was never made.',
+    )
+    expect(round).not.toHaveTextContent(/isn’t known yet|Not added yet|No effect confirmed/)
+  })
+
+  it('a refused new location links to Capture', () => {
+    const effects: ManualRunDto['supported_effects'] = [
+      {
+        operation_key: id(811),
+        part_subject_id: id(40),
+        kind: 'create_location',
+        label: 'Create new stock location',
+        dependencies: [],
+        inputs: { name: 'Shelf', description: '', parent: '' },
+        certainty: 'none',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        rejected: true,
+      },
+    ]
+    setup([run(5, { state: 'settled_incomplete', supported_effects: effects })])
     expect(
-      within(round).getByRole('link', { name: 'See in Capture: Create new stock location' }),
+      screen.getByRole('link', { name: 'See in Capture: Create new stock location' }),
     ).toHaveAttribute('href', `#${batch.id}/capture`)
-    expect(
-      within(round).getByRole('link', { name: 'See in Review: Attach selected file to Part' }),
-    ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
   })
 
   it('a new Part deleted in InvenTree is not ready, and its unsent stock is not promised', () => {
@@ -1310,7 +1351,7 @@ describe('Added for a round that creates catalogue records', () => {
     const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
     expect(maker).toHaveTextContent(
-      'The new manufacturer may have been created; it is never created again for this draft. Look for it in InvenTree.',
+      'It isn’t known whether InvenTree kept this. Look there for the company “SEEQ”. It is never sent again.',
     )
     expect(maker).toHaveTextContent(
       'Not sent, because they need it: Part “27C256 EPROM” with its records and stock.',
@@ -1319,20 +1360,27 @@ describe('Added for a round that creates catalogue records', () => {
   })
 
   it('doesn’t send the operator looking for a create the runner may still be sending', () => {
-    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST }, catalogueBatch, {
+    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: SENDING }, catalogueBatch, {
       dispatch_state: 'running',
     })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
-    expect(maker).toHaveTextContent('may have been created')
-    expect(maker).not.toHaveTextContent(/Look for it|because they need it/)
+    expect(maker).toHaveTextContent('InvenTree may be adding this now. Its result isn’t known yet.')
+    expect(maker).not.toHaveTextContent(/Look|because they need it/)
   })
 
-  it('a refused create still lists what it holds back while the runner checks something else', () => {
-    const refused = { ...madeBefore(KEYS.maker), [KEYS.maker]: refusal('name') }
-    const round = show(refused, catalogueBatch, { dispatch_state: 'running' })
-    expect(row(round, 'Create new manufacturer company: SEEQ')).toHaveTextContent(
-      'because they need it: Part “27C256 EPROM”',
+  it('what needs a refused create never will be sent, and says it was never made', () => {
+    const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: refusal('name') })
+    expect(row(round, 'Create new manufacturer company: SEEQ')).not.toHaveTextContent(
+      'because they need it',
     )
+    const never = 'never will be: a record it needs was never made.'
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(`Not created, and ${never}`)
+    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
+      `Not sent, and ${never}`,
+    )
+    expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(never)
+    expect(round.queryByText(/it waits for|Not created yet|Not added yet|No effect/)).toBeNull()
+    expect(round.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument()
   })
 
   it('a round that only uses existing records can blame one of them, unlike an earlier plan', () => {
@@ -1364,7 +1412,6 @@ describe('Added for a round that creates catalogue records', () => {
     })
     const template = row(round, 'Create new parameter template: Access time')
     expect(template).toHaveTextContent('InvenTree refused this parameter template’s units')
-    expect(template).toHaveTextContent('template link “Access time in EPROM”, Part “27C256 EPROM”')
     expect(
       within(template).getByRole('link', {
         name: 'See in Review: Create new parameter template: Access time',
@@ -1469,6 +1516,55 @@ describe('Added for a round that creates catalogue records', () => {
     )
     expect(round.queryByText(/it waits for|Not created yet|No effect/)).not.toBeInTheDocument()
   })
+
+  it('sends the operator’s answer for a lost create as a recovery of that one step', async () => {
+    const user = userEvent.setup()
+    const command = vi.fn()
+    const lost = catalogueRun({ ...madeBefore(KEYS.memory), [KEYS.memory]: LOST })
+    render(
+      <Added
+        batch={catalogueBatch}
+        workspace={workspace([lost])}
+        busy={false}
+        command={command}
+        targetUrl={null}
+        writesTo={OWNED}
+      />,
+    )
+    const answers = within(
+      screen.getByRole('group', { name: 'What became of Create new category: Memory' }),
+    )
+    await user.click(answers.getByRole('button', { name: 'Nothing was made' }))
+    expect(command).toHaveBeenCalledExactlyOnceWith(lost, 'recover', {
+      kind: 'answer',
+      key: KEYS.memory,
+      answer: { kind: 'settle_not_made', not_these: [] },
+    })
+  })
+
+  it('names the location of stock that may be a lost line’s item', () => {
+    const round = show({ ...madeBefore(BARCODE_KEY), [LOT]: contradictedStock })
+    expect(round.getByRole('list', { name: 'Stock that may be this item' })).toHaveTextContent(
+      'Stock item #714212 in Drawer 43 (#43) · no batch · created 2026-12-20 22:03 (InvenTree’s own time)',
+    )
+  })
+
+  it('says what the operator answered, and why what needed it never will be sent', () => {
+    const answered = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: NOT_MADE })
+    expect(row(answered, 'Create new manufacturer company: SEEQ')).toHaveTextContent(
+      /^Create new manufacturer company: SEEQYou said nothing was made\. It isn’t sent again\..*won’t know of it\.Answered /,
+    )
+    expect(row(answered, '27C256 EPROM')).toHaveTextContent('a record it needs was never made.')
+    cleanup()
+
+    const keeping = show({ ...madeBefore(PART_KEY), [PART_KEY]: kept('640') })
+    expect(row(keeping, '27C256 EPROM')).toHaveTextContent(
+      'You kept #640 as it is, though it isn’t what this round sent. It is never created again.',
+    )
+    expect(row(keeping, '27C256 EPROMs (tube) · 12')).toHaveTextContent(
+      'Not created, and never will be: a record it needs was kept as it is, not as this round planned it.',
+    )
+  })
 })
 
 describe('Added for a round that changes an existing Part', () => {
@@ -1503,39 +1599,185 @@ describe('Added for a round that changes an existing Part', () => {
     }
   })
 
-  it('a refused manufacturer part rules out its supplier part, and both lead to the Part', () => {
-    const row = show({
-      ...MADE,
-      manufacturerPart: {
-        conflict: 'manufacturer_part_present',
-        existing_record: { pk: '8001', value: 'RC-OTHER' },
+  const reason = (row: ReturnType<ReturnType<typeof show>>) =>
+    row.getAllByText(/./, { selector: 'p' })[0].textContent
+
+  const lost = 'It is never sent again.'
+  const check = { found: 'differs' as const, keepable: true }
+
+  it.each<[string, Results, string, string]>([
+    ['a value made', MADE, VALUE, 'Changed from “5%” to “1%”'],
+    [
+      'a value refused by its 400',
+      { tolerance: { ...refusal('data'), remote_pks: ['3001'] } },
+      VALUE,
+      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Change it on the Part in InvenTree instead.',
+    ],
+    [
+      'a value stopped before it was sent',
+      { tolerance: { conflict: 'part_locked' } },
+      VALUE,
+      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed, and it isn’t sent again.',
+    ],
+    [
+      'a value whose reply was lost',
+      { tolerance: { certainty: 'unknown', remote_pks: ['3001'] } },
+      VALUE,
+      `It isn’t known whether the value changed from “5%” to “1%”. An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. ${lost}`,
+    ],
+    [
+      'a value kept as it is',
+      { tolerance: kept('3001') },
+      VALUE,
+      'You kept #3001 as it is. This round writes nothing more to it.',
+    ],
+    ['a manufacturer part made', MADE, MAKER, 'Added to the Part as manufacturer part #8101'],
+    [
+      'a manufacturer part refused by its 400',
+      { manufacturerPart: refusal() },
+      MAKER,
+      'InvenTree refused this manufacturer part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      'a manufacturer part whose reply was lost',
+      { manufacturerPart: LOST },
+      MAKER,
+      `It isn’t known whether InvenTree kept this. Look there for the manufacturer part “RC0603” of Part #144. ${lost}`,
+    ],
+    [
+      'a manufacturer part found to differ',
+      {
+        manufacturerPart: {
+          certainty: 'unknown',
+          remote_pks: ['8101'],
+          effect_answers: { lost: null, check: { ...check, remote_pk: '8101', fields: ['MPN'] } },
+        },
       },
-      supplierPart: { dependency_conflict: true },
+      MAKER,
+      `This manufacturer part may have been added to the Part. ${lost}`,
+    ],
+    [
+      'a manufacturer part said never to have been made',
+      { manufacturerPart: NOT_MADE },
+      MAKER,
+      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it.',
+    ],
+    ['a supplier part made', MADE, SUPPLIER, 'Added to the Part as supplier part #8201'],
+    [
+      'a supplier part refused by its 400',
+      { ...MADE, supplierPart: refusal() },
+      SUPPLIER,
+      'InvenTree refused this supplier part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+    ],
+    [
+      'a supplier part whose reply was lost',
+      { ...MADE, supplierPart: LOST },
+      SUPPLIER,
+      `It isn’t known whether InvenTree kept this. Look there for the supplier part “603-RC0603” of Part #144. ${lost}`,
+    ],
+    [
+      'a supplier part whose manufacturer part is lost',
+      { manufacturerPart: LOST },
+      SUPPLIER,
+      'Not sent: it waits until it is known whether the manufacturer part “RC0603 · Yageo” was added.',
+    ],
+    ...[
+      ['refused', refusal()] as const,
+      ['stopped', { conflict: 'part_not_purchaseable' as const }] as const,
+      ['never made', NOT_MADE] as const,
+    ].map(([how, manufacturerPart]): [string, Results, string, string] => [
+      `a supplier part whose manufacturer part was ${how}`,
+      { manufacturerPart },
+      SUPPLIER,
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added.',
+    ]),
+    [
+      'a supplier part whose manufacturer part was kept as it is',
+      { manufacturerPart: kept('8101') },
+      SUPPLIER,
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it.',
+    ],
+  ])('%s says so', (_case, results, title, words) => {
+    expect(reason(show(results)(title))).toBe(words)
+  })
+
+  it('both company parts say their drafted manufacturer was never added, or is awaited', () => {
+    const [maker, supplier] = [`${MAKER.split(' · ')[0]} · SEEQ`, SUPPLIER]
+    const refused = show({ maker: refusal('name') }, true)
+    expect(reason(refused(maker))).toMatch(/never will be: its manufacturer was never added\.$/)
+    expect(reason(refused(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
+    cleanup()
+
+    const keeping = show({ maker: kept('7101') }, true)
+    expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
+    // Its manufacturer part was never sent, so that is what to blame.
+    expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
+    cleanup()
+
+    const waiting = show({ maker: LOST }, true)
+    for (const title of [maker, supplier]) {
+      expect(reason(waiting(title))).toMatch(/known whether the manufacturer “SEEQ” was added\.$/)
+    }
+  })
+
+  it('a change that is over leads to what was confirmed, and one that isn’t doesn’t', () => {
+    const stopped = { conflict: 'manufacturer_part_present' as const }
+    const row = show({
+      tolerance: { ...refusal('data'), remote_pks: ['3001'] },
+      manufacturerPart: { ...stopped, existing_record: { pk: '8001', value: 'RC-OTHER' } },
     })
     expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
-    expect(row(SUPPLIER).getByText(/the manufacturer part “RC0603 · Yageo” it is of/)).toBeVisible()
-    for (const title of [MAKER, SUPPLIER]) {
+    for (const title of [VALUE, MAKER, SUPPLIER]) {
       expect(row(title).getByRole('link', { name: `See in Review: ${title}` })).toHaveAttribute(
         'href',
         records,
       )
     }
-    expect(row(VALUE).queryByRole('link', { name: /^See in Review/ })).not.toBeInTheDocument()
+    cleanup()
+    const waiting = show({ manufacturerPart: LOST })
+    expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in Review/ })).toBeNull()
   })
 
-  it('a value InvenTree refused as it was sent leads to the Part, not to Capture', () => {
-    const row = show({ tolerance: { certainty: 'unknown', rejected: true } })
-    expect(row(VALUE).getByRole('link', { name: `See in Review: ${VALUE}` })).toHaveAttribute(
-      'href',
-      records,
+  it('a value found to differ names the parameter, and can be kept', () => {
+    const row = show({ grade: DIFFERS })(
+      'Change a parameter’s value: Parameter 212: Commercial → Military',
+    )
+    expect(
+      row.getByText('The parameter #3002 differs from what was sent in its value.'),
+    ).toBeVisible()
+    expect(row.getByRole('button', { name: 'Keep #3002 as it is' })).toBeEnabled()
+  })
+
+  it('a lost manufacturer part takes the operator’s answers, and says what it holds back', () => {
+    const row = show({ manufacturerPart: LOST })(MAKER)
+    expect(row.getByRole('button', { name: 'Nothing was made' })).toBeEnabled()
+    expect(
+      row.getByText('Not sent, because they need it: supplier part “603-RC0603 · Mouser”.'),
+    ).toBeVisible()
+  })
+
+  it('a change InvenTree had moved past is counted, though InvenTree refused nothing', () => {
+    show({ ...MADE, tolerance: { conflict: 'existing_value_changed' } })
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('1 not made')
+    expect(strip).toHaveTextContent('0 refused by InvenTree')
+    expect(screen.getByRole('region', { name: 'Round 1' })).toHaveTextContent(
+      'Round 1 · Some changes weren’t made',
     )
   })
 
-  it('a lost manufacturer part says what it holds back, and where to look', () => {
-    const row = show({ manufacturerPart: { certainty: 'unknown', manual_inspection: true } })
-    expect(row(MAKER).getByText(/Look at Part 144 in InvenTree/)).toBeVisible()
-    expect(
-      row(MAKER).getByText('Not sent, because they need it: supplier part “603-RC0603 · Mouser”.'),
-    ).toBeVisible()
+  it('a record kept as it is isn’t counted as not made, but what it rules out is', () => {
+    const strip = () => screen.getByRole('region', { name: 'Outcome' })
+
+    const heading = () => screen.getByRole('heading', { name: /^Round 1/ })
+
+    show({ ...MADE, tolerance: kept('3001') })
+    expect(strip()).toHaveTextContent('0 not made')
+    expect(heading()).toHaveTextContent('Round 1 · Finished; you kept what InvenTree had')
+    cleanup()
+
+    show({ ...MADE, manufacturerPart: kept('8101'), supplierPart: {} })
+    expect(strip()).toHaveTextContent('1 not made')
+    expect(heading()).toHaveTextContent('Round 1 · Some changes weren’t made')
   })
 })

@@ -8,7 +8,7 @@ import {
 } from '#/execution/effects/stock-steps.ts'
 import type { EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
-import type { SupportedRecoveryKind } from '#/execution/schema.ts'
+import type { RecoverySelection } from '#/execution/effects/effects-recovery.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
@@ -47,7 +47,7 @@ describe('fifth-effects', () => {
         },
         await f.states(runId),
       )
-    const recover = async (kind: SupportedRecoveryKind, operationKey = key) =>
+    const recover = async (kind: RecoverySelection, operationKey = key) =>
       f.apply(runId, { recoveryIds: [await f.recover(runId, operationKey, kind)] })
     const patches = () =>
       f.fixture.fake
@@ -384,10 +384,13 @@ describe('fifth-effects', () => {
     const { runId } = await f.reserve({
       operations: [f.stock('a', { details, tags: TAGS })],
     })
-    assert.strictEqual((await f.apply(runId)).state, 'recovery_required')
+    assert.strictEqual((await f.apply(runId)).state, 'settled_incomplete')
     const states = await f.states(runId)
     const stock = states.find((item) => item.kind === 'create_stock')
-    assert.deepInclude(stock, { certainty: 'unknown', remotePks: [] })
+    assert.deepInclude(stock, { certainty: 'none', rejected: true, remotePks: [] })
+    for (const step of states.filter((item) => item !== stock)) {
+      assert.deepInclude(step, { certainty: 'none', ruledOutBy: 'not_made' }, step.kind)
+    }
     assert.lengthOf(await f.requests('POST', '/api/barcode/link/'), 0)
     assert.deepEqual(await f.fixture.fake.items(), [])
   })

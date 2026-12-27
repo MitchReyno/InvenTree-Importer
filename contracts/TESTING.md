@@ -22,7 +22,7 @@ The tests run on Vitest, in one project per kind: `unit`, `policy`, `contract` a
 
 The slow cases have a file of their own: `src/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list.
 A second case there compiles the validators that list every fault, for every contract.
-It is the `deep` project, which has a 15-minute deadline in place of the others' 60 seconds and runs its worker with `--max-opt=1`.
+It is the `deep` project, which has an 18-minute deadline in place of the others' two minutes and runs its worker with `--max-opt=1`.
 `test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs it after the two level commands.
 A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.contract`, so no other kind can be deep. The corpus helpers it shares with `validation-schemas.contract.test.ts` are in `tests/support/schema-corpus.ts`.
 

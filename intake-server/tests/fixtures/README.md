@@ -44,6 +44,7 @@ The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, 
 
 **Seed what a write names.** Seed categories, links, Parts and existing company parts with `fake.seedMatch`, and templates and companies with `fake.seedCatalogue`. `fake.holdTag(name)` has another record hold a tag. These get 501 when a record they name isn't held: a link, a child category, a manufacturer or supplier part, an attachment on one, on a company or on a stock item, a Part image, a parameter create or `PATCH` (its template), a category list's unseeded parent below the generated range, and a list with `part_detail`.
 Reads of unseeded Parts, categories, templates, links, companies and locations below the generated ranges still give the owned fake's placeholders, such as "Resistors", and a create under a placeholder's name gets 501. A Part in the generated range that no create made is missing: its read is a 404 and a stock create on it a 400.
+A create under a held tag, in any case, stores and answers InvenTree's spelling of it, for a Part as for a stock item.
 A deleted category, template, category link, location, company, manufacturer part or supplier part is missing too, as is one in the generated range that no create made: its read is a 404, recorded for a location and a company. A create that names a missing record in a related field gets DRF's 400 `Invalid pk`. To reach a 501 for an unseeded record, name a PK below the generated range.
 `fake.deleteCatalogue(model, pk)` deletes a category, template, category link or company as InvenTree does (`inventree-1.5.0-catalogue-delete.ts`, read from the source): a category's Parts and children move to its parent, and what InvenTree cascades goes too. `fake.renameCatalogue(model, pk, name)` renames a category, template or company.
 `fake.lockPart(pk, locked)` locks a Part, whose parameter writes then get the 400 of `check_parameter_save` (part/models.py, read from the source). `fake.setCompanyRoles` changes whether a seeded company is a manufacturer or supplier.
@@ -78,11 +79,12 @@ Category, template, link, company and location creates, attachment uploads and a
 **Writes answer more than reads.** InvenTree puts every optional field in a write's reply, and in a read's only those asked for or on by default (`is_field_included`, InvenTree/serializers.py; read from the source). So a category's `path` or a company's `tags` come back from its create and not from a plain read.
 
 **Refused with 501**, because nobody recorded InvenTree's answer: units other than `ohm` on a new template (except the two recorded refusals, `bogons` and units on a checkbox), a partial detail `PATCH`, a repeated Part, parameter, company part or location, and an attachment whose file name is taken. Record the real answer before modelling one.
-A few answers come from 1.5.0's source instead, each cited as not recorded. Besides the filters above, a unit price of zero is stored and read back as `0`, and a template's choices, checkbox and `ohm` values. A value outside a template's choices, and a company part for a company without the role or a Part that isn't purchaseable, get InvenTree's 400.
+A few answers come from 1.5.0's source instead, each cited as not recorded. Besides the filters above, a unit price of zero is stored and read back as `0`, and a template's choices, checkbox and `ohm` values. A checkbox's value is stored as `True` or `False`, as `str2bool` reads the word sent. A value outside a template's choices, and a company part for a company without the role or a Part that isn't purchaseable, get InvenTree's 400.
 
 These faults store the write, then lose its reply: `category_create_lost`, `template_create_lost`, `category_link_lost`, `manufacturer_create_lost`, `manufacturer_part_create_lost`, `supplier_part_create_lost`, `parameter_update_lost`, `stock_tags_lost`, and `attachment_drop_<model_type>` for one kind of record where `attachment_drop` takes every upload. A refused request answers as it would without the fault.
 `category_malformed`, `template_malformed`, `category_link_malformed` and `maker_malformed` store the create and answer with its `pk` alone, so the record's key is kept but nothing confirms it.
 `stock_tags_deferred` loses the reply and holds the update until `fake.commitDeferredTags()` lands it or `fake.dropDeferredTags()` drops it. `stock_tags_partial` leaves the last tag out of tags reads.
+`reject_stock_tags` refuses a tags `PATCH` with the 400 a validation plugin causes, read from the source, not recorded.
 `parameter_changes_after_read` answers the next parameter detail read, then changes the value to another its template takes and clears itself; with no such value it answers 501.
 Every `/5` list, but not the connection probe `GET /api/part/?limit=1`, also takes two of the owned fake's faults: `list_count_ahead` counts one row more than any page will hold, and `list_duplicate_first` repeats the first row in place of the rest.
 The earlier behaviours ignore the `/5` names above, except `attachment_drop`, which `/4` has too.
@@ -101,10 +103,22 @@ The `/5` tables live in a test's own database:
 | `fake_unpurchaseable_part`           | `fake.setPurchaseable(pk, false)`                                                         | `fake.setPurchaseable(pk, true)`                       | Part detail reads, company part lists and creates      |
 | `fake_deleted_catalogue`             | `fake.deleteCatalogue`                                                                    | Never                                                  | Catalogue reads and lists, creates that name one       |
 
+### What InvenTree changes before it answers
+
+Both 1.5.0 behaviours do what `StockList.create` and its filters do, read from the source and not recorded:
+
+- `fake.setDefaultLocation(part, location)` gives a Part a default location, where a stock create that sends `null` puts its item. Deleting the location clears it.
+- One Part's newest stock is refused with a 400 once the Part is deleted. It is never an empty list.
+- `fake.addItem` takes `created: null` for an item with no creation date. PostgreSQL lists those first, and `created_after` leaves them out.
+
+A reply that only repeats what was sent hides a comparison that is too strict. When a write gains a field, check what InvenTree makes of it first.
+
 ### Faults and changes by others
 
 Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `scan_lost`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival, or never when `fake.dropDeferredLinks()` drops it), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host), `attachment_large_404` (a download answers 404 with a page over 64 KiB, which is not recorded and stands for another proxy's error page), `read_unavailable` and `endpoint_not_found` (a stock item or Part read answers the recorded unknown-route 404).
 `fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.tagItem(pk, tags)` gives it another writer's tags, `fake.itemTags(pk)` reads the tags it holds, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments; a Part also takes its parameters, stock items and manufacturer and supplier Parts, under the `owned-fake` behaviour too. The owned fake's `/3` stock attachments, a protocol InvenTree doesn't have, go with their items.
+`reject_parameter` refuses a parameter's create or `PATCH`, and `reject_part_image` a Part image's `PATCH`, under every behaviour. Each stores nothing and answers 400 naming the field.
+A link to a deleted item is refused with DRF's 400 `Invalid pk`, read from the source.
 The `part_read_*` and `own_read_*` faults (`detailReadFault`) answer a Part read, or a read of any other record, with something that doesn't say whether the record exists.
 An attachment or parameter whose create names a deleted Part is stored all the same, on no record, and a deleted Part's stock items leave their attachments behind; both are read from 1.5.0's source, not recorded.
 `fake.deleteOwnRecord(model, pk)` deletes one attachment, parameter, manufacturer or supplier Part, location or company, and `fake.ownRecordExists(model, pk)` says whether it is still held. A manufacturer Part takes its supplier Parts with it, and a location's stock and sub-locations move to its parent. An existing location, such as 43, can be deleted too. `fake.changeOwnRecord(model, pk)` edits an attachment or parameter.

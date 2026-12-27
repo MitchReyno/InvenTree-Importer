@@ -8,6 +8,7 @@ import { render } from '#/test/render'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { lostAnswers } from '#/components/changes/fixtures/catalogue-round'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -26,7 +27,7 @@ import { catalogueBatch, catalogueIssues } from '#/components/changes/fixtures/c
 import { ManualWorkspace } from './ManualWorkspace'
 import { Added } from '#/components/changes/Added'
 import { batchCommands } from '#/test/batch-commands'
-import { BatchCommandsProvider } from '#/context'
+import { BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const partId = '20000000-0000-4000-8000-000000000002'
@@ -416,6 +417,7 @@ async function prepareA(client: ManualClient) {
 
 afterEach(() => {
   location.hash = ''
+  vi.useRealTimers()
   vi.restoreAllMocks()
   onlineManager.setOnline(true)
   focusManager.setFocused(true)
@@ -540,6 +542,120 @@ test('unknown results retain uncertainty without create retry', async () => {
   expect(command).not.toHaveBeenCalled()
 })
 
+/** A round whose location create lost its reply, with nothing working on it. */
+const lostRound = (lost: Parameters<typeof lostAnswers>[0] = {}) =>
+  ({
+    ...run,
+    capability: 'inventree-effects/1',
+    state: 'recovery_required',
+    dispatch_state: 'finished',
+    part_outputs: [],
+    supported_effects: [
+      {
+        operation_key: partId,
+        part_subject_id: partId,
+        kind: 'create_location',
+        label: 'Create new stock location',
+        dependencies: [],
+        inputs: { name: 'Shelf 4', description: '', parent: '' },
+        certainty: 'unknown',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        effect_answers: lostAnswers(lost),
+      },
+    ],
+  }) satisfies ManualRunDto
+
+const showResults = (client: ManualClient) =>
+  render(
+    <RetainedPollIntervalContext.Provider value={false}>
+      <ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="results" />
+    </RetainedPollIntervalContext.Provider>,
+    {
+      cache: connectedCache(),
+      commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
+    },
+  )
+
+test('an answer for a lost create goes to its run, and a refused one says what to do', async () => {
+  const lost = lostRound()
+  const client = fakeClient()
+  const workspace = await client.workspace(batchId)
+  vi.mocked(client.workspace).mockResolvedValue(
+    checked<ManualWorkspaceDto>('ManualWorkspace', { ...workspace, runs: [lost] }),
+  )
+  vi.mocked(client.recover).mockRejectedValue(
+    new IntakeRequestError(409, 'record_already_attributed'),
+  )
+  const user = userEvent.setup()
+  showResults(client)
+  expect(await screen.findByText(/Look there for the location “Shelf 4”/)).toBeVisible()
+  await user.type(
+    screen.getByRole('textbox', { name: 'ID or link of the location in InvenTree' }),
+    '43',
+  )
+  await user.click(screen.getByRole('button', { name: 'Check it' }))
+  expect(client.recover).toHaveBeenCalledWith(
+    runId,
+    {
+      expected_run_revision: run.revision,
+      effect_key: partId,
+      answer: { kind: 'name_record', remote_pk: '43' },
+    },
+    expect.any(String),
+  )
+  expect(await screen.findByText(/That record is already the result of another step/)).toBeVisible()
+})
+
+test.each([
+  ['right', 0, 3_000, false],
+  ['right, after a failed read', 0, 13_000, true],
+  ['an hour behind the server’s', -3_600_000, 61_000, false],
+  ['an hour ahead of the server’s', 3_600_000, 11_000, false],
+])(
+  '“Nothing was made” opens on its own at its time, with a browser clock %s',
+  async (_case, ahead, within, fails) => {
+    const browserNow = Date.parse('2026-12-20T11:03:15.000Z')
+    vi.useFakeTimers({ now: browserNow })
+
+    const serverNow = () => Date.now() - ahead
+
+    const from = browserNow - ahead + 105_000
+    const client = fakeClient()
+    const workspace = await client.workspace(batchId)
+    vi.mocked(client.workspace).mockClear()
+    let failing = fails
+    vi.mocked(client.workspace).mockImplementation(async () => {
+      if (failing && serverNow() >= from) {
+        failing = false
+        throw new Error('unavailable')
+      }
+      const lost = lostRound({
+        not_made_from: new Date(from).toISOString(),
+        not_made_ready: serverNow() >= from,
+      })
+      return checked<ManualWorkspaceDto>('ManualWorkspace', { ...workspace, runs: [lost] })
+    })
+
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+    const nothingMade = () => screen.getByRole('button', { name: 'Nothing was made' })
+
+    showResults(client)
+    await pass(104_000)
+    expect(nothingMade()).toBeDisabled()
+    await pass(1_000 + within)
+
+    expect(nothingMade()).toBeEnabled()
+    expect(failing).toBe(false)
+    const reads = vi.mocked(client.workspace).mock.calls.length
+    expect(reads).toBeLessThanOrEqual(13)
+    await pass(600_000)
+    expect(client.workspace).toHaveBeenCalledTimes(reads)
+  },
+)
+
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {
   const laterId = 'a0000000-0000-4000-8000-000000000002'
   const later: ManualPreviewDto = {
@@ -639,57 +755,53 @@ test('a shortened list of preparations says so and how to approve an older one',
   ).toHaveTextContent('To approve an older one, prepare its lots again.')
 })
 
-test(
-  'poll failure retains the selected review and disables commands until a later verified read',
-  { timeout: 10000 },
-  async () => {
-    const client = fakeClient()
-    const retained = await client.workspace(batchId)
-    let available = true
-    vi.mocked(client.workspace).mockImplementation(async () => {
-      if (!available) {
-        throw new Error('owned_read_unavailable')
-      }
-      return retained
-    })
-    vi.mocked(client.workspace).mockClear()
-    const user = userEvent.setup()
-    render(
-      <BatchCommandsProvider
-        value={batchCommands({
-          edit: vi.fn(async () => undefined),
-          reload: vi.fn(async () => undefined),
-        })}
-      >
-        <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />
-      </BatchCommandsProvider>,
-    )
-    await screen.findByRole('checkbox', { name: 'Select Packet A' })
-    await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
-    expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
-    available = false
-    await screen.findByText(/Showing the last retained snapshot/, {}, { timeout: 4000 })
-    expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
-    expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeDisabled()
-    expect(client.workspace).toHaveBeenCalledTimes(2)
+test('poll failure retains the selected review and disables commands until a later verified read', async () => {
+  const client = fakeClient()
+  const retained = await client.workspace(batchId)
+  let available = true
+  vi.mocked(client.workspace).mockImplementation(async () => {
+    if (!available) {
+      throw new Error('owned_read_unavailable')
+    }
+    return retained
+  })
+  vi.mocked(client.workspace).mockClear()
+  const user = userEvent.setup()
+  render(
+    <BatchCommandsProvider
+      value={batchCommands({
+        edit: vi.fn(async () => undefined),
+        reload: vi.fn(async () => undefined),
+      })}
+    >
+      <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />
+    </BatchCommandsProvider>,
+  )
+  await screen.findByRole('checkbox', { name: 'Select Packet A' })
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
+  expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
+  available = false
+  await screen.findByText(/Showing the last retained snapshot/, {}, { timeout: 4000 })
+  expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeDisabled()
+  expect(client.workspace).toHaveBeenCalledTimes(2)
 
-    await act(async () => {
-      focusManager.setFocused(false)
-      focusManager.setFocused(true)
-      onlineManager.setOnline(false)
-      onlineManager.setOnline(true)
-    })
-    expect(client.workspace).toHaveBeenCalledTimes(2)
-    expect(client.review).not.toHaveBeenCalled()
-    available = true
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled(),
-      { timeout: 4000 },
-    )
-    expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
-    expect(client.review).not.toHaveBeenCalled()
-  },
-)
+  await act(async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+  })
+  expect(client.workspace).toHaveBeenCalledTimes(2)
+  expect(client.review).not.toHaveBeenCalled()
+  available = true
+  await waitFor(
+    () => expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled(),
+    { timeout: 4000 },
+  )
+  expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
+  expect(client.review).not.toHaveBeenCalled()
+})
 
 test.each([
   ['the remembered preparation when it is still current', [prep, 'newer'], prep],

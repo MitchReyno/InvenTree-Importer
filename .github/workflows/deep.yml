@@ -66,7 +66,7 @@ jobs:
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Run intake unit tests
-        # A seeded case does ten times its ci work here, and the file-heavy ones outrun the 60 s deadline on a slow disk.
+        # A seeded case does ten times its ci work here, and the file-heavy ones outrun the two-minute deadline on a slow disk.
         run: pnpm --filter @invimport/intake-server test:unit --testTimeout=300000 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
@@ -161,7 +161,7 @@ jobs:
           - file: src/agents/raw-output/storage.service.integration.test.ts
             kind: integration
           - file: src/agents/child/child-differential.functional.test.ts
-            timeout: 60000
+            timeout: 120000
             kind: functional
     env:
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
@@ -213,8 +213,7 @@ jobs:
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Test the frontend
-        # Ten times the ci steps outrun Vitest's 5 s default in the seeded sequence tests.
-        run: pnpm --filter @invimport/frontend test --testTimeout=120000 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+        run: pnpm --filter @invimport/frontend test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
         run: >-

@@ -8,9 +8,6 @@ const { join } = require('node:path')
 
 const { LEVELS } = require('../test-obligations/levels.cjs')
 
-// Coverage slows a run, so the frontend's time-sensitive cases get a longer deadline under it.
-const FRONTEND_DEADLINES = ['--testTimeout=120000', '--hookTimeout=120000']
-
 const SUITES = {
   frontend: { directory: 'frontend', package: '@invimport/frontend' },
   contracts: { directory: 'contracts', package: '@invimport/contracts' },
@@ -106,7 +103,6 @@ function partDirectory(coverage, suite, level, part) {
 }
 
 module.exports = {
-  FRONTEND_DEADLINES,
   GROUPS,
   JOBS,
   MEASURED,

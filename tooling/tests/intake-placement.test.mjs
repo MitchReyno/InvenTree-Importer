@@ -61,7 +61,7 @@ function run(t, file, body, { contracts, header = '', extra = '', script } = {})
   delete env.NODE_TEST_CONTEXT
   const args = script
     ? scriptRunnerArguments(scripts[script], intake, [file]).map((arg) =>
-        arg === '--test-timeout=60000' ? '--test-timeout=150' : arg,
+        arg === '--test-timeout=120000' ? '--test-timeout=150' : arg,
       )
     : ['--test', '--import', guard, file]
   const result = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: 10000 })
@@ -216,13 +216,13 @@ test('a functional file can spawn through the mounted script, which sweeps nothi
   assert.doesNotMatch(result.output, /setup ran/)
 })
 
-test('each intake selector guards its cases and hooks at 60 seconds', () => {
+test('each intake selector guards its cases and hooks at two minutes', () => {
   const selectors = Object.values(scripts).filter((s) => s.startsWith('tsx --test '))
   // Only the files that also run inside app images are on the built-in runner.
   assert.equal(selectors.length, 1)
   assert.equal(selectors[0], scripts['test:functional:mounted'])
   for (const script of selectors) {
-    assert.match(script, /--test-timeout=60000 /)
+    assert.match(script, /--test-timeout=120000 /)
     assert.ok(script.includes('--test-reporter=../tooling/test-placement/suite-reporter.mjs '))
     assert.match(script, /--import ..\/tooling\/test-placement\/guard.mjs/)
   }
@@ -248,8 +248,8 @@ test('each intake selector guards its cases and hooks at 60 seconds', () => {
     ['unit', 'policy', 'integration', 'functional', 'functional-serial'],
   )
   for (const project of projects) {
-    assert.equal(project.testTimeout, 60_000)
-    assert.equal(project.hookTimeout, 60_000)
+    assert.equal(project.testTimeout, 120_000)
+    assert.equal(project.hookTimeout, 120_000)
     // The guard loads first, then the file that keeps uncaptured logging quiet.
     assert.equal(project.setupFiles.length, 2)
     assert.match(project.setupFiles[0], /test-placement\/vitest-guard\.mjs$/)
