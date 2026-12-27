@@ -75,6 +75,18 @@ describe('a round’s provenance files', () => {
     expect(screen.getByText(/^Try again sends each file that isn’t attached\./)).toBeVisible()
   })
 
+  it('of a record deleted in InvenTree name it without a link', async () => {
+    show({
+      ...refused,
+      unattached: [{ model: 'stockitem', pk: '7101', reason: 'record_deleted' }],
+      attached: 2,
+      can_attach: false,
+    })
+    await userEvent.click(screen.getByText('Files not attached · 1'))
+    expect(screen.getByText('Stock item 7101 · Packet A')).toBeVisible()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
   it('name their records without a link while InvenTree’s address isn’t known', () => {
     show(refused, { targetUrl: null })
     expect(screen.getByText('Stock item 7101 · Packet A')).toBeInTheDocument()

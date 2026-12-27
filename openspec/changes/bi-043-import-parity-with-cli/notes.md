@@ -3972,7 +3972,7 @@ On `3c8d077e8`. Every finding of the first review is closed, and nothing blocks.
 
 **In the running app,** on `288b12a3f` with the 1.7.8 fake and the real runner. All `Introduced`, and fixed:
 
-- **A file on its way was listed as a failure.** While one is out, the server has it as `not_known`, so the page said "Tried and not attached · 1" during every normal sending. While files are being sent or stopped, the page now leaves `not_known` out: such a file is on its way, or is one from an earlier try that this sending looks for again. A reply lost in this sending ends it, and then the file is listed.
+- **A file on its way was listed as a failure.** While one is out, the server has it as `not_known`, so the page said "Tried and not attached · 1" during every normal sending. While files are being sent or stopped, the page now leaves `not_known` out: such a file is on its way, or is one from an earlier try that this sending looks for again. A reply lost in this sending ends it, and then the file is listed. Two cases are left. With an InvenTree that serves no media, each file is stored but can't be read back, and all are listed only at the end. A step resumed while a file is out reads as `waiting`, which lists that file until its reply comes.
 - **"1 Part and 2 stock items."** stood first under "What a provenance file holds", and read as what one file holds. It is now "They are for …".
 - **A deleted record** was still a link. It is only named now.
 
