@@ -2845,3 +2845,9 @@ On `b23438b42`. Nothing blocking. All three are Introduced, and all are fixed.
 | The version check also holds answers                                                         | Nitpick  | Stated above                                                                                             |
 
 **Impact check.** `madeSteps` has one caller, `madeByEarlierRounds`. The other kinds keep their rule: `NOTHING_MADE`, `parameter`, `company` and `datasheet` are as they were. A changed or added value kept as found is still sent again while it is confirmed and InvenTree lacks it, as D12's table says. A file on a Part has its own claim, which a kept one keeps live.
+
+### CI on released claims, first full run (2026-12-27)
+
+On `4b0e7f2c9`. Three cases of the `/5` fake's own test failed. The branch had made the fake store a repeated file name under another name and refuse a repeated Part name with a 400, both read from InvenTree's source, and its test still expected a 501. The test now expects what the fake cites. No code outside the test changed. The fake's test wasn't among the files run locally, though the branch changed the fake.
+
+**For the merge into provenance files.** That branch stores a repeated name with Django's random suffix, and this one counts (`_copy001`). Keep one.
