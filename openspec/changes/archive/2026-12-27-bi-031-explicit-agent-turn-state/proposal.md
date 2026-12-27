@@ -22,7 +22,7 @@ Related items:
 
 - [BI-029](https://github.com/MitchReyno/InvenTree-Importer/pull/329) (`bi-029-capture-agent-raw-output`) added a recorder to `AgentChild` (its PR-A, [#362](https://github.com/MitchReyno/InvenTree-Importer/pull/362)) and stores a record of a settled turn (its PR-B, [#538](https://github.com/MitchReyno/InvenTree-Importer/pull/538)). Since [#629](https://github.com/MitchReyno/InvenTree-Importer/pull/629) that record is stored by a separate writer after settlement commits, not inside settlement. Two slices of this change follow it; see [Impact and dependencies](#impact-and-dependencies).
 - BI-032 (failure causes) keeps two related gaps; see [Scope and non-goals](#scope-and-non-goals).
-- [BI-022](../archive/2026-12-13-bi-022-agent-stage-inputs-outputs/) (`bi-022-agent-stage-inputs-outputs`) changes the session claim at activation (PR-G2). This change stays independent of it; see [Open decisions and assumptions](#open-decisions-and-assumptions).
+- [BI-022](../2026-12-13-bi-022-agent-stage-inputs-outputs/) (`bi-022-agent-stage-inputs-outputs`) changes the session claim at activation (PR-G2). This change stays independent of it; see [Open decisions and assumptions](#open-decisions-and-assumptions).
 
 ## Current behavior and evidence
 
@@ -93,10 +93,10 @@ None.
 
 ## Impact and dependencies
 
-- **Intake server:** `agents/child/child.ts` and a new lifecycle module; `session/session-adapters.ts` (Claude adapter, refused write only); `session/synthetic-lead/synthetic-lead.ts` and a new checkpoint module; `session/session-runner.service.ts` and a new settlement module. Tests sit beside their subjects, as [the placement rules](../../../intake-server/TESTING.md#layout-and-scripts) say.
+- **Intake server:** `agents/child/child.ts` and a new lifecycle module; `session/session-adapters.ts` (Claude adapter, refused write only); `session/synthetic-lead/synthetic-lead.ts` and a new checkpoint module; `session/session-runner.service.ts` and a new settlement module. Tests sit beside their subjects, as [the placement rules](../../../../intake-server/TESTING.md#layout-and-scripts) say.
 - **Deployment tooling:** `tooling/deployment/tests/dispatch/smoke.sh`, the controlled fixtures `tests/fixtures/vm-lifecycle-worker.mjs` and `session-agent.cjs`, new process tests gated on the smoke environment, and the deployment README.
 - **BI-029 order:** BI-029 PR-A had to merge before the `AgentChild` refactor, and BI-029 PR-B before the settlement refactor. Both have merged. The [design](design.md#bi-029-first-for-the-two-slices-it-touches) explains why.
-- **Task 9:** moves code from `session/session-runner.service.ts` to `session/turn/turn-claim.service.ts` and from `session/session-worker-main.ts` to `session/worker-config.ts`. It waits for PR-E. The host profile and bridge retirement PRs of [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/), which changed the same code, have merged ([#1164](https://github.com/MitchReyno/InvenTree-Importer/pull/1164), [#1289](https://github.com/MitchReyno/InvenTree-Importer/pull/1289)).
+- **Task 9:** moves code from `session/session-runner.service.ts` to `session/turn/turn-claim.service.ts` and from `session/session-worker-main.ts` to `session/worker-config.ts`. It waits for PR-E. The host profile and bridge retirement PRs of [`bi-077-move-agent-profiles-to-stage-inputs`](../2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/), which changed the same code, have merged ([#1164](https://github.com/MitchReyno/InvenTree-Importer/pull/1164), [#1289](https://github.com/MitchReyno/InvenTree-Importer/pull/1289)).
 - **Coordinated work:** BI-028 (`bi-028-push-agent-activity-live`) changed publication hints in `session-runner.service.ts`, and BI-022 PR-G2 the claim; both are in `main`. The settlement refactor keeps publication order and does not touch the claim. Fixes for the lead's open known issues will change `synthetic-lead.ts`; whichever lands second rebases.
 
 ## Open decisions and assumptions
