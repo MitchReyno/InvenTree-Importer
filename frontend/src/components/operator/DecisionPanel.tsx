@@ -234,6 +234,7 @@ export function DecisionPanel({
   // With nothing typed there is nothing to lose, so the question offered now can be opened instead.
   const canOpenAnswer = !answering || (answeringAnother && !drafts.isDirty('answer'))
   // A clean form follows a moved revision, so discarding a draft offers the current context.
+  // TODO(#1476): a clean form whose question has closed stays open, empty and without a warning.
   if (
     answeringNow?.question.state === 'open' &&
     answeringNow.captureRevision !== answering?.captureRevision &&
