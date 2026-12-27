@@ -37,3 +37,35 @@ The live app and its designation command SHALL refuse unless the source of the a
 - **GIVEN** a live app that passed the code check and is still starting
 - **WHEN** a source file changes before the runner starts
 - **THEN** the runner doesn't start and the app stops.
+
+### Requirement: Live app keeps its own data
+
+The live app SHALL use a state directory and database that no other start opens, including a read-only start for the same server. A start SHALL refuse a state directory made for the other kind.
+
+#### Scenario: Read-only start for the same server
+
+- **GIVEN** a stopped live app with an approved run
+- **WHEN** `pnpm dev` starts read-only for the same server with a development key
+- **THEN** the live app's batches and runs aren't there, so none can be started, resumed or approved.
+
+#### Scenario: State directory of the other kind
+
+- **GIVEN** `INTAKE_APP_STATE` naming the live app's directory
+- **WHEN** `pnpm dev` starts read-only
+- **THEN** it refuses and changes nothing.
+
+### Requirement: Interrupted designation can be finished
+
+Running the designation command again with the same settings SHALL finish one that stopped part-way. When a finished designation's gate has since been deleted, the command SHALL refuse and make no new gate.
+
+#### Scenario: Stopped before the end
+
+- **GIVEN** a designation that was killed after it was recorded
+- **WHEN** the command runs again with the same settings
+- **THEN** the live app can start, and the server has one designation.
+
+#### Scenario: Gate deleted later
+
+- **GIVEN** a live app that has started before, and whose gate was deleted
+- **WHEN** the designation command runs
+- **THEN** it refuses and no gate exists.

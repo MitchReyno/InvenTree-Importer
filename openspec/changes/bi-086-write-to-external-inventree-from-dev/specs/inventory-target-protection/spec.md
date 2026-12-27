@@ -20,7 +20,7 @@ The launcher SHALL treat an external target as read-only, starting no apply work
 
 - **GIVEN** a designated external server and `INTAKE_INVENTREE_READ_ONLY` unset
 - **WHEN** `pnpm dev` starts
-- **THEN** no apply runner starts, and nothing can be approved for that server.
+- **THEN** no apply runner starts, the app uses its own read-only data, and no run can be approved, started or resumed for that server.
 
 #### Scenario: Gate missing
 

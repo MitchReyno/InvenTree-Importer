@@ -44,6 +44,7 @@ In scope:
 
 - Settings that turn on writing to one named server, off by default.
 - A one-time command that designates it.
+- Data of its own, that a read-only start for the same server can't open.
 - Running only code that is on `main`, with no live reload.
 - A first small run on the real server, with Mitch, once Mitch says the server is ready for it.
 

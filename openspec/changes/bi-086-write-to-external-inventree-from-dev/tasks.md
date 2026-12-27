@@ -37,11 +37,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: with complete settings and a designation, `pnpm dev` runs the live app. Without them it refuses, untouched.
 
-- Scope and approach: design L1 to L3. `tooling/dev.cjs`, `tooling/dev/{settings,environment,stack,watch}.cjs`, `intake-server/src/dev/{setup,state,local-writer}.ts` and the command `dev:designate`.
+- Scope and approach: design L1 to L4. `tooling/dev.cjs`, `tooling/dev/{settings,environment,stack,watch}.cjs`, `intake-server/src/dev/{setup,state,target,local-writer}.ts` and the command `dev:designate`.
 
 - Prerequisites: BI-085 delivered, and BI-043's task 8 merged.
 
-- Acceptance: "Live app settings are named and complete", "Live app runs only code on main" and "Launcher writes to an external server only as a live app".
+- Acceptance: "Live app settings are named and complete", "Live app runs only code on main", "Live app keeps its own data", "Interrupted designation can be finished" and "Launcher writes to an external server only as a live app".
 
 - TDD approach: RED with complete settings and a designated fake HTTPS server; the launcher refuses today.
 
@@ -49,9 +49,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: EW-1. Nothing here may be pointed at a real server.
 
-- [ ] 1.1 RED: add the settings table, code check, change during startup, designation, missing gate, start, source change and stop tests.
+- [ ] 1.1 RED: add the settings table, code check, change during startup, designation and each interruption of it, missing gate, live then read-only, start, source change and stop tests.
 
-- [ ] 1.2 GREEN: resolve the settings, add the code check, allow writer state for an external target, and make the local writer code general.
+- [ ] 1.2 GREEN: resolve the settings, add the code check, give the live app its own state, and make the local writer code general.
 
 - [ ] 1.3 GREEN: add `dev:designate` and the startup lines.
 
@@ -80,6 +80,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, and throwing an app instance away.
 
 - [ ] 2.2 Correct the guides that say an external server can't be written to.
+
+- [ ] 2.3 Add to the project instructions that app data stays disposable until Mitch says otherwise, so that the first real write doesn't start the rule for real batches.
 
 ## 3. Make the first real write
 
