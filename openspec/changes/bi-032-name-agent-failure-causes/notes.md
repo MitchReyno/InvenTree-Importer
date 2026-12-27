@@ -1128,3 +1128,19 @@ Each copy runs one probe. No new event class was found.
 - **The round found nothing blocking.** Accepted, Low: `guest-pipe.ts` repeats the small command fixture of `guest-turn.test.ts`, so that file stays as `main` has it.
 - **The written-lines rule failed at 66.2%.** The first run hadn't measured the unit level, as its job had failed. The coordinator's small decisions ran only in functional tests, so they moved to `turn-faults.ts` with unit tests: what to ask, the refusal of a turn or probe, the inbox reads and the settled interruption's log. Behaviour is unchanged, and the coordinator keeps one call for each. The rule now reads 82.8%.
 - **Impact check.** `coordinator.ts` is the only caller of each. The probe's refusal is still thrown inside the loop's own `try`, so the next relay is asked. `faultPeers` is read once per turn, after the greeting that sets it, and nothing clears it.
+
+## 2026-12-27 — A session that keeps crashing fails ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527))
+
+- **Smaller than draft #822.** That draft kept the session `interrupted` and taught each reader about the limit. Settling it `failed` reuses what a failed session already does, so no contract, page or sweep query changes. The draft's other fixes (lock order of a wake, delivery receipts, group standing) are not carried over.
+- **Reproduced first.** With the limit switched off, one unread message ran all seven turns the test allows. With it on, three.
+- **Reach.** A crash on a VM already failed the session on its first turn. The loop needs a host session, or a failed delivery on either.
+- **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down.
+- **Migration number.** #1434 also adds `0099`. Whichever merges second renumbers.
+
+### Impact and adversarial pass
+
+- **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.
+- **A startup timeout wrapped in a crash** settles `interrupted` once its retries are spent, which cleared the timeouts and let the loop go on. It counts as a crash.
+- **Order.** The count is read under the settlement's session lock and written in the same transaction. A settlement the fence refuses changes nothing before it is replayed. A stale settlement returns before the count.
+- **A cancel or a replacement during the third crash** still settles `cancelled`, since `setSessionState` puts it before the state asked for.
+- **A withdrawn wake** clears the startup timeouts at the claim but not this count: no turn ran, so nothing shows the crash is over.

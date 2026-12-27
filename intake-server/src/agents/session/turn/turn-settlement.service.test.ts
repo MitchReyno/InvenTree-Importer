@@ -7,6 +7,7 @@ import {
 } from '#/agents/session/session-adapters.ts'
 import {
   classifyTurnEnd,
+  crashedTurnsAfter,
   MAX_STARTUP_RETRIES,
   settlementPath,
   turnRetention,
@@ -106,6 +107,28 @@ describe('turn-settlement', () => {
       assert.deepEqual([end.kind, end.next, codeOf(end)], [kind, next, code])
     })
   }
+
+  test('only a turn that crashed by itself counts, and one that was stopped keeps the count', () => {
+    const crash = new NativeSessionError('agent_process_failed')
+    const undelivered = new NativeSessionError('agent_delivery_failed')
+    const crashedAtStartup = new NativeSessionError('agent_process_failed', {
+      cause: new NativeSessionError('agent_admission_timeout'),
+    })
+
+    const after = (error: unknown, signals: TurnSignals) => {
+      const end = classifyTurnEnd(error, signals)
+      assert.ok(end.kind !== 'reapPending')
+      return crashedTurnsAfter(end, 2)
+    }
+
+    for (const error of [crash, undelivered, crashedAtStartup]) {
+      assert.strictEqual(after(error, RUNNING), 3)
+      assert.strictEqual(after(error, SHUTDOWN), 2)
+      assert.strictEqual(after(error, CANCELLED), 2)
+    }
+    assert.strictEqual(after(refused, RUNNING), 0)
+    assert.strictEqual(crashedTurnsAfter({ kind: 'ran', next: 'finished' }, 2), 0)
+  })
 
   test('a session that cannot be resumed says so, whatever else stopped the turn', () => {
     const error = new SessionResumeUnavailable()

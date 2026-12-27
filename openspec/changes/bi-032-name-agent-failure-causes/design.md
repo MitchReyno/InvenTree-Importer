@@ -351,6 +351,24 @@ Older tabs validate every response against schemas that refuse unknown fields, s
 
 Rejected: a shared rule in the contracts fed by each surface's facts, as rounds 1 and 2 had. Each surface held only some facts, so each gate the rule missed came back as a new case.
 
+### A session that keeps crashing fails
+
+A crashed turn settles `interrupted` and leaves the items it was given unread, so the wake sweep queued the session again about every 500 ms with no new message ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527)). The third crashed turn in a row now settles the session `failed`, as a third startup timeout does.
+
+Everything after that is what a failed session already does. The sweep doesn't resume it, its continuation is `fresh`, and a fresh session on the same lot starts with the unread items. In a lot group, `settleFailedGroup` keeps finished lots and queues each other lot once more, so a lot that crashes every session runs at most two groups before it stays Failed.
+
+| Field                                            | Meaning                                   | Set by                                                 | Cleared by                                                                                                                                                                                                                      | Read by                                       | Invariant                                                                                                                  |
+| ------------------------------------------------ | ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `agent_session.crashed_turns` (migration `0099`) | Turns in a row that crashed by themselves | Settlement, from `crashedTurnsAfter`: a crash adds one | Settlement of a turn that ended any other way sets 0. A turn stopped with its worker or cancelled leaves it, as does every path where no turn settles: a requeue, a withdrawn wake and a lost worker. A new attempt starts at 0 | Settlement only, under the session row's lock | A live session's count is below `MAX_CRASHED_TURNS` (3); it is written in the transaction that writes the state it decided |
+
+A crash is `agent_process_failed` or `agent_delivery_failed` with nothing having stopped the turn. On a VM, a CLI crash already fails the session the first time, so there the limit applies to failed deliveries.
+
+Rejected:
+
+- **Keeping the session `interrupted` and refusing the wake** (draft #822). Every reader of an idle session then needs the limit: the sweep's scans, the continuation, the header and the Processing counts, with a new contract value and read level.
+- **Counting stopped and lost workers.** A lost worker interrupts every session it was running, so three restarts could fail healthy sessions. What that leaves is [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466).
+- **Waiting longer between wakes.** It slows the same loop without ending it.
+
 ## State, authority and failure behavior
 
 ### Wire and journal compatibility

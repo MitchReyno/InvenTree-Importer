@@ -236,6 +236,18 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 
 - [x] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
 
+## 8. Fail a session that keeps crashing
+
+- PR delivery: its own PR, for [#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527). It replaces draft #822's rule and none of its other changes.
+
+- Outcome: the third crashed turn in a row settles the session `failed`, so the wake sweep stops running it (design, "A session that keeps crashing fails").
+
+- [x] 8.1 RED: `crashed-turns.integration.test.ts` reproduces the repeated wakes, with a seeded sequence of turn endings and messages.
+
+- [x] 8.2 GREEN: migration `0099`, `crashedTurnsAfter` and the limit in settlement.
+
+- [ ] 8.3 Reviewed, CI green and merged; #527 closed and draft #822 closed as replaced.
+
 ## Delivery evidence and lifecycle follow-up
 
 For each PR, before publication: update `notes.md` with departures and surprises, obtain an independent read-only review of the exact head and fix findings until clear, and attach evidence to the PR description (collapsed when three or more items). After publication: wait for green CI, then merge.

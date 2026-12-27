@@ -407,6 +407,34 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** the journal probe reads the entry
 - **THEN** the entry is incomplete and the turn awaits reconciliation, as before
 
+### Requirement: A session whose turns keep crashing fails
+
+A turn whose CLI crashes, or whose messages can't be delivered, SHALL leave its session `interrupted`, to be resumed while it has unread items. The third such turn in a row SHALL settle the session `failed` with that turn's failure code; it SHALL NOT be woken again, and its unread items SHALL stay for the session that replaces it. A turn that ends any other way SHALL reset the count, except that stopping or losing the worker leaves it unchanged.
+
+#### Scenario: A message that crashes the CLI every time
+
+- **GIVEN** a host session with an unread message whose CLI crashes on every turn
+- **WHEN** its third turn in a row crashes
+- **THEN** the session is `failed` with code `agent_process_failed`, holds no slot, is not queued again, and its continuation offers a fresh session
+
+#### Scenario: A turn that ends normally
+
+- **GIVEN** a session whose last two turns crashed
+- **WHEN** its next turn ends normally and the one after crashes
+- **THEN** the session is `interrupted` and can still be resumed
+
+#### Scenario: The worker stops during a turn
+
+- **GIVEN** a session whose last two turns crashed
+- **WHEN** the worker is stopped or lost during its next turn
+- **THEN** the session is `interrupted`, and the wake sweep still resumes it
+
+#### Scenario: Cancelled before the third crash settles
+
+- **GIVEN** a session whose last two turns crashed, with a third running
+- **WHEN** its attempt is cancelled and the turn then crashes
+- **THEN** the session settles as `cancelled`
+
 ## MODIFIED Requirements
 
 ### Requirement: Memory exhaustion is its own failure

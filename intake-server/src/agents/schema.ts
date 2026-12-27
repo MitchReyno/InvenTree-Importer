@@ -121,6 +121,8 @@ export const agentSessions = pgTable('agent_session', {
   turnCount: bigint('turn_count', { mode: 'bigint' }).notNull().default(0n),
   /** Admission timeouts in a row that put the session back in the queue (migration `0049`). */
   startupTimeouts: integer('startup_timeouts').notNull().default(0),
+  /** Turns in a row that crashed by themselves (migration `0099`). */
+  crashedTurns: integer('crashed_turns').notNull().default(0),
   queuedSince: timestamp('queued_since', { withTimezone: true, precision: 3 })
     .notNull()
     .defaultNow(),
