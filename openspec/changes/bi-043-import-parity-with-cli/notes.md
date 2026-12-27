@@ -2901,3 +2901,17 @@ On `4b0e7f2c9`. D12 has the final texts. These differ from the approved plan, ea
 **Closed by this.** [#1482](https://github.com/MitchReyno/InvenTree-Importer/issues/1482), [#1211](https://github.com/MitchReyno/InvenTree-Importer/issues/1211), and the Records half of [#1432](https://github.com/MitchReyno/InvenTree-Importer/issues/1432). Its count in Ready to add stays open, with its `TODO`.
 
 **A confirmation for an added lot** is Pre-existing on the server: `confirmFill` and `confirmCompanyPart` record it and nothing sends it. A lot whose round never makes it is freed later, when the confirmation counts, so refusing it would need the claim's state and not only that there is one. The page stops it.
+
+### Coordinator's pass before round 1 on the pages (2026-12-27)
+
+On `ac9b511b9`, by reading the whole change.
+
+| Tried                                                                  | Result                                                                                       |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| "Confirm it again" on a filled value InvenTree still has               | Nothing is sent. The server counts it as made, and only a missing one needs the confirmation |
+| A round number inside a longer one ("round 2" in "round 20")           | Can't happen. A sentence names only its own round                                            |
+| A confirmed step's row given a way on                                  | None. By hand needs a step never made, and the other two facts are absent                    |
+| Cancelling a running round while a result is outstanding               | Off, as before                                                                               |
+| A stock item that may be the lot's already, in a round that isn't over | Its advice waits until the round is over. The row still names the item                       |
+| A lot added by an older review and released in the newest              | The newest decides, so the Map unlocks it                                                    |
+| A stock item that wasn't added                                         | Its step and its line both give the way on, in the same words. To be judged on screen        |
