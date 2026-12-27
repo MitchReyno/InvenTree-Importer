@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A adds `mediaWorld` and moves seven media test files onto it. Archive is still open.
+PR-A adds `mediaWorld` and moves seven media test files onto it. It merged as #906, and the change was archived on 2026-12-27.
 
 ## Changes to the plan
 
