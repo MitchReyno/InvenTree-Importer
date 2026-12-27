@@ -1,0 +1,40 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Requests marked media_proxy went through a Caddy proxy with tooling/inventree-dev/proxy/Caddyfile, and those marked server straight to gunicorn. Headers are trimmed. Admin is a staff superuser.",
+  "name": "sequence_deleted_attachment_file",
+  "steps": [
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/attachment/11/",
+        "token": "admin",
+        "through": "server"
+      },
+      "response": {
+        "status": 204,
+        "body": null,
+        "bytes_base64": "",
+        "headers": {
+          "server": "gunicorn"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/31/bi085-recording-deleted.png",
+        "token": "writer",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 404,
+        "body": null,
+        "bytes_base64": "",
+        "headers": {
+          "content-disposition": "attachment",
+          "content-length": "0",
+          "server": "Caddy"
+        }
+      }
+    }
+  ]
+}

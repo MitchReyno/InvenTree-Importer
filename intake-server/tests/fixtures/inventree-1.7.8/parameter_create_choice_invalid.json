@@ -1,0 +1,23 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "parameter_create_choice_invalid",
+  "request": {
+    "method": "POST",
+    "path": "/api/parameter/",
+    "token": "writer",
+    "body": {
+      "model_type": "part",
+      "model_id": "1",
+      "template": "3",
+      "data": "Mil"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "data": [
+        "Invalid choice for parameter value"
+      ]
+    }
+  }
+}

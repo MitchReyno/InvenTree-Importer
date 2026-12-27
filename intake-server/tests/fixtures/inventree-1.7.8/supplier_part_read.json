@@ -1,0 +1,34 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "supplier_part_read",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/part/1/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "available": 0.0,
+      "availability_updated": null,
+      "description": null,
+      "in_stock": 0.0,
+      "on_order": 0.0,
+      "link": null,
+      "active": true,
+      "primary": true,
+      "manufacturer_part": 1,
+      "MPN": "bi085-recording-MPN-1",
+      "note": null,
+      "pk": 1,
+      "barcode_hash": "",
+      "packaging": null,
+      "pack_quantity": "1",
+      "pack_quantity_native": 1.0,
+      "part": 1,
+      "SKU": "bi085-recording-SKU-1",
+      "supplier": 1,
+      "updated": "2026-12-27 04:51"
+    }
+  }
+}

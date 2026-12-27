@@ -1,0 +1,25 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Requests marked media_proxy went through a Caddy proxy with tooling/inventree-dev/proxy/Caddyfile, and those marked server straight to gunicorn. Headers are trimmed. No_view may view only part categories and stock locations.",
+  "name": "sequence_media_download_without_view",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/25/bi085-recording.png",
+        "token": "no_view",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGNgZz+BFTEMLQkAt7Q1gc5fswoAAAAASUVORK5CYII=",
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "74",
+          "server": "Caddy"
+        }
+      }
+    }
+  ]
+}

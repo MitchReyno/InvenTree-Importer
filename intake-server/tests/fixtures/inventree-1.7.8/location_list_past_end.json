@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "location_list_past_end",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/location/?limit=2&offset=8&ordering=name",
+    "token": "reader"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 5,
+      "next": null,
+      "previous": "http://inventree.test/api/stock/location/?limit=2&offset=6&ordering=name",
+      "results": []
+    }
+  }
+}

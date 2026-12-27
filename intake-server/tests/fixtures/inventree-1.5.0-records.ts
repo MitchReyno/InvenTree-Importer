@@ -31,7 +31,7 @@ import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0
 // Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
 // one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.
 
-/** Lengths `docs/InvenTree API.yaml` declares. */
+/** Lengths 1.5.0's API schema declares. */
 const MAX_DESCRIPTION_LENGTH = 250
 
 /** Match's records and the run's own, which InvenTree would list and read alike. */
