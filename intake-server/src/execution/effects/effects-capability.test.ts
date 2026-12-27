@@ -135,9 +135,4 @@ describe('effects-capability', () => {
     const keys = ['owned-fake-effects/4', 'owned-fake-effects/5', 'inventree-effects/2'] as const
     assert.strictEqual(new Set(keys.map(effectsManifestDigestFor)).size, 3)
   })
-
-  test('designation lists the supported InvenTree API versions in the designated manifest', () => {
-    assert.deepEqual(CAPABILITY_GATES['inventree-effects/1'].apiVersions, [530])
-    assert.deepEqual(CAPABILITY_GATES['inventree-effects/2'].apiVersions, [530])
-  })
 })

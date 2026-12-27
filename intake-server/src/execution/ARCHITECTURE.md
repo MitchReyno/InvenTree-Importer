@@ -106,7 +106,7 @@ Which kinds of send each capability admits, and which profile may hold it, is th
 Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: reservation refuses an earlier plan version there with `unsupported_capability` before any other deployment check.
 
 Designation is the trusted provisioning step for a designated target (`operations/designate.service.ts`, run as `pnpm apply:designate`).
-It reads identity only: `GET /api/` first and alone (the supported `apiVersion` set is in the gate table), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
+It reads identity only: `GET /api/` first and alone (each capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
 An external origin must be canonical HTTPS that the origin trigger admits, retyped by the operator; the only HTTP origin is the local development stack at `http://127.0.0.1:4320`.
 Before any write it also refuses a target that is owned, deployed or without a context, an origin another target uses (`designation_origin_in_use`), a gate that exists and holds anything but an empty `witnesses/` (`designation_gate_refused`) and a gate path another target claims (`designation_gate_in_use`).
 One transaction then marks the target `designated-inventree` and inserts the `bench-effects/4` deployment, its `deployment_designation` row (writer user, API version, label) and the target's claim location.
@@ -122,8 +122,9 @@ The runner binds a designated profile to its deployment's designation at start (
 
 ### The runner's writer check, cancellation and stop
 
-Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
-A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection or a statement, lock or idle-transaction timeout (`database_unavailable`) leaves the dispatch queued and unclaimed, with nothing launched.
+Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/` and then `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
+A server that no longer runs a version its capability supports (`server_version_unsupported`), or whose version can't be read (`server_version_unreadable`), leaves the dispatch queued, and its writer isn't read. A 401 to the version read is a refused token, so it counts as `writer_identity_unreadable`. The version isn't compared with the one recorded at designation, so an upgrade within the supported series needs no new designation.
+A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection or a statement, lock or idle-transaction timeout (`database_unavailable`) also leaves the dispatch queued and unclaimed, with nothing launched.
 The attempt records a writer reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`. A lost database is never recorded, since it can't be reported through that database; the attempt just waits.
 The runner reads its token once at start, so a replaced token takes effect only when the runner restarts.
 
@@ -185,7 +186,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a key already taken; recorded: the link refused for a key another item holds;
 - `link_item_missing`, `attachment_parent_missing`, `part_missing` and `own_record_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not another record's;
 - an upload over the 10 MiB limit; recorded: the refusal;
-- the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer (behind another waiting run, too), and a lost or timed-out intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
+- the server version check, and the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer (behind another waiting run, too), and a lost or timed-out intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
 - `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
 - any server other than the local stack, including the upload deadline over a slower link.
 

@@ -797,7 +797,10 @@ export function inventoryTransport(
         signal,
       )
     },
-    /** The API root names the server's version; it is read beside, never instead of, the probe. */
+    /**
+     * The API root names the server's version. The probe reads beside it, never instead of it, and
+     * designation and the writer check read it first.
+     */
     async serverVersion(binding: TargetBinding, signal?: AbortSignal) {
       assertBinding(binding)
       return request('/api/', 'GET', undefined, {}, CONNECTION_PROBE_TIMEOUT_MS, signal)

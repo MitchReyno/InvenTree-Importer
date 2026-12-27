@@ -29,6 +29,7 @@ import {
   refused,
   roundSummary,
   RoundOutcome,
+  waitingFor,
 } from './RoundOutcome'
 import type { ApprovalTarget } from '#/header/approval-target'
 
@@ -63,8 +64,9 @@ function roundsActivity(runs: ManualRunDto[]) {
   if (active.some((run) => run.state === 'stopping')) {
     return 'Stopping'
   }
-  if (active.some((run) => run.dispatch_waiting)) {
-    return 'Waiting for the writer check'
+  const waiting = active.find((run) => run.dispatch_waiting)?.dispatch_waiting
+  if (waiting) {
+    return `Waiting for the ${waitingFor(waiting)}`
   }
   return active.length ? 'Queued' : null
 }

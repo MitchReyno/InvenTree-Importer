@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { readApiVersion, readCurrentUser, readRoles } from './server-identity.ts'
+import { readCurrentUser, readRoles, readServerVersion } from './server-identity.ts'
 
 useSystemClock()
 
@@ -14,11 +14,37 @@ function reads(body: unknown, status = 200) {
 }
 
 describe('server-identity', () => {
-  test('the API version must be a whole positive number', async () => {
-    assert.strictEqual(await readApiVersion(reads({ apiVersion: 530 }), binding), 530)
-    for (const apiVersion of [undefined, '530', 0, 530.5]) {
-      await expect(readApiVersion(reads({ apiVersion }), binding)).rejects.toMatchObject({
-        code: 'server_identity_unreadable',
+  test('a server names its API version as a whole positive number, and its release as text', async () => {
+    const root = { apiVersion: 570, version: '1.7.8' }
+    assert.deepEqual(
+      await readServerVersion(reads({ ...root, server: 'InvenTree' }), binding),
+      root,
+    )
+    for (const change of [
+      { apiVersion: undefined },
+      { apiVersion: '570' },
+      { apiVersion: 0 },
+      { apiVersion: 570.5 },
+      { version: undefined },
+      { version: null },
+      { version: 1.7 },
+      { version: '' },
+    ]) {
+      await expect(
+        readServerVersion(reads({ ...root, ...change }), binding),
+        JSON.stringify(change),
+      ).rejects.toMatchObject({ code: 'server_identity_unreadable', tokenRefused: false })
+    }
+  })
+
+  test('only a 401 says the token was refused', async () => {
+    for (const [status, tokenRefused] of [
+      [401, true],
+      [403, false],
+      [500, false],
+    ] as const) {
+      await expect(readServerVersion(reads({}, status), binding)).rejects.toMatchObject({
+        tokenRefused,
       })
     }
   })
@@ -61,13 +87,13 @@ describe('server-identity', () => {
 
   test('a refusal or a reply that is not one JSON object is unreadable', async () => {
     for (const [body, status] of [
-      [{ apiVersion: 530 }, 401],
-      [{ apiVersion: 530 }, 201],
+      [{ apiVersion: 530, version: '1.5.0' }, 401],
+      [{ apiVersion: 530, version: '1.5.0' }, 201],
       ['<html>', 200],
       ['[]', 200],
-      ['{"apiVersion":1,"apiVersion":530}', 200],
+      ['{"version":"1.5.0","apiVersion":1,"apiVersion":530}', 200],
     ] as const) {
-      await expect(readApiVersion(reads(body, status), binding), `${status}`).rejects.toThrow(
+      await expect(readServerVersion(reads(body, status), binding), `${status}`).rejects.toThrow(
         'server_identity_unreadable',
       )
     }

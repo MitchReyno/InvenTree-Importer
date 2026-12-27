@@ -24537,6 +24537,14 @@
           "dispatch_waiting": {
             "anyOf": [
               {
+                "const": "server_version_unsupported",
+                "type": "string"
+              },
+              {
+                "const": "server_version_unreadable",
+                "type": "string"
+              },
+              {
                 "const": "writer_identity_changed",
                 "type": "string"
               },

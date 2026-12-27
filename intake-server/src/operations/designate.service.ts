@@ -3,6 +3,7 @@ import type { Stats } from 'node:fs'
 import { lstat, mkdir, readdir, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Pool, PoolClient } from 'pg'
+import { inventreeSupported } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import {
@@ -15,15 +16,14 @@ import {
   insertDesignatedDeployment,
   selectDeploymentContinuity,
 } from '#/execution/deployments.service.ts'
-import { CAPABILITY_GATES } from '#/execution/effects/effects-capability.ts'
 import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { loadDesignation, type Designation } from '#/execution/designation.service.ts'
 import { publishExclusive } from '#/execution/ownership.service.ts'
 import { id } from '#/execution/plan.ts'
 import {
-  readApiVersion,
   readCurrentUser,
   readRoles,
+  readServerVersion,
   type InventoryUser,
 } from '#/execution/server-identity.ts'
 import {
@@ -215,9 +215,8 @@ async function checkServer(input: DesignationInput, send?: typeof fetch): Promis
     )
 
   const writerReads = readsAs(input.writerToken)
-  const apiVersion = await unlessUnreadable(() => readApiVersion(writerReads, binding))
-  const supported: readonly number[] = CAPABILITY_GATES[DESIGNATED_EFFECTS_CAPABILITY].apiVersions
-  if (!supported.includes(apiVersion)) {
+  const server = await unlessUnreadable(() => readServerVersion(writerReads, binding))
+  if (!inventreeSupported(DESIGNATED_EFFECTS_CAPABILITY, server)) {
     throw new DesignationRefusal('designation_version_unsupported')
   }
   const writer = await unlessUnreadable(() => readCurrentUser(writerReads, binding))
@@ -230,7 +229,7 @@ async function checkServer(input: DesignationInput, send?: typeof fetch): Promis
   if (missing.length) {
     throw new DesignationRefusal('designation_permission_missing', missing)
   }
-  return { apiVersion, writer }
+  return { apiVersion: server.apiVersion, writer }
 }
 
 async function unlessUnreadable<T>(read: () => Promise<T>): Promise<T> {

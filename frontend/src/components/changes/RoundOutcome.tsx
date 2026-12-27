@@ -10,7 +10,7 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import { onlyKept, recoverable } from '@invimport/contracts'
+import { onlyKept, recoverable, supportedInventreeText } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualRunDto,
@@ -118,16 +118,41 @@ type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
 /** What a queued dispatch starts: the round, or a request on a round that needs checking. */
 type Starts = 'round' | 'request'
 
-const WAITING: Record<WaitReason, (starts: Starts, writesTo?: ApprovalTarget) => string> = {
-  writer_identity_changed: (starts, writesTo) => {
+interface Waiting {
+  starts: Starts
+  writesTo?: ApprovalTarget
+  capability: ManualRunDto['capability']
+}
+
+const WAITING: Record<WaitReason, (waiting: Waiting) => string> = {
+  server_version_unsupported: ({ starts, writesTo, capability }) => {
+    const destination = approvalDestination(writesTo)
+    const supported = supportedInventreeText(capability ?? '')
+    return `${destination} runs a version this ${starts} can’t be sent to, so nothing is sent. ${supported ? `It needs ${supported}. ` : ''}The runner keeps checking and starts the ${starts} once ${destination} runs a supported version.`
+  },
+  server_version_unreadable: ({ starts, writesTo }) => {
+    const destination = approvalDestination(writesTo)
+    return `The runner couldn’t confirm which version ${destination} runs, so nothing is sent. Possible causes: ${destination} isn’t answering, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes.`
+  },
+  writer_identity_changed: ({ starts, writesTo }) => {
     const writer = writesTo?.writer ?? 'the designated writer'
     return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The ${starts} starts once the runner is restarted with ${writer}’s token.`
   },
-  writer_identity_unreadable: (starts, writesTo) => {
+  writer_identity_unreadable: ({ starts, writesTo }) => {
     const destination = approvalDestination(writesTo)
     return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes; a new token takes effect when the runner restarts.`
   },
 }
+
+const CHECKS: Record<WaitReason, string> = {
+  server_version_unsupported: 'server version check',
+  server_version_unreadable: 'server version check',
+  writer_identity_changed: 'writer check',
+  writer_identity_unreadable: 'writer check',
+}
+
+/** The check a wait is on, for the round's status line and the strip. */
+export const waitingFor = (reason: WaitReason) => CHECKS[reason]
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
@@ -181,7 +206,7 @@ export function roundStatus(run: ManualRunDto) {
   }
   const queued = activeRequest(run) ? 'Request queued' : 'Queued'
   if (run.dispatch_waiting) {
-    return `${queued}, waiting for the writer check`
+    return `${queued}, waiting for the ${waitingFor(run.dispatch_waiting)}`
   }
   if (run.state === 'queued' || activeRequest(run)) {
     return `${queued} for the supervised runner`
@@ -460,7 +485,11 @@ export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, write
       )}
       {run.dispatch_waiting && (
         <Banner tone="warn">
-          {WAITING[run.dispatch_waiting](activeRequest(run) ? 'request' : 'round', writesTo)}
+          {WAITING[run.dispatch_waiting]({
+            starts: activeRequest(run) ? 'request' : 'round',
+            writesTo,
+            capability: run.capability,
+          })}
         </Banner>
       )}
       {run.part_outputs?.map((output) => (
