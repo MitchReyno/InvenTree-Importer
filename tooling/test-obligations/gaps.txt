@@ -79,7 +79,6 @@ intake-server/src/capture/lot-history.repository.ts integration-test
 intake-server/src/capture/lots.repository.ts integration-test
 intake-server/src/capture/observations.repository.ts integration-test
 intake-server/src/capture/privileges.repository.ts integration-test
-intake-server/src/capture/routes.ts integration-test
 intake-server/src/capture/settings.repository.ts integration-test
 intake-server/src/capture/subjects.repository.ts integration-test
 intake-server/src/db/command.repository.ts integration-test
@@ -113,7 +112,6 @@ intake-server/src/execution/supervisor.ts functional-test
 intake-server/src/execution/supervisor.ts unit-test
 intake-server/src/execution/writer-lock.repository.ts integration-test
 intake-server/src/header/active-sessions.repository.ts integration-test
-intake-server/src/header/work.service.ts integration-test
 intake-server/src/inbox/projection.service.ts integration-test
 intake-server/src/inventory/credential-routes.ts integration-test
 intake-server/src/live/projection-gate.service.ts integration-test
@@ -152,7 +150,6 @@ intake-server/src/operations/grants.ts integration-test
 intake-server/src/operations/history-identity.repository.ts integration-test
 intake-server/src/operations/main.ts unit-test
 intake-server/src/operations/migrate-main.ts unit-test
-intake-server/src/operations/migrate.service.ts integration-test
 intake-server/src/operations/migrations.repository.ts integration-test
 intake-server/src/operations/readiness.ts unit-test
 intake-server/src/operations/retained-apply-main.ts unit-test

@@ -554,8 +554,8 @@
       "process": false,
       "server": [
         "e2e/journeys/review-apply.spec.ts",
-        "intake-server/src/operator-review/operator-review.integration.test.ts",
-        "intake-server/src/records/record-edits.integration.test.ts"
+        "intake-server/src/capture/capture.service.part-edits.integration.test.ts",
+        "intake-server/src/operator-review/operator-review.integration.test.ts"
       ],
       "ui": [
         "e2e/journeys/review-apply.spec.ts",

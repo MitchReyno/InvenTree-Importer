@@ -18,7 +18,7 @@ import {
 
 // A Part's parameters under `/5`: which values InvenTree would store, and another person's edit.
 
-/** `docs/InvenTree API.yaml`: `Parameter.data`. */
+/** 1.5.0's API schema: `Parameter.data`. */
 const MAX_DATA_LENGTH = 500
 
 /** `template_create_units.json`: the one unit InvenTree was recorded to accept. */

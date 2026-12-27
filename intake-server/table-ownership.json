@@ -2876,6 +2876,20 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "e3f6f0939ba7c754",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_job": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing",
+        "ui_stream": "db"
+      },
+      "reason": "Finds the live batches whose current Examine records leave a field in doubt, each with its event stream's head, in one statement, so the header works out field questions only for those and knows when a count it remembers no longer stands."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
       "fingerprint": "fb75d5832832cd76",
       "count": 1,
       "access": "read",

@@ -39,7 +39,7 @@ From these, `valueNotices` (D2, D3) works out two conditions for each `/7` lot i
 - **An override:** the operator gave the field, the model has an agent value for it (a value, or "could not determine"), and the operator's value is not the agent's value in the record's form. Equality is canonical, so a packaging object equal field by field is equal, and keeping, confirming or accepting the agent's value is never an override (NS-4).
   **Only what was published and sent is told.** The model answers what stands for a lot, and falls back to another lot on the same Part and to resolved or merged values. So each override passes one gate (`overridesOf` and `publishedValue`, `processing/value-notices.ts`): the model reads the lot alone on its Part and says which proposal to look in, and the agent's value is what that proposal itself says, about that lot. The operator's value is what they sent:
   - a stock detail left `unknown` is not given, as merging lots that disagree writes it and no editor offers it. A quantity marked unknown is given;
-  - a linked Part that lists several manufacturer Parts gives only a value all its rows share, where a row with no MPN shares none. With none of these it gives neither;
+  - a linked Part that lists several manufacturer Parts gives only a value all its rows share, where a row with no MPN shares none;
   - an agent's manufacturer is told, and its pair is made, from the name it wrote. A name or MPN that Match compares as the operator's is the agent's own value, for an edit as for a decision.
 - **A broken reliance:** a current `/7` proposal names the field in `relies_on.values` with a reference that is not the current `valueRef`.
 

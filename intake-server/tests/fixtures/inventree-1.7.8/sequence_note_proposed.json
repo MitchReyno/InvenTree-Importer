@@ -1,0 +1,48 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The note Examine proposes for one lot, as contracts/src/capture-stock.ts writes it today, then the same note as plain text in the encoding of the design's V4. Reply bodies are trimmed to pk, title and content. Minimal is a non-staff writer with view, add and change on parts, categories, stock items, stock locations and purchase orders, and no other role.",
+  "name": "sequence_note_proposed",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "### This stock\n\n- Quantity is approximate.\n- Pins <1 mm bent & \"tarnished\"\n\n### Markings\n\n    TMS2716JL-45  LJP\n      8231\n\n    © TI 1980"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 6,
+          "title": "Import notes",
+          "content": "### This stock\n\n- Quantity is approximate.\n- Pins &lt;1 mm bent &amp; \"tarnished\"\n\n### Markings\n\n    TMS2716JL-45  LJP\n      8231\n\n    © TI 1980"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>This stock</p><p>Quantity is approximate.<br>Pins &lt;1 mm bent &amp; \"tarnished\"</p><p>Markings</p><p>&nbsp;&nbsp;&nbsp;&nbsp;TMS2716JL-45&nbsp;&nbsp;LJP<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;8231</p><p>&nbsp;&nbsp;&nbsp;&nbsp;© TI 1980</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 7,
+          "title": "Import notes",
+          "content": "<p>This stock</p><p>Quantity is approximate.<br>Pins &lt;1 mm bent &amp; \"tarnished\"</p><p>Markings</p><p>&nbsp;&nbsp;&nbsp;&nbsp;TMS2716JL-45&nbsp;&nbsp;LJP<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;8231</p><p>&nbsp;&nbsp;&nbsp;&nbsp;© TI 1980</p>"
+        }
+      }
+    }
+  ]
+}

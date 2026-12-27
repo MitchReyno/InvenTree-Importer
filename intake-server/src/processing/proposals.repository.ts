@@ -117,6 +117,46 @@ export function selectDoubtfulIdentityBatch(client: PoolClient, lotId: string) {
   )
 }
 
+/**
+ * The scope's live batches, apart from `openBatchId`, with a current Examine record that gave a Low
+ * or undetermined value of these fields, each with its stream's head. Every batch with an open field
+ * question is among them, and so is one whose question was answered or whose lot is gone: only the
+ * field model tells them apart. Records are decoded for these batches' current leads alone.
+ */
+export async function selectDoubtfulBatches(
+  client: PoolClient,
+  scope: { actorId: string; targetId: string; targetContextId: string },
+  fields: readonly string[],
+  openBatchId: string | null,
+) {
+  const result = await client.query<{ batch_id: string; head: string }>(
+    `WITH record AS MATERIALIZED (
+       SELECT b.id AS batch_id, e.head, p.value_bytes
+       FROM public.capture_batch b
+       JOIN public.ui_stream e ON e.id=b.stream_id
+       JOIN public.processing_job j ON j.batch_id=b.id AND j.stage='examine'
+       JOIN public.processing_proposal p ON p.attempt_id=j.current_attempt_id
+       WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
+         AND b.id IS DISTINCT FROM $5::uuid
+         AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+     ), value AS MATERIALIZED (
+       SELECT batch_id, head, convert_from(value_bytes,'UTF8')::jsonb AS v FROM record
+     )
+     SELECT DISTINCT batch_id, head::text AS head FROM value
+     WHERE CASE v->>'schema_version'
+         WHEN 'examine-facts/1' THEN EXISTS (
+           SELECT 1 FROM unnest($4::text[]) AS field(name)
+           WHERE v->field.name->>'confidence'='low' OR v->field.name ? 'determined')
+         WHEN 'examine-identity/2' THEN v ? 'undetermined' OR v->'maker'->>'confidence'='low'
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements(v->'candidates') c
+                      WHERE c->>'confidence'='low' AND c ?| $4::text[])
+         ELSE false END
+     ORDER BY batch_id`,
+    [scope.actorId, scope.targetId, scope.targetContextId, [...fields], openBatchId],
+  )
+  return result.rows
+}
+
 export function selectProposalsWithStale(client: PoolClient, proposalIds: readonly string[]) {
   return client.query<{
     id: string

@@ -1,0 +1,237 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Texts in the encoding of the design's V4: line breaks, repeated and leading spaces, symbols, entities, tags, quotes, template and link syntax, and letters outside ASCII. Each is stored as sent. Reply bodies are trimmed to pk, title and content. Minimal is a non-staff writer with view, add and change on parts, categories, stock items, stock locations and purchase orders, and no other role.",
+  "name": "sequence_note_content_kept",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>one</p><p>two<br>three</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 8,
+          "title": "Import notes",
+          "content": "<p>one</p><p>two<br>three</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>a&nbsp;&nbsp;b&nbsp;&nbsp;&nbsp;c<br>&nbsp;&nbsp;&nbsp;&nbsp;d</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 9,
+          "title": "Import notes",
+          "content": "<p>a&nbsp;&nbsp;b&nbsp;&nbsp;&nbsp;c<br>&nbsp;&nbsp;&nbsp;&nbsp;d</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>If&lt;Imax &amp; Vr &gt; 5 V, 100 Ω ±5%</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 10,
+          "title": "Import notes",
+          "content": "<p>If&lt;Imax &amp; Vr &gt; 5 V, 100 Ω ±5%</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>&amp;amp; &amp;lt;b&amp;gt; &amp;nbsp; &amp;#39;</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 11,
+          "title": "Import notes",
+          "content": "<p>&amp;amp; &amp;lt;b&amp;gt; &amp;nbsp; &amp;#39;</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>&lt;b&gt;x&lt;/b&gt;&lt;script&gt;y&lt;/script&gt;</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 12,
+          "title": "Import notes",
+          "content": "<p>&lt;b&gt;x&lt;/b&gt;&lt;script&gt;y&lt;/script&gt;</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>\"a\" 'b' “c”</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 13,
+          "title": "Import notes",
+          "content": "<p>\"a\" 'b' “c”</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>{{ x }} {% y %} ${z}</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 14,
+          "title": "Import notes",
+          "content": "<p>{{ x }} {% y %} ${z}</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>javascript:alert(1) https://example.invalid/?a=1&amp;b=2</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 15,
+          "title": "Import notes",
+          "content": "<p>javascript:alert(1) https://example.invalid/?a=1&amp;b=2</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>é 😀 μ µ</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 16,
+          "title": "Import notes",
+          "content": "<p>é 😀 μ µ</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>Expression&nbsp;&nbsp;(1)</p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 17,
+          "title": "Import notes",
+          "content": "<p>Expression&nbsp;&nbsp;(1)</p>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<p>trailing <br>b </p>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 18,
+          "title": "Import notes",
+          "content": "<p>trailing <br>b </p>"
+        }
+      }
+    }
+  ]
+}

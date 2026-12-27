@@ -1,0 +1,48 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "parameter_create_checkbox",
+  "request": {
+    "method": "POST",
+    "path": "/api/parameter/",
+    "token": "writer",
+    "body": {
+      "model_type": "part",
+      "model_id": "1",
+      "template": "4",
+      "data": "Yes"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 2,
+      "template": 4,
+      "model_type": "part.part",
+      "model_id": 1,
+      "data": "True",
+      "data_numeric": 1.0,
+      "note": "",
+      "updated": "2026-12-27 04:51",
+      "updated_by": 3,
+      "template_detail": {
+        "pk": 4,
+        "name": "bi085-recording-rohs",
+        "units": "",
+        "description": "",
+        "model_type": null,
+        "checkbox": true,
+        "choices": "",
+        "selectionlist": null,
+        "enabled": true,
+        "unique": 0
+      },
+      "updated_by_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      }
+    }
+  }
+}
