@@ -9,7 +9,20 @@ import {
   type HeldParameter,
   type PartRole,
 } from './part-holdings'
+import { PROMISES } from '#/changes/promises'
 import { changeRound } from './round-standing'
+
+/** A sentence, and what is left of it where nothing can be done, as in an archived batch. */
+export interface Said {
+  text: string | null
+  fact: string | null
+}
+
+/** `next` is what to do, or what the next round or approval does. */
+export const say = (fact: string | null, next: string | null = null): Said => ({
+  text: fact && next ? `${fact} ${next}` : (fact ?? next),
+  fact,
+})
 
 /**
  * What the Part has now, against what was confirmed for it: as it was then, still being read, not to
@@ -22,8 +35,15 @@ export type Found =
   | { kind: 'reading' }
   | { kind: 'blocked' }
   | { kind: 'unchecked' }
-  | { kind: 'held'; text: string }
-  | { kind: 'moved'; pill: string; text: string; has?: string; confirmable: boolean }
+  | ({ kind: 'held' } & Said)
+  | ({
+      kind: 'moved'
+      pill: string
+      has?: string
+      /** `text` says what InvenTree has. */
+      saysHeld?: true
+      confirmable: boolean
+    } & Said)
 
 const AS_CONFIRMED = { kind: 'as_confirmed' } satisfies Found
 const NOTHING_LEFT = 'Nothing is left to do here.'
@@ -72,28 +92,29 @@ export function parameterFound(
   }
   const row = rows.find((item) => item.template_pk === templatePk)
   if (row?.data === value) {
-    return { kind: 'held', text: NOTHING_LEFT }
+    return { kind: 'held', ...say(NOTHING_LEFT) }
   }
   if (!row || parameterProblem(row, partName)) {
     return {
       kind: 'moved',
       pill: 'Needs clearing',
-      text: `The confirmed ${value} can’t be applied. Clear it before approving.`,
+      ...say(`The confirmed ${value} can’t be applied.`, PROMISES.cleared_first()),
       confirmable: false,
     }
   }
   if (row.row_pk === expected.row_pk && row.data === expected.data) {
     return { ...AS_CONFIRMED, has: row.data }
   }
-  const moved =
-    row.data === expected.data
-      ? 'InvenTree has replaced this parameter since this was confirmed.'
-      : `InvenTree now has ${row.data}, not the ${expected.data} this was confirmed over.`
+  const same = row.data === expected.data
+  const moved = same
+    ? 'InvenTree has replaced this parameter since this was confirmed.'
+    : `InvenTree now has ${row.data}, not the ${expected.data} this was confirmed over.`
   return {
     kind: 'moved',
     pill: 'Needs confirming again',
-    text: `${moved} Confirm it again or clear it before approving.`,
+    ...say(moved, PROMISES.confirmed_or_cleared(undefined, true)),
     has: row.data,
+    ...(same ? {} : { saysHeld: true as const }),
     confirmable: true,
   }
 }
@@ -114,41 +135,52 @@ export function companyPartFound(
   if (held.kind === 'same') {
     return {
       kind: 'held',
-      text:
-        role === 'manufacturer'
-          ? `Approval doesn’t add it again. ${MAKER_PART_USED}`
-          : NOTHING_LEFT,
+      ...(role === 'manufacturer'
+        ? say(null, `${PROMISES.held_already()} ${MAKER_PART_USED}`)
+        : say(NOTHING_LEFT)),
     }
   }
-  const why = `${partName} already has ${companyPartText(held.row)}, and approval never adds another from the same company.`
+  const has = `${partName} already has ${companyPartText(held.row)}`
+
+  const said = (next: string) => ({
+    fact: `${has}.`,
+    text: `${has}, and approval never adds another from the same company. ${next}`,
+  })
+
   // Records takes only a manufacturer part InvenTree has already, for a supplier part to link to.
   return role === 'manufacturer' && held.row.number
     ? {
         kind: 'moved',
         pill: 'Needs choosing again',
-        text: `${why} Choose that number or clear this before approving.`,
+        ...said(PROMISES.number_chosen()),
+        saysHeld: true,
         confirmable: false,
       }
     : {
         kind: 'moved',
         pill: 'Needs clearing',
-        text: `${why} Clear this before approving.`,
+        ...said(PROMISES.cleared_first('this')),
+        saysHeld: true,
         confirmable: false,
       }
 }
 
 /** How a confirmed change stands: its pill and the sentence under it, always from one state. */
-export interface Standing {
+export interface Standing extends Said {
   tone: PillTone
   pill: string
-  text: string | null
   /** Preparation blocks the lot until the change is confirmed again or cleared. */
   moved: boolean
+  /** Its sentence says what InvenTree has, or no longer has, so nothing beside it does. */
+  saysHeld?: true
   /** A round made it, so the same value can be confirmed again. */
   again?: true
   /** The round its sentence names. */
   round?: RoundRefDto
 }
+
+/** A sentence as it was found. */
+export const both = ({ text, fact }: Said): Said => ({ text, fact })
 
 export function changeStanding(
   change: Pick<PartChange, 'kind' | 'state' | 'detail' | 'last_planned' | 'confirmed' | 'chosen'>,
@@ -158,7 +190,7 @@ export function changeStanding(
   claim?: LotRoundDto,
 ): Standing {
   if (!current) {
-    return { tone: 'warn', pill: NOT_APPLIED_HERE, text: null, moved: false }
+    return { tone: 'warn', pill: NOT_APPLIED_HERE, ...say(null), moved: false }
   }
   const { state, detail, confirmed, chosen } = change
   const value = confirmed?.value ?? chosen?.number ?? ''
@@ -170,27 +202,33 @@ export function changeStanding(
     return {
       tone: 'warn',
       pill: 'Confirmed; not applicable here yet',
-      text: detail,
+      ...say(null, detail),
       moved: false,
     }
   }
   switch (found.kind) {
     case 'reading':
-      return { tone: 'neutral', pill: 'Confirmed; checking InvenTree', text: null, moved: false }
+      return { tone: 'neutral', pill: 'Confirmed; checking InvenTree', ...say(null), moved: false }
     case 'blocked':
-      return { tone: 'warn', pill: 'Confirmed; can’t be applied now', text: null, moved: false }
+      return { tone: 'warn', pill: 'Confirmed; can’t be applied now', ...say(null), moved: false }
     case 'unchecked':
       return {
         tone: 'warn',
         pill: 'Confirmed; not checked here',
-        text: claim ? null : 'Preparing checks InvenTree again.',
+        ...say(null, claim ? null : PROMISES.checked_again()),
         moved: false,
       }
     case 'held':
-      return { tone: 'neutral', pill: 'InvenTree has this already', text: found.text, moved: false }
+      return { tone: 'neutral', pill: 'InvenTree has this already', ...both(found), moved: false }
     case 'moved':
-      return { tone: 'warn', pill: found.pill, text: found.text, moved: true }
+      return {
+        tone: 'warn',
+        pill: found.pill,
+        ...both(found),
+        moved: true,
+        ...(found.saysHeld ? { saysHeld: true as const } : {}),
+      }
     case 'as_confirmed':
-      return { tone: 'ok', pill: 'Confirmed', text: detail, moved: false }
+      return { tone: 'ok', pill: 'Confirmed', ...say(null, detail), moved: false }
   }
 }

@@ -129,7 +129,9 @@ describe('CompanyPartEditor', () => {
 
     const claim = { round_number: '3', run_id: null, outcome: 'made', live: true } as const
     view.rerender(editor({ change, rows: [], save, claim }))
-    expect(screen.getByText(/no longer has it\. Change it on the Part in InvenTree/)).toBeVisible()
+    expect(
+      screen.getByText(/^Round 2 added RC0603, and InvenTree no longer has it\.$/),
+    ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save manufacturer part' })).toBeDisabled()
     expect(screen.getByLabelText('MPN')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Clear manufacturer part' })).toBeEnabled()
@@ -188,6 +190,18 @@ describe('CompanyPartEditor', () => {
     expect(screen.getByText(/already has RC-OTHER from Yageo.*clear this/)).toBeVisible()
     expect(screen.queryByText(/One approval adds/)).toBeNull()
   })
+
+  it.each([undefined, 'manufacturer_part_present' as const])(
+    'says once which number InvenTree has from the company, after a round found %s',
+    (conflict) => {
+      const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC-OTHER' }]
+      const round = { round_number: '1', run_id: null, outcome: 'not_made' as const, conflict }
+      const change = { ...chosen(YAGEO, 'RC0603'), ...(conflict && { last_planned: round }) }
+      const { container } = render(editor({ change, rows }))
+      expect(container.textContent.match(/RC-OTHER/g)).toHaveLength(1)
+      expect(container.textContent.match(/already ha[sd]/g)).toHaveLength(1)
+    },
+  )
 
   it('has nothing left to do once the Part has the part chosen, which can still be cleared', async () => {
     const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC0603' }]

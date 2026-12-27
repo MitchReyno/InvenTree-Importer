@@ -15,7 +15,6 @@ import { render } from '#/test/render'
 import {
   activeRequest,
   activeRun,
-  needsAttention,
   refused,
   RoundOutcome,
   roundStatus,
@@ -118,12 +117,13 @@ function show(
     writesTo,
     targetUrl = 'https://inventory.example.test/',
     files = new Map(),
+    batch: shown = batch,
   }: Shown = {},
 ) {
   const command = vi.fn()
   render(
     <RoundOutcome
-      batch={batch}
+      batch={shown}
       run={run}
       runs={[run]}
       claimed={new Set()}
@@ -143,6 +143,7 @@ type Shown = {
   writesTo?: ApprovalTarget
   targetUrl?: string | null
   files?: FileNames
+  batch?: CaptureSnapshotDto
 }
 
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
@@ -233,29 +234,6 @@ test('a refused stock line is counted as refused, not as unknown twice', () => {
   expect(refused(run)).toEqual([refusal])
 })
 
-test.each<[string, Partial<ManualRunDto>, boolean]>([
-  ['a finished round', {}, false],
-  ['a stopped round', { state: 'settled_incomplete' }, true],
-  [
-    'a step to check',
-    {
-      state: 'recovery_required',
-      supported_effects: [
-        effect({ certainty: 'unknown', remote_pks: ['55'], recovery_action: 'verify_effect' }),
-      ],
-    },
-    true,
-  ],
-  ['a step whose answer the runner waits for', sending, false],
-  [
-    'the same after its dispatch broke off',
-    { ...sending, state: 'recovery_required', dispatch_state: 'interrupted' },
-    true,
-  ],
-])('%s needs attention: %s', (_case, state, needs) => {
-  expect(needsAttention(round(state))).toBe(needs)
-})
-
 test('an approved round is queued by the operator', async () => {
   const run = round({ ...queued, dispatch_state: 'not_requested', part_outputs: [output()] })
   const command = show(run)
@@ -332,17 +310,17 @@ test.each<[string, Partial<PartOutputDto>, string]>([
   [
     'deleted since',
     { certainty: 'confirmed', remote_pks: ['55'], deleted: true },
-    'Part 55 was deleted in InvenTree. It is never created again.',
+    'Part 55 was deleted in InvenTree. It isn’t created again.',
   ],
   [
     'changed since',
     { certainty: 'confirmed', remote_pks: ['55'], verification: 'missing_or_changed' },
-    'Part 55 was created, but its latest inspection found it missing or changed. It is never created again.',
+    'Part 55 was created, but its latest inspection found it missing or changed. It isn’t created again.',
   ],
   [
     'that couldn’t be read',
     { certainty: 'confirmed', remote_pks: ['55'], verification: 'unavailable' },
-    'Part 55 was created, but its latest inspection couldn’t read it. It is never created again.',
+    'Part 55 was created, but its latest inspection couldn’t read it. It isn’t created again.',
   ],
 ])('a Part %s says so', (_case, part, words) => {
   show(round({ part_outputs: [output(part)] }))
@@ -359,7 +337,7 @@ test('a Part that is ready links to it', () => {
 })
 
 test.each<[string, Partial<SupportedEffectResultDto>, RegExp]>([
-  ['refused', { rejected: true }, /^InvenTree refused this Part/],
+  ['refused', { rejected: true }, /^InvenTree refused this Part, so/],
   ['ruled out', { target_deleted: true }, /^Not created, and this round never will/],
 ])('a Part whose create was %s says so', (_case, step, words) => {
   show(round({ part_outputs: [output()], supported_effects: [effect(step)] }))
@@ -447,7 +425,7 @@ test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
     'refused',
     [stockStep({ rejected: true })],
     {},
-    'InvenTree refused this stock item, so it was not created.',
+    'InvenTree refused this stock item without naming a field, so it was not created.',
   ],
   [
     'whose location was deleted',
@@ -497,7 +475,12 @@ test('a refusal says so, and doesn’t warn of an unconfirmed change', () => {
   expect(screen.queryByText(/InvenTree may have made a change/)).toBeNull()
 })
 
-const lotPlace = batchHref(batch.id, { tab: 'review', view: 'lots', lotId: LOT })
+const stockPlace = batchHref(batch.id, {
+  tab: 'review',
+  view: 'records',
+  recordType: 'stock_item',
+  recordId: LOT,
+})
 const partPlace = batchHref(batch.id, {
   tab: 'review',
   view: 'records',
@@ -506,8 +489,8 @@ const partPlace = batchHref(batch.id, {
 })
 
 test.each<[string, SupportedEffectResultDto, string, string]>([
-  ['Part', effect(), 'Review', partPlace],
-  ['stock item', stockStep({}), 'Review', lotPlace],
+  ['Part', effect(), 'Records', partPlace],
+  ['stock item', stockStep({}), 'Records', stockPlace],
   [
     'stock location',
     effect({ kind: 'create_location' }),
@@ -517,7 +500,12 @@ test.each<[string, SupportedEffectResultDto, string, string]>([
 ])('a refused %s links to where its value is set', (_case, step, place, href) => {
   const refusal = { ...step, rejected: true as const }
   show(
-    round({ state: 'settled_incomplete', effect_certainty: 'none', supported_effects: [refusal] }),
+    round({
+      state: 'settled_incomplete',
+      operations: [line()],
+      effect_certainty: 'none',
+      supported_effects: [refusal],
+    }),
   )
   expect(screen.getByRole('link', { name: new RegExp(`^See in ${place}`) })).toHaveAttribute(
     'href',
@@ -579,7 +567,7 @@ test('a stock item deleted before it was confirmed is never made again', () => {
     }),
   )
   expect(
-    screen.getByText('Stock item 7 was deleted in InvenTree. It is never created again.'),
+    screen.getByText('Stock item 7 was deleted in InvenTree. It isn’t created again.'),
   ).toBeVisible()
 })
 
@@ -590,6 +578,24 @@ test('stock held back by an item an earlier round may have made isn’t waiting'
     screen.getByText('Not added: an item InvenTree has may be this lot’s already.'),
   ).toBeVisible()
   expect(screen.queryByText(/Not added yet/)).not.toBeInTheDocument()
+})
+
+test('a step of an excluded lot leads to that lot, where it is included again', () => {
+  const step = stockStep({ rejected: true, may_prepare_again: true })
+  const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
+  const [lot] = batch.lots
+  const run = round({
+    state: 'settled_incomplete',
+    supported_effects: [step],
+    operations: [line()],
+  })
+  show(run, { batch: { ...batch, lots: [{ ...lot!, excluded }] } })
+  const row = screen.getByText('Packet A · 10').parentElement!
+  expect(row).toHaveTextContent(/Its lot is excluded, so it isn’t sent unless you include/)
+  expect(within(row).getByRole('link', { name: `See in Lots: ${lot!.label}` })).toHaveAttribute(
+    'href',
+    batchHref(batch.id, { tab: 'review', view: 'lots', lotId: LOT }),
+  )
 })
 
 test('without an address for InvenTree its records are named, not linked', () => {

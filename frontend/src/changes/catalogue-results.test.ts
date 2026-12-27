@@ -164,6 +164,15 @@ describe('a refused create', () => {
       'InvenTree refused this manufacturer without naming a field, so nothing was created. It isn’t sent again. It may already have the same record.',
     )
   })
+
+  it('names a Part, whose taken name InvenTree gives no field for, and a stock item', () => {
+    expect(textFor(PART_KEY)).toBe(
+      'InvenTree refused this Part without naming a field, so nothing was created. It isn’t sent again. It may already have the same record.',
+    )
+    expect(textFor(LOT)).toBe(
+      'InvenTree refused this stock item without naming a field, so nothing was created. It isn’t sent again.',
+    )
+  })
 })
 
 it('a Part’s records and its stock know when that Part will never be made', () => {

@@ -275,13 +275,33 @@ describe('ParameterChangeEditor', () => {
 
     const claim = { round_number: '3', run_id: null, outcome: 'made', live: true } as const
     render(editor({ change: refused, claim }))
-    expect(
-      screen.getByText(
-        'InvenTree refused 1%, and this lot is already added. Change it on the Part in InvenTree.',
-      ),
-    ).toBeVisible()
+    expect(screen.getByText('InvenTree refused 1%.')).toBeVisible()
     expect(field()).toBeDisabled()
     expect(confirm()).toBeDisabled()
+  })
+
+  it.each([
+    ['undone since a round set it', changed({ outcome: 'made' }), '5%'],
+    ['moved since it was confirmed', confirmedTolerance(), '7%'],
+    [
+      'never set, and moved since',
+      changed({ outcome: 'not_made', conflict: 'existing_value_changed' }),
+      '7%',
+    ],
+  ])('says once what InvenTree has for a value %s', (_case, change, now) => {
+    const { container } = render(editor({ change, rows: held(now) }))
+    expect(container.textContent.match(/InvenTree (now )?has/g)).toHaveLength(1)
+    expect(container.textContent).toContain(`has ${now}`)
+  })
+
+  it('says once that the Part no longer has the parameter, and offers only to clear it', () => {
+    const { container } = render(editor({ change: changed({ outcome: 'made' }), rows: [] }))
+    expect(
+      screen.getByText(/InvenTree no longer has it\. Clear it before approving\.$/),
+    ).toBeVisible()
+    expect(container).not.toHaveTextContent('no such parameter')
+    expect(confirm()).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Clear Tolerance' })).toBeEnabled()
   })
 
   it('keeps a draft for a lot a round then took, which can only be discarded', async () => {

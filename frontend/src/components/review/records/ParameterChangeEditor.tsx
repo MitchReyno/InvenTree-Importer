@@ -14,6 +14,7 @@ import { Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
 import { valueWhy } from '#/records/outcome-words'
 import {
+  say,
   changeStanding,
   parameterFound,
   whatFound,
@@ -22,7 +23,6 @@ import {
   type Unread,
 } from '#/records/change-standing'
 import { parameterProblem, type HeldParameter } from '#/records/part-holdings'
-import { unconfirmedRound } from '#/records/round-standing'
 import { space } from '#/theme/generated/tokens'
 import { ChangeHead } from './ChangeHead'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
@@ -72,21 +72,20 @@ type Draft = { text: string; over: ExpectedParameterDto | null }
 
 const trimmed = ({ text, over }: Draft): Draft => ({ text: text.trim(), over })
 
-/** A change nobody confirmed yet has no sentence of its own. */
+/** A change nobody confirmed has no sentence, and no pill once its lot can't send one. */
 function unconfirmed(
   change: ParameterChange,
   held: string | undefined,
   claim: LotRoundDto | undefined,
-): Standing {
+): Standing | undefined {
   const same = held !== undefined && held === change.proposed?.value
-  const taken = same ? null : unconfirmedRound(claim, change.kind)
-  if (taken) {
-    return taken
+  if (claim && !same) {
+    return undefined
   }
   return {
     tone: 'neutral',
     pill: same ? 'Nothing to change' : 'Not confirmed',
-    text: null,
+    ...say(null),
     moved: false,
   }
 }
@@ -142,7 +141,7 @@ export function ParameterChangeEditor({
         claim,
       )
     : unconfirmed(change, held?.data, current ? claim : undefined)
-  const unsent = draft.dirty || standing.moved
+  const unsent = draft.dirty || standing?.moved === true
   const target = {
     kind: 'confirm_fill',
     lot_id: change.lot_id,
@@ -223,9 +222,9 @@ export function ParameterChangeEditor({
 
   return (
     <Editor>
-      <ChangeHead batchId={batch.id} title={label} standing={standing}>
-        {row && !missing && <span>InvenTree has {row.data}.</span>}
-        {missing && <Small>{missing}</Small>}
+      <ChangeHead batchId={batch.id} archived={batch.archived} title={label} standing={standing}>
+        {row && !missing && !standing?.saysHeld && <span>InvenTree has {row.data}.</span>}
+        {missing && !standing?.saysHeld && <Small>{missing}</Small>}
       </ChangeHead>
       {filled && (
         <Small>
@@ -280,7 +279,7 @@ export function ParameterChangeEditor({
         />
       )}
       <SaveRow
-        label={standing.again && !draft.dirty ? `Confirm ${label} again` : `Confirm ${label}`}
+        label={standing?.again && !draft.dirty ? `Confirm ${label} again` : `Confirm ${label}`}
         disabled={locked || !ready || !text || nothingNew || draft.changed || !unsent}
         busy={working}
         problem={

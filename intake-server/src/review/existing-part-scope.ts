@@ -99,7 +99,8 @@ export function parameterStateIssues(
   const named = (templates: readonly string[]) => namedParameters(templates, nameOf)
 
   const changed = states.filter(({ state }) => state === 'changed')
-  const [locked, deleted, refused, unknown] = [
+  const [gone, locked, deleted, refused, unknown] = [
+    of('gone'),
     of('locked'),
     of('template_deleted'),
     of('refused'),
@@ -108,6 +109,15 @@ export function parameterStateIssues(
   const issues: ManualIssueDto[] = []
   if (changed.length) {
     issues.push(issue('existing_value_changed', changedMessage(changed, nameOf), lotId))
+  }
+  if (gone.length) {
+    issues.push(
+      issue(
+        'existing_value_gone',
+        `InvenTree has no value for ${named(gone)} that a new one could replace. Clear ${gone.length > 1 ? 'them' : 'it'} in Records.`,
+        lotId,
+      ),
+    )
   }
   if (locked.length) {
     issues.push(

@@ -80,8 +80,8 @@ type Props = {
   initialRecord?: string
   /** Drawn from restored snapshots before Capture's read lands; nothing can be changed. */
   displayOnly?: boolean
-  /** The round that has each lot no other may add. */
-  claims?: ReadonlyMap<string, LotRoundDto>
+  /** What the last round to have each lot did with it. */
+  rounds?: ReadonlyMap<string, LotRoundDto>
 }
 
 /** Review › Records: every record the batch touches, by type, edited once for all its lots. */
@@ -94,7 +94,7 @@ export function RecordsStage({
   initialType,
   initialRecord,
   displayOnly = false,
-  claims,
+  rounds,
 }: Props) {
   const { edit, observe } = useBatchCommands()
 
@@ -532,7 +532,7 @@ export function RecordsStage({
                     displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
                   }
                   titleRef={title}
-                  claims={claims}
+                  rounds={rounds}
                   // A new location's path comes from its parent's existing values.
                   existing={
                     (selected.mapped || selected.type === 'location') && client?.existingLookup

@@ -274,7 +274,7 @@ describe('Added', () => {
       'Packet D’s result isn’t known yet. This round never creates it again.',
     )
     expect(round).toHaveTextContent(
-      'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.',
+      'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. This round creates nothing again.',
     )
     expect(round).not.toHaveTextContent('import reference')
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
@@ -823,7 +823,7 @@ describe('Added', () => {
         ...UNSENT,
         dispatch: 'finished',
       },
-      'Part 77 was created, but its latest inspection found it missing or changed. It is never created again.',
+      'Part 77 was created, but its latest inspection found it missing or changed. It isn’t created again.',
     ],
     [
       'confirmed, inspection unreadable',
@@ -832,7 +832,7 @@ describe('Added', () => {
         ...UNSENT,
         dispatch: 'finished',
       },
-      'Part 77 was created, but its latest inspection couldn’t read it. It is never created again.',
+      'Part 77 was created, but its latest inspection couldn’t read it. It isn’t created again.',
     ],
     [
       'deleted in InvenTree',
@@ -841,7 +841,7 @@ describe('Added', () => {
         ...UNSENT,
         dispatch: 'finished',
       },
-      'Part 77 was deleted in InvenTree. It is never created again.',
+      'Part 77 was deleted in InvenTree. It isn’t created again.',
     ],
     [
       'refused by InvenTree',
@@ -1007,18 +1007,18 @@ describe('Added', () => {
     )
   })
 
-  it('sends a value InvenTree did not take back to Review', () => {
+  it('sends a value InvenTree did not take back to its record', () => {
     setup([uncertain])
     expect(
-      screen.getByRole('link', { name: 'See in Review: Create mapped parameter' }),
+      screen.getByRole('link', { name: 'See in Records: Create mapped parameter' }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
   })
 
-  it('links only a value InvenTree refused to Review, and promises nothing while unsettled', () => {
+  it('links only a value InvenTree refused, and promises nothing while unsettled', () => {
     setup([uncertain])
-    expect(
-      screen.getAllByRole('link', { name: /See in Review/ }).map((link) => link.textContent),
-    ).toEqual(['See in Review: Create mapped parameter'])
+    expect(screen.getAllByRole('link', { name: /See in/ }).map((link) => link.textContent)).toEqual(
+      ['See in Records: Create mapped parameter'],
+    )
     expect(
       screen.getByText(
         'InvenTree refused this value, so nothing was created. This round doesn’t send it again.',
@@ -1035,13 +1035,15 @@ describe('Added', () => {
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(round).toHaveTextContent('Round 4 · Some changes weren’t made')
     expect(round).not.toHaveTextContent(/isn’t known|hasn’t confirmed|stays open/)
-    expect(round).toHaveTextContent('InvenTree refused this stock item, so it was not created.')
+    expect(round).toHaveTextContent(
+      'InvenTree refused this stock item without naming a field, so it was not created.',
+    )
     expect(round).toHaveTextContent(
       'Not sent, and never will be: a record it needs was never made.',
     )
-    expect(within(round).getByRole('link', { name: 'See in Review: Packet D' })).toHaveAttribute(
+    expect(within(round).getByRole('link', { name: 'See in Records: Packet D' })).toHaveAttribute(
       'href',
-      `#${batch.id}/review/lots/${lotD}`,
+      `#${batch.id}/review/records/stock_item/${lotD}`,
     )
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('0 uncertain')
@@ -1071,9 +1073,9 @@ describe('Added', () => {
     const line = () => screen.getByText(/refused this stock item’s currency, so it was not created/)
 
     setup([after({ may_prepare_again: true })])
-    expect(line()).toHaveTextContent(/created\. Correct it in Review, then prepare again\.$/)
+    expect(line()).toHaveTextContent(/created\. Correct it in Records, then prepare again\.$/)
     const round = screen.getByRole('region', { name: 'Round 4' })
-    expect(within(round).getByRole('link', { name: 'See in Review: Packet D' })).toBeVisible()
+    expect(within(round).getByRole('link', { name: 'See in Records: Packet D' })).toBeVisible()
     expect(round).toHaveTextContent(
       'Not sent by this round: a record it needs was never made. Preparing again sends this too',
     )
@@ -1131,7 +1133,7 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
   })
 
-  it('a refused barcode link leads to its lot, and the item it was for is still added', () => {
+  it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
     setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
@@ -1140,14 +1142,10 @@ describe('Added', () => {
     expect(round).toHaveTextContent(
       'InvenTree refused this change, so the stock item’s barcode wasn’t changed.',
     )
-    expect(
-      within(round).getByRole('link', {
-        name: 'See in Review: Link the stock item to its intake barcode',
-      }),
-    ).toHaveAttribute('href', `#${batch.id}/review/lots/${lotD}`)
+    expect(within(round).queryByRole('link', { name: /^See in/ })).toBeNull()
   })
 
-  it('a refused Part image or value fill leads to its Part record', () => {
+  it('a refused Part image or value fill leads to where each is chosen', () => {
     const effects = (['part_image', 'parameter_fill'] as const).map((kind, at) => ({
       operation_key: id(811 + at),
       part_subject_id: partSubject,
@@ -1161,13 +1159,20 @@ describe('Added', () => {
       recovery_action: null,
       rejected: true as const,
     }))
-    setup([run(5, { state: 'settled_incomplete', supported_effects: effects })])
-    for (const { label } of effects) {
-      expect(screen.getByRole('link', { name: `See in Review: ${label}` })).toHaveAttribute(
-        'href',
-        `#${batch.id}/review/records/part/${partSubject}`,
-      )
-    }
+    setup([
+      run(5, {
+        state: 'settled_incomplete',
+        operations: [operation(lotA, 'none', null)],
+        supported_effects: effects,
+      }),
+    ])
+    expect(
+      screen.getByRole('link', { name: 'See in Processing › Images: part_image' }),
+    ).toHaveAttribute('href', `#${batch.id}/processing/images?lot=${lotA}`)
+    expect(screen.getByRole('link', { name: 'See in Records: parameter_fill' })).toHaveAttribute(
+      'href',
+      `#${batch.id}/review/records/part/${partSubject}`,
+    )
   })
 
   it('a refused new Part links where it is set, and promises none of its stock', () => {
@@ -1180,7 +1185,7 @@ describe('Added', () => {
     ])
     const round = screen.getByRole('region', { name: 'Round 5' })
     expect(
-      within(round).getByRole('link', { name: /^See in Review: Create one shared Part/ }),
+      within(round).getByRole('link', { name: /^See in Records: Create one shared Part/ }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
     expect(round).toHaveTextContent(
       'Not created, and this round never will: a record it needs was never made.',
@@ -1243,7 +1248,7 @@ describe('Added', () => {
     })
     setup([settled])
     const round = screen.getByRole('region', { name: 'Round 6' })
-    expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It is never created again')
+    expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It isn’t created again')
     expect(round).toHaveTextContent(
       'Not added: its Part, or a location it needs, was deleted in InvenTree.',
     )
@@ -1458,7 +1463,7 @@ describe('Added for a round that creates catalogue records', () => {
     const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
     expect(maker).toHaveTextContent(
-      'It isn’t known whether InvenTree kept this. Look there for the company “SEEQ”. It is never sent again.',
+      'It isn’t known whether InvenTree kept this. Look there for the company “SEEQ”. This round never sends it again.',
     )
     expect(maker).toHaveTextContent(
       'Not sent, because they need it: Part “27C256 EPROM” with its records and stock.',
@@ -1514,7 +1519,7 @@ describe('Added for a round that creates catalogue records', () => {
     }
   })
 
-  it('says which field InvenTree refused, and links to the draft in Review', () => {
+  it('says which field InvenTree refused, and links to the draft in Records', () => {
     const round = show({
       ...madeBefore(KEYS.accessTime),
       [KEYS.accessTime]: refusal('units'),
@@ -1523,7 +1528,7 @@ describe('Added for a round that creates catalogue records', () => {
     expect(template).toHaveTextContent('InvenTree refused this parameter template’s units')
     expect(
       within(template).getByRole('link', {
-        name: 'See in Review: Create new parameter template: Access time',
+        name: 'See in Records: Create new parameter template: Access time',
       }),
     ).toHaveAttribute(
       'href',
@@ -1668,7 +1673,7 @@ describe('Added for a round that creates catalogue records', () => {
 
     const keeping = show({ ...madeBefore(PART_KEY), [PART_KEY]: kept('640') })
     expect(row(keeping, '27C256 EPROM')).toHaveTextContent(
-      'You kept #640 as it is, though it isn’t what this round sent. It is never created again.',
+      'You kept #640 as it is, though it isn’t what this round sent. It isn’t created again.',
     )
     expect(row(keeping, '27C256 EPROMs (tube) · 12')).toHaveTextContent(
       'Not created, and this round never will: a record it needs was kept as it is, not as this round planned it.',
@@ -1711,7 +1716,7 @@ describe('Added for a round that changes an existing Part', () => {
   const reason = (row: ReturnType<ReturnType<typeof show>>) =>
     row.getAllByText(/./, { selector: 'p' })[0].textContent
 
-  const lost = 'It is never sent again.'
+  const lost = 'This round never sends it again.'
   const check = { found: 'differs' as const, keepable: true }
 
   it.each<[string, Results, string, string]>([
@@ -1726,7 +1731,7 @@ describe('Added for a round that changes an existing Part', () => {
       'a value stopped before it was sent',
       { tolerance: { conflict: 'part_locked' } },
       VALUE,
-      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed, and it isn’t sent again. Change it on the Part in InvenTree instead.',
+      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed. It isn’t sent again. Change it on the Part in InvenTree instead.',
     ],
     [
       'a value whose reply was lost',
@@ -1863,7 +1868,7 @@ describe('Added for a round that changes an existing Part', () => {
     [
       'was made, but another datasheet was there first',
       { ...MADE, pages: { conflict: 'datasheet_present' }, book: {} },
-      'Not written: the manufacturer part had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
+      'Not written: the manufacturer part had a datasheet in InvenTree before this run could add one. Nothing was changed. It isn’t sent again.',
       `${NEVER} the datasheet it goes beside was never added. ${BY_HAND}`,
     ],
     [
@@ -1928,14 +1933,14 @@ describe('Added for a round that changes an existing Part', () => {
     })
     expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
     for (const title of [VALUE, MAKER, SUPPLIER]) {
-      expect(row(title).getByRole('link', { name: `See in Review: ${title}` })).toHaveAttribute(
+      expect(row(title).getByRole('link', { name: `See in Records: ${title}` })).toHaveAttribute(
         'href',
         records,
       )
     }
     cleanup()
     const waiting = show({ manufacturerPart: LOST })
-    expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in Review/ })).toBeNull()
+    expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in/ })).toBeNull()
   })
 
   it('a value found to differ names the parameter, and can be kept', () => {

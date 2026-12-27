@@ -20,7 +20,7 @@ import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
   approvedLotIds,
-  claimedLots,
+  lastRounds,
   predecessorLotIds,
   retiredLotIds,
 } from '#/operator/review-model'
@@ -689,7 +689,7 @@ export function Batch({
   const mediaCurrent = useCachedData<MediaSnapshotDto>(mediaKey)
   const lineageReview = currentOperatorReview ?? acceptedOperatorReview
   const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
-  const claims = useMemo(() => claimedLots(lineageReview), [lineageReview])
+  const rounds = useMemo(() => lastRounds(lineageReview), [lineageReview])
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
   const unusedFiles = useMemo(
     () =>
@@ -786,7 +786,7 @@ export function Batch({
         discarded={discarded}
         initialType={batchRoute.recordType}
         initialRecord={batchRoute.recordId}
-        claims={claims}
+        rounds={rounds}
       />
     )
   } else if (batch && batchRoute?.tab === 'review' && batchRoute.view === 'map') {

@@ -35,7 +35,6 @@ import {
   type HeldCompanyPart,
   type PartRole,
 } from '#/records/part-holdings'
-import { unconfirmedRound } from '#/records/round-standing'
 import { space } from '#/theme/generated/tokens'
 import { ChangeHead } from './ChangeHead'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
@@ -167,7 +166,7 @@ export function CompanyPartEditor({
         whatFound((list) => foundIn(list, chosen), { rows, blocked, unread }),
         claim,
       )
-    : (current && unconfirmedRound(claim, `${role}_part`)) || undefined
+    : undefined
   const again = standing?.again === true && !dirty
   // The pill and its sentence speak for what is chosen, so this is only for what isn't yet.
   const note = dirty && rows ? heldNote(batch, rows, trimmed(value), role, partName) : null
@@ -197,8 +196,13 @@ export function CompanyPartEditor({
 
   return (
     <Editor>
-      <ChangeHead batchId={batch.id} title={`${title} part`} standing={standing}>
-        {rows && <span>{heldText(rows, noun)}</span>}
+      <ChangeHead
+        batchId={batch.id}
+        archived={batch.archived}
+        title={`${title} part`}
+        standing={standing}
+      >
+        {rows && !standing?.saysHeld && <span>{heldText(rows, noun)}</span>}
       </ChangeHead>
       {proposed && (
         <Small>

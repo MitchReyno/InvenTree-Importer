@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import type { BatchRecordDto } from '@invimport/contracts'
+import { holdings } from '#/test/existing-part'
 import { batch, entry, id, partA } from '#/test/records-stage'
 import { render } from '#/test/render'
 import type { Save } from './draft'
@@ -35,7 +36,11 @@ const parameter = (lot: number, extra: Partial<Fill> = {}): Fill => ({
   ...extra,
 })
 
-function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill_gaps') {
+function show(
+  fills?: Fill[],
+  decision: 'add_stock' | 'fill_gaps' | null = 'fill_gaps',
+  { readPart, archived = false }: { readPart?: Props['readPart']; archived?: boolean } = {},
+) {
   const save = vi.fn<Save>(async () => true)
   const report = vi.fn()
 
@@ -59,8 +64,9 @@ function show(fills?: Fill[], decision: 'add_stock' | 'fill_gaps' | null = 'fill
   render(
     <ExistingPartFills
       recordTitle={{ current: null }}
-      batch={batch}
+      batch={{ ...batch, archived }}
       record={record}
+      readPart={readPart}
       save={save}
       disabled={false}
       reportFor={reportFor}
@@ -147,12 +153,111 @@ test('a fill a round made can be confirmed again, but not once its lot is added'
   expect(save).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ value: 'Carbon', base: 'Carbon', lot_id: id(101) }),
   )
-  expect(added).toHaveTextContent('change it on the Part there')
+  expect(added).toHaveTextContent('add it to the Part there')
   expect(within(added).getByRole('textbox')).toBeDisabled()
   expect(within(added).getByRole('button', { name: 'Confirm Composition' })).toBeDisabled()
+})
+
+test('a value a round set keeps its pill, whatever was confirmed since and whoever has the lot', () => {
+  const round = { round_number: '1', run_id: null, outcome: 'made', planned: 'X7R' } as const
+
+  const filled = (lot: number, extra: Partial<Fill> = {}) =>
+    parameter(lot, {
+      state: 'ready',
+      detail: 'One approval sets Composition to X7R.',
+      confirmed: { value: 'X7R', source: { kind: 'operator' } },
+      last_planned: { ...round, confirmed_since: true },
+      ...extra,
+    })
+
+  const claim = { round_number: '2', run_id: null, outcome: 'made', live: true } as const
+  show([filled(101), filled(102, { claimed_by: claim })])
+
+  const [again, claimed] = rows()
+  expect(again).toHaveTextContent('Filled in round 1')
+  expect(again).toHaveTextContent('The next round sets it only if InvenTree no longer has it.')
+  expect(claimed).toHaveTextContent('Filled in round 1')
+  for (const row of rows()) {
+    expect(row).not.toHaveTextContent(/One approval sets|Can’t be sent/)
+  }
 })
 
 test('one lot’s parameters aren’t named with it', () => {
   show([parameter(101)])
   expect(within(rows()[0]).getByText('Composition')).toBeVisible()
+})
+
+describe('a value a round found filled, or refused by the Part’s lock', () => {
+  const stopped = (conflict: 'parameter_present' | 'part_locked') =>
+    parameter(101, {
+      state: 'ready',
+      confirmed: { value: 'Carbon', source: { kind: 'operator' } },
+      last_planned: {
+        round_number: '1',
+        run_id: id(801),
+        outcome: 'not_made',
+        planned: 'Carbon',
+        conflict,
+      },
+    })
+
+  const [row] = holdings().parameters!.rows
+
+  const reading = (held: Parameters<typeof holdings>[0]) => vi.fn(async () => holdings(held))
+
+  const composition = (data: string) => ({
+    parameters: { rows: [{ ...row, template_pk: '201', data }], complete: true },
+  })
+
+  test('names the value InvenTree has, once, and says to clear this one', async () => {
+    show([stopped('parameter_present')], 'fill_gaps', {
+      readPart: reading(composition('Metal film')),
+    })
+    const says = 'InvenTree has Metal film already. Clear it, then prepare again.'
+    expect(await screen.findByText(says)).toBeVisible()
+    expect(rows()[0]).toHaveTextContent('Not filled in round 1')
+    expect(screen.queryByText(/already had a value/)).toBeNull()
+    expect(within(rows()[0]).getByRole('button', { name: 'Clear' })).toBeEnabled()
+  })
+
+  test('is prepared again once the value is gone, or the Part unlocked', async () => {
+    show([stopped('parameter_present')], 'fill_gaps', { readPart: reading(composition(' ')) })
+    expect(await screen.findByText(/Preparing checks InvenTree again\.$/)).toBeVisible()
+    cleanup()
+    show([stopped('part_locked')], 'fill_gaps', { readPart: reading({}) })
+    expect(await screen.findByText('The Part was locked. Prepare again.')).toBeVisible()
+    cleanup()
+    const locked = reading({ locked: true })
+    show([stopped('part_locked')], 'fill_gaps', { readPart: locked })
+    await waitFor(() => expect(locked).toHaveBeenCalled())
+    expect(screen.getByText(/Unlock the Part in InvenTree, then prepare again\.$/)).toBeVisible()
+  })
+
+  test('reads nothing for a fill no round stopped on', () => {
+    const read = reading({})
+    show([parameter(101)], 'fill_gaps', { readPart: read })
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+test('an archived batch says what became of a fill, and nothing to do about it', () => {
+  const round = { round_number: '1', run_id: id(801), planned: 'Carbon' }
+  const confirmed = { value: 'Carbon', source: { kind: 'operator' as const } }
+  show(
+    [
+      parameter(101, { confirmed, last_planned: { ...round, outcome: 'made' } }),
+      parameter(102, {
+        confirmed,
+        last_planned: { ...round, outcome: 'not_made', rejected: true },
+      }),
+      parameter(103),
+    ],
+    'fill_gaps',
+    { archived: true },
+  )
+  expect(rows()[0]).toHaveTextContent('Filled in round 1')
+  expect(rows()[1]).toHaveTextContent('InvenTree refused Carbon.')
+  for (const row of rows()) {
+    expect(row).not.toHaveTextContent(/confirm it|enter the value|prepare again|taken out/i)
+  }
 })

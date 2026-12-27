@@ -26,6 +26,7 @@ import {
 import { batchHref } from '#/navigation/batch-route'
 import { useReportRefreshing } from '#/context'
 import { LotFlags } from '#/components/operator/LotFlags'
+import { LotRoundNote } from '#/components/operator/LotRoundNote'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
 import { FIELD_LABELS } from '#/records/field-rows'
 import { proposedStart, startCategory } from '#/records/start-category'
@@ -82,8 +83,8 @@ type Props = {
   questions?: readonly FieldQuestionDto[]
   /** The batch no longer has the record, which stays open for its unsaved changes. */
   dropped?: boolean
-  /** The round that has each lot no other may add. */
-  claims?: ReadonlyMap<string, LotRoundDto>
+  /** What the last round to have each lot did with it. */
+  rounds?: ReadonlyMap<string, LotRoundDto>
   /** The title, for a page that moves the focus to it. */
   titleRef?: RefObject<HTMLHeadingElement | null>
 }
@@ -206,7 +207,7 @@ export function RecordDetail({
   readPart,
   questions,
   dropped = false,
-  claims,
+  rounds,
   titleRef,
 }: Props) {
   const ownTitle = useRef<HTMLHeadingElement>(null)
@@ -290,6 +291,7 @@ export function RecordDetail({
       <ExistingPartFills
         batch={batch}
         record={record}
+        readPart={readPart}
         save={save}
         disabled={disabled}
         reportFor={reportFor}
@@ -315,8 +317,11 @@ export function RecordDetail({
           reportFor={reportFor}
           dropped={dropped}
           recordTitle={title}
-          claims={claims}
+          rounds={rounds}
         />
+      )}
+      {stockLot && (
+        <LotRoundNote batch={batch} lot={stockLot} round={rounds?.get(stockLot.id)} on="Records" />
       )}
       {stockLot && (
         <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
@@ -398,6 +403,7 @@ export function RecordDetail({
         />
       )}
       {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
+      {/* TODO(#1503): a Part an earlier round made still reads as new, and can be edited here. */}
       {target?.kind === 'part' && spec && (
         <PartEditor
           batch={batch}

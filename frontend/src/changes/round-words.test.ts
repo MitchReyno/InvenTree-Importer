@@ -9,6 +9,7 @@ import {
   canGoInByHand,
   lotRoundText,
   notAddedReason,
+  placeOf,
   sentenceCase,
   whyNotMade,
   type KindTable,
@@ -57,7 +58,7 @@ describe('why a step made nothing', () => {
       { rejected: true, refused_fields: ['name', 'parent'] },
       'InvenTree refused its name and parent category',
     ],
-    [{ rejected: true }, 'InvenTree refused it'],
+    [{ rejected: true }, 'InvenTree refused it without naming a field'],
     [{ conflict: 'create_not_made' }, 'you said nothing was made'],
     [
       { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },
@@ -119,8 +120,8 @@ describe('what to do before preparing again', () => {
   it.each<[StepReason & { kind: keyof typeof KINDS }, string | null, string?]>([
     [
       { kind: 'create_stock', rejected: true },
-      'Correct it in Review, then prepare again.',
-      'Review',
+      'Correct it in Records, then prepare again.',
+      'Records',
     ],
     [
       { kind: 'create_company', rejected: true },
@@ -129,8 +130,8 @@ describe('what to do before preparing again', () => {
     ],
     [
       { kind: 'create_stock', target_deleted: true },
-      'Choose another in Review, then prepare again.',
-      'Review',
+      'Choose another in Lots, then prepare again.',
+      'Lots',
     ],
     [
       { kind: 'create_location', target_deleted: true },
@@ -143,24 +144,47 @@ describe('what to do before preparing again', () => {
     ],
     [
       { kind: 'datasheet_fill', conflict: 'datasheet_present' },
-      'Check it in Review, then prepare again.',
-      'Review',
+      'Clear the PDF chosen for the Part in Lots, then prepare again.',
+      'Lots',
+    ],
+    [
+      // Records has no value to confirm another over.
+      {
+        kind: 'parameter_change',
+        conflict: 'existing_value_changed',
+        existing_record: { pk: '9', value: ' ' },
+      },
+      'Clear it in Records, then prepare again.',
+      'Records',
     ],
     [
       { kind: 'parameter_change', conflict: 'existing_value_changed' },
-      'Confirm it again or clear it in Review, then prepare again.',
-      'Review',
+      'Confirm it again or clear it in Records, then prepare again.',
+      'Records',
     ],
     // Records can't confirm a change over a parameter that is gone.
     [
       { kind: 'parameter_change', conflict: 'parameter_missing' },
-      'Clear it in Review, then prepare again.',
-      'Review',
+      'Clear it in Records, then prepare again.',
+      'Records',
     ],
     [
       { kind: 'parameter_fill', conflict: 'parameter_missing' },
-      'Check it in Review, then prepare again.',
-      'Review',
+      'Preparing checks InvenTree again.',
+    ],
+    [
+      { kind: 'parameter_fill', conflict: 'parameter_present' },
+      'Clear it in Records, then prepare again.',
+      'Records',
+    ],
+    [
+      { kind: 'part_image', conflict: 'image_present' },
+      'Preparing again leaves the Part’s image as it is.',
+    ],
+    [
+      { kind: 'part_image', rejected: true },
+      'Correct it in Processing › Images, then prepare again.',
+      'Processing › Images',
     ],
     [
       { kind: 'parameter_change', conflict: 'part_locked' },
@@ -186,6 +210,30 @@ describe('what to do before preparing again', () => {
   })
 })
 
+describe('the page a stopped step is changed on', () => {
+  const stock = (...fields: string[]) =>
+    placeOf({ kind: 'create_stock', rejected: true, refused_fields: fields })
+
+  it('of a stock item is Lots for what a lot itself has, and Records for its details', () => {
+    expect(['quantity', 'location', 'part'].map((field) => stock(field))).toEqual(
+      Array(3).fill('Lots'),
+    )
+    const details = ['batch', 'packaging', 'status', 'notes', 'purchase_price_currency']
+    expect(details.map((field) => stock(field))).toEqual(Array(5).fill('Records'))
+    expect(stock('quantity', 'purchase_price')).toBe('Records')
+    expect(stock()).toBe('Records')
+  })
+
+  it('of one whose Part is gone is where that Part is chosen', () => {
+    const gone = (kind: keyof typeof KINDS) => placeOf({ kind, target_deleted: true })
+
+    expect(gone('parameter_change')).toBe('Lots')
+    expect(gone('part_image')).toBe('Lots')
+    expect(gone('manufacturer_datasheet')).toBe('Records')
+    expect(gone('create_location')).toBe('Capture')
+  })
+})
+
 describe('what became of a lot in its last round', () => {
   const round = (facts: Partial<LotRoundDto>): LotRoundDto => ({
     round_number: '2',
@@ -206,7 +254,7 @@ describe('what became of a lot in its last round', () => {
     [{ ...live, outcome: 'made' }, 'Round 2 added this lot to InvenTree.'],
     [
       { ...live, outcome: 'gone', stock_item: '60' },
-      'Round 2 added this lot, and its stock item was deleted in InvenTree. It’s never added again.',
+      'Round 2 added this lot, and its stock item was deleted in InvenTree. It isn’t added again.',
     ],
     [
       { ...live, outcome: 'kept', stock_item: '60' },
@@ -223,7 +271,24 @@ describe('what became of a lot in its last round', () => {
     ],
     [
       { rejected: true, refused_fields: ['purchase_price_currency'] },
-      'Round 2 didn’t add this lot: InvenTree refused its currency. Correct it if you need to, then prepare it again.',
+      'Round 2 didn’t add this lot: InvenTree refused its currency. Correct it in Records, then prepare again.',
+    ],
+    [
+      { rejected: true, refused_fields: ['quantity'] },
+      'Round 2 didn’t add this lot: InvenTree refused its quantity. Correct it in Lots, then prepare again.',
+    ],
+    [
+      { ruled_out_by: { kind: 'create_company', rejected: true } },
+      'Round 2 didn’t add this lot: its supplier wasn’t made: InvenTree refused it without naming a field. Correct it in Capture, then prepare again.',
+    ],
+    [
+      { ruled_out_by: { kind: 'create_part', conflict: 'record_kept_as_found' } },
+      'Round 2 didn’t add this lot: its Part wasn’t made: you kept what InvenTree had. Choose another for the record it needs in Lots, then prepare again.',
+    ],
+    // Nothing of the lot needs correcting.
+    [
+      { conflict: 'create_not_made' },
+      'Round 2 didn’t add this lot: you said nothing was made. Correct it if you need to, then prepare again.',
     ],
     [
       { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },
@@ -234,9 +299,8 @@ describe('what became of a lot in its last round', () => {
   })
 
   it('says what to do first for whatever would stop its next round the same way', () => {
-    for (const conflict of conflicts) {
-      const first = beforeAgain({ kind: 'create_stock', conflict })?.text
-      const said = REASONS[conflict].stopsAgain
+    for (const conflict of conflicts.filter((reason) => REASONS[reason].stopsAgain)) {
+      const first = beforeAgain({ kind: 'create_stock', conflict })!.text
       const facts = [
         round({ conflict }),
         // The same where another step of the round ruled the lot out.
@@ -244,7 +308,7 @@ describe('what became of a lot in its last round', () => {
       ]
       for (const each of facts) {
         for (const text of [lotRoundText(each), notAddedReason(each)]) {
-          expect(first !== undefined && text.endsWith(first), conflict).toBe(said)
+          expect(text.endsWith(first), conflict).toBe(true)
         }
       }
     }

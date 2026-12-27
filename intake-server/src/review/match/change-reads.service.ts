@@ -4,7 +4,7 @@ import {
   companyRoleFinding,
   partPurchaseableFinding,
 } from '#/execution/effects/company-part-target.ts'
-import { valueRefusal } from '#/inventory/parameter-values.ts'
+import { populatedValue, valueRefusal } from '#/inventory/parameter-values.ts'
 import { datasheetFinding } from '#/inventory/datasheet.ts'
 import { MANUFACTURER_PART_ATTACHMENT_MODEL } from '#/inventory/match-reads.ts'
 import type {
@@ -111,7 +111,7 @@ function movedValue(
   const rows = listed?.kind === 'found' ? listed.rows : []
   const own = rows.filter((row) => row.template === template)
   const held = own.length === 1 ? own[0]!.data : ''
-  return held.trim() === '' || held === expected?.data ? {} : { held }
+  return held === '' || held === expected?.data ? {} : { held }
 }
 
 /** Whether the row a value replaces is as the confirmation expects, by the executor's own rule. */
@@ -136,7 +136,12 @@ function heldState(
   if (finding === 'held') {
     return 'expected'
   }
-  return finding === 'unknown' ? 'unknown' : 'changed'
+  if (finding === 'unknown') {
+    return 'unknown'
+  }
+  // Records confirms a value only over one it can replace.
+  const own = listed.rows.filter((row) => row.template === template)
+  return own.some((row) => populatedValue(row.data)) ? 'changed' : 'gone'
 }
 
 async function templateState(

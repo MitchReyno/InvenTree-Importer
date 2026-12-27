@@ -78,13 +78,13 @@ export function changeMade(effect: Effect) {
 export function changeUnknown(effect: Effect, sending: boolean) {
   const added = addedCompanyPart(effect)
   if (added) {
-    return `This ${added} may have been added to the Part. It is never sent again.`
+    return `This ${added} may have been added to the Part. This round never sends it again.`
   }
   const { expected, data } = effect.inputs
   const unknown = `It isn’t known whether the value changed from “${expected}” to “${data}”.`
   return sending
     ? unknown
-    : `${unknown} An inspection reads what the parameter holds now, so entering “${data}” yourself in InvenTree settles this too. It is never sent again.`
+    : `${unknown} An inspection reads what the parameter holds now, so entering “${data}” yourself in InvenTree settles this too. This round never sends it again.`
 }
 
 /** The InvenTree Part a change is on, by the batch's latest read of it. */

@@ -18,7 +18,9 @@ import {
   isPartChange,
 } from '#/changes/existing-part-results'
 import type { LostRecord } from '#/changes/lost-records'
-import type { Place } from '#/changes/round-words'
+import { PROMISES } from '#/changes/promises'
+import { stopsAgain } from '#/changes/round-words'
+import { FixLink, type Fix } from './FixLink'
 import { NEVER_AGAIN, neverSentLead, sentAgain } from '#/changes/way-on'
 import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
@@ -189,19 +191,19 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, en
   }
   // A write may have reached InvenTree before the record went, so "nothing was changed" is not said.
   if (conflict === 'link_item_missing') {
-    return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.`
+    return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked.${NEVER_AGAIN}`
   }
   if (conflict === 'attachment_parent_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too. It isn’t sent again.`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too.${NEVER_AGAIN}`
   }
   if (conflict === 'part_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it. It isn’t sent again.`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it.${NEVER_AGAIN}`
   }
   if (conflict === 'own_record_missing') {
     if (effect.kind === 'stock_tags') {
-      return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. They aren’t sent again.`
+      return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. ${PROMISES.never_again('sent', 'They aren’t')}`
     }
-    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted. It isn’t sent again.`
+    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted.${NEVER_AGAIN}`
   }
   if (conflict === 'earlier_stock_found') {
     const item = effect.existing_record ? ` It is stock item #${effect.existing_record.pk}.` : ''
@@ -209,10 +211,9 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, en
   }
   // The item is attributed only once an update was sent, and one that was lost may still land.
   if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
-    return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. They aren’t sent again, but a lost update may still replace the item’s tags later, so check them in InvenTree.`
+    return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. ${PROMISES.never_again('sent', 'They aren’t')} A lost update may still replace the item’s tags later, so check them in InvenTree.`
   }
-  const after = ending === NEVER_AGAIN ? ', and it isn’t sent again.' : `.${ending}`
-  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed${after}`
+  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed.${ending}`
 }
 
 /** What an effect whose result isn't known says, naming nothing to look for while it may be sent. */
@@ -224,10 +225,10 @@ function unknownStatus(
     return 'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
   }
   if (effect.effect_answers?.lost && lost) {
-    return `It isn’t known whether InvenTree kept this. Look there for ${lost.look}. It is never sent again.`
+    return `It isn’t known whether InvenTree kept this. Look there for ${lost.look}. This round never sends it again.`
   }
   if (effect.remote_pks.length > 1) {
-    return 'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. It is never sent again.'
+    return 'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. This round never sends it again.'
   }
   if (sending && effect.remote_pks.length === 0) {
     return 'InvenTree may be adding this now. Its result isn’t known yet.'
@@ -280,10 +281,12 @@ interface Props {
   /** Names a location by its InvenTree ID, when the batch has read it. */
   locationName?: (pk: string) => string | undefined
   targetUrl?: string | null
-  /** Where a refused value is set, and that place's name. */
-  fix?: { place: Place; href: string }
+  /** Where what stopped it is changed. */
+  fix?: Fix
   /** What can be done about a step this round never made. */
   way?: ReactNode
+  /** Its stock line, beside this row, says why it wasn't added. */
+  hasLine?: boolean
   /** This round sends nothing more, and holds no lot for what it isn't sure of. */
   roundOver?: boolean
 }
@@ -309,6 +312,7 @@ export function EffectOutcome({
   targetUrl = null,
   fix,
   way,
+  hasLine = false,
   roundOver = true,
 }: Props) {
   const planned =
@@ -327,6 +331,8 @@ export function EffectOutcome({
     status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
     status = confirmedStatus(effect, record)
+  } else if (hasLine && (effect.rejected || stopsAgain(effect))) {
+    status = 'Not added by this round.'
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict, ending)
   } else if (effect.target_deleted) {
@@ -371,6 +377,7 @@ export function EffectOutcome({
       {effect.remote_pks.length > 0 && !effect.rejected && (
         <Small>Attributed IDs: {effect.remote_pks.join(', ')}</Small>
       )}
+      {/* TODO(#1501): an item deleted in InvenTree since still shows its last inspection. */}
       {effect.verification && !shown && (
         <Small>Latest inspection: {effect.verification.replaceAll('_', ' ')}</Small>
       )}
@@ -392,11 +399,7 @@ export function EffectOutcome({
           answer={answer}
         />
       )}
-      {fix && (
-        <Link href={fix.href}>
-          See in {fix.place}: {title}
-        </Link>
-      )}
+      <FixLink fix={fix} />
     </EffectRow>
   )
 }

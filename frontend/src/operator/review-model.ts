@@ -90,8 +90,12 @@ export function settleFromHash(hash: string): SettleTarget | null {
   return settle === 'question' || settle === 'problem' ? settle : null
 }
 
+/** What there is to settle on a lot, leaving out that a round has it, which its last round's words say. */
+export const toSettle = ({ issues, last_round: round }: OperatorLotDto) =>
+  round ? issues.filter(({ code }) => code !== 'original_contribution_already_approved') : issues
+
 export function blockingIssues(lot: OperatorLotDto): OperatorIssueDto[] {
-  return lot.issues.filter((issue) => issue.severity === 'blocking')
+  return toSettle(lot).filter((issue) => issue.severity === 'blocking')
 }
 
 /** Issues raised once for however many questions or problems hold the lot. */
@@ -306,12 +310,12 @@ export function approvedLotIds(
 }
 
 /** The round that has each lot no other round may add, as the lot's `last_round` says. */
-export function claimedLots(
+export function lastRounds(
   review: OperatorReviewDto | undefined,
 ): ReadonlyMap<string, LotRoundDto> {
   return new Map(
     (review?.lots ?? []).flatMap(({ lot_id: lotId, last_round: round }) =>
-      round?.live ? [[lotId, round] as const] : [],
+      round ? [[lotId, round] as const] : [],
     ),
   )
 }

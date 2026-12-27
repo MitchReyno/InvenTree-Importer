@@ -57,7 +57,7 @@ test('a recorded conflict says why nothing was written, and offers no retry', ()
   )
   expect(
     screen.getByText(
-      'Not written: the parameter’s empty value was filled in InvenTree before this run could fill it. Nothing was changed, and it isn’t sent again.',
+      'Not written: the parameter’s empty value was filled in InvenTree before this run could fill it. Nothing was changed. It isn’t sent again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -177,7 +177,7 @@ test('a reply that named two records leaves them to the operator in InvenTree', 
   )
   expect(
     screen.getByText(
-      'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. It is never sent again.',
+      'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. This round never sends it again.',
     ),
   ).toBeVisible()
 })
@@ -253,7 +253,7 @@ test('a key owned by another item names it and offers nothing', () => {
   render(<EffectOutcome effect={conflicted('7105')} busy={false} recover={() => {}} />)
   expect(
     screen.getByText(
-      'Not written: another stock item carries this line’s intake barcode (stock item #7105). Nothing was changed, and it isn’t sent again.',
+      'Not written: another stock item carries this line’s intake barcode (stock item #7105). Nothing was changed. It isn’t sent again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -263,7 +263,7 @@ test('the line’s own item carrying another barcode is told apart from a taken 
   render(<EffectOutcome effect={conflicted('7101')} busy={false} recover={() => {}} />)
   expect(
     screen.getByText(
-      'Not written: the stock item this line created (#7101) already carries another barcode. Nothing was changed, and it isn’t sent again.',
+      'Not written: the stock item this line created (#7101) already carries another barcode. Nothing was changed. It isn’t sent again.',
     ),
   ).toBeVisible()
 })
@@ -322,7 +322,7 @@ test('the run’s own key on an item it never linked has its own sentence', () =
   )
   expect(
     screen.getByText(
-      'Not written: this line’s intake barcode was already on the stock item it created, though this run never linked it (stock item #7101). Nothing was changed, and it isn’t sent again.',
+      'Not written: this line’s intake barcode was already on the stock item it created, though this run never linked it (stock item #7101). Nothing was changed. It isn’t sent again.',
     ),
   ).toBeVisible()
 })
@@ -543,7 +543,7 @@ test('an upload InvenTree didn’t confirm may have been kept, whether its reply
   )
   expect(
     screen.getByText(
-      'It isn’t known whether InvenTree kept this. Look there for a file on stock item #7101. It is never sent again.',
+      'It isn’t known whether InvenTree kept this. Look there for a file on stock item #7101. This round never sends it again.',
     ),
   ).toBeVisible()
   expect(screen.queryByText(/nothing was created/)).not.toBeInTheDocument()
@@ -601,7 +601,7 @@ test('tags left alone say nothing was changed only when no update was sent', () 
   }
 
   expect(show([], 'tags_conflict')).toContain(
-    'Not written: the stock item already had tags. Nothing was changed, and it isn’t sent again.',
+    'Not written: the stock item already had tags. Nothing was changed. It isn’t sent again.',
   )
   const sent = show(['7101'], 'tags_conflict')
   expect(sent).toContain('stock item #7101 has tags other than the ones planned')
@@ -680,12 +680,12 @@ test('a manufacturer part’s datasheet says what was there, or what was deleted
   }
 
   expect(text(file({ conflict: 'datasheet_present' }))).toBe(
-    'Not written: manufacturer part #88 had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
+    'Not written: manufacturer part #88 had a datasheet in InvenTree before this run could add one. Nothing was changed. It isn’t sent again.',
   )
   // The run's own pages went first, so whoever added one may have done it after them.
   const book = { manufacturer_part: '88', comment: 'Datasheet (full document)' }
   expect(text(file({ inputs: book, conflict: 'datasheet_present' }))).toBe(
-    'Not written: manufacturer part #88 had a datasheet in InvenTree that this run didn’t add. Nothing was changed, and it isn’t sent again.',
+    'Not written: manufacturer part #88 had a datasheet in InvenTree that this run didn’t add. Nothing was changed. It isn’t sent again.',
   )
   expect(text(fill({ kind: 'datasheet_fill', conflict: 'datasheet_present' }))).toMatch(
     /^Not written: the Part had a datasheet/,
@@ -738,7 +738,7 @@ test('a refused change names what InvenTree held, and that nothing was changed',
   })
   expect(
     screen.getByText(
-      'Not written: the parameter held “2%” in InvenTree (parameter #3001), not the “5%” it was to replace. Nothing was changed, and it isn’t sent again.',
+      'Not written: the parameter held “2%” in InvenTree (parameter #3001), not the “5%” it was to replace. Nothing was changed. It isn’t sent again.',
     ),
   ).toBeVisible()
 })

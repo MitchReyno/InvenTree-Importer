@@ -35,8 +35,8 @@ type Props = {
   dropped?: boolean
   /** The record's title, which takes the focus when this section goes with it. */
   recordTitle: RefObject<HTMLElement | null>
-  /** The round that has each lot no other may add, for a lot with no change to say so. */
-  claims?: ReadonlyMap<string, LotRoundDto>
+  /** Each lot's last round, for a lot with no change to say that it has it. */
+  rounds?: ReadonlyMap<string, LotRoundDto>
 }
 
 const UNKNOWN: HeldRows & BlockedRows = { parameters: null, manufacturer: null, supplier: null }
@@ -81,7 +81,7 @@ export function ExistingPartChanges({
   reportFor,
   dropped = false,
   recordTitle,
-  claims,
+  rounds,
 }: Props) {
   const title = useRef<HTMLHeadingElement>(null)
   const { ref } = useFocusOnLeaving(recordTitle)
@@ -137,6 +137,11 @@ export function ExistingPartChanges({
     parameters: rowsOf(parameters),
     manufacturer: rowsOf(manufacturer),
     supplier: rowsOf(supplier),
+  }
+
+  const claimOf = (lotId: string) => {
+    const round = rounds?.get(lotId)
+    return round?.live ? round : undefined
   }
 
   const labelOf = (lotId: string) =>
@@ -198,9 +203,7 @@ export function ExistingPartChanges({
           held={current ? held : UNKNOWN}
           blocked={current ? blocked : UNKNOWN}
           unread={current ? UNREAD[state] : null}
-          claim={
-            row.changes.find((change) => change.claimed_by)?.claimed_by ?? claims?.get(row.lotId)
-          }
+          claim={row.changes.find((change) => change.claimed_by)?.claimed_by ?? claimOf(row.lotId)}
           ready={ready}
           save={save}
           disabled={disabled}

@@ -10,7 +10,7 @@ import {
 } from '#/test/existing-part'
 import { testId } from '@invimport/contracts/testing'
 import { changeStanding, companyPartFound, parameterFound, type Found } from './change-standing'
-import { fillRound, unconfirmedRound } from './round-standing'
+import { claimedText, fillRound } from './round-standing'
 
 const ROUND = { round_number: '2', run_id: testId('e', 2) }
 const ADDED: LotRoundDto = { ...ROUND, outcome: 'made', live: true, stock_item: '60' }
@@ -36,6 +36,12 @@ const value = (facts: Partial<PlannedRoundDto> | null, found: Found, claim?: Lot
   const { tone, pill, text, ...rest } = changeStanding(item, true, found, claim)
   return { shown: [tone, pill, text], rest }
 }
+
+const REPLACE = 'Clear the PDF chosen for this Part, or choose another, before preparing again.'
+
+/** What an archived batch has nobody do, and no round does for it. */
+const TO_DO =
+  /\b(confirm|clear|choose|check|prepare|preparing|unlock|mark|correct|change it|add it|next round|approving)\b/i
 
 type Row = [string, Partial<PlannedRoundDto> | null, Found, LotRoundDto | undefined, unknown[]]
 
@@ -75,11 +81,7 @@ describe('a changed value, by what a round did with it', () => {
       { rejected: true },
       has('5%'),
       ADDED,
-      [
-        'warn',
-        'Not changed in round 2',
-        'InvenTree refused 1%, and this lot is already added. Change it on the Part in InvenTree.',
-      ],
+      ['warn', 'Not changed in round 2', 'InvenTree refused 1%.'],
     ],
     [
       // The round may still give the lot back, so InvenTree isn't yet the way on.
@@ -87,7 +89,7 @@ describe('a changed value, by what a round did with it', () => {
       { rejected: true },
       has('5%'),
       HAS,
-      ['warn', 'Not changed in round 2', 'InvenTree refused 1%, and round 2 has this lot.'],
+      ['warn', 'Not changed in round 2', 'InvenTree refused 1%.'],
     ],
     [
       'said not made',
@@ -111,7 +113,19 @@ describe('a changed value, by what a round did with it', () => {
       [
         'warn',
         'Not changed in round 2',
-        'InvenTree had 10% by then. InvenTree now has 10%, not the 5% this was confirmed over. Confirm it again or clear it before approving.',
+        'InvenTree now has 10%, not the 5% this was confirmed over. Confirm it again or clear it before approving.',
+      ],
+    ],
+    [
+      // The row above says there is no such parameter.
+      'gone then and now',
+      { conflict: 'parameter_missing' },
+      has(),
+      undefined,
+      [
+        'warn',
+        'Not changed in round 2',
+        'The confirmed 1% can’t be applied. Clear it before approving.',
       ],
     ],
     [
@@ -133,7 +147,7 @@ describe('a changed value, by what a round did with it', () => {
       [
         'warn',
         'Not changed in round 2',
-        'Its Part wasn’t made: InvenTree refused it. Preparing again sends this too, once what it needs can be made.',
+        'Its Part wasn’t made: InvenTree refused it without naming a field. Preparing again sends this too, once what it needs can be made.',
       ],
     ],
     [
@@ -159,22 +173,14 @@ describe('a changed value, by what a round did with it', () => {
       null,
       has('5%'),
       ADDED,
-      [
-        'warn',
-        'Can’t be sent from this lot',
-        'Round 2 already added this lot. Change it on the Part in InvenTree.',
-      ],
+      ['warn', 'Can’t be sent from this lot', null],
     ],
     [
       'never planned, and the lot in a round',
       null,
       has('5%'),
       HAS,
-      [
-        'warn',
-        'Can’t be sent from this lot',
-        'Round 2 has this lot, so nothing more can be sent from it now.',
-      ],
+      ['warn', 'Can’t be sent from this lot', null],
     ],
     ['made and there', { outcome: 'made' }, has('1%'), ADDED, ['ok', 'Changed in round 2', null]],
     [
@@ -216,11 +222,7 @@ describe('a changed value, by what a round did with it', () => {
       { outcome: 'made' },
       has('5%'),
       ADDED,
-      [
-        'warn',
-        'Undone in InvenTree',
-        'Round 2 set 1%. InvenTree now has 5%. Change it on the Part in InvenTree.',
-      ],
+      ['warn', 'Undone in InvenTree', 'Round 2 set 1%. InvenTree now has 5%.'],
     ],
     [
       'deleted since, and put there by hand',
@@ -269,6 +271,13 @@ describe('a changed value, by what a round did with it', () => {
       ['ok', 'Confirmed', change.detail],
     ],
     [
+      'made, confirmed again since, and there',
+      { outcome: 'made', confirmed_since: true },
+      has('1%'),
+      undefined,
+      ['ok', 'Changed in round 2', null],
+    ],
+    [
       'planned with another value',
       { rejected: true, planned: '2%' },
       has('5%'),
@@ -276,7 +285,9 @@ describe('a changed value, by what a round did with it', () => {
       ['ok', 'Confirmed', change.detail],
     ],
   ])('%s', (_name, facts, found, claim, shown) => {
-    expect(value(facts, found, claim).shown).toEqual(shown)
+    const { shown: said, rest } = value(facts, found, claim)
+    expect(said).toEqual(shown)
+    expect(rest.fact ?? '').not.toMatch(TO_DO)
   })
 
   it('stopped by the Part’s own setting asks for that until InvenTree shows it changed', () => {
@@ -295,12 +306,16 @@ describe('a changed value, by what a round did with it', () => {
       /Preparing again sends this too, once what it needs can be made\.$/,
     )
     expect(by({ conflict: 'record_kept_as_found' })).toMatch(
-      /Check the record it needs in Review, then prepare again\.$/,
+      /Choose another for the record it needs, then prepare again\.$/,
     )
   })
 
   it('can be confirmed again, unchanged, only when undone and its lot can be approved', () => {
     expect(value({ outcome: 'made' }, has('5%')).rest).toMatchObject({ moved: true, again: true })
+    // What InvenTree has is said by the sentence, so the row beside it leaves it out.
+    expect(value({ outcome: 'made' }, has('5%')).rest).toHaveProperty('saysHeld')
+    expect(value({ outcome: 'made' }, has()).rest).toHaveProperty('saysHeld')
+    expect(value(null, has('7%')).rest).toHaveProperty('saysHeld')
     for (const { rest } of [
       value({ outcome: 'made' }, has('5%'), ADDED),
       value({ outcome: 'made' }, has('1%')),
@@ -363,8 +378,23 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
   const own = { lot_id: testId('b', 1), part_pk: '144', template_pk: '201' }
   const confirmed = { value: 'SOT-23', source: { kind: 'operator' as const } }
 
+  /** Each standing here, whose fact alone is what an archived batch shows. */
+  function noAdvice(item: Fill) {
+    const standing = fillRound(item)
+    expect(standing?.fact ?? '').not.toMatch(TO_DO)
+    return standing
+  }
+
+  it('names what to add or change on the Part, by whether InvenTree has it', () => {
+    const added = { claimed_by: ADDED }
+    expect(fill({ rejected: true }, added)?.text).toMatch(/Add it to the Part in InvenTree\.$/)
+    expect(fill({ conflict: 'parameter_present' }, added)?.text).toMatch(/Change it on the Part/)
+    expect(file('datasheet', { conflict: 'datasheet_present' }, added)?.text).toMatch(/Change it/)
+    expect(fill({ outcome: 'gone' }, added)?.text).toMatch(/no longer has it\. Add it to the Part/)
+  })
+
   const fill = (facts: Partial<PlannedRoundDto> | null, more: Partial<Fill> = {}) =>
-    fillRound({
+    noAdvice({
       kind: 'parameter',
       label: 'Package',
       state: 'ready',
@@ -380,7 +410,7 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     facts: Partial<PlannedRoundDto> | null,
     more = {},
   ) =>
-    fillRound({
+    noAdvice({
       kind,
       label: 'File',
       state: 'ready',
@@ -401,12 +431,22 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       text: 'Round 2 set SOT-23. If it’s been taken out in InvenTree since, confirm it again.',
       again: true,
     })
+    const since = { outcome: 'made', confirmed_since: true } as const
+    const again = fill(since)
+    expect(again).toMatchObject({
+      tone: 'ok',
+      pill: 'Filled in round 2',
+      text: 'Round 2 set SOT-23. The next round sets it only if InvenTree no longer has it.',
+    })
+    expect(again).not.toHaveProperty('again')
+    expect(fill(since, { claimed_by: ADDED })?.pill).toBe('Filled in round 2')
+    expect(fill({ rejected: true, confirmed_since: true })).toBeNull()
     const recheck = fill({ outcome: 'made' }, { state: 'needs_recheck' })
     expect(recheck?.text).toMatch(/since, check Match again, then confirm it again\.$/)
     expect(recheck).not.toHaveProperty('again')
     expect(fill({ outcome: 'made' }, { claimed_by: HAS })).toMatchObject({ tone: 'ok', text: null })
     const added = fill({ outcome: 'made' }, { claimed_by: ADDED })
-    expect(added?.text).toMatch(/since, change it on the Part there\.$/)
+    expect(added?.text).toMatch(/since, add it to the Part there\.$/)
     expect(added).not.toHaveProperty('again')
   })
 
@@ -427,6 +467,21 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     )
   })
 
+  it('found there, or gone, by its round says what the next one does', () => {
+    expect(fill({ conflict: 'parameter_present' })?.text).toBe(
+      'The Part already had a value. Clear it, then prepare again.',
+    )
+    expect(fill({ conflict: 'parameter_missing' })?.text).toMatch(
+      /gone from InvenTree\. Preparing checks InvenTree again\.$/,
+    )
+    expect(file('datasheet', { conflict: 'datasheet_present' })?.text).toBe(
+      'The Part already had a datasheet. Clear the PDF chosen for the Part in Lots, then prepare again.',
+    )
+    expect(file('part_image', { conflict: 'image_present' })?.text).toMatch(
+      /Preparing again leaves the Part’s image as it is\.$/,
+    )
+  })
+
   it('of a file names the file, and never this lot', () => {
     expect(file('part_image', { outcome: 'made' })).toMatchObject({
       tone: 'ok',
@@ -437,15 +492,15 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       'Round 2 set the image, and InvenTree no longer has it. The next round sets it again.',
     )
     expect(file('datasheet', { outcome: 'gone' })?.text).toBe(
-      'Round 2 added the datasheet, and InvenTree no longer has it. The next round adds it again unless the Part has another by then.',
+      `Round 2 added the datasheet, and InvenTree no longer has it. ${REPLACE}`,
     )
     expect(file('datasheet', { rejected: true })?.text).toBe(
       'InvenTree refused the datasheet. Prepare again if you fixed it there.',
     )
     expect(file('part_image', { outcome: 'kept' })).toMatchObject({ tone: 'neutral' })
-    expect(file('datasheet', { outcome: 'kept' })?.text).toBeNull()
+    expect(file('datasheet', { outcome: 'kept' })).toMatchObject({ tone: 'warn', text: REPLACE })
     expect(file('part_image', { rejected: true }, { claimed_by: ADDED })?.text).toBe(
-      'InvenTree refused the image, and every lot it could go with is in a round already. Change it on the Part in InvenTree.',
+      'InvenTree refused the image, and every lot it could go with is in a round already. Add it to the Part in InvenTree.',
     )
     // A round may still give one of its lots back, so nothing is asked of InvenTree yet.
     expect(file('part_image', { rejected: true }, { claimed_by: HAS })?.text).toBe(
@@ -459,12 +514,15 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     )
     expect(file('part_image', null, { claimed_by: ADDED })).toMatchObject({
       pill: 'Can’t be sent now',
-      text: 'Every lot it could go with is in a round already. Change it on the Part in InvenTree.',
+      text: 'Every lot it could go with is in a round already. Add it to the Part in InvenTree.',
     })
   })
 })
 
-it('a change nobody confirmed says only that its lot can send nothing', () => {
-  expect(unconfirmedRound(undefined, 'parameter')).toBeNull()
-  expect(unconfirmedRound(ADDED, 'supplier_part')?.pill).toBe('Can’t be sent from this lot')
+it('a lot a round has says it once, and what to do only once it was added', () => {
+  const instead = 'Change its Part in InvenTree instead.'
+  expect(claimedText(ADDED, instead).text).toBe(`Round 2 already added this lot. ${instead}`)
+  expect(claimedText(HAS, instead).text).toBe(
+    'Round 2 has this lot, so nothing more can be sent from it now.',
+  )
 })

@@ -4,9 +4,10 @@ import {
   type LotRoundDto,
   type PlannedRoundDto,
 } from '@invimport/contracts'
-import { beforeAgain, onceNeeded, sentenceCase, whyNotMade } from '#/changes/round-words'
-import type { StepKind } from '#/changes/round-words'
-import type { Found, Standing } from './change-standing'
+import { PROMISES } from '#/changes/promises'
+import { beforeAgain, isThere, onceNeeded, sentenceCase, whyNotMade } from '#/changes/round-words'
+import type { Advice, StepKind } from '#/changes/round-words'
+import { both, say, type Found, type Said, type Standing } from './change-standing'
 import type { PartChange } from './part-lots'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
@@ -23,8 +24,8 @@ interface ItemWords {
   it: string
   /** What to give instead of one InvenTree refused, where the page has a field for it. */
   instead?: string
-  /** What the next round does with one kept as found, for a file, which nothing here confirms. */
-  keptNext?: string | null
+  /** What the next round does with a file kept as found, which nothing here confirms. */
+  keptNext?: { tone: Standing['tone']; text: string }
   /** The way on for one that is gone and can't be confirmed again here. */
   goneNext?: string
 }
@@ -64,7 +65,7 @@ const FILLS: Record<Fill['kind'], ItemWords> = {
     send: 'set',
     it: 'the value',
     instead: 'Confirm another value',
-    goneNext: 'Check Match again, then confirm it again.',
+    goneNext: PROMISES.matched_again(),
   },
   part_image: {
     step: 'part_image',
@@ -73,8 +74,8 @@ const FILLS: Record<Fill['kind'], ItemWords> = {
     send: 'set',
     it: 'the image',
     // A Part with no image is given the one its lots confirm, whatever became of an earlier one.
-    keptNext: 'The next round sets one while the Part has none.',
-    goneNext: 'The next round sets it again.',
+    keptNext: { tone: 'neutral', text: PROMISES.image_set(false) },
+    goneNext: PROMISES.image_set(true),
   },
   datasheet: {
     step: 'datasheet_fill',
@@ -82,15 +83,15 @@ const FILLS: Record<Fill['kind'], ItemWords> = {
     did: 'added',
     send: 'add',
     it: 'the datasheet',
-    // A kept file stays the lot's own, so no round sends it again.
-    keptNext: null,
-    // A selected PDF is added to a Part with no datasheet, whatever became of an earlier one.
-    goneNext: 'The next round adds it again unless the Part has another by then.',
+    // The upload stays the lot's own, so preparing stops while InvenTree doesn't have it as sent.
+    keptNext: { tone: 'warn', text: PROMISES.pdf_replaced() },
+    goneNext: PROMISES.pdf_replaced(),
   },
 }
 
-const ON_THE_PART = 'Change it on the Part in InvenTree.'
-const REREAD = 'Preparing checks InvenTree again.'
+/** What to do in InvenTree itself, by whether it has something there to change. */
+const onThePart = (there: boolean) =>
+  there ? 'Change it on the Part in InvenTree.' : 'Add it to the Part in InvenTree.'
 
 /** One fill or change, with what the page knows of it, in one shape for both. */
 interface Item {
@@ -99,15 +100,24 @@ interface Item {
   claim: LotRoundDto | undefined
   /** Confirmed for each lot alone, so a sentence can speak of “this lot”. */
   ofLot: boolean
+  /** Its section says once, for the lot, that a round has it (`claimedText`). */
+  claimSaid: boolean
   /** The value confirmed now. */
   value: string | undefined
 }
 
-/** The round that says what became of it, unless the operator has confirmed something since. */
+/**
+ * The round that says what became of it. Once something is confirmed since, only a round that made
+ * the same value still does.
+ */
 function deciding({ round, value }: Item) {
   const same = round?.planned === undefined || value === undefined || round.planned === value
-  return round && !round.confirmed_since && same ? round : undefined
+  const stands = round?.outcome === 'made' || !round?.confirmed_since
+  return round && same && stands ? round : undefined
 }
+
+/** Read here, with nothing found that stops it. */
+const AS_CONFIRMED = { kind: 'as_confirmed' } satisfies Found
 
 const nameOf = (round: { round_number: string }) => `Round ${round.round_number}`
 
@@ -116,9 +126,9 @@ const inRound = (round: { round_number: string }) => `round ${round.round_number
 const standing = (
   tone: Standing['tone'],
   pill: string,
-  text: string | null = null,
+  said: Said = say(null),
   round?: Standing['round'],
-): Standing => ({ tone, pill, text, moved: false, ...(round ? { round } : {}) })
+): Standing => ({ tone, pill, ...said, moved: false, ...(round ? { round } : {}) })
 
 /** Why its lots can send nothing now, as the end of a sentence. */
 function takenUp({ claim, ofLot }: Item) {
@@ -129,18 +139,33 @@ function takenUp({ claim, ofLot }: Item) {
 }
 
 /** The way on for a lot that can send nothing: none while its round may still give it back. */
-const byHand = ({ claim }: Item) => (alreadyAdded(claim!) ? ` ${ON_THE_PART}` : '')
+const byHand = ({ claim, claimSaid }: Item, there: boolean) =>
+  alreadyAdded(claim!) && !claimSaid ? onThePart(there) : null
+
+/** What a lot a round has says of every change it could have sent. */
+export const claimedText = (claim: LotRoundDto, instead: string): Said =>
+  alreadyAdded(claim)
+    ? say(`${nameOf(claim)} already added this lot.`, instead)
+    : say(`${nameOf(claim)} has this lot, so nothing more can be sent from it now.`)
 
 function notSendable(item: Item): Standing {
-  const { claim, ofLot } = item
+  const { claim, ofLot, claimSaid } = item
+  const there = isThere({ kind: item.words.step })
   if (!ofLot) {
-    return standing('warn', 'Can’t be sent now', `${sentenceCase(takenUp(item))}.${byHand(item)}`)
+    const taken = `${sentenceCase(takenUp(item))}.`
+    return standing('warn', 'Can’t be sent now', say(taken, byHand(item, there)))
   }
-  const text = alreadyAdded(claim!)
-    ? `${nameOf(claim!)} already added this lot. ${ON_THE_PART}`
-    : `${nameOf(claim!)} has this lot, so nothing more can be sent from it now.`
-  return standing('warn', 'Can’t be sent from this lot', text, claim)
+  const pill = 'Can’t be sent from this lot'
+  return claimSaid
+    ? standing('warn', pill)
+    : standing('warn', pill, claimedText(claim!, onThePart(there)), claim)
 }
+
+/** What was found, after what the round did. */
+const after = (did: string, { text, fact }: Said): Said => ({
+  text: `${did} ${text}`,
+  fact: fact ? `${did} ${fact}` : did,
+})
 
 /** What a round that never made it says, up to what can be done now. */
 function whyNot({ words }: Item, round: PlannedRoundDto) {
@@ -149,11 +174,13 @@ function whyNot({ words }: Item, round: PlannedRoundDto) {
     : sentenceCase(whyNotMade({ ...round, kind: words.step }))
 }
 
-/** Settings of the Part itself that keep this page's fields off until they are changed there. */
-const PART_SETTINGS: ReadonlySet<PlannedRoundDto['conflict']> = new Set([
-  'part_locked',
-  'part_not_purchaseable',
-])
+/** Findings about what InvenTree had, which what it has now replaces. */
+const LOOKED_AT: ReadonlySet<PlannedRoundDto['conflict']> = new Set([
+  'existing_value_changed',
+  'parameter_missing',
+  'manufacturer_part_present',
+  'supplier_part_present',
+] as const)
 
 interface Field {
   /**
@@ -165,27 +192,36 @@ interface Field {
   open: boolean
 }
 
+/** Advice as Records gives it. */
+const inRecords = ({ text, place, here }: Advice) => (place === 'Records' && here) || text
+
 /** What to do before the lot is prepared again. */
-function nextFor({ words }: Item, round: PlannedRoundDto, { editable, open }: Field) {
+function nextFor({ words, claimSaid }: Item, round: PlannedRoundDto, { editable, open }: Field) {
   const { rejected, conflict } = round
   if (rejected || conflict === 'parameter_value_refused' || conflict === 'company_role_missing') {
-    const again = 'prepare again if you fixed it there.'
     const instead = conflict === 'company_role_missing' ? 'Choose another company' : words.instead
-    return editable && instead ? `${instead}, or ${again}` : sentenceCase(again)
+    return PROMISES.other_or_fixed(editable ? instead : undefined)
   }
-  if (open && PART_SETTINGS.has(conflict)) {
-    return 'Prepare again.'
+  if (open && conflict === 'part_locked') {
+    return PROMISES.part_unlocked(true)
+  }
+  if (open && conflict === 'part_not_purchaseable') {
+    return PROMISES.part_purchaseable(true)
   }
   const advice = beforeAgain({ ...round, kind: words.step })
   if (advice && !advice.place) {
     return round.conflict === 'create_not_made'
-      ? `Prepare again to ${words.send} ${round.planned ?? 'it'}.`
+      ? PROMISES.said_not_made(`${words.send} ${round.planned ?? 'it'}`)
       : advice.text
   }
   if (round.ruled_out_by) {
-    return onceNeeded(round.ruled_out_by.conflict === 'record_kept_as_found').text
+    return inRecords(onceNeeded(round.ruled_out_by))
   }
-  return advice ? REREAD : null
+  if (!advice) {
+    return null
+  }
+  // A change's section reads InvenTree, and says by itself what must be confirmed again or cleared.
+  return claimSaid ? PROMISES.checked_again() : inRecords(advice)
 }
 
 /** Shared by fills and changes: what is known before InvenTree is looked at. */
@@ -197,14 +233,17 @@ function settledStanding(item: Item, round: PlannedRoundDto): Standing | null {
       return standing(
         'warn',
         `Not known in ${inRound(round)}`,
-        `It isn’t known yet whether ${inRound(round)} ${words.did} ${what}. That round shows what can settle it.`,
+        say(
+          `It isn’t known yet whether ${inRound(round)} ${words.did} ${what}.`,
+          'That round shows what can settle it.',
+        ),
         round,
       )
     case 'waiting':
       return standing(
         'neutral',
         `Waiting in ${inRound(round)}`,
-        `${nameOf(round)} can still ${words.send} ${what}.`,
+        say(`${nameOf(round)} can still ${words.send} ${what}.`),
         round,
       )
     case 'not_made':
@@ -212,8 +251,13 @@ function settledStanding(item: Item, round: PlannedRoundDto): Standing | null {
         ? standing(
             'warn',
             `Not ${words.done.toLowerCase()} in ${inRound(round)}`,
-            `${whyNot(item, round)}, and ${takenUp(item)}.${byHand(item)}`,
-            item.claim,
+            item.claimSaid
+              ? say(`${whyNot(item, round)}.`)
+              : say(
+                  `${whyNot(item, round)}, and ${takenUp(item)}.`,
+                  byHand(item, isThere({ kind: words.step, conflict: round.conflict })),
+                ),
+            item.claimSaid ? undefined : item.claim,
           )
         : null
     case 'kept':
@@ -234,25 +278,25 @@ function notMade(
   const pill = `Not ${item.words.done.toLowerCase()} in ${inRound(round)}`
   const why = whyNot(item, round)
   if (found?.kind === 'moved') {
-    return { ...standing('warn', pill, `${why}. ${found.text}`), moved: true }
+    const once = LOOKED_AT.has(round.conflict)
+    return {
+      ...standing('warn', pill, once ? both(found) : after(`${why}.`, found)),
+      moved: true,
+      saysHeld: found.saysHeld,
+    }
   }
   const next = nextFor(item, round, { editable, open: found !== null })
-  return standing('warn', pill, `${why}.${next ? ` ${next}` : ''}`)
+  return standing('warn', pill, say(`${why}.`, next))
 }
 
 function kept({ words }: Item, round: PlannedRoundDto, found: Found | null): Standing {
   const pill = `Kept as found in ${inRound(round)}`
   if (found?.kind === 'moved') {
-    return { ...standing('warn', pill, found.text), moved: true }
+    return { ...standing('warn', pill, both(found)), moved: true, saysHeld: found.saysHeld }
   }
-  if (words.keptNext !== undefined) {
-    return standing('neutral', pill, words.keptNext)
-  }
-  return standing(
-    'warn',
-    pill,
-    `The next round sends ${round.planned ?? 'it'} again while InvenTree doesn’t have it. Clear it if you don’t want that.`,
-  )
+  return words.keptNext
+    ? standing(words.keptNext.tone, pill, say(null, words.keptNext.text))
+    : standing('warn', pill, say(null, PROMISES.kept_sent_again(round.planned ?? 'it')))
 }
 
 /** A round made it and InvenTree has something else, or nothing, now. */
@@ -262,22 +306,23 @@ function undone(item: Item, round: PlannedRoundDto, found: Found): Standing {
   const has = 'has' in found ? found.has : undefined
   const now = has ? `${did}. InvenTree now has ${has}.` : `${did}, and InvenTree no longer has it.`
 
-  const as = (text: string, more: Partial<Standing> = {}): Standing => ({
-    ...standing('warn', 'Undone in InvenTree', text, round),
+  const as = (said: Said, more: Partial<Standing> = {}): Standing => ({
+    ...standing('warn', 'Undone in InvenTree', said, round),
+    saysHeld: true,
     ...more,
   })
 
   if (item.claim) {
-    return as(`${now}${byHand(item)}`)
+    return as(say(now, byHand(item, has !== undefined)))
   }
   if (found.kind === 'moved' && !found.confirmable) {
     // Another number from the company is named by what was found; a value is only gone.
     const isValue = item.words.step === 'parameter_change'
-    return as(isValue ? `${now} Clear it before approving.` : `${did}. ${found.text}`, {
+    return as(isValue ? say(now, PROMISES.cleared_first()) : after(`${did}.`, found), {
       moved: true,
     })
   }
-  return as(`${now} Confirm ${has ? what : 'it'} again, or clear it.`, { moved: true, again: true })
+  return as(say(now, PROMISES.undone_confirmed(has ? what : 'it')), { moved: true, again: true })
 }
 
 /**
@@ -289,8 +334,17 @@ export function changeRound(
   { claim, value, found }: { claim: LotRoundDto | undefined; value: string; found: Found },
 ): Standing | null {
   const words = CHANGES[change.kind]
-  const item: Item = { words, round: change.last_planned, claim, ofLot: true, value }
-  const round = deciding(item)
+  const item: Item = {
+    words,
+    round: change.last_planned,
+    claim,
+    ofLot: true,
+    claimSaid: true,
+    value,
+  }
+  const last = deciding(item)
+  // One undone, then confirmed again, is a new change.
+  const round = last?.confirmed_since && found.kind !== 'held' ? undefined : last
   if (!round) {
     return claim && found.kind !== 'held' ? notSendable(item) : null
   }
@@ -305,7 +359,7 @@ export function changeRound(
   }
   if (found.kind === 'held') {
     return round.outcome === 'made'
-      ? standing('ok', `${words.done} in ${inRound(round)}`, null, round)
+      ? standing('ok', `${words.done} in ${inRound(round)}`, say(null), round)
       : null
   }
   switch (round.outcome) {
@@ -321,30 +375,39 @@ export function changeRound(
   }
 }
 
-/** How a change nobody confirmed stands: only a lot that can send nothing says anything of it. */
-export function unconfirmedRound(claim: LotRoundDto | undefined, kind: PartChange['kind']) {
-  return claim
-    ? notSendable({
-        words: CHANGES[kind],
-        round: undefined,
-        claim,
-        ofLot: true,
-        value: undefined,
-      })
-    : null
+/** What this page's own read of a Part has for a parameter, when it could be changed there. */
+export type ReadValue = { value: string | undefined }
+
+const FILLED_ALREADY: ReadonlySet<PlannedRoundDto['conflict']> = new Set([
+  'parameter_present',
+  'parameter_filled',
+] as const)
+
+/** A fill its round found done already: preparing refuses it for as long as the Part has a value. */
+function alreadyFilled(item: Item, round: PlannedRoundDto, { value }: ReadValue): Standing {
+  const pill = `Not filled in ${inRound(round)}`
+  const next = value ? nextFor(item, round, { editable: true, open: true }) : null
+  return standing(
+    'warn',
+    pill,
+    next
+      ? say(`InvenTree has ${value} already.`, next)
+      : say(`${whyNot(item, round)}.`, PROMISES.checked_again()),
+  )
 }
 
 /**
- * How a fill stands once a round planned it, or once no lot can send it. Its section doesn't read
- * InvenTree, so a made one says what to do if it was taken out.
+ * How a fill stands once a round planned it, or once no lot can send it. Match said what the Part
+ * lacks, so a made one says what to do if it was taken out. `read` is what the page has read since.
  */
-export function fillRound(fill: Fill): Standing | null {
+export function fillRound(fill: Fill, read?: ReadValue): Standing | null {
   const words = FILLS[fill.kind]
   const item: Item = {
     words,
     round: fill.last_planned,
     claim: fill.claimed_by,
     ofLot: fill.lot_id !== undefined,
+    claimSaid: false,
     value: fill.confirmed?.value,
   }
   const round = deciding(item)
@@ -359,13 +422,16 @@ export function fillRound(fill: Fill): Standing | null {
   const recheck = fill.state === 'needs_recheck'
   switch (round.outcome) {
     case 'not_made':
-      return recheck
-        ? standing(
-            'warn',
-            `Not ${words.done.toLowerCase()} in ${inRound(round)}`,
-            `${whyNot(item, round)}. ${fill.detail}`,
-          )
-        : notMade(item, round, null)
+      if (recheck) {
+        return standing(
+          'warn',
+          `Not ${words.done.toLowerCase()} in ${inRound(round)}`,
+          say(`${whyNot(item, round)}.`, fill.detail),
+        )
+      }
+      return read && FILLED_ALREADY.has(round.conflict)
+        ? alreadyFilled(item, round, read)
+        : notMade(item, round, read ? AS_CONFIRMED : null)
     case 'kept':
       return kept(item, round, null)
     case 'gone':
@@ -379,11 +445,10 @@ export function fillRound(fill: Fill): Standing | null {
 
 function goneFill(item: Item, round: PlannedRoundDto, recheck: boolean): Standing {
   if (item.claim || (item.value !== undefined && !recheck)) {
-    return undone(item, round, { kind: 'as_confirmed' })
+    return undone(item, round, AS_CONFIRMED)
   }
   const gone = `${nameOf(round)} ${item.words.did} ${round.planned ?? item.words.it}, and InvenTree no longer has it.`
-  const next = item.words.goneNext
-  return standing('warn', 'Undone in InvenTree', next ? `${gone} ${next}` : gone, round)
+  return standing('warn', 'Undone in InvenTree', say(gone, item.words.goneNext), round)
 }
 
 function madeFill(item: Item, round: PlannedRoundDto, recheck: boolean): Standing {
@@ -391,20 +456,24 @@ function madeFill(item: Item, round: PlannedRoundDto, recheck: boolean): Standin
   if (item.value === undefined) {
     return standing('ok', pill)
   }
-  const next = item.claim
-    ? alreadyAdded(item.claim) && 'change it on the Part there'
-    : recheck
-      ? 'check Match again, then confirm it again'
-      : 'confirm it again'
-  return {
+
+  const says = (next: string | null, again = false): Standing => ({
     ...standing(
       'ok',
       pill,
-      next
-        ? `${nameOf(round)} set ${round.planned}. If it’s been taken out in InvenTree since, ${next}.`
-        : null,
+      // The pill says as much, so without `next` there is nothing more to say.
+      next ? { text: `${nameOf(round)} set ${round.planned}. ${next}`, fact: null } : say(null),
       round,
     ),
-    ...(!item.claim && !recheck ? { again: true as const } : {}),
+    ...(again ? { again: true as const } : {}),
+  })
+
+  if (item.claim) {
+    const instead = 'If it’s been taken out in InvenTree since, add it to the Part there.'
+    return says(alreadyAdded(item.claim) ? instead : null)
   }
+  if (round.confirmed_since) {
+    return says(PROMISES.sent_if_gone())
+  }
+  return recheck ? says(PROMISES.matched_again(true)) : says(PROMISES.undone_confirmed(), true)
 }

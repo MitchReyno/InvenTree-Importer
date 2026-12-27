@@ -39,9 +39,9 @@ describe('the one way on for a step a round never made', () => {
 
   it('is what stopped it, where a lot that needs it can be prepared again', () => {
     const refused = { ...madeBefore(LOT), [LOT]: refusal('purchase_price_currency') }
-    expect(wayFor(LOT, refused, again)).toEqual({
-      text: 'Correct it in Review, then prepare again.',
-      place: 'Review',
+    expect(wayFor(LOT, refused, again)).toMatchObject({
+      text: 'Correct it in Records, then prepare again.',
+      place: 'Records',
     })
     expect(wayFor(LOT, { ...madeBefore(LOT), [LOT]: NOT_MADE }, again)?.text).toMatch(
       /^Prepare the lot again/,
@@ -56,12 +56,13 @@ describe('the one way on for a step a round never made', () => {
       expect(wayFor(key, categoryDeleted(), again)?.text, key).toBe(together)
     }
     // The Part names the deleted category, so another can be chosen for it.
-    expect(wayFor(PART_KEY, categoryDeleted(), again)?.text).toMatch(/^Choose another in Review/)
+    expect(wayFor(PART_KEY, categoryDeleted(), again)?.text).toMatch(/^Choose another in Records/)
 
     const partKept = { ...madeBefore(PART_KEY), [PART_KEY]: kept('640') }
-    expect(wayFor(LOT, partKept, again)).toEqual({
-      text: 'Check the record it needs in Review, then prepare again.',
-      place: 'Review',
+    expect(wayFor(LOT, partKept, again)).toMatchObject({
+      text: 'Choose another for the record it needs in Lots, then prepare again.',
+      place: 'Lots',
+      at: { kind: 'create_part' },
     })
   })
 
@@ -115,7 +116,9 @@ describe('the way on for the batch as it is now', () => {
     supported_effects: [effect],
   } as unknown as Parameters<typeof wayOnNow>[1]
 
-  const now = (
+  const now = (...args: Parameters<typeof wayFrom>) => wayFrom(...args)?.text
+
+  const wayFrom = (
     subject: string,
     out: readonly string[],
     facts: object = {},
@@ -128,6 +131,7 @@ describe('the way on for the batch as it is now', () => {
         archived,
         lots: [A, B, C].map((id) => ({
           id,
+          label: id,
           part_subject_id: PART,
           retired: retired.includes(id),
           ...(out.includes(id)
@@ -137,10 +141,10 @@ describe('the way on for the batch as it is now', () => {
       } as unknown as Parameters<typeof wayOnNow>[2],
       new Set(claimed),
       true,
-    )?.text
+    )
 
   it('is to prepare again only while a lot it is for can be', () => {
-    const open = 'Correct it in Review, then prepare again.'
+    const open = 'Correct it in Records, then prepare again.'
     expect(now(A, [B])).toBe(open)
     expect(now(A, [A])).toMatch(/^Its lot is excluded/)
     expect(now(PART, [A])).toBe(open)
@@ -156,9 +160,15 @@ describe('the way on for the batch as it is now', () => {
     expect(now(PART, [B], {}, { claimed: [A] })).toMatch(one)
     expect(now(testId('b', 77), [B], {}, { claimed: [A] })).toMatch(one)
     expect(now(PART, [B], {}, { retired: [A] })).toMatch(one)
-    expect(now(PART, [], {}, { claimed: [A] })).toMatch(/^Correct it in Review/)
+    expect(now(PART, [], {}, { claimed: [A] })).toMatch(/^Correct it in Records/)
     // Where the two reads differ for a moment, the server's fact stands.
-    expect(now(PART, [B], {}, { claimed: [A, B] })).toMatch(/^Correct it in Review/)
+    expect(now(PART, [B], {}, { claimed: [A, B] })).toMatch(/^Correct it in Records/)
+  })
+
+  it('leads to the lot left out, where it is included again', () => {
+    expect(wayFrom(A, [A])).toMatchObject({ place: 'Lots', lot: { id: A } })
+    expect(wayFrom(PART, [B], {}, { claimed: [A] })).toMatchObject({ lot: { id: B } })
+    expect(wayFrom(A, [B])).not.toHaveProperty('lot')
   })
 
   it('counts more than one lot that could still send it', () => {

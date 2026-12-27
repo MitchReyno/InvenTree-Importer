@@ -257,6 +257,83 @@ describe('the inline answer', () => {
   })
 })
 
+describe('a lot a round has', () => {
+  const claim = {
+    code: 'original_contribution_already_approved',
+    severity: 'blocking',
+    message: 'This lot is already approved.',
+    subject_id: 'l',
+    lot_id: 'l',
+    run_id: null,
+    dependency_digest: null,
+    disposition: null,
+  }
+
+  const show = (outcome: string, issues: object[] = [claim]) =>
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={
+            { id: 'b', lots: [plain], parts: [], observations: [], notes: [], defaults } as never
+          }
+          lot={plain}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={
+            {
+              lot_id: 'l',
+              approved: true,
+              review_state: 'reviewed',
+              shared_lot_ids: [],
+              predecessor_lot_ids: [],
+              issues,
+              last_round: { round_number: '1', run_id: null, outcome, live: true },
+            } as never
+          }
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          openQuestion={null}
+          answerQuestion={async () => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+
+  const defaults = { quantity: { mode: 'unset' }, location: { mode: 'clear' } }
+  const plain = {
+    id: 'l',
+    label: 'Packet A',
+    quantity: { mode: 'set', value: '10' },
+    location: { mode: 'inherit' },
+    part_subject_id: null,
+  } as unknown as CaptureSnapshotDto['lots'][number]
+
+  it.each([
+    ['made', /^Round 1 added this lot/],
+    ['waiting', /^Round 1 /],
+    ['unknown', /^It isn’t known yet/],
+  ])('says it once when its round is %s, and calls nothing blocking', (outcome, said) => {
+    show(outcome)
+
+    const note = (_: string, element: Element | null) =>
+      ['P', 'DIV'].includes(element!.tagName) &&
+      said.test(element!.textContent) &&
+      element!.textContent.length < 120
+
+    expect(screen.getAllByText(note)).toHaveLength(1)
+    expect(screen.queryByText(/blocking|must be fixed/i)).toBeNull()
+    expect(screen.queryByText('This lot is already approved.')).toBeNull()
+  })
+
+  it('still lists what else blocks it', () => {
+    show('made', [claim, { ...claim, code: 'quantity_required', message: 'Enter a quantity.' }])
+    expect(screen.getByText(/1 blocking problem/)).toBeVisible()
+    expect(screen.getByText('Enter a quantity.')).toBeVisible()
+  })
+})
+
 describe('excluding a lot', () => {
   const lot = {
     id: 'l',

@@ -215,21 +215,32 @@ function updateRefusal(effect: Effect, ending: string) {
   return `${refusal}, so ${unchanged}.${ending}`
 }
 
+/** The records a round makes that no catalogue draft is for. */
+const OTHER_NOUNS: Partial<Record<Effect['kind'], string>> = {
+  create_part: 'Part',
+  create_stock: 'stock item',
+  create_location: 'location',
+  create_company: 'supplier',
+}
+
 /** Why nothing came of a write InvenTree answered as invalid; `ending` says what its round does now. */
 export function refusalText(effect: Effect, ending: string) {
   if (effect.remote_pks.length > 0) {
     return updateRefusal(effect, ending)
   }
-  const noun = catalogueNoun(effect)
+  const noun = catalogueNoun(effect) ?? OTHER_NOUNS[effect.kind]
   const added = addedCompanyPart(effect) ?? 'value'
   const after = `so nothing was created.${ending}`
   if (!noun) {
     return `InvenTree refused this ${added}, ${after}`
   }
   const fields = refusedFields(effect)
-  return fields
-    ? `InvenTree refused this ${noun}’s ${fields}, ${after}`
-    : `InvenTree refused this ${noun} without naming a field, ${after} It may already have the same record.`
+  if (fields) {
+    return `InvenTree refused this ${noun}’s ${fields}, ${after}`
+  }
+  // Two stock items can be alike.
+  const same = effect.kind === 'create_stock' ? '' : ' It may already have the same record.'
+  return `InvenTree refused this ${noun} without naming a field, ${after}${same}`
 }
 
 /** Whether an effect never will be sent, because a record it needs is gone or was never made. */

@@ -190,14 +190,16 @@ describe('ExistingPartChanges', () => {
   })
 
   it('takes no new change for a lot a round has, though none of its changes says so', async () => {
-    const claims = new Map([
+    const rounds = new Map([
       [LOT_1, { round_number: '2', run_id: null, outcome: 'made', live: true } as const],
     ])
     const lotOnly = section(partRecord([]), reads())
-    render(cloneElement(lotOnly, { claims }))
+    render(cloneElement(lotOnly, { rounds }))
     expect(await screen.findByRole('combobox', { name: 'Change another parameter' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add manufacturer part' })).toBeDisabled()
-    expect(screen.getAllByText('Can’t be sent from this lot')).toHaveLength(2)
+    // Nothing was confirmed, so nothing is held back, and the lot says why once.
+    expect(screen.queryByText(/^Can’t be sent/)).toBeNull()
+    expect(screen.getAllByText(/^Round 2 already added this lot/)).toHaveLength(1)
   })
 
   it('holds confirming on what it last read once a later read fails', async () => {

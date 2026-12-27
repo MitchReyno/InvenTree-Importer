@@ -9,7 +9,7 @@ import type {
 } from '@invimport/contracts'
 import {
   approvedLotIds,
-  claimedLots,
+  lastRounds,
   FILTER_LABELS,
   GROUP_LABELS,
   matchesFilter,
@@ -54,13 +54,13 @@ it('a lot’s last round has it, or never added it and let it go', () => {
     { lot_id: 'b', last_round: round(false) },
     { lot_id: 'c' },
   ]
-  const claims = claimedLots({ lots } as unknown as OperatorReviewDto)
-  expect([...claims.keys()]).toEqual(['a'])
+  const rounds = lastRounds({ lots } as unknown as OperatorReviewDto)
+  expect([...rounds.keys()]).toEqual(['a', 'b'])
   expect(releasedLots({ lots } as unknown as OperatorReviewDto).size).toBe(0)
   const never = { ...round(false), outcome: 'not_made' }
   const review = { lots: [...lots, { lot_id: 'd', last_round: never }] }
   expect([...releasedLots(review as unknown as OperatorReviewDto).keys()]).toEqual(['d'])
-  expect(claimedLots(undefined).size).toBe(0)
+  expect(lastRounds(undefined).size).toBe(0)
 })
 
 describe('the Needs answer filter', () => {

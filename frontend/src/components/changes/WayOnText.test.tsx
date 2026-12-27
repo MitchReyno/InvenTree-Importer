@@ -16,7 +16,7 @@ test('a way on follows its sentence, and only a later round links', () => {
   expect(container).toHaveTextContent('Refused. Prepared again in round 3.')
   expect(screen.getByRole('link', { name: 'round 3' })).toBeVisible()
 
-  rerender(<WayOnText batchId={batchId} way={{ text: 'Correct it.', place: 'Review' }} />)
+  rerender(<WayOnText batchId={batchId} way={{ text: 'Correct it.', place: 'Records' }} />)
   expect(container).toHaveTextContent('Correct it.')
   expect(screen.queryByRole('link')).toBeNull()
 

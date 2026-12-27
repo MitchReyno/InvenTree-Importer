@@ -31,6 +31,7 @@ import { display } from '#/capture/display'
 import {
   blockingIssues,
   countsEach,
+  toSettle,
   lotLocationFact,
   lotProvenance,
   partProvenance,
@@ -180,6 +181,7 @@ function partValue(batch: CaptureSnapshotDto, part: Part | undefined) {
     return 'No Part proposal'
   }
   if (part.choice.mode === 'create') {
+    // TODO(#1503): also said of a Part an earlier round made.
     return `Create shared Part: ${part.choice.spec.name}`
   }
   if (part.choice.mode !== 'set') {
@@ -321,11 +323,7 @@ export function DecisionPanel({
     <>
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
-      <LotRoundNote
-        batchId={batch.id}
-        round={operatorLot?.last_round}
-        closed={batch.archived || Boolean(lot.excluded)}
-      />
+      <LotRoundNote batch={batch} lot={lot} round={operatorLot?.last_round} on="Lots" />
       <AgentLine batchId={batch.id} status={agent} />
       <AgentQuestion
         batchId={batch.id}
@@ -415,7 +413,7 @@ export function DecisionPanel({
       {operatorLot ? (
         <IssuePanel
           batch={batch}
-          issues={operatorLot.issues}
+          issues={toSettle(operatorLot)}
           partLotLabels={[lot.id, ...operatorLot.shared_lot_ids].map(
             (id) => batch.lots.find((value) => value.id === id)?.label ?? id,
           )}

@@ -16,10 +16,12 @@ import {
   PageStack,
 } from '#/components/ui'
 import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
+import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
 import { needsSomebody, unanswered } from '@invimport/contracts'
 import { fileNames } from '#/changes/file-effects'
 import type {
   CaptureSnapshotDto,
+  LotRoundDto,
   ManualRunDto,
   ManualWorkspaceDto,
   MediaSnapshotDto,
@@ -46,6 +48,8 @@ interface Props {
   targetUrl: string | null
   /** Where approvals write; undefined until the connection read has said. */
   writesTo?: ApprovalTarget
+  /** The round that had each lot and never added it. */
+  released?: ReadonlyMap<string, LotRoundDto>
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>
@@ -77,6 +81,7 @@ export function Added({
   command,
   targetUrl,
   writesTo,
+  released,
 }: Props) {
   const [filter, setFilter] = useState<'all' | 'attention'>('all')
   const names = useMemo(() => fileNames(files ?? { evidence: [] }), [files])
@@ -110,8 +115,15 @@ export function Added({
     ? 'Ready, not in a preparation listed here'
     : 'Ready, not prepared yet'
 
-  const notIncludedReason = (lotId: string) =>
-    ready.includes(lotId) ? readyReason : 'Not prepared'
+  function notIncludedReason(lotId: string) {
+    if (!ready.includes(lotId)) {
+      return 'Not prepared'
+    }
+    const round = released?.get(lotId)
+    return round && stopsAgain(stoppedBy(round))
+      ? notAddedReason(round, { closed: batch.archived })
+      : readyReason
+  }
 
   return (
     <Layout>

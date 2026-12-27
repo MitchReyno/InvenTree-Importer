@@ -503,6 +503,7 @@ export function ManualWorkspace({
         command={command}
         targetUrl={targetUrl}
         writesTo={writesTo}
+        released={releasedLots(operatorReview)}
       />
     )
   }

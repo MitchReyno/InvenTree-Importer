@@ -5,7 +5,16 @@ import type {
   SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { partNeverMade, ruledOut, stockNeverAdded } from './catalogue-results'
-import { beforeAgain, canGoInByHand, onceNeeded, type Advice, type StepKind } from './round-words'
+import { PROMISES, neverSent } from './promises'
+import {
+  beforeAgain,
+  canGoInByHand,
+  isThere,
+  onceNeeded,
+  stopsAgain,
+  type Advice,
+  type StepKind,
+} from './round-words'
 
 type Effect = SupportedEffectResultDto
 
@@ -66,6 +75,21 @@ function hasTarget(effect: Effect, effects: readonly Effect[]) {
 export type WayOn = Advice & {
   /** The later round that took it up, which its text names. */
   round?: RoundRefDto
+  /** The step whose page its place is, when that isn't the step itself. */
+  at?: Effect
+  /** The lot its place is for, when that isn't one the step can be sent for now. */
+  lot?: { id: string; label: string }
+}
+
+const keptAsFound = ({ conflict }: Effect) => conflict === 'record_kept_as_found'
+
+/** The record a step needs, through however many others, that was kept as it was found. */
+function keptBefore(effect: Effect, effects: readonly Effect[]): Effect | undefined {
+  const needed = effects.filter((step) => effect.dependencies.includes(step.operation_key))
+  return (
+    needed.find(keptAsFound) ??
+    needed.map((step) => keptBefore(step, effects)).find((step) => step !== undefined)
+  )
 }
 
 /**
@@ -90,7 +114,8 @@ export function wayOn(
       neverMade(effect) &&
       canGoInByHand(effect) &&
       hasTarget(effect, effects)
-    return byHand ? { text: BY_HAND[target] } : null
+    const written = target === 'change' && !isThere(effect) ? 'part' : target
+    return byHand && written ? { text: BY_HAND[written] } : null
   }
   const beside = effects.find(
     (step) =>
@@ -99,17 +124,34 @@ export function wayOn(
   if (beside) {
     return beforeAgain(beside)
   }
+  // A stock line's step doesn't list the records it waits for.
+  const kept =
+    effect.not_sent_because === 'kept_as_found' &&
+    (keptBefore(effect, effects) ??
+      effects.find((step) => keptAsFound(step) && step.kind.startsWith('create_')))
+  if (kept) {
+    return { ...onceNeeded(kept), at: kept }
+  }
   const held =
     effect.not_sent_because === 'not_made' ||
     partNeverMade(effect, effects) ||
     stockNeverAdded(effect, effects)
-  return held || effect.not_sent_because ? onceNeeded(!held) : beforeAgain(effect)
+  if (!held && !effect.not_sent_because) {
+    return beforeAgain(effect)
+  }
+  return onceNeeded(
+    effects.find((step) => stopsAgain(step) && effect.dependencies.includes(step.operation_key)),
+  )
 }
 
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
 
 /** The round's lots a step is for: its own, its Part's, or for a shared record any of them. */
-function lotsOf(effect: Effect, { operations }: Pick<ManualRunDto, 'operations'>, batch: Lots) {
+export function lotsOf(
+  effect: Effect,
+  { operations }: Pick<ManualRunDto, 'operations'>,
+  batch: Lots,
+) {
   const inRound = batch.lots.filter((lot) => operations.some((line) => line.lot_id === lot.id))
   const { part_subject_id: subject } = effect
   const own = inRound.filter((lot) => lot.id === subject || lot.part_subject_id === subject)
@@ -128,43 +170,47 @@ export function wayOnNow(
   roundOver: boolean,
 ): WayOn | null {
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
-  if (!effect.may_prepare_again || way?.round) {
+  if (way?.round) {
     return way
   }
   if (batch.archived) {
     return null
+  }
+  if (!effect.may_prepare_again) {
+    return way
   }
   const lots = lotsOf(effect, run, batch)
   const open = lots.filter((lot) => !lot.retired && !claimed.has(lot.id))
   if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }
-  return { text: leftOutText(lots.length, open.length) }
+  const [{ id, label }] = open
+  return { text: leftOutText(lots.length, open.length), place: 'Lots', lot: { id, label } }
 }
 
 /** What a step says when each lot that could still send it is excluded: `open` of its `all` lots. */
 function leftOutText(all: number, open: number) {
   if (all === 1) {
-    return 'Its lot is excluded, so it isn’t sent unless you include the lot again.'
+    return PROMISES.lot_included('Its lot is excluded', 'the lot again')
   }
   if (all === open) {
-    return 'Every lot it was for is excluded, so it isn’t sent unless you include one again.'
+    return PROMISES.lot_included('Every lot it was for is excluded', 'one again')
   }
   return open === 1
-    ? 'The only lot that could still send it is excluded, so it isn’t sent unless you include that lot again.'
-    : 'Every lot that could still send it is excluded, so it isn’t sent unless you include one again.'
+    ? PROMISES.lot_included('The only lot that could still send it is excluded', 'that lot again')
+    : PROMISES.lot_included('Every lot that could still send it is excluded', 'one again')
 }
 
 /** The browser's reading of `neverMade` (`intake-server/src/execution/effects/state-rules.ts`). */
 const neverMade = (effect: Effect) =>
   effect.certainty === 'none' &&
   Boolean(effect.rejected || effect.conflict || ruledOut(effect)) &&
-  effect.conflict !== 'record_kept_as_found'
+  !keptAsFound(effect)
 
 const goesAgain = ({ may_prepare_again: again, prepared_again: later }: Effect) =>
   Boolean(again || later)
 
-export const NEVER_AGAIN = ' It isn’t sent again.'
+export const NEVER_AGAIN = ` ${PROMISES.never_again()}`
 
 /** What a stopped step's own words end with: nothing where a later round can send it, or has. */
 export function sentAgain(effect: Effect, roundOver: boolean) {
@@ -177,4 +223,4 @@ export function sentAgain(effect: Effect, roundOver: boolean) {
 
 /** How the words of a step that was never sent begin. */
 export const neverSentLead = (effect: Effect, roundOver: boolean) =>
-  roundOver && !goesAgain(effect) ? 'Not sent, and never will be' : 'Not sent by this round'
+  neverSent(roundOver && !goesAgain(effect))

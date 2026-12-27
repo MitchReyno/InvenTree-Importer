@@ -10,9 +10,11 @@ export function ChangeHead({
   batchId,
   title,
   standing,
+  archived,
   children,
 }: {
   batchId: string
+  archived: boolean
   title: string
   /** Absent for a company part when none is chosen. */
   standing?: Standing
@@ -26,28 +28,34 @@ export function ChangeHead({
         {standing && <Pill tone={standing.tone}>{standing.pill}</Pill>}
       </Head>
       {children}
-      <StandingText batchId={batchId} standing={standing} />
+      <StandingText batchId={batchId} standing={standing} archived={archived} />
     </>
   )
 }
 
-/** The sentence that goes with a pill, whose round links to its page. */
+/**
+ * The sentence that goes with a pill, whose round links to its page. Nothing can be done in an
+ * `archived` batch, so only the fact is left of it.
+ */
 export function StandingText({
   batchId,
   standing,
+  archived,
 }: {
   batchId: string
   standing: Standing | undefined
+  archived: boolean
 }) {
-  if (!standing?.text) {
+  const said = archived ? standing?.fact : standing?.text
+  if (!standing || !said) {
     return null
   }
   const text = standing.round ? (
     <RoundText batchId={batchId} round={standing.round}>
-      {standing.text}
+      {said}
     </RoundText>
   ) : (
-    standing.text
+    said
   )
   return standing.moved ? <Moved>{text}</Moved> : <Small>{text}</Small>
 }

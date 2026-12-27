@@ -1,5 +1,6 @@
 import type { ManualPartAttachmentDto } from '@invimport/contracts'
 import type { FileNames } from '#/changes/file-effects'
+import { PROMISES } from '#/changes/promises'
 import { DebugDetails, Paragraph, Small } from '#/components/ui'
 import { Field } from '#/forms'
 
@@ -20,8 +21,8 @@ export function PartAttachments({ attachments, files }: Props) {
         <Field key={attachment.artifact_key}>
           <strong>{files.get(attachment.version_id) ?? 'Selected file'}</strong>
           <Small>
-            On Part {attachment.part_label} as attachment #{attachment.prior_remote_pk}. It isn’t
-            sent again.
+            On Part {attachment.part_label} as attachment #{attachment.prior_remote_pk}.{' '}
+            {PROMISES.never_again()}
           </Small>
           <DebugDetails
             label="Exact selected file and destination"

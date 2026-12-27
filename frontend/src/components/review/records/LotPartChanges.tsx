@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import type { BatchRecordDto, CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
+import { RoundText } from '#/components/changes/RoundText'
+import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { useDirtySources } from '#/operator/useDirtySources'
 import {
@@ -9,6 +11,7 @@ import {
   type HeldParameter,
   type PartRole,
 } from '#/records/part-holdings'
+import { claimedText } from '#/records/round-standing'
 import { waitsFor, type PartChange, type PartLot } from '#/records/part-lots'
 import { space, type } from '#/theme/generated/tokens'
 import type { Blocked, Unread } from '#/records/change-standing'
@@ -140,9 +143,20 @@ export function LotPartChanges({
     claim,
     onGone,
   }
+  const { text, fact } = claim
+    ? claimedText(claim, 'Change its Part in InvenTree instead.')
+    : { text: null, fact: null }
+  const claimed = batch.archived ? fact : text
   return (
     <Lot {...(heading ? { role: 'group', 'aria-label': heading } : {})}>
       {heading && <Heading>{heading}</Heading>}
+      {current && claim && claimed && (
+        <Small>
+          <RoundText batchId={batch.id} round={claim}>
+            {claimed}
+          </RoundText>
+        </Small>
+      )}
       {parameters.map((change) => (
         <ParameterChangeEditor
           key={change.template_pk}

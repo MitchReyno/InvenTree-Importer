@@ -52,7 +52,7 @@ import {
   media,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
-import { notAddedReason } from '#/changes/round-words'
+import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
@@ -95,7 +95,7 @@ export function ReadyToAdd({
   const ownedTest = writesTo?.writes === 'owned_test'
   const [view, setView] = useState<'type' | 'tree'>('type')
   const [grouping, setGrouping] = useState<'category' | 'location'>('category')
-  // The operator's ticks; null follows the shown preparation (or every ready lot before one).
+  // The operator's ticks; null follows the shown preparation, or `offered` before one.
   const [chosen, setChosen] = useState<string[] | null>(null)
   const [chosenFor, setChosenFor] = useState(preview?.id)
   if (chosenFor !== preview?.id) {
@@ -120,10 +120,17 @@ export function ReadyToAdd({
   const ready = [
     ...new Set([...(current ? preview.selected_lot_ids : []), ...readyLotIds(workspace)]),
   ]
+  // One the next round would stop at again stays unticked until the operator has settled it.
+  const offered = ready.filter((id) => {
+    const round = released?.get(id)
+    return !round || !stopsAgain(stoppedBy(round))
+  })
   // A ticked lot that is no longer ready drops out, so it is never sent or counted.
-  const ticked = (chosen ?? preview?.selected_lot_ids ?? ready.slice(0, MAX_SELECTED_LOTS)).filter(
-    (lot) => ready.includes(lot),
-  )
+  const ticked = (
+    chosen ??
+    preview?.selected_lot_ids ??
+    offered.slice(0, MAX_SELECTED_LOTS)
+  ).filter((lot) => ready.includes(lot))
   const untickedAll = ticked.length === 0
   // Approval waits while the shown preparation is not exactly the ticked lots.
   const matches =
@@ -236,7 +243,7 @@ export function ReadyToAdd({
                       {round && (
                         <NotAdded id={`not-added-${id}`}>
                           <Pill tone="warn">Not added in round {round.round_number}</Pill>
-                          <Small>{notAddedReason(round)}</Small>
+                          <Small>{notAddedReason(round, { closed: batch.archived })}</Small>
                         </NotAdded>
                       )}
                     </LotText>

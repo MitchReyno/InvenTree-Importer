@@ -24,6 +24,7 @@ it('says one approval makes a change only while InvenTree stands as it was confi
       tone: 'ok',
       pill: 'Confirmed',
       text: change.detail,
+      fact: null,
       moved: false,
     })
   }
@@ -40,7 +41,7 @@ it('has nothing left to do for a value or company part InvenTree has already', (
     // A manufacturer drafted here and made by an earlier round is known only by its name.
     [makerNow({ name: 'Vishay' }, 'CRCW-10K'), linked],
   ] as const) {
-    expect(changeStanding(change, true, found)).toEqual({
+    expect(changeStanding(change, true, found)).toMatchObject({
       tone: 'neutral',
       pill: 'InvenTree has this already',
       text,
@@ -55,6 +56,7 @@ it('is confirmed but stuck where nothing can be changed, unless InvenTree has it
     tone: 'warn',
     pill: 'Confirmed; can’t be applied now',
     text: null,
+    fact: null,
     moved: false,
   })
   expect(whereBlocked(valueNow('2%'), refused)).toEqual({ kind: 'blocked' })
@@ -69,6 +71,7 @@ it('is only unchecked where preparing may find it can be made, unless InvenTree 
       tone: 'warn',
       pill: 'Confirmed; not checked here',
       text: 'Preparing checks InvenTree again.',
+      fact: null,
       moved: false,
     })
   }
@@ -117,7 +120,12 @@ it('asks for another look, in amber, once what InvenTree has moved', () => {
       'RES-0144 already has CRCW-10K from Vishay, and approval never adds another from the same company. Choose that number or clear this before approving.',
     ],
   ] as const) {
-    expect(changeStanding(change, true, found)).toEqual({ tone: 'warn', pill, text, moved: true })
+    expect(changeStanding(change, true, found)).toMatchObject({
+      tone: 'warn',
+      pill,
+      text,
+      moved: true,
+    })
   }
 })
 
@@ -127,6 +135,7 @@ it('says nothing of approval for a change that isn’t applied here, whatever In
       tone: 'warn',
       pill: NOT_APPLIED_HERE,
       text: null,
+      fact: null,
       moved: false,
     })
   }
