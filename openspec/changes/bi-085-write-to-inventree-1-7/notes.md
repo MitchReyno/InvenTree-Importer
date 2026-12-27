@@ -174,6 +174,15 @@ Run on a throwaway copy of the stack, under its own names, ports and database, s
 
 Not done until the wipe: 4.3, the sign-in check on the real local stack, and one sign-in through the app (4.4).
 
-Impact: `IMAGE` and `TOKEN` are read only in `tooling/inventree-dev/` and its tests. The token form is in three places, which the contract test and `local-inventree.test.ts` hold together. The importer's default server uses the writer token, so `invimport parameters` needs the admin account there, as the guide now says. `status`, `credentials`, `env` and `seed` also stop on an instance from before 1.7. `down` and `reset` don't read its state, so they still work.
+Impact: `IMAGE` and `TOKEN` are read only in `tooling/inventree-dev/` and its tests. The token form is in three places, which the contract test and `local-inventree.test.ts` hold together. The importer's default server uses the writer token, so `invimport parameters` needs the admin account there, as the guide now says. `credentials`, `env`, `seed` and `check-sign-in` also stop on an instance from before 1.7. `status` still lists its containers. `down` and `reset` don't read its state, so they still work.
 
 Adversarial pass: an old state with an old image, a wrong secret on a real identifier, a stored token whose owner differs (the query names both), and a root environment holding another server's token, which would win over the admin's password. The seed drops every inherited `INVENTREE_` setting, and its test now plants a token.
+
+**Round 1 (PR-D, `5faccb275`, Opus).** One blocking finding, in the guide: with `INVENTREE_TOKEN` only unset, the importer takes the token in the root `.env` and never uses the admin's password. The guide now says to export it empty. Also fixed:
+
+- An instance whose first init never finished on an earlier image had no tokens to recognise it by, and would have been migrated. It is refused too.
+- `status` lists the containers of an instance from before 1.7, which the list of what the wipe deletes needs. The guide names the commands that stop.
+- BI-043's design still told the local stack to wipe itself a second time.
+- Two comments described the change to the proxy, which every stack that still runs has made.
+
+Impact of the fixes: `madeEarlier` is asked only in `readState`, which every command but `down` and `reset` goes through. A later 1.7 image with tokens still migrates in place, as its test shows. One whose init never finished needs a reset, which loses nothing.

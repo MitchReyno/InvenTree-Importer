@@ -807,7 +807,9 @@ test('a state from before the sign-in client gets one, kept only once init has c
 })
 
 test('an instance made before 1.7 is left as it is, and up names the reset', async () => {
-  const h = await harness()
+  const h = await harness({
+    containers: [{ Names: 'bench-inventree-dev-inventree-server-1', Status: 'Up 3 hours' }],
+  })
   const file = join(h.stateDir, 'inventree-dev.json')
   const earlier = JSON.stringify({
     ...validState,
@@ -825,8 +827,30 @@ test('an instance made before 1.7 is left as it is, and up names the reset', asy
     assert.deepEqual(h.queries, [])
     assert(h.log.some((line) => line.includes('pnpm inventree:dev reset --yes')))
 
+    await lib.status(h.ctx)
+    assert.match(h.log.at(-1), /made before InvenTree 1\.7/)
+    assert.match(h.log.at(-1), /inventree-server-1: Up 3 hours/)
+
     await lib.reset(h.ctx, { yes: true })
     assert.equal(JSON.parse(await readFile(file, 'utf8')).image, lib.IMAGE)
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('an instance whose first init on another image never finished is not migrated', async () => {
+  const h = await harness()
+  const unfinished = {
+    ...validState,
+    image: `inventree/inventree@sha256:${'0'.repeat(64)}`,
+    initialized: false,
+  }
+  try {
+    await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify(unfinished), {
+      mode: 0o600,
+    })
+    await assert.rejects(lib.up(h.ctx), /inventree_dev_reset_required/)
+    assert.deepEqual(composeCalls(h.calls), [])
   } finally {
     await rm(h.root, { recursive: true })
   }

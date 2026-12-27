@@ -149,14 +149,14 @@ To run real provider sessions, follow [VM setup](development-vm.md) first. Check
 
 ## Local development InvenTree
 
-`pnpm inventree:dev up` starts a full InvenTree 1.7.8 (API 570) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned by digest to the release the app's replies were recorded from.
+`pnpm inventree:dev up` starts a full InvenTree 1.7.8 (API 570) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned by digest to the recorded release.
 A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token.
 The `inventree-server`, `inventree-worker` and `inventree-proxy` containers start only after init succeeds. Every port binds to loopback only.
 
 `inventree-proxy` is the stack's front door at port 4320, as in InvenTree's own deployment: Caddy (`proxy/Caddyfile`) serves `/media/` once InvenTree's `/auth/` accepts the request's token or session, and passes the rest to gunicorn, which publishes no port.
 Any valid token, the reader's included, can download an attachment or Part image; no token gets 401.
 
-**A stack made before InvenTree 1.7** isn't upgraded. `up` stops with `inventree_dev_reset_required` and changes nothing. Wipe it with `pnpm inventree:dev reset --yes`.
+**A stack made before InvenTree 1.7** isn't upgraded. `up`, `seed`, `credentials`, `env` and `check-sign-in` stop with `inventree_dev_reset_required` and change nothing. Wipe it with `pnpm inventree:dev reset --yes`.
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded.
 Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
@@ -178,7 +178,7 @@ pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state.
 Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused.
 The app only reads from the instance unless it is made writable (below). For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
-That user isn't staff, and InvenTree lets only staff create parameter templates. For `invimport parameters`, leave `INVENTREE_TOKEN` unset and set `INVENTREE_URL`, `INVENTREE_USER=admin` and `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials` instead.
+That user isn't staff, and InvenTree lets only staff create parameter templates. For `invimport parameters`, export `INVENTREE_URL`, `INVENTREE_USER=admin`, `INVENTREE_PASSWORD` from `pnpm inventree:dev credentials`, and an empty `INVENTREE_TOKEN=`. If it is only unset, a token in the root `.env` wins.
 
 ### Signing in with the local development InvenTree
 

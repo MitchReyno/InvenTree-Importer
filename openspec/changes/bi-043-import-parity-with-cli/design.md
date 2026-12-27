@@ -906,7 +906,7 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
     - `target_profile_check` and `target_profile_bound()` name profiles, not capabilities, and stay as they are.
 
   All are additive or widen a check; no row changes.
-- **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, where an older mock namespace fails normal validation, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack does this with `pnpm inventree:dev reset --yes --database-server`; an external server needs Mitch's go-ahead.
+- **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, where an older mock namespace fails normal validation, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack is designated afresh after BI-085's task 4 wipes it; an external server needs Mitch's go-ahead.
 - **Rollback:** before task 8, nothing uses `/5`. After it, moving back to `/4` means wiping the namespace or designation and provisioning `/4` again; earlier runs are not kept (BI-042 D8).
 - **Retained effects** in InvenTree are not removed by rollback.
 
