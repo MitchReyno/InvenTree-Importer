@@ -58,7 +58,7 @@
 | PR-L   | Review offers and confirms the changes, and Changes shows their preview and results                                                                                       | Task 13                 | Pages on data PR-J already returns; reviewed with a demo                                           | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-effects-5-existing-part-rows`; `feat(bi-043-import-parity-with-cli): show changes to existing Parts`    | Frontend tests; review; CI                                                                                                                                                                      |
 | PR-M   | A refused write settles; a lost create takes the operator's answer; pages say what was never made                                                                         | Task 14                 | Everything one run can settle about its own effects; no claim changes                              | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-settle-unknown`; `feat(bi-043-import-parity-with-cli): settle creates with no record ID`                | State and PG tests; sequence test extended; frontend tests; review; CI                                                                                                                          |
 | PR-N   | What a settled run never made can be prepared and approved again                                                                                                          | Task 15                 | Changes who may claim a lot, apart from how a run settles                                          | PR-M                                                  | `main`; `feat/bi-043-import-parity-with-cli-release-claims`; `feat(bi-043-import-parity-with-cli): prepare again what a run never made`             | Preparation, approval and identity PG tests; sequence test extended; review; CI                                                                                                                 |
-| PR-O   | Pages say what can be prepared again, and which round did what                                                                                                            | Task 16                 | Display only, on facts PR-N adds; reviewed with a demo                                             | PR-N                                                  | `main`; `feat/bi-043-import-parity-with-cli-release-claims-pages`; `feat(bi-043-import-parity-with-cli): show what can be prepared again`           | Frontend tests; review; CI                                                                                                                                                                      |
+| PR-O   | Pages say what can be prepared again, and which round did what                                                                                                            | Task 16                 | Display only, on facts PR-N adds, with #1482; reviewed with a demo                                 | PR-N                                                  | `main`; `feat/bi-043-import-parity-with-cli-prepare-again`; `feat(bi-043-import-parity-with-cli): show what can be prepared again`                  | Frontend tests; review; CI                                                                                                                                                                      |
 | PR-F   | Datasheet extracts, Fetch PDF and placement                                                                                                                               | Task 6                  | Adds a dependency and a fetch path, reviewed apart                                                 | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-datasheets`; `feat(bi-043-import-parity-with-cli): attach datasheets like the CLI`                      | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI                                                                                                                         |
 | PR-G   | Provenance and archive                                                                                                                                                    | Task 7                  | Generated-bytes steps with their own recovery rules                                                | PR-J                                                  | `main`; `feat/bi-043-import-parity-with-cli-provenance`; `feat(bi-043-import-parity-with-cli): attach provenance and the import archive`            | Golden-bytes tests; recovery PG tests; review; CI                                                                                                                                               |
 | PR-H   | `/5` provisioning, designation for `inventree-effects/2`, local qualification and docs                                                                                    | Task 8                  | Turns `/5` on and proves it on the real local server                                               | PR-F, PR-G, PR-L, PR-O; BI-042 PR-E, PR-F, PR-G       | `main`; `feat/bi-043-import-parity-with-cli-effects-5-provision`; `feat(bi-043-import-parity-with-cli): provision effects plan 5`                   | Setup and designation tests; qualification evidence on the PR; review; CI                                                                                                                       |
@@ -493,31 +493,35 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Outcome: Every page gives the same way on for something a round didn't make, and names the round (design D12, [what the operator sees](design.md#what-the-operator-sees-task-16)).
 
 - Scope and approach:
-  - **Added:** the refusal's reason and "Correct it in Review, then prepare again.", or the later round that took it.
+  - **Added:** a way on for every step never made, not only a refused one, or the later round that took it.
   - **Records:** the pill and sentence of each change, fill and added part, from what a round did with it.
   - **Lot page and Ready to add:** the round that claimed the lot, what became of it, and the "Not added in round 2" mark with its reason.
-  - **Match:** the Part an earlier round made is offered as one to add stock to.
   - **A datasheet left alone for another** (`datasheet_present`): it is sent only once the other one is gone, and so is the whole document it rules out. The step has `may_prepare_again`, so the page says that condition with it.
+  - **Match:** one text. The Part the lot's own round made needs no visit there.
+  - **An undone value** can be confirmed again without clearing it first, and `made_change_undone` says so.
+  - **A running round** reads as running everywhere ([#1482](https://github.com/MitchReyno/InvenTree-Importer/issues/1482)), in words true for a check too ([#1211](https://github.com/MitchReyno/InvenTree-Importer/issues/1211)).
   - **Records while reading:** a neutral state while InvenTree is read, and no green "Confirmed" when the page's read failed.
-  - It uses the facts task 15 added, and changes no server code.
+  - It uses the facts task 15 added. The server changes are display only: the state a run reports, attention's filter and one message.
 
 - Prerequisites: task 15.
 
 - Acceptance: listed in the task map.
 
-- TDD approach: RED with component tests for each row of D12's Records table and each kind of result, then GREEN.
+- TDD approach: RED with a unit test of the words module for each row of D12's tables, a component test for each page, unit tests of `reportedRunState` and attention, and a PG test that an undone value confirmed again unchanged is sent again, then GREEN.
 
 - Verification: frontend tests, typecheck, lint and build; a demo recording.
 
 - Risks: two pages could word one state differently. One module gives the words for all of them.
 
-- [ ] 16.1 RED: tests for Added, Records, the lot page, Ready to add and Match.
+- [ ] 16.1 A running round reads as running: server state, attention, header and Added.
 
-- [ ] 16.2 GREEN: one module for the words, then each page.
+- [ ] 16.2 The words module, then Added.
 
-- [ ] 16.3 Records' states while reading and after a failed read.
+- [ ] 16.3 Records' states, while reading and after a failed read too, and confirming an undone value again.
 
-- [ ] 16.4 Demo recording, docs, and independent review of the exact head until clear; CI green; merge with Mitch's authorization.
+- [ ] 16.4 The lot page, Ready to add and Match.
+
+- [ ] 16.5 Demo recording, spec deltas and docs, and independent review of the exact head until clear; CI green; merge with Mitch's authorization.
 
 ## 6. Datasheets: extracts, fetched copies and placement
 

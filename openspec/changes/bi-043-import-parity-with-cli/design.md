@@ -609,28 +609,110 @@ Today the unique keys stop a second claim even if the code is wrong. Putting onl
 
 #### What the operator sees (task 16)
 
-Every page takes it from the claim, so they can't differ. In order:
+**Status.** Planned 2026-12-27, not built. Every page takes the state from the claim, so they can't differ. `frontend/src/changes/round-words.ts` holds the words for all of them: why a step made nothing, the way on, and the sentence for a lot. A round's number links to its page in Added, or is plain text when `run_id` is null.
 
-1. **Added.** The refused row gives the reason, then "Correct it in Review, then prepare again." with the link to where the value is set. A value for a Part that was made, or whose lot is in InvenTree, keeps "in InvenTree instead". After a new round it says "Prepared again in round 3.", with a link, and gives no other way on.
-2. **Records.** What a round did with a change, fill or added part is a new fact in its contract, with whether the lot can still be approved. The table below gives the pill.
-3. **Lot page.** A live claim reads "Round 2 added this lot to InvenTree as stock item #60.", or that round 2 can still add it, or that its result isn't known, each with a link to the round. A released one reads "Round 2 didn't add this lot. Correct it if you need to, then prepare it again."
-4. **Ready to add.** The lot is listed again, marked "Not added in round 2" with the reason, such as "InvenTree refused its currency" or "You said nothing was made". Preparing it unchanged is then an informed choice. It isn't blocked: the fix may have been made in InvenTree, such as a currency it now offers.
-5. **Match,** when the first round made the Part, finds it by its number and asks. "Add stock" to it is the answer, as for any later lot of that Part.
-6. **Approve.** The new round makes what was never made, once. The first round's page is otherwise unchanged.
+**Why a step made nothing,** from the step's facts. Added keeps its longer sentences. The other pages use these:
 
-| A confirmed change in Records                     | Pill                                     | Sentence                                                                                   |
-| ------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------ |
-| InvenTree is being read                           | Neutral: "Confirmed; checking InvenTree" | None                                                                                       |
-| The page's read failed                            | Warning: "Confirmed; not checked here"   | "Preparing checks InvenTree again."                                                        |
-| Refused, or not made, and the lot can be approved | Warning: "Not changed in round 2"        | "InvenTree refused 5X. Confirm another value, or prepare again if you fixed it there."     |
-| Refused, or not made, and the lot is in InvenTree | Warning: "Not changed in round 2"        | "InvenTree refused 5X, and this lot is already added. Change it on the Part in InvenTree." |
-| Not sent yet, the lot is in InvenTree             | Warning: "Can't be sent from this lot"   | "Round 2 already added this lot. Change it on the Part in InvenTree."                      |
-| InvenTree has it, or has something else           | As now                                   | As now                                                                                     |
-| Made by a round of this lot, and InvenTree has it | Green: "Changed in round 2"              | None                                                                                       |
-| Made by a round of this lot, and no longer there  | Warning: "Undone in InvenTree"           | "Round 2 set 5%, and InvenTree no longer has it. Confirm it again, or clear it."           |
-| None of these                                     | Green: "Confirmed"                       | As now                                                                                     |
+| Fact                                                                          | Words                                                           |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `rejected`, with `refused_fields`                                             | "InvenTree refused its currency"                                |
+| `rejected`, no field named                                                    | "InvenTree refused it"                                          |
+| `create_not_made`                                                             | "You said nothing was made"                                     |
+| `earlier_stock_found`                                                         | "Stock item #60 may be this lot’s already"                      |
+| `attribution_key_taken`                                                       | "Stock item #60 already has its intake barcode"                 |
+| `image_present`, `datasheet_present`, `parameter_present`, `parameter_filled` | "The Part already had an image", or "a datasheet", or "a value" |
+| `manufacturer_part_present`, `supplier_part_present`                          | "The Part already had TPS5430DDA from this company"             |
+| `existing_value_changed`                                                      | "InvenTree had 10% by then", or "The value had changed by then" |
+| `parameter_missing`                                                           | "The parameter was gone from InvenTree"                         |
+| `part_locked`, `part_not_purchaseable`                                        | "The Part was locked", "The Part wasn’t purchaseable"           |
+| `parameter_value_refused`                                                     | "InvenTree wouldn’t keep this value as it is"                   |
+| `company_role_missing`                                                        | "The company was no longer a supplier", or "a manufacturer"     |
+| `target_deleted`                                                              | "A record it needs was deleted in InvenTree"                    |
+| `ruled_out_by`                                                                | "Its Part wasn’t made: InvenTree refused its name"              |
+| Any other conflict                                                            | "It wasn’t sent"                                                |
 
-A value confirmed after the refusal differs from the refused one, so it reads "Confirmed" again. Nothing can be confirmed on a lot that is already claimed.
+**1. Added.** Each step that was never made keeps its reason and ends with one way on. Today only refusals have one. `prepared_again` wins, then `may_prepare_again`, then neither.
+
+| Step                                                        | Way on                                                                                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Any, with `prepared_again`                                  | "Prepared again in round 3.", linked, and no other way on                                                             |
+| Refused, or `parameter_value_refused`                       | "Correct it in Review, then prepare again.", or in Capture for a new location or supplier                             |
+| `create_not_made`                                           | "Prepare the lot again to send it in a new round."                                                                    |
+| `target_deleted`, `company_role_missing`                    | "Choose another in Review, then prepare again."                                                                       |
+| Something already present                                   | "Check it in Review, then prepare again."                                                                             |
+| `existing_value_changed`, `parameter_missing`               | "Confirm it again or clear it in Review, then prepare again."                                                         |
+| `part_locked`                                               | "Unlock the Part in InvenTree, then prepare again."                                                                   |
+| `part_not_purchaseable`                                     | "Mark the Part purchaseable in InvenTree, then prepare again."                                                        |
+| `attribution_key_taken`                                     | "If that item is this lot’s, exclude the lot. If it isn’t, take the barcode off it in InvenTree, then prepare again." |
+| `earlier_stock_found`                                       | As now: exclude the lot, or add it as a new one. Preparing it again would stop on the same item                       |
+| Not sent because another step made nothing                  | "Preparing again sends this too, once that record can be made."                                                       |
+| Neither fact, a value for a Part or item, not present there | As now: "Add it to the Part in InvenTree instead."                                                                    |
+| Neither fact, anything else                                 | Nothing. A refused supplier can still go with a lot no round has had, so the page never says there is no way on       |
+
+The stock line's own row gives the same: "InvenTree refused this stock item’s currency, so it was not created. Correct it in Review, then prepare again." Its link opens the lot.
+
+**2. Records.** The first row that fits gives the pill. A parameter change reads "Changed", an added company part or datasheet "Added", a fill "Filled" and an image "Set". The facts are `last_planned`, `claimed_by` and, for changes, the page's read of InvenTree. With `confirmed_since`, the rows about a planned round don't apply.
+
+| State                                                  | Pill                                     | Sentence                                                                                          |
+| ------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Not known (`unknown`)                                  | Warning: "Not known in round 2"          | "It isn’t known whether round 2 set 5%. Check it there."                                          |
+| Not sent yet (`waiting`)                               | Neutral: "Waiting in round 2"            | "Round 2 can still set 5%."                                                                       |
+| Refused or not made, and a lot can be approved         | Warning: "Not changed in round 2"        | "InvenTree refused 5X. Confirm another value, or prepare again if you fixed it there."            |
+| The same, with `claimed_by`                            | Warning: "Not changed in round 2"        | "InvenTree refused 5X, and this lot is already added. Change it on the Part in InvenTree."        |
+| Kept as found (`kept`), and a lot can be approved      | Warning: "Kept as found in round 2"      | "The next round sends 5% again while InvenTree doesn’t have it. Clear it if you don’t want that." |
+| The same, with `claimed_by`                            | Neutral: "Kept as found in round 2"      | None                                                                                              |
+| No round planned it, with `claimed_by`                 | Warning: "Can’t be sent from this lot"   | "Round 2 already added this lot. Change it on the Part in InvenTree."                             |
+| InvenTree is being read (changes only)                 | Neutral: "Confirmed; checking InvenTree" | None                                                                                              |
+| The page's read failed (changes only)                  | Warning: "Confirmed; not checked here"   | "Preparing checks InvenTree again."                                                               |
+| Made, and InvenTree has it                             | Green: "Changed in round 2"              | None                                                                                              |
+| Made, and InvenTree has something else, or nothing     | Warning: "Undone in InvenTree"           | "Round 2 set 5%, and InvenTree no longer has it. Confirm it again, or clear it."                  |
+| Made, and a fill, whose section doesn't read InvenTree | Green: "Filled in round 2"               | "Round 2 set SOT-23. If it’s been taken out in InvenTree since, confirm it again."                |
+| Deleted since (`gone`)                                 | Warning: "Undone in InvenTree"           | As for "Undone" above                                                                             |
+| None of these                                          | As now                                   | As now                                                                                            |
+
+- **Another reason** takes the refusal's place: "You said nothing was made. Prepare again to send 5%."
+- **A round that has the lot but didn't add it** changes "already added this lot" to "has this lot".
+- **With `claimed_by`,** a made value has no "confirm it again", since no round could send it. It says to change it on the Part in InvenTree. The page disables confirming there. The server takes it today, and it does nothing.
+
+**Confirming an undone value again.** The editors disable the button for an unchanged value, so today it must be cleared first. For a made step the button reads "Confirm again" and is enabled: in `ParameterChangeEditor` and `CompanyPartEditor` when the change is undone, and in `ParameterFillEditor` while the fill is offered. The server records the same value again as a new confirmation. It refuses a fill only once Match has searched again and found it present (`fill_template_not_missing`), and Records then shows no button. `undoneIssue` says "Confirm it again in Records, or clear it." For a fill it adds "If Records doesn’t offer that, check Match again first."
+
+**3. Lot page,** above the decision, from `last_round`:
+
+| Outcome                           | Sentence                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `made`                            | "Round 2 added this lot to InvenTree as stock item #60."                                                                                    |
+| `gone`                            | "Round 2 added this lot, and its stock item was deleted in InvenTree. It’s never added again."                                              |
+| `kept`                            | "You kept stock item #60 for this lot in round 2."                                                                                          |
+| `unknown`                         | "It isn’t known whether round 2 added this lot. Check it there."                                                                            |
+| `waiting`                         | "Round 2 has this lot and can still add it. Continue it there."                                                                             |
+| `not_made`, still live            | "Round 2 didn’t add this lot, but isn’t finished. Settle it there, then prepare the lot again."                                             |
+| `not_made`, released              | "Round 2 didn’t add this lot: InvenTree refused its currency. Correct it if you need to, then prepare it again."                            |
+| `not_made`, `earlier_stock_found` | "Round 3 didn’t add this lot: stock item #60 may be this lot’s already. If it is, exclude the lot. If it isn’t, add it again as a new lot." |
+
+The review button's reason follows: "Already added" only for `made`, `gone` and `kept`, else "Round 2 has this lot".
+
+**4. Ready to add.** A released lot is listed with a warning pill "Not added in round 2" and the reason under it. Nothing is blocked, since the cause may have been fixed in InvenTree. `ManualWorkspace` passes the operator review's `last_round`.
+
+**5. Match.** No visit is needed: preparation accepts the Part the lot's own round made. If the operator checks Match again, it is found by its number, and "Add stock" is the answer. One text changes: "Its stock was never created." becomes "Its stock hasn’t been created.", since only a live claim is shown there now, and its round may still add it. `match_stock_not_covered` already says to decide again there.
+
+**6. Approve.** The new round makes what was never made, once. The first round's page changes only its way on.
+
+**While a round runs** ([#1482](https://github.com/MitchReyno/InvenTree-Importer/issues/1482), Medium, Pre-existing). The journal calls a run `recovery_required` from a send until its answer.
+
+- `reportedRunState` looks at a running dispatch before the journal, so the run reads `running`. It reads `stopping` only if a cancellation came after what the dispatch was asked for. `selectionRevoked` already tells that for a queued one.
+- A queued check, and a dispatch that ended or was interrupted, still give `recovery_required`.
+- Attention leaves out a run whose dispatch is running, and the header's inventory step reads as working. `effect_certainty` keeps its value in the contract.
+- Added's "uncertain" count, "Needs attention" and warning banner leave out a running round. The row still says "InvenTree may be adding this now. Its result isn’t known yet."
+- What is allowed doesn't change. `recovery_allowed`, `recovery_action` and the source history use the journal's state. In `run-commands.service.ts`, start returns early once there is a dispatch, and cancel tests only `settled_complete`.
+- A running check would now read "Adding to InvenTree", the fault of [#1211](https://github.com/MitchReyno/InvenTree-Importer/issues/1211). Added's heading and strip both say "Working in InvenTree" instead, which is true for either. That fixes #1211 too.
+
+**Server changes in task 16,** all display: `reportedRunState` with its cancellation fact, attention's filter, and `undoneIssue`'s text.
+
+**Limits.**
+
+- Records can't tell that a fill was undone, since that section doesn't read InvenTree. The sentence says what to do if it was, and preparation blocks it.
+- If the runner's process dies, its dispatch stays `running` until it is settled, so the round reads as working until then.
+- "Prepared again in round 3." doesn't say what came of round 3. That round's page does.
 
 **The facts the pages need,** all added by task 15:
 

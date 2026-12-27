@@ -2851,3 +2851,18 @@ On `b23438b42`. Nothing blocking. All three are Introduced, and all are fixed.
 On `4b0e7f2c9`. Three cases of the `/5` fake's own test failed. The branch had made the fake store a repeated file name under another name and refuse a repeated Part name with a 400, both read from InvenTree's source, and its test still expected a 501. The test now expects what the fake cites. No code outside the test changed. The fake's test wasn't among the files run locally, though the branch changed the fake.
 
 **For the merge into provenance files.** That branch stores a repeated name with Django's random suffix, and this one counts (`_copy001`). Keep one.
+
+### Planning the pages (2026-12-27)
+
+The plan is in D12, [what the operator sees](design.md#what-the-operator-sees-task-16). It departs from D12's first page texts in these points:
+
+- **Match needs no visit** for the Part the lot's own round made, since preparation now accepts it.
+- **Conflicts, "nothing was made" and steps ruled out** get a way on in Added. The first text covered only refusals.
+- **A value a round made** reads "Undone in InvenTree" when InvenTree has something else, not only when it is gone. The old row would have named the value from before the round.
+- **Rows added in Records:** not known, waiting, kept as found, and fills a round already made.
+- **`earlier_stock_found`** never says to prepare again, since the next round would stop on the same item.
+
+**Readers of the reported run state,** searched as `manualRunSnapshot`, `reportedRunState` and `effect_certainty` over `intake-server/src`, `contracts/src` and `frontend/src`:
+
+- **Display:** the workspace and command replies, the header's imports, the batch list's latest round, and attention.
+- **Deciders:** `run-commands.service.ts` reads it for start and cancel, and neither changes for a running dispatch. The rest use the journal's state.
