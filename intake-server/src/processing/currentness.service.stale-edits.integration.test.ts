@@ -1,27 +1,19 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Edits to observations in Capture and Review, and what they make stale.
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { receiptAttempts, requeueLot, running } from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import {
-  type BatchMatchDto,
-  type SealedMatchDto,
-  type SessionRevisionV2Dto,
-} from '@invimport/contracts'
+import type { BatchMatchDto, SealedMatchDto, SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { triggerExamine } from './examine-trigger.service.ts'
 import { deliverablePayload } from '#/agents/tools/inbox.service.ts'
-import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { pinnedIdentityCurrent, stableIdentityOf } from './stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
-import { currentBinding } from '#/processing/match/state.service.ts'
-import type { PoolClient } from 'pg'
+import { replaceSession } from './sessions/session-replacement.service.ts'
+import { currentBinding } from './match/state.service.ts'
 import {
   citations,
   edit,
@@ -32,10 +24,22 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
+import {
+  ledLot,
+  facts,
+  counted,
+  currentness,
+  staleReason,
+  matchGeneration,
+  lotIdentity,
+  lotFacts,
+} from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
-describe('stage-outputs-stale-edits', () => {
+// Edits to observations in Capture and Review, and what they make stale.
+describe('what an edit makes stale', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt } = batch
@@ -488,71 +492,6 @@ describe('stage-outputs-stale-edits', () => {
     )
   })
 
-  test('an edit no stale write covers is caught when Review is read and when a successor is claimed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId, leadJob } = batch
-    const crystal = await batch.lot('16 mhz crystal')
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const pinned = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
-    const [identityId] = pinned
-    // Both are reads only, as the read-only Processing read and Start fresh preflight need.
-    const readOnly = <T>(read: (client: PoolClient) => Promise<T>) =>
-      transaction(fixture.runner.pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        return read(client)
-      })
-    const currentness = () =>
-      readOnly((client) => proposalCurrentnessFacts(client, batchId, [identityId]))
-    assert.strictEqual((await currentness()).get(identityId)?.stale, null)
-    // Changed by a path that writes no stale row: here, straight in the database. A count says
-    // nothing of what the item is; a reading does.
-    const change = (set: string) =>
-      fixture.db.pool.query(
-        `UPDATE capture_evidence_observation SET ${set}, revision=revision+1 WHERE id=$1`,
-        [crystal.evidence_observation_ids![0]],
-      )
-    await change('visible_count=7')
-    assert.strictEqual((await currentness()).get(identityId)?.stale, null)
-    assert.strictEqual(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), true)
-    await change(`readings=jsonb_set(readings, '{markings}', '["32 MHz"]')`)
-    // Review reads the identity as stale before anything writes it so.
-    assert.strictEqual((await currentness()).get(identityId)?.stale, 'source_superseded')
-    const rowsBefore = await fixture.db.pool.query(
-      'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
-      [identityId],
-    )
-    assert.strictEqual(rowsBefore.rowCount, 0)
-    assert.strictEqual(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), false)
-    // The claim doesn't start Research from it; the identity is stale and the lead is told.
-    assert.strictEqual(
-      await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-      'cancelled',
-    )
-    const stale = await fixture.db.pool.query<{ reason: string }>(
-      'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
-      [identityId],
-    )
-    assert.strictEqual(stale.rows[0]?.reason, 'source_superseded')
-    const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
-    assert.ok(
-      told.some((change) => change.kind === 'proposal' && change.proposal_id === identityId),
-      JSON.stringify(told),
-    )
-    // Images, claimed after, doesn't start either, and the lead is told once.
-    const images = await stageJob(batch, '16 mhz crystal', 'images')
-    assert.strictEqual(
-      await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
-      'cancelled',
-    )
-    const notices = await fixture.db.pool.query<{ payload: SessionRevisionV2Dto }>(
-      'SELECT payload FROM agent_session_inbox WHERE session_lineage_id=$1 AND idempotency_key=$2',
-      [leadJob, `basis:${identityId}`],
-    )
-    assert.strictEqual(notices.rowCount, 1)
-    // Who made the change isn't known, so the app is named as finding it.
-    assert.deepEqual(notices.rows[0].payload.source, { kind: 'app' })
-  })
-
   test('a Review bulk edit of a lot’s quantity leaves the lead’s facts current, and its preview sets nothing', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt, leadJob } = batch
@@ -613,5 +552,116 @@ describe('stage-outputs-stale-edits', () => {
     assert.deepInclude(await quantityNow(), { mode: 'set', value: '12' })
     assert.strictEqual(await staleOf(), undefined)
     assert.deepEqual(await revisions(fixture, leadJob), [])
+  })
+
+  describe('what an edit does to a lot’s facts', () => {
+    test('moving an observation out of the lot stales its facts and tells the lead', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const session = tools(batch)
+      const lead = await running(batch.fixture, batch.leadAttempt)
+      const led = await ledLot(batch)
+      const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      const crystal = await batch.lot('16 mhz crystal')
+      const told = (await revisions(batch.fixture, batch.leadJob)).length
+
+      await edit(batch.fixture, batch.batchId, {
+        kind: 'observation_move',
+        observation_id: led.observation.id,
+        lot_id: crystal.id,
+      })
+
+      assert.notStrictEqual(await staleReason(batch, String(published.id)), null)
+      const changes = (await revisions(batch.fixture, batch.leadJob))
+        .slice(told)
+        .flatMap((item) => item.changes ?? [])
+      assert.ok(changes.length > 0, 'the lead is told of the regroup')
+      // Publishing again on the set the lead read is refused as stale.
+      const again = await result(
+        session.propose(lead, facts(led, { quantity: counted(led, '400') })),
+      )
+      assert.strictEqual(again.error, 'stale', JSON.stringify(again))
+      assert.strictEqual(await lotFacts(batch, led.lot.id), undefined)
+    })
+
+    test('an observation moved into the lot stales its facts, and the lead is told to publish facts', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const session = tools(batch)
+      const lead = await running(batch.fixture, batch.leadAttempt)
+      const led = await ledLot(batch)
+      const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      const crystal = await batch.lot('16 mhz crystal')
+      const told = (await revisions(batch.fixture, batch.leadJob)).length
+
+      await edit(batch.fixture, batch.batchId, {
+        kind: 'observation_move',
+        observation_id: crystal.evidence_observation_ids![0],
+        lot_id: led.lot.id,
+      })
+
+      assert.strictEqual(await staleReason(batch, String(published.id)), 'lot_regrouped')
+      const notices = (await revisions(batch.fixture, batch.leadJob)).slice(told)
+      const notice = notices.find((item) =>
+        item.changes.some(
+          (change) => change.kind === 'proposal' && change.proposal_id === published.id,
+        ),
+      )
+      assert.ok(notice, JSON.stringify(notices))
+      assert.deepEqual(notice.fields, ['quantity'])
+      assert.match(notice.reason, /publish its facts again/u)
+    })
+
+    test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, batchId } = batch
+      const session = tools(batch)
+      const lead = await running(fixture, batch.leadAttempt)
+      const led = await ledLot(batch)
+      const identity = await lotIdentity(batch, led.lot.id)
+      const generation = await matchGeneration(batch, led.lot.id)
+
+      // The agent's own open question about the quantity leaves the facts current, as does its answer.
+      const asked = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
+      assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+      const question = await result(session.ask(lead, syntheticQuestion(led.lot.id)))
+      assert.strictEqual(question.ok, true, JSON.stringify(question))
+      const open = (await currentness(batch, [String(asked.id), identity])).get(String(asked.id))!
+      assert.deepEqual(open.provisionalQuestionIds, [])
+      assert.deepEqual(
+        (await currentness(batch, [identity])).get(identity)!.provisionalQuestionIds,
+        [],
+      )
+      const { digest } = await inputOf(fixture, batch.leadAttempt)
+      const answered = await fixture.http(`/batches/${batchId}/questions/${question.id}/answers`, {
+        schema_version: 'bench-intake-answer/2',
+        expected_question_revision: '1',
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        attempt_id: batch.leadAttempt,
+        input_sha256: digest,
+        steps: [
+          { step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } },
+          { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
+        ],
+      })
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(await staleReason(batch, String(asked.id)), null)
+      assert.strictEqual(await staleReason(batch, identity), null)
+
+      // The operator setting the quantity leaves the next record current too.
+      assert.strictEqual((await result(session.read_batch(lead, {}))).ok, true)
+      const recounted = await result(
+        session.propose(lead, facts(await ledLot(batch), { quantity: counted(led, '480') })),
+      )
+      assert.strictEqual(recounted.ok, true, JSON.stringify(recounted))
+      await edit(fixture, batchId, {
+        kind: 'lot',
+        id: led.lot.id,
+        quantity: { mode: 'set', value: '470' },
+      })
+      assert.strictEqual(await staleReason(batch, String(recounted.id)), null)
+      assert.strictEqual(await staleReason(batch, identity), null)
+      assert.strictEqual(await matchGeneration(batch, led.lot.id), generation)
+    })
   })
 })

@@ -15,6 +15,9 @@ import {
   sessionInboxItem,
   submitSessionInbox,
 } from '#/agents/tools/inbox.service.ts'
+import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { sealedInput, snapshotOf, successorOf } from '#test/support/stage-briefs.ts'
 
 useSystemClock()
 
@@ -309,5 +312,39 @@ describe('session-replacement', () => {
     } finally {
       await f.dispose()
     }
+  })
+
+  describe('the input a replacement seals', () => {
+    test('replacement follows the lead’s sealed version, not the configuration', async (t) => {
+      const batch = await formedBatch(t)
+      const { fixture, batchId } = batch
+      fixture.config.syntheticRoute = 'local'
+      const { row } = await successorOf(batch, 'led 0603 red', 'images')
+      await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
+        row.attempt_id,
+      ])
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+        [row.attempt_id],
+      )
+      const job = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [row.job_id],
+      )
+      const receipt = await replaceSession(
+        fixture.api.pool,
+        fixture.config,
+        batchId,
+        row.job_id,
+        'r',
+        {
+          expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+          expected_revision: job.rows[0].revision,
+          attempt_id: row.attempt_id,
+        },
+      )
+      const replaced = await sealedInput(fixture, (await receiptAttempts(fixture, receipt))[0])
+      assert.strictEqual(replaced.manifest.schema_version, 'bench-intake-input/6')
+    })
   })
 })

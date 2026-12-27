@@ -1,6 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// What a corrected observation does to its lot's identity, groups and sessions: a count leaves the
-// identity as it was, and a reading or region makes it stale.
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { EvidenceReadingsDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -8,8 +6,8 @@ import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
+import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import {
   citations,
   edit,
@@ -27,11 +25,15 @@ useSystemClock()
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 const LOT = 'led 0603 red'
+
 const COUNT_TO_LEAD =
   'The operator corrected an observation’s count (or same-item mark), which doesn’t change what its lot is; publish the lot’s facts again.'
+
 const COUNT_TO_LOT =
   'The operator corrected an observation’s count (or same-item mark) that this lot’s work relied on; revise what relied on it.'
+
 const READING_TO_LEAD = 'The operator corrected an observation’s reading; look at its lot again.'
+
 const READING_TO_LOT =
   'The operator corrected a reading this lot relies on; revise what relied on it.'
 
@@ -171,7 +173,9 @@ async function pinsCurrent(batch: Batch, identity: string) {
 const claim = (batch: Batch, attemptId: string) =>
   runSessionTurn(batch.deps, attemptId, new AbortController().signal)
 
-describe('observation-corrections', () => {
+// What a corrected observation does to its lot's identity, groups and sessions: a count leaves the
+// identity as it was, and a reading or region makes it stale.
+describe('what a corrected observation changes', () => {
   test('a count correction stales the facts, and leaves the identity, the groups and the claim', async (t) => {
     const { batch, research, images, identity, facts, description, lotId } = await working(t)
     const before = await memberships(batch, lotId)
@@ -228,6 +232,7 @@ describe('observation-corrections', () => {
       { readings: { markings: ['LED 0603 green'] }, visible_count: 12 },
     ],
   ]
+
   for (const [what, correction] of CONTENT) {
     test(`${what} corrected stales the identity, and its republish releases the lot`, async (t) => {
       const { batch, research, images, identity, facts, description, lotId } = await working(t)

@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Photo removals and note changes, and the identities they make stale.
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
@@ -12,9 +11,9 @@ import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 import { sha256 } from '#/db/authority.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { triggerExamine } from './examine-trigger.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   changeStales,
@@ -29,7 +28,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-stale-photos', () => {
+// Photo removals and note changes, and the identities they make stale.
+describe('what a removed photo makes stale', () => {
   test('deleting the photo an identity’s markings were read from stales it and refuses it again', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt } = batch
