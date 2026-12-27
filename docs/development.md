@@ -115,8 +115,9 @@ The processing switches select one of the existing profiles, which the startup o
 Every profile runs agent sessions and seals `/7` inputs. The app and worker refuse to start on any other profile with `unsupported_processing_profile`.
 `INTAKE_VM_AGENT_TOOLS` is refused as unused: remove it from your `.env`.
 
-With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
-A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. With neither `INTAKE_APP_STATE` nor `INTAKE_DEV_ADMIN_URL` set, `pnpm inventree:dev reset --yes --database-server` also clears the old intake dev databases.
+With the mock inventory, first setup provisions the namespace on `owned-fake-effects/5` (`bench-effects-plan/5`), and the mock answers as InvenTree 1.7.8: the API reads with the mock's reader token and the apply worker writes with its writer token. It starts with [a few records](../intake-server/tests/fixtures/README.md#the-records-pnpm-devs-mock-starts-with).
+A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. With neither `INTAKE_APP_STATE` nor `INTAKE_DEV_ADMIN_URL` set, `pnpm inventree:dev reset --yes --database-server` also clears the old intake dev databases.
+Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
 
@@ -189,11 +190,9 @@ To sign in to the app with `intake-owner`, follow [Set up Bench Intake](sign-in.
 
 ### Writing to the local development InvenTree
 
-**Not available yet.** The app writes to this stack only with `bench-effects-plan/5`, and designation still offers `/4`, which is for InvenTree 1.5. Until BI-043's task 8, a writable start is refused (`designation_version_unsupported`). Reading and signing in work.
-
 Set `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false` to let approvals add records to the instance.
 At startup, setup designates the local stack for the local app namespace, as `pnpm apply:designate` would: it checks the server version and that `intake-writer` is a separate user with the permissions approvals need, then records the deployment and publishes its gate under the namespace's `retained/gate`.
-It does this once; later starts reuse the designation. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
+It does this once; later starts reuse the designation. A namespace designated on an earlier plan version is refused (`designation_exists`) and never moved. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
 The server menu, Settings › InvenTree and Changes name "Local development InvenTree" as where approvals write, and Settings names the writer user.
 
 The writer token goes only into the runner's private configuration, `retained/runner.json` (mode 0600), which setup rewrites on each writable start and removes on a read-only one.

@@ -1,0 +1,55 @@
+# Local write qualification
+
+**Purpose** — Prove, on the local development InvenTree, what the app's `/5` writes rely on, and record it.
+
+**Include** — What the run needs, what it does to the local stack, what each result means and where it goes.
+
+**Exclude** — What is qualified is in the [execution module](../../execution/ARCHITECTURE.md#qualification-on-a-real-server). Starting the stack is in the [development guide](../../../../docs/development.md).
+
+`pnpm dev:qualify` drives the `pnpm dev` that is running through its own API, then reads InvenTree directly and compares. It has not been run against InvenTree yet: its rounds have run against the mock, and the rest against stand-ins.
+
+## Running it
+
+The local InvenTree must already be on 1.7.8 or a later 1.7, and seeded. This neither makes nor resets one. The app must be writing to it, with mock agents:
+
+```sh
+INTAKE_USE_LOCAL_INVENTREE=true INTAKE_INVENTREE_READ_ONLY=false INTAKE_USE_MOCK_AI_AGENTS=true pnpm dev
+pnpm dev:qualify | tee qualification.txt   # in a second terminal
+```
+
+It refuses anything but the local development stack, before it sends anything:
+
+- the app's private state must name the local stack, with a runner writing to it as `inventree-effects/2`;
+- the running app must say its approvals write to the local InvenTree;
+- its own requests to InvenTree can go only to the stack's fixed address, and follow no redirect.
+
+It exits 0 only when every check was made and passed. Tokens and passwords never reach the output. Attach the output to the pull request, and don't commit it.
+
+## What it does to the stack
+
+- It adds batches to the app, and to InvenTree companies, Parts, stock, a category and files. All are named `Qualification` and a code of that run, except stock, which is on those Parts. Nothing removes them.
+- It makes an InvenTree user and group to try missing permissions, then deletes both. A line says so if either is left.
+- It deletes one manufacturer part and one supplier part it made.
+- It stops the stack's proxy container for the unsupported version, and listens on its port meanwhile. It starts the container again even when the check fails. If the program itself is killed then, run the `docker start` command it printed.
+- It kills the runner's apply child once, while it sends provenance files.
+
+## What it checks
+
+- **Files on each kind of record.** A JSON file on a Part, company, manufacturer part, supplier part and stock item is found in its list by newest upload, and downloads with the bytes sent, as the writer and as the reader.
+- **A file name that is taken.** The second file on a manufacturer part keeps its whole name and gets a suffix. A new stack has short IDs, so a longer file name makes the path as long as a seven-digit ID would.
+- **Records the writer may not view.** The list is empty with a 200 while the record's own read is a 403. Each is first shown with the permission, so an answer that is empty for another reason fails.
+- **Deleted company parts.** Their read is the 404 the apply child takes for a deletion.
+- **A drafted template** is blocked with `template_needs_staff`, and none is made.
+- **A new Part, then a change to it.** Every `/5` kind the writer may send is confirmed and read back, stock notes and provenance files included.
+- **An unsupported version.** An approved run waits, says why and sends nothing, then starts by itself once the server is right again.
+- **A crash while files are sent.** **Try again** completes them, and each record ends with one file. If the files were all sent before the crash, the check says it wasn't made. Run it again.
+
+A failed check is a finding, not a fault in the run. Say what InvenTree did in the change's notes, and fix the app or its recordings before calling that behaviour qualified.
+
+## Not covered
+
+- A new location, a company with a logo and a new Part's description, which the earlier effects versions also write.
+- Creating a parameter template, which needs a staff writer.
+- A lost reply, and each recovery an operator can choose for one. The mock covers those.
+- Cutting a datasheet to pages, and fetching one from the web.
+- A server other than the local stack.

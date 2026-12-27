@@ -3838,3 +3838,83 @@ Nothing blocking. Four small faults, all Introduced, fixed in one commit.
 **Searches.** `beforeAgain`, `afterDeletion`, `onceNeeded`, `afterKeeping` and `PROMISES.` over the browser's code. "this now" and "being added" over the repository: the two sentences, their tests and D12.
 
 **Pass before the commit.** Tried: a kept record of each kind against what InvenTree can have by then, on PostgreSQL for the value as it was, an empty value, another value and another company; every kind as the record another step needs, for "clear this"; a supplier part whose manufacturer part is cleared, through to a complete round; a refused value sent again as it is and as another; and a running apply and a running check over the whole page.
+
+## PR-H: provisioning, designation and local qualification (2026-12-28)
+
+Nothing here has run against InvenTree. The local stack's wipe is BI-085's task 4, and the run is task 8.3.
+
+### What was built
+
+- `pnpm dev`'s mock starts on `owned-fake-effects/5` in a new namespace. An older one, `/4` included, fails with `invalid_dev_profile`.
+- `pnpm apply:designate` provisions `inventree-effects/2`. A target on `/4` is refused with `designation_exists` and stays as it was.
+- `part_category.add` is in `WRITE_ROLES`, and `MANIFEST_VERSION` is 2.
+- `pnpm dev:qualify`, the qualification program.
+
+No migration, cutover or backfill.
+
+### Read levels: none added, pages are reloaded
+
+Decided as the simpler safe choice. The reasons are in design.md, "Risks and open decisions". A test sends a round with every `/5` kind to every level and expects it whole.
+
+### What a deployment on `/5` turns on
+
+Each was checked on the mock through the app's own API and PostgreSQL (`mock-catalogue.integration.test.ts`), and the pages by component tests. None was looked at in a browser.
+
+- Stock details: status, batch, packaging, tags, a price of zero and import notes.
+- Drafts of a category, parameter template, category link and manufacturer, with offers of the ones InvenTree has.
+- Images, a Part's datasheet and a manufacturer's datasheet.
+- Provenance files, which end as `done`.
+- A second round for an existing Part: a changed parameter, an added manufacturer part and supplier part.
+- Records, which no longer says any of these can't be added.
+
+A drafted parameter template stays blocked on a designated server (`template_needs_staff`), since its writer isn't staff. The mock makes it.
+
+### Faults found and fixed
+
+All Pre-existing in merged code that nothing could reach until this change, except the last:
+
+1. The mock's reading role couldn't read the fake's `/5` views, so most lists and reads failed.
+2. The mock had no supplier, template or company for `/5` to choose, so pickers were empty or refused.
+3. A `/4` designation that had never been activated would have been finished by this build, as a mix of both. It is refused.
+4. A local namespace designated on `/4` would have started writable with a configuration that didn't match it, and been given the writer token. It is refused first.
+5. The runner's configuration named `/4` for every designated server.
+6. Several texts said the new records aren't available yet, and one test-only switch hid them.
+7. Introduced and fixed here: the program first made its own records with the numbers its rounds draft, so Match would have found them.
+
+### Departures and surprises
+
+- **No program to extend.** The plan says "extended", but BI-042's qualification was run by hand and no script was committed. This one is new.
+- **Where it lives.** In `src/dev/qualification/`, not under `tests/`, since unit tests must sit beside their source.
+- **No seed record was added.** The seed has one supplier and the second round needs two, so the program makes the other.
+- **A long ID** can't be had on a new stack. A longer file name makes the stored path as long.
+- **An unsupported version** can’t be set on InvenTree. The check stops the stack's proxy and answers in its place.
+
+### Limits of the program
+
+- The crash can miss. If every file was sent before the kill, it says the check wasn't made, and the run isn't a pass.
+- It can't choose which request the crash cuts, so it doesn't prove the case of a file InvenTree saved whose reply was lost.
+- Its rounds ran against the mock. The server checks, the version wait and the crash ran only against stand-ins written from InvenTree's 1.7.8 source, so a wrong reading there shows only on the real run.
+- Not covered: a new location, a company's logo, a new Part's description, creating a template, and cutting or fetching a datasheet.
+
+### Functional tests changed or added, for CI
+
+None was run here. `tests/execution/designation.functional.test.ts` and `src/dev/setup.functional.test.ts` changed. `src/dev/qualification/apply-child.functional.test.ts` and `qualify-main.functional.test.ts` are new; what each does was run once by hand.
+
+### Impact check and adversarial pass
+
+**Readers.** Searches for `/4`'s capability names, `WRITE_ROLES`, `MANIFEST_VERSION`, the removed switch and the "not available" texts, over all packages, tooling and docs. What still names `/4` is what still supports it.
+
+**Tried against the program:**
+
+- An app that writes elsewhere, is read-only, is on `/4`, isn't running or is served from another machine: refused before any request to InvenTree.
+- An address or redirect away from the stack: refused, with no request.
+- The stand-in failing to start, or the check failing under it: the proxy is started again. Killing the program there leaves it stopped, so the command to start it is printed first.
+- Another apply runner on the machine, or a stale process ID: only a child of this app's runner that is the apply program is killed. Its claim is released once it is reaped (`supervisor.ts`), so the runner goes on.
+- An empty list for a reason other than permission: each kind is shown first with the permission.
+- A failed section: the rest still run, and what needed it says it wasn't made. A token in an error never reaches the output.
+
+### Open items
+
+- Task 8.3's run, and designating the local stack (8.2).
+- An external server reaches `/5` only by wiping the intake database that holds its designation.
+- `/4` stays in the code with nothing provisioning it (BI-011).

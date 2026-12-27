@@ -25,6 +25,10 @@
       "test": "intake-server/src/media/figure-renders.functional.test.ts"
     },
     {
+      "file": "intake-server/src/dev/qualification/qualify-main.ts",
+      "test": "intake-server/src/dev/qualification/qualify-main.functional.test.ts"
+    },
+    {
       "file": "intake-server/src/execution/worker-main.ts",
       "test": "intake-server/src/execution/executor.functional.test.ts"
     },

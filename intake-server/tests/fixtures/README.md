@@ -12,7 +12,7 @@ Keep fixture replies inside contract bounds. Cite the server implementation besi
 
 The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviours. `owned-fake`, the default, is the one `/1`–`/3` runs and their tests use.
 `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
-`manualFixture({ fourth: true })` provisions a `/4` deployment on it, and `pnpm dev`'s mock runs it (`src/dev/fake-main.ts`).
+`manualFixture({ fourth: true })` provisions a `/4` deployment on it.
 
 `tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `src/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into four groups:
 
@@ -25,11 +25,9 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
   Match's stock list holds the stock runs created beside the seeds. Its other lists leave out the Parts and company parts runs created ([#1357](https://github.com/MitchReyno/InvenTree-Importer/issues/1357)).
 - **Every other route** gets 501 `fake_unmodelled`.
 
-**`pnpm dev`'s mock** seeds Part 29 and its category at each start (`mock-catalogue.ts`), since Match and a Part image `PATCH` need a held Part. `src/dev/mock-catalogue.integration.test.ts` prepares and applies a lot on it.
-
 ### The `/5` behaviour
 
-`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fifth: true })` runs an `owned-fake-effects/5` deployment on it.
+`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fifth: true })` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-main.ts`).
 `src/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
 
 It answers as InvenTree 1.7.8, and its replay test reads `inventree-1.7.8/`. Its files keep `1.5.0` in their names because `/4` shares most of them, and most replies are the same on both. The differences are the version, a company's fields, the `notes` and `tracking_items` that stock no longer has, and notes as records of their own.
@@ -107,6 +105,20 @@ The `/5` tables live in a test's own database:
 | `fake_locked_part`                   | `fake.lockPart(pk)`                                                                       | `fake.lockPart(pk, false)`                             | Part detail reads, parameter creates and `PATCH`       |
 | `fake_unpurchaseable_part`           | `fake.setPurchaseable(pk, false)`                                                         | `fake.setPurchaseable(pk, true)`                       | Part detail reads, company part lists and creates      |
 | `fake_deleted_catalogue`             | `fake.deleteCatalogue`                                                                    | Never                                                  | Catalogue reads and lists, creates that name one       |
+
+### The records `pnpm dev`'s mock starts with
+
+`mock-catalogue.ts` seeds these at each start, and a record a run changed keeps the change. `src/dev/mock-catalogue.integration.test.ts` applies lots on them, under the role and with the seeds the mock really has.
+
+| Record              | IDs                | For                                                                |
+| ------------------- | ------------------ | ------------------------------------------------------------------ |
+| Part                | 29                 | Match, and a Part image                                            |
+| Categories          | 81, 82             | A new Part, or a new category's parent                             |
+| Parameter templates | 201, 202           | A new Part's parameters. They have no units, so any value is taken |
+| Category links      | 301, 311, 312, 313 | Which templates each category has                                  |
+| Companies           | 601, 602, 603      | A manufacturer, a supplier and one that is both                    |
+
+The mock answers 501 when a round names a record nobody seeded or made, drafts a template with units other than `ohm`, or drafts a name it already holds.
 
 ### What InvenTree changes before it answers
 

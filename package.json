@@ -11,6 +11,7 @@
     "vm:setup": "node tooling/dev/vm-setup.cjs",
     "codex:login": "node tooling/codex-login.cjs",
     "dev:wipe-batches": "node tooling/dev/wipe-batches.cjs",
+    "dev:qualify": "node tooling/dev/qualify-local.cjs",
     "build": "pnpm --filter @invimport/frontend build",
     "typecheck": "pnpm --filter @invimport/frontend typecheck && pnpm run typecheck:intake",
     "typecheck:intake": "pnpm --filter @invimport/contracts typecheck && pnpm --filter @invimport/media-decoder typecheck && pnpm --filter @invimport/intake-server typecheck && pnpm --filter @invimport/test-kit typecheck",
