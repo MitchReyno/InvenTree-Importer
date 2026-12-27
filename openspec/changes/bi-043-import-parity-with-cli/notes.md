@@ -2548,3 +2548,19 @@ The coordinator filmed `9f5ff1c41` on the real app and listed nine problems. All
 | Tests this branch added in the old folder                      | None after the merge: only shared helpers remain under `tests/`                       |
 
 **Left, Pre-existing:** #1492. A lot counts as ready though preparing it stops on its datasheet. `main` does this too, and counting it needs new reads for each lot and a new decision in the contract.
+
+### Review round 4 of the datasheets PR and its fix (2026-12-27)
+
+Round 4 read `aebd5dfd9`, `e643aee70` and `e311ef745`. Round 3's two nitpicks are closed. One new finding, from earlier in the PR:
+
+- **R4-1, Important, Introduced, fixed.** A `/5` plan can put two files on each of ten new Parts, but the preview and the run each listed at most ten. Six or more such Parts failed to prepare with a general error and no way on. Both lists now share one limit, `MAX_PART_FILES` for each selected lot, and the plan's own check uses the same constant.
+
+**Siblings.** Every `maxItems` of `manual.ts` against what a `/5` plan can hold:
+
+| List                                                           | Most a plan holds                                 | Result                                 |
+| -------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
+| `part_attachments`, preview and run                            | 20                                                | Was 10. Fixed                          |
+| `evidence` (64), `attachments` (80), `supported_effects` (410) | The same, each checked before the preview is made | Unchanged, and over it says what to do |
+| `effects`, `part_outputs`, `operations`                        | 10 lots                                           | Unchanged                              |
+
+**Coordinator's pass on the fix.** The new test failed on the old limit with a general error. It prepares ten new Parts with cut pages, approves them and reads the round, since a limit raised only on the preview would have failed there. Retained previews hold ten or fewer, so they stay valid, and no plan bytes change.

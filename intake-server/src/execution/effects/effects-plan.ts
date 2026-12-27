@@ -8,7 +8,7 @@ import {
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import { stockSteps, isStockStepKind, type StockStepKind } from './stock-steps.ts'
-import { Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
+import { MAX_PART_FILES, Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { id, pk, contributionBarcode, type StockPlan } from '#/execution/plan.ts'
@@ -660,7 +660,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     }
   }
   // A `/5` Part takes the whole document beside the pages cut from it.
-  const filesPerPart = detailed ? 2 : 1
+  const filesPerPart = detailed ? MAX_PART_FILES : 1
   if (
     !Array.isArray(value.partAttachments) ||
     value.partAttachments.length > MAX_PLAN_PARTS * filesPerPart

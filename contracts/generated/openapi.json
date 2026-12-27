@@ -23573,7 +23573,7 @@
             }
           },
           "part_attachments": {
-            "maxItems": 10,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManualPartAttachment"
@@ -24629,7 +24629,7 @@
             ]
           },
           "part_attachments": {
-            "maxItems": 10,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManualPartAttachment"

@@ -95,6 +95,8 @@ export const SupportedEffectKind = Type.Union(
  * attachments of each of its ten stock lines.
  */
 export const MAX_SUPPORTED_EFFECTS = 410
+/** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
+export const MAX_PART_FILES = 2
 /**
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
