@@ -63,15 +63,15 @@ Rejected: a test-file rule with no measurement. A test that never calls its subj
 
 Coverage is measured in runs that each hold one level's projects, one lcov file per suite and level, and each project still runs once. Task 2 made those runs in coverage jobs of their own; task 11 moved them into the test jobs ([Coverage in the test jobs](#coverage-in-the-test-jobs)):
 
-| Suite           | Unit level                      | Other level                                  | Not measured                                                     |
-| --------------- | ------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
-| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts`               | End-to-end journeys                                              |
-| `contracts`     | `unit`, `contract`              | `policy`, `integration` (loopback listeners) | `deep`                                                           |
-| `media-decoder` | `unit`                          | `policy`, `functional`                       | –                                                                |
-| `test-kit`      | `unit`                          | `integration`                                | `owned.test.ts`, on the built-in runner                          |
-| `intake-server` | `unit`                          | `policy`                                     | `integration` and `functional`, until `add-test-coverage` task 4 |
+| Suite           | Unit level                      | Other level                                  | Not measured                                           |
+| --------------- | ------------------------------- | -------------------------------------------- | ------------------------------------------------------ |
+| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts`               | End-to-end journeys                                    |
+| `contracts`     | `unit`, `contract`              | `policy`, `integration` (loopback listeners) | `deep`                                                 |
+| `media-decoder` | `unit`                          | `policy`, `functional`                       | –                                                      |
+| `test-kit`      | `unit`                          | `integration`                                | `owned.test.ts`, on the built-in runner                |
+| `intake-server` | `unit`                          | `policy`                                     | `functional`, unless `TEST_COVERAGE_KINDS` turns it on |
 
-The guide carries this table. `contracts`' `contract` project is a unit kind: its tests call the schemas in process. Policy audits are measured apart, so a line only an audit runs does not count as unit-tested.
+The intake server's `integration` tier is a level of its own, measured by default. The guide carries this table. `contracts`' `contract` project is a unit kind: its tests call the schemas in process. Policy audits are measured apart, so a line only an audit runs does not count as unit-tested.
 
 Coveralls still receives every level of every suite. The split by itself leaves each suite's totals as they are, which task 2 checks before anything else changes. The shared inventory then changes them once, in the four Node packages, because a source file no test loads starts to count. Task 2 records the totals on each side of that step, and the first upload from `main` after the merge is the new base. The test that holds the uploaded flags equal to the runner's suites is updated in the same task.
 
@@ -362,7 +362,7 @@ To back out, remove the job from the required checks. The lists and guides are i
 - **Accepted limit: a line break only the parser sees.** The code view splits lines as Git does, at a line feed. Code that differs only by a U+2028 or U+2029 between two tokens compares as the same. No source file holds one.
 - **Accepted limit: the register's lists are kept by hand.** A helper name that `src/db/` no longer exports stays listed and marks nothing, and a new helper marks nothing until it is listed. Review of a change to `src/db/` is the guard.
 - **Accepted limit: a file missing from a measured report is left out of the written-lines rule.** The summary names it. Every package's coverage counts its source files loaded or not, so this should not happen for a source file.
-- **Deferred limit: no coverage rule on SQL, route and workflow files.** They are held by their test files and by reach, and task 9 only reports their figures. Owner: BI-067, which also takes task 9 itself if `add-test-coverage` task 4 has not merged when the other bundles have.
+- **Deferred limit: no coverage rule on SQL, route and workflow files.** They are held by their test files and by reach, and task 9 only reports their figures. Owner: BI-067. Task 9 stays here, because `add-test-coverage` task 4 has merged.
 - **Deferred limit: functional tests are held by the register, not measured.** Owner: none planned. [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962) would need fixing first.
 - **Reach shows an import, not a use.** A beside test whose only use of the file is in a type position, with a plain `import`, counts as reaching it, although the compiler drops that import. So does a test that imports the file and never calls it. Review is the guard. Rejected for now: reading each test through the package's transform, which costs a transpile of every test file on every run.
 - **A moved piece under three lines does not carry its gap.** Extracting a one-line function from a listed file into a new file means writing its test. The threshold is what stops common short lines from counting as moves.

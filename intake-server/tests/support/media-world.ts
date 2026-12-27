@@ -54,6 +54,7 @@ export async function mediaWorld(options: MediaWorldOptions) {
   if (options.blobDirectory !== undefined && !/^[a-z0-9-]+$/.test(options.blobDirectory)) {
     throw new Error('invalid_media_blob_directory')
   }
+  // TODO(#1460): the database is not disposed when making the directory fails.
   const db = await isolatedDatabase()
   const root = await realpath(await mkdtemp(join(tmpdir(), options.directoryPrefix)))
   const roles: MediaWorldRole[] = []
