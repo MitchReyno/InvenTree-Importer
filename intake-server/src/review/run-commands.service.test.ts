@@ -5,7 +5,6 @@ import { requestFiles } from '#/execution/record-files/record-file-requests.serv
 import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { onCreate } from '#test/support/fake-inventory.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { BATCH, dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
@@ -121,7 +120,7 @@ describe('run-commands.service', () => {
 
     test('stops the round’s provenance files, if any are being sent', async () => {
       const round = await recordFilesRound({
-        instead: onCreate('create_stock', { status: 400, body: {} }),
+        firstStock: { status: 400, body: {} },
       })
       await requestFiles(round.client, RUN.runId, null, 1n)
       const { revision } = await manualRunSnapshot(round.client, round.config, RUN.runId)

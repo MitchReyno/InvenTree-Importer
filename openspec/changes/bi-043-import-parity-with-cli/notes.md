@@ -2896,3 +2896,51 @@ Nothing blocking. Five small findings, all `Introduced` by this change:
 On `fcb44c9bb`. Nothing blocking, and four of the five findings are fixed. Level 13 waits for released claims to merge. One new nitpick, Introduced: D7's row for `stop_requested` left out a request whose runner was killed, which ends as `interrupted`. Added. Task 8 now names the check of empty lists on 1.7.
 
 **Impact check.** Documents only. No code reads them.
+
+### Test speed of the provenance files' unit tests (2026-12-27)
+
+Five of this change's unit files were over their speed budget (Introduced). With coverage on, as CI measures, each took more than twice as long as without it.
+
+**Where the time went.** Most of it was applying the round: about 130 ms for two stock lines and 550 ms for every record, repeated by each test, against 15 ms to send the files. The first check of each contract costs another 350 to 500 ms, once in each file. Imports aren't counted.
+
+| File                                                | Before | After | What changed                                                                                                  |
+| --------------------------------------------------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------- |
+| `record-files-pass.service.sequence.test.ts`        | 15.1 s | 1.4 s | 8 seeds of 3 passes in a pull request, and 80 in Deep, whose later seeds make 6; fewer reads of the whole run |
+| `record-files-apply.service.test.ts`                | 9.1 s  | 1.0 s | Each round applied once; one record of each kind, where every record was made; later tries in their own file  |
+| `record-files-apply.service.retries.test.ts`, split |        | 0.8 s | The cases of a later try                                                                                      |
+| `record-files-pass.service.test.ts`                 | 5.9 s  | 1.6 s | Each round applied once                                                                                       |
+| `record-basis.test.ts`                              | 4.6 s  | 1.6 s | Fewer, longer lines reach the table's limit, and short sources where their length isn't what is tested        |
+| `record-files.service.test.ts`                      | 2.4 s  | 1.2 s | Each round applied once                                                                                       |
+
+These are the best of several runs on one machine, with coverage. CI took 1.6 to 2.5 times as long before the change.
+
+- **`appliedFilesRun` applies each round once in a test file** and gives every test copies of the rows, records and files it left. New rows are numbered after those copied.
+- **It refuses a round that didn't settle.** That found a fault in `runs.service.test.ts` (Introduced): it installed no clock, so its round was half applied and the test didn't notice. It installs one now.
+- **The basis size test is stricter:** it names the three sources kept, where it accepted any number under eight.
+
+**Faults put back, at a pull request's eight seeds.** Each was made in the code alone, and the sequence test run on it:
+
+| Fault                                                             | Caught                                                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| A stop also ends the files of a step resumed since                | Seed 5                                                                              |
+| What was sent covers a later dispatch                             | Seed 6                                                                              |
+| A stop always covers the first dispatch                           | Seed 4; it took 29 seeds before                                                     |
+| The reason files wait isn't kept                                  | Seed 1                                                                              |
+| **Try again** leaves the stop, or leaves the request the runner's | Seed 1, each                                                                        |
+| A stop as the last file is sent is ignored                        | Not by this test, as before; by its own case in `record-files-pass.service.test.ts` |
+
+**Impact check.** Tests and their support only, and one count in the test kit's table.
+
+| Searched                                       | Matches                                                   | Applies                                         |
+| ---------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------- |
+| `recordFilesRound(`, its old `instead`         | Six test files; four gave the first stock create's answer | All four now give `firstStock`                  |
+| `recordFilesRun(`                              | Three test files                                          | The two quick ones still apply their own rounds |
+| `fakeExecutor`, `effectsRun`, `newRecordsPlan` | 97 unit files, through every support module               | All run: a run given no rows is made as before  |
+| `CI_COUNTS`                                    | The test kit's table and its test                         | Both have the new harness                       |
+
+| Tried                                                           | Result                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A test changes a row, record or file of a copied round          | Rows and records are copied for each test, and a file is replaced whole, so the next is unchanged |
+| A lost create, copied, whose recovery then makes the other line | The loss isn't repeated: only the round applied first was given it                                |
+| 550 lines, then 800, in the size test                           | It fails at each: too few to leave out who gave each value, and too many even then                |
+| Two passes for each seed                                        | "Cancelled" isn't reached, and the test says so. Three reach every outcome                        |

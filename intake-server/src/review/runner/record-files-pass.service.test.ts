@@ -8,7 +8,6 @@ import { requestFiles, stopFiles } from '#/execution/record-files/record-file-re
 import { manualClock, useSystemClock, withClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { onCreate } from '#test/support/fake-inventory.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
 import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
 import { manualRunSnapshot } from '#/review/runs.service.ts'
@@ -91,7 +90,7 @@ describe('record-files-pass.service', () => {
 
     test('for a round with a step still unknown', async () => {
       const round = await recordFilesRound({
-        instead: onCreate('create_stock', 'drop'),
+        firstStock: 'drop',
         dispatch: { state: 'interrupted' },
       })
 

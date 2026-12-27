@@ -7,7 +7,6 @@ import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/reco
 import { ownedProfile } from '#test/support/executor-run.ts'
 import { fenceTarget, journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { onCreate } from '#test/support/fake-inventory.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
@@ -233,7 +232,7 @@ describe('runner.service', () => {
         [500, { state: 'interrupted', safe_code: 'original_run_inspection_required' }],
       ] as const) {
         const round = await recordFilesRound({
-          instead: onCreate('create_stock', { status, body: {} }),
+          firstStock: { status, body: {} },
           dispatch: { state: 'running' },
         })
         const [command] = round.tables.command!

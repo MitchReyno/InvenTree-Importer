@@ -49,10 +49,12 @@ export interface NewRecords {
   details?: StockLineDetails
   stockTags?: string[]
   /**
-   * What the plan makes: every record, only the Part with its effects and stock, only a
-   * bare Part with its file and stock, or only stock on a Part already in InvenTree. A run re-reads its whole plan at each step, so a smaller one is quicker.
+   * What the plan makes: every record; one of each kind of record, with no parameter, file or
+   * other line; only the Part with its effects and stock; only a bare Part with its file and stock;
+   * or only stock on a Part already in InvenTree. A run re-reads its whole plan at each step, so a
+   * smaller one is quicker.
    */
-  makes?: 'all' | 'part' | 'file' | 'stock'
+  makes?: 'all' | 'each' | 'part' | 'file' | 'stock'
   /** False to attach no photo to the first line's stock. */
   photographed?: boolean
   /** Whether the new company has a logo. */
@@ -86,7 +88,10 @@ export function newRecordsPlan({
   stockTags = [],
 }: NewRecords = {}) {
   const plain = part(id(401), 'New Part', earlier?.part ?? null)
-  const bare = makes === 'file' && { parameters: [], manufacturer: null, supplier: null }
+  const bare = {
+    ...(makes === 'file' || makes === 'each' ? { parameters: [] } : {}),
+    ...(makes === 'file' ? { manufacturer: null, supplier: null } : {}),
+  }
   const spec = {
     ...plain.spec,
     ...bare,
@@ -123,12 +128,12 @@ export function newRecordsPlan({
     barcode: contributionBarcode(SOURCE, id(200 + n + lines)),
     ...(version === 5 ? { details, tags: stockTags } : {}),
   })
-  const every = <T>(records: T[]) => (makes === 'all' ? records : [])
+  const every = <T>(records: T[]) => (makes === 'all' || makes === 'each' ? records : [])
   const photo = { ...image, artifactKey: id(304 + lines), stockOperationKey: id(101 + lines) }
   const input: StageEffectsPlanInput = {
     ...SCOPE,
     parts: makes === 'stock' ? [] : [binding],
-    partAttachments: makes === 'stock' ? [] : [transfer],
+    partAttachments: makes === 'stock' || makes === 'each' ? [] : [transfer],
     locations: every([
       {
         draftId: id(601),
@@ -145,7 +150,10 @@ export function newRecordsPlan({
         prior: earlier?.company ?? null,
       },
     ]),
-    operations: [line(1, makes !== 'stock', makes === 'all'), line(2, false)],
+    operations: [
+      line(1, makes !== 'stock', makes === 'all' || makes === 'each'),
+      ...(makes === 'each' ? [] : [line(2, false)]),
+    ],
     evidence: [image],
     attachments:
       version >= 4 && photographed ? [{ ...photo, destination: 'stock_attachment' }] : [],

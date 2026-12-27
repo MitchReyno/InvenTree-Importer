@@ -415,15 +415,15 @@ describe('record-basis', () => {
   })
 
   test('a basis too large for its table leaves sources out rather than stopping', () => {
-    const pages = Array.from({ length: 8 }, (): Entry => ({
+    const page = (length: number): Entry => ({
       kind: 'web_page',
-      url: `https://x.example/${'a'.repeat(490)}`,
-      title: '😀'.repeat(256),
-    }))
+      url: `https://x.example/${'a'.repeat(length)}`,
+      title: '😀'.repeat(length / 2),
+    })
     const { plan: large } = newRecordsPlan({ version: 5, makes: 'stock' })
-    const origin = step({ used: 'accepted' }, pages)
-    /** As many lines as the plan needs to be too large, each credited to one long source. */
-    const read = (lines: number) => {
+    /** As many lines as the plan needs to be too large, each value resting on `pages`. */
+    const read = (lines: number, pages: Entry[]) => {
+      const origin = step({ used: 'accepted' }, pages)
       const operations = Array.from({ length: lines }, (_, index) => ({
         ...large.operations[0]!,
         operationKey: id(2000 + index),
@@ -445,15 +445,22 @@ describe('record-basis', () => {
             key: `stock_item:${operationKey}`,
           })),
         },
+        {
+          snapshot: {
+            ...reviewVectorSnapshot,
+            lots: operations.map((line) => ({ id: line.operationKey, label: '😀'.repeat(256) })),
+            observations: [],
+          } as unknown as CaptureSnapshotDto,
+        },
       )
     }
-    const value = valueOf(read(200), id(2000), 'batch')
+    const value = valueOf(read(60, Array<Entry>(8).fill(page(490))), id(2000), 'batch')
 
     assert(value?.given_by === 'agent')
-    assert.isBelow(value.sources.length, 8)
-    assert.strictEqual(Number(value.sources_left_out) + value.sources.length, 8)
+    assert.lengthOf(value.sources, 3)
+    assert.strictEqual(value.sources_left_out, '5')
     // With no room even for who gave each value, it says so.
-    assert.deepEqual(valueOf(read(1800), id(2000), 'batch'), {
+    assert.deepEqual(valueOf(read(700, [page(2)]), id(2000), 'batch'), {
       field: 'batch',
       given_by: 'left_out',
     })

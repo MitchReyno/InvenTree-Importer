@@ -8,7 +8,6 @@ import {
 } from '#/execution/record-files/record-file-requests.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
-import { onCreate } from '#test/support/fake-inventory.ts'
 import { fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
 import { manualRunSnapshot } from './runs.service.ts'
@@ -55,7 +54,7 @@ describe('record-files-read.service', () => {
 
   test('a round with an unknown step has no files yet', async () => {
     const round = await recordFilesRound({
-      instead: onCreate('create_stock', 'drop'),
+      firstStock: 'drop',
       dispatch: { state: 'interrupted' },
     })
 

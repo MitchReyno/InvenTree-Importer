@@ -4,28 +4,58 @@ import {
   type RecordFilesInput,
 } from '#/execution/record-files/record-files-apply.service.ts'
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
+import { assert } from 'vitest'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { mediaManifestDigest } from '#/review/media/media-plan.ts'
 import { effectsRun } from './effects-run.ts'
 import { RUN } from './fake-executor.ts'
-import type { Call, Instead, Reply } from './fake-inventory.ts'
+import { onCreate, type Call, type Fields, type Instead, type Reply } from './fake-inventory.ts'
+import type { Tables } from './fake-tables.ts'
 import { id } from './effects-run-plan.ts'
-import { newRecordsPlan, type NewRecords } from './new-records-plan.ts'
+import { newRecordsPlan, type NewRecords as Records } from './new-records-plan.ts'
 import { recordBasis } from './record-files.ts'
+
+interface NewRecords extends Records {
+  /** As `fakeManualRun` retains the plan: the batch has no photos, and its source's key is its ID. */
+  manual?: boolean
+}
+
+/** What applying a run left: the executor's rows, and InvenTree's records and files. */
+interface Left {
+  tables: Tables
+  rowsWritten: number
+  records: [string, Fields][]
+  files: [string, Buffer][]
+}
 
 /** A `/5` run and the files its round is due, sent as the runner's child sends them. */
 export async function recordFilesRun(
-  records: NewRecords = { makes: 'stock' },
+  { manual = false, ...records }: NewRecords = { makes: 'stock' },
   instead?: Instead,
-  changes: (plan: EffectsPlan) => Partial<EffectsPlan> = () => ({}),
+  left?: Left,
 ) {
   const planned = newRecordsPlan({ version: 5, ...records })
-  const changed = { ...planned.plan, ...changes(planned.plan) }
+  const { originalSourceKey: sourceId } = planned.plan
+  const mediaInputsDigest = mediaManifestDigest(new Map())
+  const changed = {
+    ...planned.plan,
+    ...(manual ? { sourceId, evidence: [], mediaInputsDigest } : {}),
+  }
   const basis = encodeRecordBasis(recordBasis(changed))
   const plan = { ...changed, recordFiles: { basisDigest: basis.digest.toString('hex') } }
   /** Answers instead of the usual reply while the files are being sent. */
   const faults: { instead: Instead } = { instead: () => undefined }
-  const run = await effectsRun(plan, (call) => faults.instead(call) ?? instead?.(call))
+  const run = await effectsRun(
+    plan,
+    (call) => faults.instead(call) ?? instead?.(call),
+    left && { tables: left.tables, rowsWritten: left.rowsWritten },
+  )
+  for (const [key, record] of left?.records ?? []) {
+    run.inventory.records.set(key, record)
+  }
+  for (const [path, bytes] of left?.files ?? []) {
+    run.inventory.files.set(path, bytes)
+  }
   const input: RecordFilesInput = {
     requestId: id(921),
     round: '1',
@@ -53,6 +83,43 @@ export async function recordFilesRun(
         state.reason,
       ]),
     uploads: () => run.inventory.calls.filter(([method]) => method === 'sendRecordFile'),
+  }
+}
+
+/** Copies of what was left, which a test may change; bytes are never changed in place. */
+const copied = ({ tables, rowsWritten, records, files }: Left): Left => ({
+  tables: Object.fromEntries(
+    Object.entries(tables).map(([name, rows]) => [name, rows.map((row) => ({ ...row }))]),
+  ),
+  rowsWritten,
+  records: records.map(([key, record]) => [key, { ...record }]),
+  files: [...files],
+})
+
+/** What each round applied in this process left, by what was asked for. */
+const APPLIED = new Map<string, Left>()
+
+/**
+ * `recordFilesRun` once applied, with InvenTree's first create of stock answered as `firstStock`
+ * says. Applying reads the whole plan at each step, so each round is applied once, and every run
+ * of it starts from copies of what that left.
+ */
+export async function appliedFilesRun(records?: NewRecords, firstStock?: Reply | 'drop') {
+  const key = JSON.stringify([records, firstStock])
+  const left = APPLIED.get(key) ?? (await applied(records, firstStock))
+  APPLIED.set(key, left)
+  return recordFilesRun(records, undefined, copied(left))
+}
+
+async function applied(records?: NewRecords, firstStock?: Reply | 'drop'): Promise<Left> {
+  const run = await recordFilesRun(records, onCreate('create_stock', firstStock))
+  const { state } = await run.apply()
+  assert.strictEqual(state === 'settled_complete', firstStock === undefined, state)
+  return {
+    tables: run.tables,
+    rowsWritten: run.rowsWritten(),
+    records: [...run.inventory.records],
+    files: [...run.inventory.files],
   }
 }
 

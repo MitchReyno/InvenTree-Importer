@@ -3,11 +3,14 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { cancelRun, selectRecovery } from '#/execution/authority.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
 import type { Row, Tables } from '#test/support/fake-tables.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
+
+useSystemClock()
 
 const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
 const CORRUPT = 'retained_preparation_corrupt'

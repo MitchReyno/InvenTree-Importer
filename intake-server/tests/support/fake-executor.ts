@@ -270,6 +270,8 @@ export interface FakeExecutor {
   /** The primary keys and defaults of tables `tables` adds. */
   keys?: Record<string, readonly string[]>
   defaults?: (table: string, written: number) => Row
+  /** How many rows `tables` took to write, when they are another store's; new rows come after. */
+  rowsWritten?: number
   /** The triggers of tables `tables` adds. */
   written?: (table: string, row: Row) => void
   /** The stock items each of the preparation's list reads found (`listReceipt`, match-gate). */
@@ -331,6 +333,7 @@ export function fakeExecutor({
   routes = [],
   keys = {},
   defaults = () => ({}),
+  rowsWritten = 0,
   written: trigger,
   heldStock = [],
 }: FakeExecutor = {}) {
@@ -526,7 +529,7 @@ export function fakeExecutor({
       reply: ([approvalId]) => find('media_approval_pin', 'approval_id', approvalId),
     },
   ]
-  let written = 0
+  let written = rowsWritten
   const fake = fakeTables(tables, [...routes, ...raw], {
     keys: { ...PRIMARY_KEYS, ...keys },
     now: () => '2026-01-01T00:02:00.000Z',
@@ -553,7 +556,13 @@ export function fakeExecutor({
       }
     },
   })
-  return { ...fake, client: fake.pool as unknown as PoolClient, plan, ...RUN }
+  return {
+    ...fake,
+    client: fake.pool as unknown as PoolClient,
+    plan,
+    ...RUN,
+    rowsWritten: () => written,
+  }
 }
 
 /** A create the run's journal holds: its intent, and unless still in flight its result and effect. */

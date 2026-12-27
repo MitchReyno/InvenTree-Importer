@@ -2,13 +2,12 @@ import { testId } from '@invimport/contracts/testing'
 import type { RecordFileRound } from '#/review/record-file-rounds.repository.ts'
 import type { FilesChild, RecordFilesPass } from '#/review/runner/record-files-pass.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
-import { mediaManifestDigest } from '#/review/media/media-plan.ts'
 import { ownedProfile } from './executor-run.ts'
 import { ORIGIN, RUN } from './fake-executor.ts'
-import type { Instead } from './fake-inventory.ts'
+import type { Reply } from './fake-inventory.ts'
 import { dispatchRow, fakeManualRun } from './fake-manual-run.ts'
 import type { Tables } from './fake-tables.ts'
-import { recordFilesRun } from './record-files-run.ts'
+import { appliedFilesRun } from './record-files-run.ts'
 
 /** The approved round `selectNextRecordFileRound` picks from these rows, or none. */
 function nextRound(tables: Tables, [deployment, target, context, wanted]: readonly unknown[]) {
@@ -51,21 +50,19 @@ function nextRound(tables: Tables, [deployment, target, context, wanted]: readon
  * sender on a fake InvenTree, both reading and writing the same rows.
  */
 export async function recordFilesRound({
-  instead,
+  firstStock,
   dispatch = { state: 'finished' },
   routes = [],
 }: {
-  instead?: Instead
+  /** What InvenTree answered the first create of stock, if not that it was made. */
+  firstStock?: Reply | 'drop'
   dispatch?: Parameters<typeof dispatchRow>[0]
   routes?: NonNullable<Parameters<typeof fakeManualRun>[0]>['routes']
 } = {}) {
-  // As `fakeManualRun` retains it: the batch has no photos, and its source's key is its ID.
-  const files = await recordFilesRun({ makes: 'stock', photographed: false }, instead, (plan) => ({
-    sourceId: plan.originalSourceKey,
-    evidence: [],
-    mediaInputsDigest: mediaManifestDigest(new Map()),
-  }))
-  await files.apply()
+  const files = await appliedFilesRun(
+    { makes: 'stock', photographed: false, manual: true },
+    firstStock,
+  )
   const kept = Object.entries(files.tables).filter(([name]) => name.startsWith('executor_'))
   const run = fakeManualRun({
     plan: files.plan,

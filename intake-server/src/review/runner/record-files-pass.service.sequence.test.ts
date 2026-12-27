@@ -1,3 +1,4 @@
+import { CI_COUNTS, executedTuples, runs } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { cancelRun } from '#/execution/authority.service.ts'
 import { stopFiles } from '#/execution/record-files/record-file-requests.service.ts'
@@ -73,10 +74,11 @@ describe('record-files-pass-sequence', () => {
     'stopped',
     'writer waited for',
   ]
-  const DEFAULT_SEEDS = 32
-  const SEEDS = Number(process.env.FILE_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
+  const HARNESS = 'intake/record-files-pass'
+  const SEEDS = Number(process.env.FILE_SEQUENCE_SEEDS ?? runs(HARNESS))
   const FIRST_SEED = Number(process.env.FILE_SEQUENCE_FIRST_SEED ?? 1)
-  const PASSES = 6
+  /** A pull request runs each opening once, briefly; the seeds only Deep runs go on for longer. */
+  const passesOf = (seed: number) => (seed <= CI_COUNTS[HARNESS] ? 3 : 6)
 
   type Random = ReturnType<typeof generator>
 
@@ -106,15 +108,15 @@ describe('record-files-pass-sequence', () => {
   const snapshot = ({ round }: World) => manualRunSnapshot(round.client, round.config, RUN.runId)
   const open = ({ round }: World) => round.requests().some((row) => row.state !== 'ended')
 
-  async function command(world: World) {
-    const { revision } = await snapshot(world)
+  function command(world: World) {
+    const revision = String(world.round.tables.manual_run![0]!.revision)
     const key = `key-${world.log.length}`
     return { runId: RUN.runId, key, input: { expected_run_revision: revision } }
   }
 
   async function ask(world: World) {
     try {
-      await attachRecordFiles(world.round.pool, world.round.config, await command(world))
+      await attachRecordFiles(world.round.pool, world.round.config, command(world))
     } catch (error) {
       if ((error as { code?: string }).code !== 'record_files_not_offered') {
         throw error
@@ -143,9 +145,10 @@ describe('record-files-pass-sequence', () => {
         world.due = null
         return
       case 'stop': {
-        const offered = (await snapshot(world)).record_files!.can_stop
-        await stopRecordFiles(round.pool, round.config, await command(world))
-        if (offered) {
+        const events = round.events().length
+        await stopRecordFiles(round.pool, round.config, command(world))
+        // It says nothing when there was nothing to stop.
+        if (round.events().length > events) {
           world.word = 'stop'
           world.held = true
           world.due = null
@@ -265,15 +268,15 @@ describe('record-files-pass-sequence', () => {
     )
     const ended = requests.filter((row) => row.state === 'ended')
     assert.isTrue(ended.every((row) => row.wait_code === null))
-    const { record_files: files } = await snapshot(world)
     for (const { end_code: end, dispatch_sequence: covers } of ended.slice(world.checked)) {
       world.log.push(`  ended ${String(end)}`)
       world.reached.add(String(end))
       if (end === 'stopped' || end === 'cancelled') {
         assert.notStrictEqual(world.word, 'ask', `an accepted Try again ended as ${end}`)
       }
-      if (world.due !== null && files!.attached < files!.total) {
-        assert.isBelow(Number(covers), world.due, `${String(end)} covers files never sent`)
+      if (world.due !== null && Number(covers) >= world.due) {
+        const { record_files: files } = await snapshot(world)
+        assert.strictEqual(files!.attached, files!.total, `${String(end)} covers files never sent`)
       }
       // What was asked has been answered; what follows is the runner's own.
       world.word = null
@@ -317,7 +320,7 @@ describe('record-files-pass-sequence', () => {
       checked: 0,
     }
     try {
-      for (let index = 0; index < PASSES; index += 1) {
+      for (let index = 0; index < passesOf(seed); index += 1) {
         for (let events = 0; events < 3; events += 1) {
           await perhaps(world, random, 'between', 0.5)
         }
@@ -345,11 +348,17 @@ describe('record-files-pass-sequence', () => {
   test('no accepted Try again is lost, and a stop or cancellation holds until one', async (t) => {
     captureLogs(t)
     const reached = new Set<string>()
-    for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-      await sequence(seed, reached)
+    const executed = executedTuples(HARNESS, 'default')
+    try {
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+        executed.add(seed, passesOf(seed))
+        await sequence(seed, reached)
+      }
+    } finally {
+      executed.report()
     }
-    if (FIRST_SEED === 1 && SEEDS >= DEFAULT_SEEDS) {
-      assert.deepEqual([...reached].sort(), REACHED, 'the default seeds reach every outcome')
+    if (FIRST_SEED === 1 && SEEDS >= CI_COUNTS[HARNESS]) {
+      assert.deepEqual([...reached].sort(), REACHED, 'the seeds of a pull request reach it all')
     }
   })
 })
