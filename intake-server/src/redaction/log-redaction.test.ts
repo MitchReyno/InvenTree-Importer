@@ -48,6 +48,14 @@ describe('log-redaction', () => {
       redactor.redact('Authorization: Token inv-0123456789abcdef0123-20261231'),
       'Authorization: Token [redacted: inventory token]',
     )
+    // InvenTree 1.7's form, met without a credential word before it.
+    const current = `inv-2-${'0123456789abcdef0123'}.${'0123456789'.repeat(4)}`
+    for (const token of [current, `${current}-20261227`]) {
+      assert.strictEqual(
+        redactor.redact(`saw ${token}, once`),
+        'saw [redacted: inventory token], once',
+      )
+    }
     assert.strictEqual(
       redactor.redact('header Bearer abcd1234efgh5678ijkl ended'),
       'header Bearer [redacted: bearer token] ended',

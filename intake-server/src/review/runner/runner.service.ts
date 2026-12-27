@@ -147,7 +147,7 @@ async function settleCommandIfNeverRuns(pool: Pool, config: ManualRunnerConfig, 
  * that will never run (`neverRuns`) is settled, never claimed, and an attempt that sees the
  * runner's stop before its claim claims nothing. After the launch, a dispatch that can't be
  * settled also returns `waiting`, so a later attempt inspects it rather than leaving it running.
- * `checkWriter` is the designated writer's identity check; it and `work` are replaceable only by
+ * `checkWriter` checks the designated server's version and its writer; it and `work` are replaceable only by
  * controlled tests.
  */
 export async function attemptManualDispatch(

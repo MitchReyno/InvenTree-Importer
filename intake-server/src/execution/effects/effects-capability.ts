@@ -136,8 +136,6 @@ interface CapabilityGate {
   /** The only profile kind that may hold the capability. */
   holder: WritableProfileKind
   admits: readonly CapabilityKind[]
-  /** InvenTree API versions a server must report to be designated with the capability. */
-  apiVersions?: readonly number[]
 }
 
 const BASE_KINDS: readonly CapabilityKind[] = [
@@ -182,12 +180,10 @@ export const CAPABILITY_GATES = Object.freeze({
   'inventree-effects/1': {
     holder: 'designated-inventree',
     admits: FOURTH_KINDS,
-    apiVersions: [530],
   },
   'inventree-effects/2': {
     holder: 'designated-inventree',
     admits: FIFTH_KINDS,
-    apiVersions: [530],
   },
 } satisfies Record<string, CapabilityGate>)
 

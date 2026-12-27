@@ -84,17 +84,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond WM-1.
 
-- [ ] 2.1 Baseline: run the designation, runner and run-state tests.
+- [x] 2.1 Baseline: run the designation, runner and run-state tests.
 
-- [ ] 2.2 RED: add the version table, runner, designation and wording tests.
+- [x] 2.2 RED: add the version table, runner, designation and wording tests.
 
-- [ ] 2.3 GREEN: implement the rule, the read, the two waits and what the round says.
+- [x] 2.3 GREEN: implement the rule, the read, the two waits and what the round says.
 
-- [ ] 2.4 Check every reader of `WriterWait` and of the capability's versions, including recovery and cancellation while waiting.
+- [x] 2.4 Check every reader of `WriterWait` and of the capability's versions, including recovery and cancellation while waiting.
 
-- [ ] 2.5 Recognise the 1.7 token format in log redaction, beside the old one, with a RED test first.
+- [x] 2.5 Recognise the 1.7 token format in log redaction, beside the old one, with a RED test first.
 
-- [ ] 2.6 Update the execution architecture guide.
+- [x] 2.6 Update the execution architecture guide.
 
 ## 3. Follow InvenTree 1.7 in plan 5
 

@@ -168,7 +168,7 @@ The claim location is bound by path, so `apply`, `apply-upgrade` and whatever la
 Designation gives one target authority to write to a real InvenTree server. Approvals write through it with `bench-effects-plan/4` (capability `inventree-effects/1`), from a runner whose configuration holds the `designated-inventree` profile, as `pnpm dev` sets up for the [local development InvenTree](../../docs/development.md#writing-to-the-local-development-inventree).
 The Apply service above still runs owned fakes only, so an external server has no packaged runner yet.
 
-1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view on part categories, and a separate reader. Only InvenTree API version 530 (InvenTree 1.5.0) is supported.
+1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view on part categories, and a separate reader. Only InvenTree 1.5 (API version 530) is supported.
 
 2. Put each user's API token alone in its own file, owned by the operator and readable by nobody else (`chmod 600`).
 
@@ -198,4 +198,4 @@ It never prints a token or a token file path, and refuses a server that sends a 
 A target is designated once. If the command stops after recording the deployment but before publishing `activation.json`, run it again with the same origin, label, writer and gate to finish (`activation_completed`); nothing writes until then.
 The activation appears whole or not at all.
 
-The runner sends nothing while its write token belongs to any user other than the designated writer (`writer_identity_changed`) or the server can't confirm whose it is (no answer, or the token refused); the run stays queued and starts once the check passes. The runner reads its token at start, so restart it after replacing the token.
+The runner sends nothing while the server runs an unsupported version (`server_version_unsupported`), its version can't be read (`server_version_unreadable`), its write token belongs to any user other than the designated writer (`writer_identity_changed`) or the server can't confirm whose it is (no answer, or the token refused); the run stays queued and starts once the check passes. The runner reads its token at start, so restart it after replacing the token.

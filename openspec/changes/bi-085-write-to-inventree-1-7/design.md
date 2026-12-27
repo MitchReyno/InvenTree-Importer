@@ -16,7 +16,7 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 
 ### V1. A supported version is an API version plus a release floor
 
-**Decision.** Each designated capability in `CAPABILITY_GATES` lists `{ apiVersion, series, minPatch }` in place of its API version numbers. `inventree-effects/2` lists API 570, series 1.7 and patch 8, the one task 1 recorded. `inventree-effects/1` lists API 530 and series 1.5. `readApiVersion` becomes a read of both `apiVersion` and `version`, which `GET /api/` returns to any caller.
+**Decision.** Each designated capability lists `{ apiVersion, series, minPatch }` in `contracts/src/inventree-versions.ts`, in place of its API version numbers in `CAPABILITY_GATES`. The page names the supported versions from the same table. `inventree-effects/2` lists API 570, series 1.7 and patch 8, the one task 1 recorded. `inventree-effects/1` lists API 530 and series 1.5. `readApiVersion` becomes a read of both `apiVersion` and `version`, which `GET /api/` returns to any caller.
 
 **Why.** API 570 covers nine releases that don't behave alike, so the API version alone can't say what was tested.
 
@@ -29,7 +29,7 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 
 ### V2. The version is checked before every dispatch
 
-**Decision.** `requireDesignatedWriter` (`execution/designation.service.ts`) reads the server's version before the writer's identity, through the same read-only profile, and checks it against the deployment's capability. It throws one of two new waits: `server_version_unsupported` or `server_version_unreadable`. They join `WriterWait` in `review/runner/dispatch-wait.ts`, so the dispatch stays queued, is retried on the existing schedule and starts by itself once the check passes.
+**Decision.** `requireDesignatedWriter` (`execution/designation.service.ts`) reads the server's version before the writer's identity, through the same read-only profile, and checks it against the deployment's capability. It throws one of two new waits: `server_version_unsupported` or `server_version_unreadable`. A 401 to the version read stays `writer_identity_unreadable`, because InvenTree refuses an unknown token on every path. The two join `WriterWait` in `review/runner/dispatch-wait.ts`, so the dispatch stays queued, is retried on the existing schedule and starts by itself once the check passes.
 
 **Why.** The version is read only at designation today, so an upgraded server keeps getting writes. The writer check already runs at the right moment, before the claim, and already has a wait the operator sees.
 

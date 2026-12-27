@@ -246,9 +246,14 @@ export const ManualRun = object({
   /** Why a queued dispatch has not started yet, while the runner refuses to start it. */
   dispatch_waiting: Type.Optional(
     Type.Union(
-      (['writer_identity_changed', 'writer_identity_unreadable'] as const).map((value) =>
-        Type.Literal(value),
-      ),
+      (
+        [
+          'server_version_unsupported',
+          'server_version_unreadable',
+          'writer_identity_changed',
+          'writer_identity_unreadable',
+        ] as const
+      ).map((value) => Type.Literal(value)),
     ),
   ),
   attachments: Type.Optional(
