@@ -1,6 +1,9 @@
 import type { ProvenanceFileFact } from '@invimport/contracts'
 
-/** Which fact each field of a provenance file tells. A list's items share their list's path. */
+/**
+ * Which fact each field of a provenance file tells. A list's items share their list's path.
+ * The test sees only the fields its fixtures have, so add a new optional one there too.
+ */
 export const FIELD_FACTS: Readonly<Record<string, ProvenanceFileFact>> = {
   format: 'record',
   note: 'record',
@@ -54,6 +57,11 @@ export const FIELD_FACTS: Readonly<Record<string, ProvenanceFileFact>> = {
   'values.agrees_with.confidence': 'givers',
   'values.agrees_with.sources.kind': 'sources',
   'values.agrees_with.sources.sha256': 'sources',
+  'values.agrees_with.sources.id': 'ids',
+  'values.agrees_with.sources.url': 'sources',
+  'values.agrees_with.sources.cut': 'sources',
+  'values.agrees_with.sources.query_left_out': 'sources',
+  'values.agrees_with.sources.title': 'sources',
   'values.agrees_with.sources_left_out': 'sources',
   values_left_out: 'givers',
   'files.name': 'files',

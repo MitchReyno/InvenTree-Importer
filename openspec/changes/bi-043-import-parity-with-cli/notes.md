@@ -3918,21 +3918,21 @@ On `288b12a3f`. Every finding is fixed in one commit.
 | Photos and documents    | Never their bytes. Their name, size, type, sha256 and, for one the app fetched, its web address without user, fragment or a query that may hold a credential. A web page's address and title likewise |
 | Reasons an agent gave   | Never: the basis takes its confidence and sources only                                                                                                                                                |
 
-**What a file holds, field by field.** `FIELD_FACTS` has every path. In short:
+**What a file holds, field by field.** `FIELD_FACTS` has the path of each. In short:
 
-| Field                                                                                                                            | Fact            | The page's words                                                    |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------- |
-| `format`, `note`, `claims_policy`, `record`                                                                                      | `record`        | "a JSON file that says what the round did to the record"            |
-| `changes`: kind, outcome, ID, refused fields, reason, who said so, when sent                                                     | `steps`         | "each step and how it ended"                                        |
-| `changes.values`, with the names of the records and photos a value names; `cut`                                                  | `values`        | "each value sent, stock notes included"                             |
-| `changes.replaced`                                                                                                               | `replaced`      | "any value that one replaced"                                       |
-| `values`: field, giver, stage, confidence, estimate, agreeing proposals; `values_left_out`                                       | `givers`        | "who set each value (you, an agent or the app)"                     |
-| `values.sources`, `sources_left_out`                                                                                             | `sources`       | "its sources"                                                       |
-| `files`: name, sha256, size, type, where and when the app fetched it                                                             | `files`         | "the names and web addresses of the photos and documents behind it" |
-| `import.batch_name`, `lots.name`                                                                                                 | `batch`, `lots` | "the names of the batch and of the record’s lots"                   |
-| `import.round`, `approved_at`, `values_read_at`                                                                                  | `round`         | "the round’s number and times"                                      |
-| `created_with`, `related`, `related_note`                                                                                        | `related`       | "the other records made or changed for those lots"                  |
-| The IDs of the batch, run, approval, lots, steps, proposals and notes; the digests of the plan and of an earlier file it follows | `ids`           | "the app’s IDs for these"                                           |
+| Field                                                                                                                            | Fact            | The page's words                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------ |
+| `format`, `note`, `claims_policy`, `record`                                                                                      | `record`        | "a JSON file that says what the round did to the record"                       |
+| `changes`: kind, outcome, ID, refused fields, reason, who said so, when sent                                                     | `steps`         | "each step and how it ended"                                                   |
+| `changes.values`, with the names of the records and photos a value names; `cut`                                                  | `values`        | "each value sent, stock notes included"                                        |
+| `changes.replaced`                                                                                                               | `replaced`      | "any value that one replaced"                                                  |
+| `values`: field, giver, stage, confidence, estimate, agreeing proposals; `values_left_out`                                       | `givers`        | "who set each value (you, an agent or the app)", "how sure an agent was of it" |
+| `values.sources`, `sources_left_out`                                                                                             | `sources`       | "its sources"                                                                  |
+| `files`: name, sha256, size, type, where and when the app fetched it                                                             | `files`         | "the names and web addresses of the photos and documents behind it"            |
+| `import.batch_name`, `lots.name`                                                                                                 | `batch`, `lots` | "the names of the batch and of the record’s lots"                              |
+| `import.round`, `approved_at`, `values_read_at`                                                                                  | `round`         | "the round’s number and times"                                                 |
+| `created_with`, `related`, `related_note`                                                                                        | `related`       | "the other records made or changed for those lots"                             |
+| The IDs of the batch, run, approval, lots, steps, proposals and notes; the digests of the plan and of an earlier file it follows | `ids`           | "the app’s IDs for these"                                                      |
 
 **Can a new deployment leave a request behind?** Not by provisioning one:
 
@@ -3959,3 +3959,21 @@ That leaves an `INTAKE_DEPLOYMENT_ID` set to another deployment by hand. Nothing
 - a new top-level field, a new optional one and a new fact without words: each fails a test or the types.
 
 **Impact check.** `recordFilesRead` has one caller. No contract, read level, table, request or runner code changes: the runner still ends its own request for a cancelled round as `cancelled`, so what is read and what is stored agree once it has. `contracts` gains one list for the types and tests.
+
+### Second look at the provenance files' pages (2026-12-28)
+
+On `3c8d077e8`. Every finding of the first review is closed, and nothing blocks. Three nitpicks, all `Introduced`:
+
+- **Five fields had no fact.** A proposal the operator agrees with can rest on a web page or a note, and no fixture had one. The "every fact" test now has both, and the guide says that the test sees only the fields its fixtures have.
+- **How sure an agent was** is in a file, and the page didn't say so. It does now.
+- **With nothing attached, a round being worked on again** also hides the list of files tried and **Stop**. Left: nothing is sent meanwhile, and both come back when the round settles.
+
+**Own pass.** Looked for other fields a fixture never has, by reading `document.ts`, `sent-values.ts` and `basis.ts` against `FIELD_FACTS`. There are none. The new words were read against `Given.confidence`, which only an agent's proposal has.
+
+**In the running app,** on `288b12a3f` with the 1.7.8 fake and the real runner. All `Introduced`, and fixed:
+
+- **A file on its way was listed as a failure.** While one is out, the server has it as `not_known`, so the page said "Tried and not attached · 1" during every normal sending. While files are being sent or stopped, the page now leaves `not_known` out: such a file is on its way, or is one from an earlier try that this sending looks for again. A reply lost in this sending ends it, and then the file is listed.
+- **"1 Part and 2 stock items."** stood first under "What a provenance file holds", and read as what one file holds. It is now "They are for …".
+- **A deleted record** was still a link. It is only named now.
+
+**Impact check.** `filesUnattached`, `recordShown` and `plannedFiles` are used by the two components alone, and no state, button or line depends on the list. `PROVENANCE_FILE_FACTS` and `FIELD_FACTS` are read by the two tests alone.

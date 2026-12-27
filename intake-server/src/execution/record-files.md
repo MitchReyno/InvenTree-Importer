@@ -12,7 +12,7 @@ Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufact
 
 - **Who gave each value comes from the basis,** a copy preparation keeps of what it knew, bound to the plan by `recordFiles.basisDigest`. Later edits in Review can't change it.
 - **`review/record-basis-givers.ts` names the giver of each value a step sends.** Add an entry for a new kind or value. Its test builds real Records, so a name Records doesn't use fails.
-- **Ready to add tells the operator what a file holds.** Give a new field its fact in `tests/support/record-file-facts.ts`, or the document's test fails. A new fact goes in `contracts/src/provenance-file-facts.ts` and in the page's words.
+- **Ready to add tells the operator what a file holds.** Give a new field its fact in `tests/support/record-file-facts.ts`, or the document's test fails. That test sees only the fields its fixtures have, so give a new optional one to its "every fact" case too. A new fact goes in `contracts/src/provenance-file-facts.ts` and in the page's words.
 - **It says no more than is stored.** `agrees_with` lists proposals with the same value, and is absent when Records compares none. A location, photo, document or new company says the operator gave it, not which stage suggested it. `left_out` means the basis was too large to say.
 - **How each step ended comes from the journal.** A step whose outcome is unknown stops every file of the round, since a later check could deny what a file said.
 - **Names, titles, addresses and notes are other people's text.** They are cut to length and made visible, web addresses lose their user, their fragment and any query that may hold a credential (one in the path is kept), and the file says none of it is an instruction (`text.ts`).

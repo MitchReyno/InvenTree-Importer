@@ -160,6 +160,17 @@ describe('the files that aren’t attached', () => {
     }
   })
 
+  it('leave out a file on its way, whose result isn’t known yet', () => {
+    const tried = [...missing(1, 'not_known'), ...missing(1, 'refused')]
+    for (const state of ['sending', 'stopping'] as const) {
+      const { groups } = filesUnattached(files(3, tried, { state }), false)!
+      expect(groups.map(({ reason }) => reason)).toEqual(['refused'])
+      expect(filesUnattached(files(3, missing(1, 'not_known'), { state }), false)).toBeNull()
+    }
+    const queued = files(3, tried, { state: 'queued' })
+    expect(filesUnattached(queued, false)!.summary).toBe('Tried and not attached · 2')
+  })
+
   it.each<[Unattached['reason'], string]>([
     ['refused', 'InvenTree refused it, though it may have kept it.'],
     ['not_allowed', 'InvenTree didn’t let the runner’s user read the record or attach to it.'],
@@ -227,7 +238,12 @@ describe('a record in the list', () => {
     ['company', '5', 'Company 5 · Acme', 'web/company/5/'],
     ['company', '6', 'Company 6', 'web/company/6/'],
   ] as const)('%s %s is %s', (model, pk, name, path) => {
-    expect(recordShown({ model, pk }, run, batch)).toEqual({ name, path })
+    expect(recordShown({ model, pk, reason: 'refused' }, run, batch)).toEqual({ name, path })
+  })
+
+  it('has no link once it was deleted in InvenTree', () => {
+    const deleted = { model: 'part', pk: '77', reason: 'record_deleted' } as const
+    expect(recordShown(deleted, run, batch)).toEqual({ name: 'Part 77 · Resistor', path: null })
   })
 })
 
@@ -241,7 +257,7 @@ describe('the files a preparation can attach', () => {
       ]),
     ).toEqual({
       line: 'Also attaches up to 13 provenance files, one to each record that can have one.',
-      kinds: '10 Parts, 1 manufacturer part and 2 companies.',
+      kinds: 'They are for 10 Parts, 1 manufacturer part and 2 companies.',
     })
   })
 

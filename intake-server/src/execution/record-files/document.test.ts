@@ -247,7 +247,11 @@ describe('document', () => {
       query_left_out: true,
       title: 'A page',
     }
-    const photo: BasisSource = { kind: 'photo', version_id: id(701) }
+    const sources: BasisSource[] = [
+      web,
+      { kind: 'photo', version_id: id(701) },
+      { kind: 'note', id: id(8) },
+    ]
     const said = { proposal_id: id(9), confidence: 'high', sources_left_out: '1' } as const
     const values: BasisValue[] = [
       {
@@ -255,13 +259,13 @@ describe('document', () => {
         given_by: 'agent',
         stage: 'research',
         estimate: true,
-        sources: [web, photo, { kind: 'note', id: id(8) }],
+        sources,
         ...said,
       },
       {
         field: 'data',
         given_by: 'operator',
-        agrees_with: [{ stage: 'examine', sources: [photo], ...said }],
+        agrees_with: [{ stage: 'examine', sources, ...said }],
       },
     ]
     const fetched = { url: 'https://example.com/d', cut: true, query_left_out: true } as const

@@ -119,11 +119,15 @@ export interface UnattachedFiles {
 
 /**
  * What the line opens to: the files that aren't attached under each reason, and what sends them.
- * While more are to be sent, only those already tried. Null when there are none.
+ * While more are to be sent, only those whose last try is over. Null when there are none.
  */
 export function filesUnattached(files: RecordFiles, cancelled: boolean): UnattachedFiles | null {
   const ended = files.state === 'ended'
-  const listed = files.unattached.filter(({ reason }) => ended || reason !== 'not_sent')
+  const underway = files.state === 'sending' || files.state === 'stopping'
+  // A file on its way reads as not known until its reply is kept.
+  const listed = files.unattached.filter(
+    ({ reason }) => ended || (reason !== 'not_sent' && !(underway && reason === 'not_known')),
+  )
   if (!listed.length) {
     return null
   }
@@ -168,12 +172,15 @@ function labelOf({ model, pk }: FileRecord, run: ManualRunDto, batch: CaptureSna
   )?.inputs[by]
 }
 
-/** A file's record by its ID and name, with its page in InvenTree. */
-export function recordShown(record: FileRecord, run: ManualRunDto, batch: CaptureSnapshotDto) {
+/** A file's record by its ID and name, with its page in InvenTree; null for one deleted there. */
+export function recordShown(record: Unattached, run: ManualRunDto, batch: CaptureSnapshotDto) {
   const { one, path } = RECORDS[record.model]
   const label = labelOf(record, run, batch)
   const id = `${one[0].toUpperCase()}${one.slice(1)} ${record.pk}`
-  return { name: label ? `${id} · ${label}` : id, path: `web/${path}/${record.pk}/` }
+  return {
+    name: label ? `${id} · ${label}` : id,
+    path: record.reason === 'record_deleted' ? null : `web/${path}/${record.pk}/`,
+  }
 }
 
 /** What Ready to add says of the files a preparation can attach; null for a plan without them. */
@@ -192,6 +199,6 @@ export function plannedFiles(counts: ManualPreviewDto['record_file_counts']) {
   })
   return {
     line: `Also attaches up to ${total} provenance files, one to each record that can have one.`,
-    kinds: `${new Intl.ListFormat('en-GB').format(kinds)}.`,
+    kinds: `They are for ${new Intl.ListFormat('en-GB').format(kinds)}.`,
   }
 }

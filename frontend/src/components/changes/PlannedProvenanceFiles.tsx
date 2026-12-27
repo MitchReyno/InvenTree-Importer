@@ -25,8 +25,9 @@ export function PlannedProvenanceFiles({
           <Small>
             It is a JSON file that says what the round did to the record: each step and how it
             ended, each value sent, stock notes included, and any value that one replaced. Where
-            they are known, it gives who set each value (you, an agent or the app), its sources, and
-            the names and web addresses of the photos and documents behind it.
+            they are known, it gives who set each value (you, an agent or the app), its sources, how
+            sure an agent was of it, and the names and web addresses of the photos and documents
+            behind it.
           </Small>
           <Small>
             It also gives the names of the batch and of the record’s lots, the round’s number and

@@ -76,7 +76,7 @@ export function ProvenanceFiles({ files, run, batch, busy, command, targetUrl, w
                   const { name, path } = recordShown(file, run, batch)
                   return (
                     <li key={`${file.model}:${file.pk}`}>
-                      {targetUrl ? <Link href={`${targetUrl}${path}`}>{name}</Link> : name}
+                      {targetUrl && path ? <Link href={`${targetUrl}${path}`}>{name}</Link> : name}
                     </li>
                   )
                 })}

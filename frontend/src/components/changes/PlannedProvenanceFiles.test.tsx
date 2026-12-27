@@ -11,7 +11,7 @@ const SAID: Record<ProvenanceFileFact, string> = {
   steps: 'each step and how it ended',
   values: 'each value sent, stock notes included',
   replaced: 'any value that one replaced',
-  givers: 'who set each value (you, an agent or the app)',
+  givers: 'who set each value (you, an agent or the app), its sources, how sure an agent was of it',
   sources: 'its sources',
   files: 'the names and web addresses of the photos and documents behind it',
   batch: 'the names of the batch',
@@ -31,11 +31,11 @@ it('one line says how many files are attached, and opens to what they hold and l
     />,
   )
   expect(screen.getByText(/^Also attaches up to 40 provenance files/)).toBeVisible()
-  expect(screen.getByText('10 Parts and 30 stock items.')).not.toBeVisible()
+  expect(screen.getByText('They are for 10 Parts and 30 stock items.')).not.toBeVisible()
 
   await userEvent.click(screen.getByText('What a provenance file holds'))
 
-  expect(screen.getByText('10 Parts and 30 stock items.')).toBeVisible()
+  expect(screen.getByText('They are for 10 Parts and 30 stock items.')).toBeVisible()
   for (const words of Object.values(SAID)) {
     expect(screen.getByText((text) => text.includes(words))).toBeVisible()
   }
