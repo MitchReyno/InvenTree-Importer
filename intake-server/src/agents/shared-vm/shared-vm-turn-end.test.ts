@@ -816,7 +816,7 @@ describe('shared-vm-turn-end', () => {
       ],
       [
         { terminalOutcome: 'worker_removed' },
-        { type: 'NativeSessionError', code: 'agent_process_failed' },
+        { type: 'VmWorkerLost', code: 'agent_process_failed' },
       ],
       [
         { terminalOutcome: 'agent_timeout' },

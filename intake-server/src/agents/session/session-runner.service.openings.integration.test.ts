@@ -5,14 +5,30 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
-import { triggeredLeads } from '#test/support/sessions.ts'
+import { triggeredLeads, seedPhoto } from '#test/support/sessions.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
-import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { openingText, runSessionTurn } from './session-runner.service.ts'
 import { bothProviders, queueLotAttempt, sealedInput } from '#test/support/agent-settings-batch.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import {
+  RESEARCH_A,
+  RESEARCH_B,
+  saveInstructions,
+  inputOf,
+  THREE_LOTS,
+  researchLots,
+  guidanceOf,
+} from '#test/support/step-instructions.ts'
+import { successorOf } from '#test/support/stage-briefs.ts'
+import { attemptInput } from '#test/support/stage-profile.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import type { BriefEntryDto } from '@invimport/contracts'
 
 useSystemClock()
 
@@ -181,5 +197,144 @@ describe('what a session is opened with', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  describe('the step instructions a session opens with', () => {
+    const EXAMINE = 'Count reels by their labels, not by eye.'
+    const EXAMINE_LATER = 'Count loose parts twice.'
+
+    test('the opening gives the sealed text after the app’s rules, outside the profile instructions', async () => {
+      const fixture = await processingFixture({ profileId: 'native-agent/3' })
+      const root = await mkdtemp(join(tmpdir(), 'step-instructions-'))
+      try {
+        await saveInstructions(fixture, { examine: EXAMINE })
+        const capture = await fixture.seedCapture()
+        await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
+        await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+        const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
+          "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
+          [capture.batch.id],
+        )
+        const retained = await queueLotAttempt(fixture, capture, capture.packetB.id, 'images')
+        await saveInstructions(fixture, { examine: EXAMINE_LATER })
+        const turns: { text: string; instructions: string }[] = []
+        const deps = {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
+          toolUrl: 'http://127.0.0.1:1/unused',
+          drivers: {
+            'native-agent/3': async (turn: { text: string; instructions: string }) => {
+              turns.push({ text: turn.text, instructions: turn.instructions })
+              throw new Error('stop after the opening turn')
+            },
+          },
+        }
+        await runSessionTurn(deps, lead.rows[0].current_attempt_id, new AbortController().signal)
+        assert.strictEqual(turns.length, 1)
+        const opening = JSON.parse(turns[0].text) as {
+          brief: { entries: BriefEntryDto[] }
+          instructions: string
+        }
+        assert.deepEqual(guidanceOf(opening.brief.entries), [
+          { kind: 'step_guidance', source: 'human', stage: 'examine', text: EXAMINE },
+        ])
+        // Named last, after the app's rules, which win over it.
+        assert.match(
+          opening.instructions,
+          /Operator guidance for this step: the step_guidance entry .* where they conflict, those win\.$/,
+        )
+        assert.strictEqual(turns[0].instructions.includes(EXAMINE), false)
+        // An input with no step instructions names none.
+        const plain = JSON.parse(
+          openingText(
+            (await inputOf(fixture, retained.attemptId)).manifest,
+            0,
+            false,
+            retained.attemptId,
+          ),
+        )
+        assert.deepEqual(guidanceOf(plain.brief.entries), [])
+        assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
+      } finally {
+        await fixture.dispose()
+        await rm(root, { recursive: true, force: true })
+      }
+    })
+
+    test('lots Match queued before an edit open their group session with the text they were queued with', async (t) => {
+      const batch = await formedBatch(t, {
+        profileId: 'shared-vm-agent/4',
+        note: THREE_LOTS,
+        lotsPerSession: { research: 5, images: 8 },
+        beforeExamine: async (fixture) => {
+          await saveInstructions(fixture, { research: RESEARCH_A }, 8)
+        },
+        // Paused, so Match queues the lots on the API role and no claim takes them yet.
+        beforeMatch: async (fixture, batchId) => {
+          await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
+        },
+      })
+      const { fixture, batchId } = batch
+      const queued = await researchLots(fixture, batchId)
+      assert.strictEqual(queued.length, 3)
+      assert.ok(queued.every((lot) => lot.attemptId === null))
+      await saveInstructions(fixture, { research: RESEARCH_B }, 8)
+      await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
+
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
+
+      const lots = await researchLots(fixture, batchId)
+      const attemptId = lots[0].attemptId!
+      assert.ok(lots.every((lot) => lot.attemptId === attemptId))
+      const openings: string[] = []
+      const deps = {
+        ...batch.deps,
+        drivers: {
+          'shared-vm-agent/4': async (turn: { text: string }) => {
+            openings.push(turn.text)
+            throw new Error('stop after the opening turn')
+          },
+        },
+      }
+      await runSessionTurn(deps, attemptId, new AbortController().signal)
+      assert.strictEqual(openings.length, 1)
+      const opening = JSON.parse(openings[0]) as { lots: string[]; instructions: string }
+      assert.strictEqual(opening.lots.length, 3)
+      assert.ok(openings[0].includes(JSON.stringify(RESEARCH_A)))
+      assert.strictEqual(openings[0].includes(RESEARCH_B), false)
+      assert.match(opening.instructions, /the step_guidance entry in your brief’s human section/)
+    })
+  })
+
+  describe('what a stage profile leaves to its packs', () => {
+    test('an opening leaves the sealed rules to its stage pack', async (t) => {
+      const stage = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
+      const sealedRules = [
+        'You are this batch’s Examine lead session',
+        'Ask the operator one question.',
+        'Put catalogue values in the proposal’s catalogue block',
+      ]
+      const kept = [
+        'Your brief is in brief',
+        'Check read_inbox whenever pending_inbox is above zero',
+      ]
+      const stageLead = (await attemptInput(stage.fixture, stage.leadAttempt)).manifest
+      const stageOpening = openingText(stageLead, 0, false, stage.leadAttempt)
+      for (const rule of sealedRules) {
+        assert.strictEqual(stageOpening.includes(rule), false, rule)
+      }
+      for (const line of kept) {
+        assert.ok(stageOpening.includes(line), line)
+      }
+      // No /4 opening names a publishing tool: the Images pack publishes with propose_images.
+      for (const stageName of ['research', 'images'] as const) {
+        const { row } = await successorOf(stage, 'led 0603 red', stageName)
+        const lot = (await attemptInput(stage.fixture, row.attempt_id)).manifest
+        const opening = openingText(lot, 0, false, row.attempt_id)
+        assert.strictEqual(opening.includes('publish proposals with propose'), false, stageName)
+        assert.ok(opening.includes('Your brief is in brief'), stageName)
+      }
+    })
   })
 })

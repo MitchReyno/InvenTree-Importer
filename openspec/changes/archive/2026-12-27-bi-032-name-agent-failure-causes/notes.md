@@ -1078,7 +1078,7 @@ Each copy runs one probe. No new event class was found.
 
 ## 2026-12-24T07:40:02+11:00 — BI-077 retired the synthetic VM route
 
-- [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) synced its specs first. Synthetic sessions run only on the host, so the scenario "No relay for a route without tools or a subscription" in this change's `processing-agent-sessions` delta contradicts the main spec's "Synthetic sessions run only on the host". Drop it before this delta syncs. The overlap check can't catch this, because the two are different requirements.
+- [`bi-077-move-agent-profiles-to-stage-inputs`](../2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) synced its specs first. Synthetic sessions run only on the host, so the scenario "No relay for a route without tools or a subscription" in this change's `processing-agent-sessions` delta contradicts the main spec's "Synthetic sessions run only on the host". Drop it before this delta syncs. The overlap check can't catch this, because the two are different requirements.
 
 ## 2026-12-24T07:52+11:00 — An interrupted VM turn keeps its cause ([#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), [#442](https://github.com/MitchReyno/InvenTree-Importer/issues/442), [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#424](https://github.com/MitchReyno/InvenTree-Importer/issues/424), [#554](https://github.com/MitchReyno/InvenTree-Importer/issues/554))
 
@@ -1150,3 +1150,72 @@ Each copy runs one probe. No new event class was found.
 - **The order is now pinned.** The replay test reads the record as soon as the first report arrives, and fails when the write moves after the report.
 - **Smoke default mode passed** on `bench-agent-m1-local` with Mitch's go-ahead, on a runner image with this change: one Claude and one Codex key turn. The two subscription cases are skipped in that mode. Its turns all succeed, so it shows no regression rather than a recovered cause.
 - **Impact of the fixes:** a test and docs only.
+
+## 2026-12-27 — A session that keeps crashing fails ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527))
+
+- **Smaller than draft #822.** That draft kept the session `interrupted` and taught each reader about the limit. Settling it `failed` reuses what a failed session already does, so no contract, page or sweep query changes. The draft's other fixes (lock order of a wake, delivery receipts, group standing) are not carried over.
+- **Reproduced first.** With the limit switched off, one unread message ran all seven turns the test allows. With it on, three.
+- **Reach.** A host CLI that crashes, a failed delivery on either route, and a VM turn the coordinator stopped for what its guest sent. A CLI crash the VM guest reports already failed the session on its first turn. A lost VM worker also woke the session without a limit, and still does.
+- **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down, the app's or its own on the VM.
+- **Migration number.** Written as `0099` and renumbered `0101` as `main` was merged, since #1434 took `0099` and #1462 took `0100` first.
+
+### Review round 1 (Codex, `90ae3c208`)
+
+- **Fixed, blocking:** the deployment guide didn't say to refresh the coordinator role's grants for the new column. An installed role without the grant would have every full settlement refused. The guide now says so, as it does for `startup_timeouts`. Development setup refreshes grants itself (`dev/setup.ts`), and the new tests settle through the restricted runner role.
+- **Fixed:** the spec, the design and the PR said unread items go to the replacement. A chat message the session was given doesn't. All three now follow the existing requirement.
+- **Impact of the fixes:** documentation only. Searched the change and the PR for "unread" and "replacement".
+
+### Review round 2 (Codex, `2e40945ee`)
+
+- **Nothing blocking.**
+- **Fixed:** the requirement read as if every CLI crash left the session `interrupted`, and as if a requeue cleared the count. It now covers only crashes that settle `interrupted`, and says a requeue keeps the count, as the design's table does.
+
+### First full CI run (at `b5712281c`)
+
+- **The header's unit test failed.** `active-sessions.service.test.ts` builds `agent_session` rows by hand, without the new column. Only the settlement and failure unit tests had been run locally. It has the column now, and the whole unit suite ran before the next push. Search for others: `grep -rn "startup_timeouts"`.
+
+### Review round 3 (Codex, `053f0ae89`)
+
+- **Fixed, blocking:** a VM turn whose worker was gone with no recorded outcome counted as a crash. A relay that drops and recovers gives the same answer, so three drops in a row would have failed a healthy session. The coordinator now throws `VmWorkerLost` when only a lost connection explains it, and settlement leaves the count.
+- **Fixed:** the unit case used an error shape the coordinator never makes. It now uses the coordinator's two shapes, and the turn-end test pins which one a dropped connection gives.
+- **Rule for both kinds of worker:** a loss that every session on the worker shares isn't counted. Sites, by `grep -rn "agent_process_failed\|agent_delivery_failed" intake-server/src/agents`: the host adapters and failed deliveries count; the journal probe's removal counts unless the connection was lost; the cancelled probe is stopped already.
+- **Impact of the fix:** `VmWorkerLost` is a `NativeSessionError` with the same code, so what is stored and shown doesn't change. `stoppedTurnFailure` replaces `stoppedTurnInterruption`, which had one caller. The sequence test gained the lost worker as an event.
+
+### Review round 4 (Codex, `e9932bd58`)
+
+- **Fixed, blocking, the same class as round 3:** the guest's tool worker can go first, and its supervisor then refuses the turn as `worker_unconfirmed` on an open connection. That still counted.
+- **The rule is now the other way round.** Rounds 3 and 4 each found a loss that hadn't been excluded, so nothing is excluded by name any more. A removed worker counts only when a named cause other than a lost connection explains it. A route nobody thought of is not counted.
+- **Tested as a rule.** The fault sequence test checks it for every fault it injects through the real guest, with the lost tool worker added, and the unit table for every kind of refusal it lists. The new cases fail on the code of round 4.
+- **What that leaves:** a turn that removes its own VM worker without a named cause is resumed without a limit (#1466).
+
+### Review round 5 (Codex, `b20b68d43`)
+
+- **Nothing blocking.**
+- **Fixed:** the requirement said losing a VM worker never counts. It now says a named cause makes it count, with a scenario.
+
+### Full CI run (at `2a1c4be81`)
+
+- **One functional test failed, not from this change:** the web process in `access/start.functional.test.ts` exited at startup. It passes locally on the same commit. Filed as [#1491](https://github.com/MitchReyno/InvenTree-Importer/issues/1491) (Low, pre-existing), since the helper drops the reason.
+
+### Impact and adversarial pass
+
+- **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.
+- **A startup timeout wrapped in a crash** settles `interrupted` once its retries are spent, which cleared the timeouts and let the loop go on. It counts as a crash.
+- **Order.** The count is read under the settlement's session lock and written in the same transaction. A settlement the fence refuses changes nothing before it is replayed. A stale settlement returns before the count.
+- **A cancel or a replacement during the third crash** still settles `cancelled`, since `setSessionState` puts it before the state asked for.
+- **A withdrawn wake** clears the startup timeouts at the claim but not this count: no turn ran, so nothing shows the crash is over.
+
+## 2026-12-27T19:44+11:00 — Closeout and final open items
+
+- **Delivered:** the five planned PRs, #1467 for #527, and the fixes for #490, #1131 and the interrupted-turn causes. #1180 and #527 are closed.
+- **Sync order:** BI-032 synced before BI-034, which hasn't started. BI-034's version of "A turn without a free VM connection goes back to the queue" now builds on this change's text. The other active changes that touch the two capabilities add or change different requirements.
+- **Dropped before the sync:** the scenario "No relay for a route without tools or a subscription", since BI-077 retired the synthetic VM route.
+
+**Known issues still open, all pre-existing:**
+
+- \#420: a Codex turn loses its completed output when its CLI refuses a message.
+- \#422: a journal outcome line whose `fsync` failed can still be read as complete.
+- \#423: `agent_request_refused` reads as a provider failure for local Codex requests.
+- \#531: recovering a cause over a real guest's dropped connection is untested.
+- \#1466: a session whose turn brings down its worker is resumed without a limit.
+- \#1491: a web process that exits at startup fails a functional test without saying why.

@@ -1,9 +1,11 @@
-import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
+import {
+  DEFAULT_DECISION_SETTINGS,
+  projectRecords,
+  type SealedMatchDto,
+} from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
-// What a Processing stage may publish, and the typed outputs it stores.
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
@@ -12,9 +14,9 @@ import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
+import { recordPhotoRelease } from './photo-release.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { sessionTools } from './handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
@@ -32,7 +34,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-publication', () => {
+// What a Processing stage may publish, and the typed outputs it stores.
+describe('publishing a stage’s outputs', () => {
   const CATEGORY_AND_DESCRIPTION = (note: object) => ({
     category: {
       choice: 'proposed_new',
@@ -462,66 +465,6 @@ describe('stage-outputs-publication', () => {
     assert.strictEqual(
       (await result(restarted.propose(nextSession, { proposal: cite() }))).error,
       'source_not_delivered',
-    )
-  })
-
-  test('the synthetic /7 drivers hand over, release and cite the photo, and publish typed outputs', async (t) => {
-    const batch = await formedBatch(t, { images: true })
-    const { fixture, deps, batchId } = batch
-    const kinds = async (attemptId: string) =>
-      (
-        await fixture.db.pool.query<{ kind: string; sources: { kind: string }[] }>(
-          `SELECT convert_from(value_bytes,'UTF8')::jsonb->>'schema_version' AS kind,
-           convert_from(value_bytes,'UTF8')::jsonb->'sources' AS sources
-         FROM processing_proposal WHERE attempt_id=$1`,
-          [attemptId],
-        )
-      ).rows
-    const lead = await kinds(batch.leadAttempt)
-    // An identity for each lot, and facts for the LED lot, the one with a printed count.
-    assert.deepEqual(lead.map((row) => row.kind).sort(), [
-      'examine-facts/1',
-      'examine-identity/2',
-      'examine-identity/2',
-    ])
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const images = await stageJob(batch, '16 mhz crystal', 'images')
-    assert.strictEqual(
-      await runSessionTurn(deps, research.attemptId, new AbortController().signal),
-      'waiting_input',
-    )
-    const [published] = await kinds(research.attemptId)
-    assert.strictEqual(published.kind, 'research/1')
-    assert.deepEqual(
-      published.sources.map((item) => item.kind),
-      ['note', 'media_version'],
-    )
-    const released = await fixture.db.pool.query(
-      "SELECT 1 FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_release'",
-      [research.attemptId],
-    )
-    assert.ok(released.rowCount)
-    // The history shows the proposal and the photo view, not the release.
-    const history = (await fixture.http(`/batches/${batchId}/processing/${research.jobId}/history`))
-      .value as { entries: { details: { kind: string } }[] }
-    const shown = history.entries.map((entry) => entry.details.kind)
-    assert.ok(shown.includes('proposal') && shown.includes('photo_view'))
-    assert.ok(!shown.includes('photo_release'))
-
-    // Without the decoder Images publishes no recipes, and its repeated quantity question returns
-    // Research's.
-    assert.strictEqual(
-      await runSessionTurn(deps, images.attemptId, new AbortController().signal),
-      'finished',
-    )
-    assert.deepEqual(await kinds(images.attemptId), [])
-    const questions = await fixture.db.pool.query<{ job_id: string }>(
-      'SELECT job_id FROM processing_question WHERE batch_id=$1',
-      [batchId],
-    )
-    assert.deepEqual(
-      questions.rows.map((row) => row.job_id),
-      [research.jobId],
     )
   })
 

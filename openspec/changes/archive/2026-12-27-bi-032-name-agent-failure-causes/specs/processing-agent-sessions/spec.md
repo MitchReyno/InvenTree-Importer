@@ -401,6 +401,48 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** the journal probe reads the entry
 - **THEN** the turn settles from its outcome alone, as before
 
+### Requirement: A session whose turns keep crashing fails
+
+A turn SHALL count as crashed when its CLI stops or a message can't be delivered, and that settles its session `interrupted`. The third in a row SHALL settle the session `failed` with that turn's code, and it SHALL NOT be woken again. A turn that settles any other way SHALL reset the count. A requeued turn, and losing or stopping the app's worker, SHALL leave it unchanged.
+
+A turn whose VM worker is gone SHALL count only when a named cause other than a lost connection explains it.
+
+#### Scenario: A message that crashes the CLI every time
+
+- **GIVEN** a host session with an unread message whose CLI crashes on every turn
+- **WHEN** its third turn in a row crashes
+- **THEN** the session is `failed` with code `agent_process_failed`, holds no slot, is not queued again, and its continuation offers a fresh session
+
+#### Scenario: A turn that ends normally
+
+- **GIVEN** a session whose last two turns crashed
+- **WHEN** its next turn ends normally and the one after crashes
+- **THEN** the session is `interrupted` and can still be resumed
+
+#### Scenario: The worker stops during a turn
+
+- **GIVEN** a session whose last two turns crashed
+- **WHEN** the worker is stopped or lost during its next turn
+- **THEN** the session is `interrupted`, and the wake sweep still resumes it
+
+#### Scenario: The VM worker is lost again and again
+
+- **GIVEN** a session with an unread message on a VM whose connection keeps dropping
+- **WHEN** each of its turns ends with its VM worker gone and no recorded outcome
+- **THEN** the session stays `interrupted` and is resumed each time
+
+#### Scenario: The VM worker is gone for a named cause
+
+- **GIVEN** a session whose last two turns crashed
+- **WHEN** its next turn's guest sends a frame over the limit, and the VM confirms the worker removed
+- **THEN** the session is `failed`
+
+#### Scenario: Cancelled before the third crash settles
+
+- **GIVEN** a session whose last two turns crashed, with a third running
+- **WHEN** its attempt is cancelled and the turn then crashes
+- **THEN** the session settles as `cancelled`
+
 ## MODIFIED Requirements
 
 ### Requirement: Memory exhaustion is its own failure
@@ -463,12 +505,6 @@ A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free 
 - **GIVEN** no Claude relay connected to the coordinator
 - **WHEN** a Claude tool turn's wait ends
 - **THEN** the session fails with `agent_vm_unavailable`, and its summary and recovery name the agent VM connection rather than the session configuration
-
-#### Scenario: No relay for a route without tools or a subscription
-
-- **GIVEN** no relay connected for a synthetic session's route
-- **WHEN** its turn's wait ends
-- **THEN** the session fails with `agent_vm_unavailable` and its guidance, not as an unclassified failure
 
 #### Scenario: The connection closes before the command is sent
 

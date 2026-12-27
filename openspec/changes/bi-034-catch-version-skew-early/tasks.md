@@ -202,7 +202,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Scope and approach: `coordinator.ts` (`runTurn`, `turnConnection`, `idlePeer`, `demand`, the per-wait greeting record; `probeConnections` unchanged), `contracts/src/session-failures.ts` and `session-failure-text.ts`, `agents/failure-model.ts`, regenerated contracts, `tooling/deployment/README.md` (replace the two per-field paragraphs with the revision rule), `agents/ARCHITECTURE.md`. Log `vm_manifest_outdated` with the route key and both revisions.
 
-- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. If BI-032 has synced first, rebase this change's MODIFIED "A turn without a free VM connection goes back to the queue" onto its text and rerun `pnpm openspec:overlap`.
+- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. BI-032 synced first, and this change's MODIFIED "A turn without a free VM connection goes back to the queue" already builds on its text.
 
 - Acceptance: spec "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch", "Probes keep reaching guests that can answer them" and "An outdated agent VM is its own failure", all scenarios.
 

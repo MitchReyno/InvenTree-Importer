@@ -1,12 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Identity, lot and Part changes, and what relied on the earlier ones.
 import { assert, test, describe } from 'vitest'
-import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   changeStales,
@@ -23,7 +20,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-stale-identities', () => {
+// Identity, lot and Part changes, and what relied on the earlier ones.
+describe('what a changed identity makes stale', () => {
   test('a /7 identity can’t rely on one it retires, and what relied on the retired one is told', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
@@ -150,67 +148,6 @@ describe('stage-outputs-stale-identities', () => {
       JSON.stringify(told.changes),
     )
     assert.ok(batchId)
-  })
-
-  test('an identity citing the set of a lot split in Review isn’t current, and can’t be published again', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId, leadAttempt } = batch
-    const session = tools(batch)
-    const led = await batch.lot('led 0603 red')
-    const crystal = await batch.lot('16 mhz crystal')
-    const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
-    const beside = {
-      proposal: {
-        schema_version: 'examine-identity/2',
-        subject_id: crystal.id,
-        summary: 'A crystal, beside the LEDs.',
-        sources: [note],
-        relies_on: {
-          fields: ['markings', 'identity'],
-          sources: [
-            note,
-            {
-              kind: 'observation_set',
-              lot_id: crystal.id,
-              version: crystal.observation_set_version,
-            },
-            { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
-          ],
-        },
-        markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
-        candidates: [],
-      },
-    }
-    const published = await result(session.propose(await running(fixture, leadAttempt), beside))
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const current = await snapshotOf(fixture, batchId)
-    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
-      batchId,
-      randomUUID(),
-      {
-        expected_revision: current.revision,
-        preview: false,
-        change: {
-          kind: 'split_lot',
-          lot_id: led.id,
-          children: [
-            { label: 'LED half A', quantity: '250' },
-            { label: 'LED half B', quantity: '250' },
-          ],
-        },
-      },
-    )
-    const facts = await transaction(fixture.runner.pool, (client) =>
-      proposalCurrentnessFacts(client, batchId, [String(published.id)]),
-    )
-    assert.notStrictEqual(facts.get(String(published.id))?.stale, null)
-    const again = await result(session.propose(await running(fixture, leadAttempt), beside))
-    assert.strictEqual(again.error, 'stale', JSON.stringify(again))
-    assert.strictEqual(
-      await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-      'cancelled',
-    )
   })
 
   test('an answer about a draft Part stales the identities of the lots linked to it, not others', async (t) => {

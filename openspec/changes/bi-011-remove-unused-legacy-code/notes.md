@@ -687,7 +687,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **RED.** Start with `inventory`, a proposal without a version, and each case the migration refuses.
 
-- **Migration `0101`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
+- **Migration `0102`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
 
 - **Client level.** Start's request no longer allows three stages, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
 
@@ -768,6 +768,10 @@ Searched the packages, guides, specs and open plans for the version, profile and
 - **Before round 12.** CI passed on `6b12f92e6`, but `main` had taken #1462, #1479, #1493 and #1494. #1462 took migration `0100`, so this change's is now `0101`; the two change different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only there. #1494 splits the proposed-records and driver-mapping test files, so this change's edits to them moved with their cases. #1462's new tests came without the removed synthetic route and test options, and the two `ARCHITECTURE.md` lines both sides changed have `main`'s new rule without naming `/7`. #1497 then moved the Match cases; they lost the same options, and the cases this change removed stay removed.
 
 - **Round 12** (`261873cd9`, the same reviewer, on the merges only). No runtime fault, and no case lost. The merge had dropped this change's edit to the "Observation corrections" line of the Processing guide, and a new test from #1462 gave its reads the removed `pipeline` field. Both are put right.
+
+- **Round 13** (`260e4568b`, the same reviewer). It confirmed round 12's fixes and found nothing new.
+
+- **Before round 14.** Merged `main` for #1467, #1498 and #1499. #1467 took migration `0101`, so this change's is now `0102`; `0101` only adds a column to `agent_session`. #1498 splits the stage brief, output and profile test files, so each case this change edits, renames or removes was matched by name where it went. Every test title and every line was then counted across the old base, both sides and the result. On `260e4568b` the speed check failed for `start-fresh-eligibility.service.test.ts`: its first case compiles the contract schemas, as in the files listed under #1101, so it is listed there too.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 

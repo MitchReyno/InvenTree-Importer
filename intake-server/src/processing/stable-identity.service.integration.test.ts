@@ -2,30 +2,18 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { examineIdentity } from '@invimport/contracts/testing'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { result, tools } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { onLeadIdentity } from '#/processing/stable-identity.service.ts'
+import { triggerExamine } from './examine-trigger.service.ts'
+import { onLeadIdentity } from './stable-identity.service.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
-import { claimSessionSlot } from '#/agents/session/slots.service.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+import { decodeSessionInput } from './session-input.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { tools, result } from '#test/support/stage-outputs.ts'
+import { running } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
-describe('stable-identity', () => {
-  const identityFor = (lotId: string, version: string) =>
-    examineIdentity({
-      subject_id: lotId,
-      relies_on: {
-        fields: ['markings', 'identity'],
-        sources: [{ kind: 'observation_set', lot_id: lotId, version }],
-      },
-    })
-
+describe('a stable identity and its successors', () => {
   /** The lead publishes the lot's current identity again, through its own tool. */
   async function republish(batch: Awaited<ReturnType<typeof formedBatch>>, lotId: string) {
     const [identity] = await batch.identities(lotId)
@@ -142,48 +130,6 @@ describe('stable-identity', () => {
     assert.strictEqual(next.attempt_state, 'queued')
   })
 
-  test('an operator move supersedes queued successors, and a stale pin settles at claim', async (t) => {
-    const { fixture, deps, batchId, read, lot, successors, identities } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const crystal = await lot('16 mhz crystal')
-    const crystalBefore = await successors(crystal.id)
-    const snapshot = await read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
-    const moved = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
-    })
-    assert.strictEqual(moved.status, 200)
-    // Both lots' observation sets changed: their queued successors wait for a new identity. The
-    // LED identity cited the moved observation, so it is stale for that reason.
-    for (const [lotId, reason] of [
-      [led.id, 'evidence_removed'],
-      [crystal.id, 'lot_regrouped'],
-    ]) {
-      assert.deepEqual(
-        (await successors(lotId)).map((row) => [row.job_state, row.attempt_state]),
-        [
-          ['superseded', 'superseded'],
-          ['superseded', 'superseded'],
-        ],
-      )
-      assert.deepEqual(
-        (await identities(lotId)).map((row) => row.stale),
-        [reason],
-      )
-    }
-    // A worker that picks up a superseded successor settles it without running.
-    assert.strictEqual(
-      await runSessionTurn(deps, crystalBefore[0].attempt_id, new AbortController().signal),
-      'cancelled',
-    )
-    const session = await fixture.db.pool.query<{ session_state: string }>(
-      'SELECT session_state FROM agent_session WHERE attempt_id=$1',
-      [crystalBefore[0].attempt_id],
-    )
-    assert.strictEqual(session.rows[0].session_state, 'cancelled')
-  })
-
   test('a queued successor whose pinned identity went stale is cancelled when it is claimed', async (t) => {
     const { fixture, deps, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -242,46 +188,6 @@ describe('stable-identity', () => {
     assert.strictEqual((await read()).id, batchId)
   })
 
-  test('Research and Images take slots alongside the running lead session', async (t) => {
-    const { fixture, lot, successors } = await formedBatch(t)
-    const led = await lot('led 0603 red')
-    const rows = await successors(led.id)
-    await transaction(fixture.runner.pool, async (client) => {
-      for (const row of rows) {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, row.attempt_id), true)
-      }
-    })
-    const held = await fixture.db.pool.query(
-      'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
-    )
-    assert.strictEqual(held.rowCount, 2)
-  })
-
-  test('a resumed lead session starts ahead of older queued per-lot sessions', async (t) => {
-    const { fixture, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
-    const current = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (current.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-        session_concurrency: 1,
-      }),
-    )
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    const [first] = await successors((await lot('led 0603 red')).id)
-    // Nothing holds a slot, so only queue order decides.
-    const held = await fixture.db.pool.query(
-      'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
-    )
-    assert.strictEqual(held.rowCount, 0)
-    await transaction(fixture.runner.pool, async (client) => {
-      assert.strictEqual(await claimSessionSlot(client, fixture.config, first.attempt_id), false)
-      assert.strictEqual(await claimSessionSlot(client, fixture.config, leadAttempt), true)
-    })
-  })
-
   test('a regroup and an identity racing for the lot: the identity waits, then sees the new set', async (t) => {
     const { fixture, batchId, lot, successors } = await formedBatch(t)
     const led = await lot('led 0603 red')
@@ -314,6 +220,15 @@ describe('stable-identity', () => {
     // The earlier successors are untouched by the losing identity.
     assert.strictEqual((await successors(led.id)).length, 2)
   })
+
+  const identityFor = (lotId: string, version: string) =>
+    examineIdentity({
+      subject_id: lotId,
+      relies_on: {
+        fields: ['markings', 'identity'],
+        sources: [{ kind: 'observation_set', lot_id: lotId, version }],
+      },
+    })
 
   test('both successors of a native-agent/3 lot seal one settings read', async (t) => {
     const { lot, successors, identities, pinned } = await formedBatch(t, {

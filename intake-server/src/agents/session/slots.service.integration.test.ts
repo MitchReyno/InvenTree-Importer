@@ -11,6 +11,7 @@ import { matchGate } from '#/processing/match/gate.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { requeueLot } from '#test/support/stage-sessions.ts'
 import { existingPart } from '#test/support/match-lots.ts'
+import { queueSessionResume } from './session-runner.service.ts'
 
 useSystemClock()
 
@@ -229,6 +230,48 @@ describe('session slots to spare', () => {
           await claimSessionSlot(client, fixture.config, runnable.rows[0].id),
           true,
         )
+      })
+    })
+  })
+
+  describe('the order lot sessions take slots', () => {
+    test('Research and Images take slots alongside the running lead session', async (t) => {
+      const { fixture, lot, successors } = await formedBatch(t)
+      const led = await lot('led 0603 red')
+      const rows = await successors(led.id)
+      await transaction(fixture.runner.pool, async (client) => {
+        for (const row of rows) {
+          assert.strictEqual(await claimSessionSlot(client, fixture.config, row.attempt_id), true)
+        }
+      })
+      const held = await fixture.db.pool.query(
+        'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
+      )
+      assert.strictEqual(held.rowCount, 2)
+    })
+
+    test('a resumed lead session starts ahead of older queued per-lot sessions', async (t) => {
+      const { fixture, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
+      const current = await fixture.http('/agent-settings')
+      await saveAgentSettings(
+        fixture.api.pool,
+        fixture.config,
+        singleProvider({
+          expected_revision: (current.value as { revision: string }).revision,
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+          session_concurrency: 1,
+        }),
+      )
+      await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
+      const [first] = await successors((await lot('led 0603 red')).id)
+      // Nothing holds a slot, so only queue order decides.
+      const held = await fixture.db.pool.query(
+        'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
+      )
+      assert.strictEqual(held.rowCount, 0)
+      await transaction(fixture.runner.pool, async (client) => {
+        assert.strictEqual(await claimSessionSlot(client, fixture.config, first.attempt_id), false)
+        assert.strictEqual(await claimSessionSlot(client, fixture.config, leadAttempt), true)
       })
     })
   })
