@@ -49,6 +49,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/synthetic-lead-fc': 150,
     'intake/continuation': 30,
     'intake/continuation-groups': 4,
+    'intake/crashed-turns': 6,
     'intake/raw-output-storage': 1,
     'intake/raw-output-connection': 3,
     'intake/match-sweep-schedule': 400,

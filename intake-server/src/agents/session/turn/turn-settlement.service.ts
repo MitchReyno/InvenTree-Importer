@@ -1,6 +1,10 @@
 import type { PoolClient } from 'pg'
 import type { SessionFailureDto, SessionStateDto } from '@invimport/contracts'
-import { failureCauseCode, NativeSessionError } from '#/agents/failures/failure-model.ts'
+import {
+  failureCauseCode,
+  NativeSessionError,
+  VmWorkerLost,
+} from '#/agents/failures/failure-model.ts'
 import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
@@ -13,6 +17,13 @@ import {
  * loaded VM gets two more chances to start the CLI, and a VM that never can stops retrying.
  */
 export const MAX_STARTUP_RETRIES = 2
+
+/**
+ * Crashed turns in a row that fail a session. A crash is resumable and leaves the items it was
+ * given unread, so the wake sweep runs it again: without a limit, a CLI that crashes on one message
+ * would run provider turns without end.
+ */
+export const MAX_CRASHED_TURNS = 3
 
 /** What had stopped the turn when its driver ended. */
 export interface TurnSignals {
@@ -29,13 +40,16 @@ interface FailureIntent {
   error: unknown
 }
 
-/** How a turn's driver ended, with the state it asks for and the failure to describe. */
+/**
+ * How a turn's driver ended, with the state it asks for and the failure to describe. `crashed`: the
+ * turn was interrupted by its own failure, not by losing or stopping its worker or a cancellation.
+ */
 export type SettlingTurnEnd =
   /** No free runner connection: nothing was sent, so there is no failure. */
   | { kind: 'unstarted'; next: 'queued'; failure?: undefined }
   /** The CLI didn't accept the session's setup in time. Its failure is kept once retries are spent. */
-  | { kind: 'startupTimeout'; next: SessionStateDto; failure: FailureIntent }
-  | { kind: 'ran'; next: SessionStateDto; failure?: FailureIntent }
+  | { kind: 'startupTimeout'; next: SessionStateDto; failure: FailureIntent; crashed?: true }
+  | { kind: 'ran'; next: SessionStateDto; failure?: FailureIntent; crashed?: true }
 
 export type TurnEnd =
   | SettlingTurnEnd
@@ -105,12 +119,25 @@ export function classifyTurnEnd(error: unknown, signals: TurnSignals): TurnEnd {
     return { kind: 'unstarted', next: 'queued' }
   }
   const next = stateAfter(error, signals)
+  const ownFailure = next === 'interrupted' && !signals.stopped && !(error instanceof VmWorkerLost)
+  const crash = ownFailure ? { crashed: true as const } : {}
   if (!signals.stopped && failureCauseCode(error) === 'agent_admission_timeout') {
     // By its own code, whatever wrapped it.
     const timeout = new NativeSessionError('agent_admission_timeout')
-    return { kind: 'startupTimeout', next, failure: { error: timeout } }
+    return { kind: 'startupTimeout', next, failure: { error: timeout }, ...crash }
   }
-  return { kind: 'ran', next, failure: { error: failureOf(error, signals) } }
+  return { kind: 'ran', next, failure: { error: failureOf(error, signals) }, ...crash }
+}
+
+/**
+ * The crashed turns in a row once a turn that ended so settles. One that lost its worker,
+ * stopped with it or was cancelled says nothing of whether the session would crash again, so it leaves the count.
+ */
+export function crashedTurnsAfter(end: SettlingTurnEnd, crashedTurns: number) {
+  if (end.kind !== 'unstarted' && end.crashed) {
+    return crashedTurns + 1
+  }
+  return end.next === 'interrupted' ? crashedTurns : 0
 }
 
 /** The way a turn that ended so settles, given what the transaction read. */
