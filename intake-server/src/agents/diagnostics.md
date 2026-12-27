@@ -102,14 +102,14 @@ Both take the provider error, the refused tool and the cause with the shared `wi
 
 Senders send any typed cause that differs from the outcome, registered or not; only readers check it, so a newer peer's codes reach a reader that knows them.
 
+Readers re-check a provider error against the fixed lists of their own sealed route's provider (an unlisted kind becomes `unknown`) and keep only a registered cause or `agent_unknown`. They re-check a refused tool the same way, on a Codex route only.
+A `provider_error`, `refused_tool` or `cause` a reader drops from a turn end is logged as a `turn_end_field_dropped` record with the hop, the field and a reason code (`not_accepted`, `no_provider`, `not_an_object`, `not_readable` or `unregistered`), never its value: in the guest's log for the worker and journal hops, in the coordinator's for the final and probe hops.
+Any other key is ignored without a log. A frame whose outcome isn't one of these isn't a turn end, logs nothing, and each reader treats it as before.
+
 ### What a recovered turn keeps
 
 The turn's journal holds only its outcome. When a failed turn's final frame carries more, the guest also writes that frame to a detail record beside the entry (`turns/journal-detail.ts`). It does so once the outcome is durable and before it reports, and waits for at most 200 ms.
 A probe answer or a replayed command then carries the same fields the lost report did. The record is optional: without a whole one for the same command and outcome, the turn settles from its outcome alone, and the guest logs `journal_detail_unavailable` unless there was simply no record.
-
-Readers re-check a provider error against the fixed lists of their own sealed route's provider (an unlisted kind becomes `unknown`) and keep only a registered cause or `agent_unknown`. They re-check a refused tool the same way, on a Codex route only.
-A `provider_error`, `refused_tool` or `cause` a reader drops from a turn end is logged as a `turn_end_field_dropped` record with the hop, the field and a reason code (`not_accepted`, `no_provider`, `not_an_object`, `not_readable` or `unregistered`), never its value: in the guest's log for the worker hop, in the coordinator's for the final and probe hops.
-The probe answer accepts none of them, so any one on it is logged. Any other key is ignored without a log. A frame whose outcome isn't one of these isn't a turn end, logs nothing, and each reader treats it as before.
 
 ## A VM turn cut short
 

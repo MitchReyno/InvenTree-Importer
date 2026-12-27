@@ -7,6 +7,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
 import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
@@ -835,6 +836,7 @@ describe('shared-vm-turn-end', () => {
   test('a resent command gets the recorded end, without running again', async (t) => {
     const root = await guestRoot(t)
     const command = guestCommand()
+    const entry = join(root, 'sessions', command.lineage, `${command.attemptId}-${command.turn}`)
     let runs = 0
     const serve = async () => {
       const turn = await pairedGuestSocket(t, root)
@@ -852,6 +854,8 @@ describe('shared-vm-turn-end', () => {
       assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
       turn.coordinator.send(command)
       const final = await turn.coordinator.frame()
+      // Read at once: the containers can be removed as soon as the report arrives.
+      assert.match(readFileSync(entry + '.detail', 'utf8'), /agent_memory_exhausted.*\n$/)
       assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
       await serving
       return final
@@ -866,7 +870,6 @@ describe('shared-vm-turn-end', () => {
     assert.deepEqual(await serve(), first)
     assert.strictEqual(runs, 1)
     // An older guest compares the whole entry with these two lines.
-    const entry = join(root, 'sessions', command.lineage, `${command.attemptId}-${command.turn}`)
     assert.strictEqual(
       await readFile(entry, 'utf8'),
       commandDigest(command) + '\nagent_turn_failed\n',

@@ -204,7 +204,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 
 - [x] 6.4 Update `agents/diagnostics.md` and the deployment guide.
 
-- [ ] 6.5 Rebuild the runner image, run the smoke default mode and attach its output.
+- [x] 6.5 Rebuild the runner image, run the smoke default mode and attach its output.
 
 ## 7. Name the cause in the decoder's summary
 
