@@ -94,6 +94,18 @@ describe('media-plan', () => {
     assert.deepEqual(attachmentOperations(plan), plan.attachments)
   })
 
+  test('an extract of a PDF is derived evidence like a crop', () => {
+    const document = { ...original, mediaType: 'application/pdf' as const }
+    const extract = { ...crop, mediaType: 'application/pdf' as const }
+    const plan = media({
+      attachments: [attach(1, LINES[0], extract)],
+      evidence: [document, extract],
+    })
+    const { bytes, digest } = encodeExecutablePlan(plan)
+
+    assert.deepEqual(decodeExecutablePlan(bytes, digest), plan)
+  })
+
   test('a stock plan keeps its own bytes and sends no attachment', () => {
     const { bytes, digest } = encodeExecutablePlan(stock)
 

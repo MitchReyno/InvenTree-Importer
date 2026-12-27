@@ -34,6 +34,7 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
+import type { DatasheetSources } from '#/media/fetch/datasheet-fetch.service.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
 import { randomUUID } from 'node:crypto'
@@ -112,6 +113,8 @@ function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): Fa
 export async function manualFixture(
   options: {
     media?: boolean
+    /** Offers Fetch PDF over these, with `media`. */
+    datasheets?: DatasheetSources
     effects?: boolean
     records?: boolean
     /** A `/3` deployment: every `/2` effect plus Part images and gaps fills. */
@@ -398,7 +401,7 @@ export async function manualFixture(
       served?.gate.requireFreshAccess,
     )
     if (store) {
-      registerMediaRoutes(app, api.pool, config, store)
+      registerMediaRoutes(app, api.pool, config, store, undefined, options.datasheets)
     }
     const readRecords = recordsReader(
       api.pool,

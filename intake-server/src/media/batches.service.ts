@@ -24,12 +24,15 @@ export function tryLockMediaRevision(client: PoolClient, batchId: string) {
   return tryLockMediaRevisionKey(client, batchId)
 }
 
-/** Domain lock order: authorized capture batch, media revision, sorted blob digests, stream. */
+/**
+ * Domain lock order: authorized capture batch, media revision, sorted blob digests, stream. A
+ * command that depends on nothing it could overwrite passes no expected revision.
+ */
 export async function lockMediaBatch(
   client: PoolClient,
   binding: CaptureBinding,
   batchId: string,
-  expectedRevision: string,
+  expectedRevision: string | null,
 ) {
   await prepareMediaTransaction(client)
   const capture = await captureInTransaction(client, binding, batchId, true)
@@ -39,7 +42,7 @@ export async function lockMediaBatch(
   await lockMediaRevision(client, batchId)
   await insertMediaBatch(client, batchId)
   const current = await lockMediaBatchRow(client, batchId)
-  if (current[0].revision.toString() !== expectedRevision) {
+  if (expectedRevision !== null && current[0].revision.toString() !== expectedRevision) {
     fail('revision_conflict', 412)
   }
   return capture

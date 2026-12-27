@@ -9,6 +9,10 @@ import { catalogueCreates, type CatalogueBinding } from './catalogue-plan.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import { existingPartEffects, type ExistingPartChange } from './existing-part-changes.ts'
 import {
+  manufacturerDatasheetEffects,
+  type ManufacturerDatasheet,
+} from './manufacturer-datasheets.ts'
+import {
   EFFECTS_VERSIONS,
   FIFTH_EFFECTS_VERSION,
   STAGE_EFFECTS_BUILD,
@@ -72,6 +76,8 @@ export interface StageEffectsPlanInput {
   catalogue?: CatalogueBinding[]
   /** `/5` only: what changes on the existing Parts its stock lines use. */
   existingPartChanges?: ExistingPartChange[]
+  /** `/5` only: the datasheets its Parts' manufacturer parts get. */
+  manufacturerDatasheets?: ManufacturerDatasheet[]
 }
 
 /**
@@ -111,7 +117,10 @@ export function buildRealServerPlan(
 ) {
   const version = effectsVersionFor(capability)
   const fifth = version === FIFTH_EFFECTS_VERSION
-  const { catalogue = [], existingPartChanges = [], ...fields } = input
+  const { catalogue = [], existingPartChanges = [], manufacturerDatasheets = [], ...fields } = input
+  const partAttachments = input.partAttachments.map((transfer) =>
+    fifth ? { ...transfer, comment: transfer.comment ?? null } : transfer,
+  )
   const operations = input.operations.map(({ details, tags, ...operation }) => ({
     ...operation,
     locationOperationKey: operation.locationOperationKey ?? null,
@@ -119,7 +128,8 @@ export function buildRealServerPlan(
   }))
   const plan: EffectsPlan = {
     ...fields,
-    ...(fifth ? { catalogue, existingPartChanges } : {}),
+    ...(fifth ? { catalogue, existingPartChanges, manufacturerDatasheets } : {}),
+    partAttachments,
     version,
     build: EFFECTS_VERSIONS[version].build,
     capability,
@@ -129,9 +139,10 @@ export function buildRealServerPlan(
       ...recordEffects(input.locations, input.companies),
       ...catalogueCreates(catalogue),
       ...input.parts.flatMap((part) => partEffects(part, catalogue)),
-      ...partTransferEffects(input.partAttachments),
+      ...partTransferEffects(partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
       ...existingPartEffects(existingPartChanges, catalogue),
+      ...manufacturerDatasheetEffects(manufacturerDatasheets),
       ...stockSteps(operations, input.attachments),
     ],
   }

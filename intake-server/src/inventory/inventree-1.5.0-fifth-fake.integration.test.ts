@@ -54,6 +54,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     'model_type',
     'model_id',
     'attachment',
+    'filename',
     'link',
     'comment',
     'upload_date',
@@ -2141,6 +2142,70 @@ describe('inventree-1.5.0-fifth-fake', () => {
     ] as const) {
       assert.deepEqual(await send('POST', path, body), refusal('part', '4113'))
     }
+  })
+
+  test('a deleted manufacturer part’s files are still listed, and it takes more', async () => {
+    await fake.seedCatalogue({
+      companies: [{ pk: 4153, name: 'Filed maker', is_manufacturer: true, is_supplier: false }],
+    })
+    const file = (pk: string, filename: string) =>
+      sendAttachment(
+        { model_type: 'manufacturerpart', model_id: pk, comment: 'Datasheet' },
+        filename,
+        'application/pdf',
+        Buffer.from('x'),
+      )
+    const listed = async (pk: string) => {
+      const on = `model_type=manufacturerpart&model_id=${pk}&ordering=upload_date&limit=100&offset=0`
+      const reply = await send('GET', `/api/attachment/?${on}`)
+      const { results } = reply.body as { results: { filename: string }[] }
+      return { status: reply.status, files: results.map((row) => row.filename) }
+    }
+    for (const [part, cascaded] of [
+      [4154, false],
+      [4155, true],
+    ] as const) {
+      await fake.seedMatch({ parts: [{ pk: part, name: `Filed ${part}` }] })
+      const sent = { part: String(part), manufacturer: '4153', MPN: 'FILED' }
+      const made = (await send('POST', '/api/company/part/manufacturer/', sent)).body as Json
+      const pk = String(made.pk)
+      assert.strictEqual((await file(pk, 'before.pdf')).status, 201)
+      await (cascaded ? fake.deletePart(String(part)) : fake.deleteOwnRecord('manufacturer', pk))
+      assert.deepEqual(await listed(pk), { status: 200, files: cascaded ? ['before.pdf'] : [] })
+      assert.strictEqual((await file(pk, 'after.pdf')).status, 201)
+      assert.include((await listed(pk)).files, 'after.pdf')
+    }
+  })
+
+  test('faults: a refused upload may be stored all the same', async () => {
+    const comment = 'Datasheet'
+    const send400 = async (fault: string) => {
+      await fake.fault(fault)
+      const target = { model_type: 'company', model_id: '4156', comment }
+      const reply = await sendAttachment(
+        target,
+        `${fault}.pdf`.replaceAll('_', '-'),
+        'application/pdf',
+        Buffer.from('x'),
+      )
+      await fake.fault('none')
+      return reply
+    }
+    await fake.seedCatalogue({
+      companies: [{ pk: 4156, name: 'Refusing', is_manufacturer: true, is_supplier: false }],
+    })
+    const refused = { status: 400, body: { non_field_errors: ['Not allowed'] } }
+    const rows = async () =>
+      (
+        await db.pool.query<{ filename: string }>(
+          "SELECT filename FROM fake_part_attachment WHERE model_type = 'company' AND part = '4156'",
+        )
+      ).rows.map((row) => row.filename)
+    assert.deepEqual(await send400('attachment_refused_company'), refused)
+    assert.isEmpty(await rows())
+    assert.deepEqual(await send400('attachment_refused_kept_company'), refused)
+    assert.deepEqual(await rows(), ['attachment-refused-kept-company.pdf'])
+    assert.strictEqual((await send400('attachment_refused_part')).status, 201)
   })
 
   test('faults: a manufacturer or supplier part’s reply can hold its PK alone', async () => {

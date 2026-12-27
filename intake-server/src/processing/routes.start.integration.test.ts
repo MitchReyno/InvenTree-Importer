@@ -6,6 +6,7 @@ import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 
 useSystemClock()
@@ -342,5 +343,37 @@ describe('the Processing start command on a session profile', () => {
     assert.notStrictEqual(reclaimed.attempt, group.attempt_id)
     const peer = (await jobs(fixture, batchId, staying.id)).find((job) => job.id === other.job_id)
     assert.strictEqual(peer?.attempt, group.attempt_id)
+  })
+
+  describe('restarting a job', () => {
+    const EXACT_REVISION = '9007199254740993'
+
+    const NEXT_REVISION = '9007199254740994'
+
+    test('a restarted job increments its revision exactly above the safe integer range', async (t) => {
+      const batch = await formedBatch(t)
+      const { fixture, batchId } = batch
+      const lot = await batch.lot('led 0603 red')
+      const first = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+      const capture = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
+      await fixture.db.pool.query('UPDATE processing_job SET revision=$2 WHERE id=$1', [
+        first.job_id,
+        EXACT_REVISION,
+      ])
+
+      // Through the service, as the fixture's request also runs the claim, which writes the job again.
+      await startProcessing(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: capture.revision,
+        subject_ids: [lot.id],
+        stages: ['research'],
+      })
+
+      const job = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [first.job_id],
+      )
+      assert.deepEqual(job.rows, [{ revision: NEXT_REVISION }])
+    })
   })
 })

@@ -342,7 +342,7 @@ test('batchRecords refuses a misspelt option and a lot group that is not a Map',
   )
   assert.doesNotThrow(() =>
     batchRecords(capture, {
-      datasheetSubjects: [lot],
+      datasheets: [{ subjectId: lot, versionId: testId('6', 1) }],
       lotGroups: new Map([[lot, [testId('6', 1)]]]),
     }),
   )

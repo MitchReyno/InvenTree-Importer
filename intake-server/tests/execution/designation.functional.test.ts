@@ -60,6 +60,7 @@ describe('designation', () => {
 
   interface ScriptedServer {
     apiVersion?: number
+    version?: string
     users?: Record<string, { pk: number; username: string }>
     roles?: Record<string, unknown>
     unreadableUser?: boolean
@@ -93,7 +94,11 @@ describe('designation', () => {
         return new Response('{"detail":"Invalid token."}', { status: 401 })
       }
       if (url.pathname === '/api/') {
-        return json({ server: 'InvenTree', version: '1.5.0', apiVersion: script.apiVersion ?? 530 })
+        return json({
+          server: 'InvenTree',
+          version: script.version ?? '1.5.0',
+          apiVersion: script.apiVersion ?? 530,
+        })
       }
       if (url.pathname === '/api/user/me/') {
         if (script.unreadableUser) {
@@ -870,9 +875,20 @@ describe('designation', () => {
         'an echo is refused as unreadable',
       )
       assert.ok(!`${echoed.message}${echoed.stack}`.includes(WRITER_TOKEN))
-      assert.ok(
-        server.calls.every((call) => call.startsWith('GET https://inventory.example/api/user/me/')),
+      const CHECKS = [
+        'GET https://inventory.example/api/',
+        'GET https://inventory.example/api/user/me/',
+      ]
+      assert.deepEqual(
+        [...new Set(server.calls.map((call) => call.replace(/ as .*/, '')))],
+        CHECKS,
+        'nothing but the two checks was sent',
       )
+      const upgraded = identityServer({ version: '1.7.8', apiVersion: 570 })
+      await expect(
+        requireDesignatedWriter(runner.pool, deploymentId, bound, upgraded.send),
+      ).rejects.toThrow(/server_version_unsupported/)
+      assert.deepEqual(upgraded.calls, [`${CHECKS[0]} as intake-writer`])
 
       // The check runs before any dispatch is claimed. A changed writer only makes a dispatch wait,
       // so a permanent refusal, such as a dispatch that does not exist, still fails it.
@@ -889,7 +905,11 @@ describe('designation', () => {
       await expect(
         executeManualDispatch(runner.pool, config, 'manual-no-dispatch', payload, server.send),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
-      assert.strictEqual(server.calls.length, reads + 1, 'the writer was read first')
+      assert.strictEqual(
+        server.calls.length,
+        reads + 2,
+        'the version and the writer were read first',
+      )
       await expect(
         executeManualDispatch(
           runner.pool,

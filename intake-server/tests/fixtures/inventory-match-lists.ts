@@ -313,6 +313,8 @@ export async function matchRows(
       model_type: row.model_type,
       model_id: Number(row.model_id),
       attachment: row.attachment,
+      // `Attachment.basename`: the stored file's own name, or none for a link.
+      filename: (row.attachment as string | null)?.split('/').at(-1) ?? null,
       link: row.link,
       comment: row.comment,
       upload_date: (row.upload_date as Date).toISOString().slice(0, 10),

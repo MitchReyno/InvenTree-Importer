@@ -9,7 +9,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import type { MediaVersionDto } from '@invimport/contracts'
+import type { MediaVersionDto, PdfExtractFailureDto } from '@invimport/contracts'
 import type { MediaRenditionSize } from '@invimport/contracts/media'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
@@ -36,6 +36,8 @@ export const mediaEvidence = pgTable('media_evidence', {
   label: text().notNull(),
   actorId: uuid('actor_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  sourceUrl: text('source_url'),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }),
 })
 export const mediaGroups = pgTable('media_group', {
   id: uuid().primaryKey(),
@@ -68,6 +70,7 @@ export const mediaDecodeResults = pgTable('media_decode_result', {
   commandId: uuid('command_id').primaryKey(),
   state: text().$type<MediaVersionDto['state']>().notNull(),
   decoderBuild: text('decoder_build').notNull(),
+  reason: text().$type<PdfExtractFailureDto>(),
 })
 export const mediaPreviews = pgTable('media_preview', {
   id: uuid().primaryKey(),

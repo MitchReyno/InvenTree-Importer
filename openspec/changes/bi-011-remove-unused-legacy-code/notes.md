@@ -687,7 +687,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **RED.** Start with `inventory`, a proposal without a version, and each case the migration refuses.
 
-- **Migration `0100`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
+- **Migration `0101`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
 
 - **Client level.** Start's request no longer allows three stages, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
 
@@ -764,6 +764,8 @@ Searched the packages, guides, specs and open plans for the version, profile and
 - **Before round 11.** Merged `main` for #1470, #1474 and #1486. #1486 splits seven test files this change edits, so each of those edits was put back where its case went, and every line this change had added to them was checked for in the new files. The session-rows case for an input the app would refuse stays out: this change had already moved it to `lot-claim.service.inputs.integration.test.ts` ("Start fresh is refused for a claimed lot whose inputs no session can take now"). #1470's batched reads keep their code, and the to-do comment for #1097, which it closes, is gone. Its query-count test no longer names the removed `stageInputs` option. Merged again for #1450, which lists batches by field question in the header: its branch for a batch of an earlier pipeline, the test of that branch and its `stageInputs` options are gone, and its counts are otherwise as `main` has them. Its new scenario in the `header-workflow-status` main spec still says "a `/7` batch"; PR-Z rewords it, since no delta here changes that requirement. #1475, the InvenTree 1.7 recordings, merged with no conflict.
 
 - **Round 11** (`d3bfdddcc`, the same reviewer, on the merges only). No fault in code or tests. The note above quoted a to-do marker for a closed issue, which stopped CI before its suites, and the PR body still called round 10's commit the code to merge. Both are reworded.
+
+- **Before round 12.** CI passed on `6b12f92e6`, but `main` had taken #1462, #1479, #1493 and #1494. #1462 took migration `0100`, so this change's is now `0101`; the two change different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only there. #1494 splits the proposed-records and driver-mapping test files, so this change's edits to them moved with their cases. #1462's new tests came without the removed synthetic route and test options, and the two `ARCHITECTURE.md` lines both sides changed have `main`'s new rule without naming `/7`.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 

@@ -58,13 +58,28 @@ export function nodeLines(node: Node) {
 
 const ON_A_PART: readonly string[] = ['parameter', 'manufacturer_part', 'supplier_part']
 
-/** By type, the existing Part a new or changed row is on, which the tree shows by its place. */
-export function onExistingPart(node: Node, nodes: readonly Node[]) {
+/** What a file can go on, in a row's words. */
+const FILE_RECORDS: Partial<Record<Node['kind'], string>> = {
+  part: 'Part',
+  manufacturer_part: 'manufacturer part',
+  stock_item: 'stock item',
+}
+
+/**
+ * By type, the record a file goes on or the existing Part a new or changed row is on, which the
+ * tree shows by its place.
+ */
+export function onRecord(node: Node, nodes: readonly Node[]) {
+  const parent = nodes.find(({ key }) => key === node.parent_key)
+  const holder = parent && FILE_RECORDS[parent.kind]
+  if (node.kind === 'attachment' && holder) {
+    // One known only by its number already says what it is.
+    return `on ${holder} ${parent.label.replace(/^Manufacturer part (?=#)/, '')}`
+  }
   if (!ON_A_PART.includes(node.kind) || !['new', 'update'].includes(node.state)) {
     return null
   }
-  const part = nodes.find(({ key }) => key === node.parent_key)
-  return part && part.state !== 'new' ? `on ${part.label}` : null
+  return parent && parent.state !== 'new' ? `on ${parent.label}` : null
 }
 
 /**

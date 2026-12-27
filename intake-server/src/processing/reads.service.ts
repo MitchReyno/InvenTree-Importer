@@ -1,6 +1,5 @@
-import { countAttemptProposals } from './proposals.repository.ts'
+import { countAttemptProposals, selectDoubtfulBatches } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
-import { selectDoubtfulBatches, selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ASKING_FIELDS, type StageProfileId } from '@invimport/contracts'
@@ -263,14 +262,6 @@ export function memberSealedBinding(client: PoolClient, attemptId: string, jobId
 
 export function ownProposalsCount(client: PoolClient, added: string[], jobJobId: string) {
   return countOwnProposals(client, added, jobJobId)
-}
-
-export function lotProposals(
-  client: PoolClient,
-  lotId: string,
-  facts: { outcome_revision: string; identity_revision: string },
-) {
-  return selectLotProposals(client, lotId, facts)
 }
 
 export function attemptProposalCount(client: PoolClient, attemptId: string) {

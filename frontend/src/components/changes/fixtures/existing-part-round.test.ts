@@ -15,6 +15,8 @@ test('the existing Part round’s fixtures are shapes the server can send', () =
       }),
     'a round that made every change': () => validate('ManualRun', partRun(MADE)),
     'a round of a drafted maker': () => validate('ManualRun', partRun({}, { drafted: true })),
+    'a round with files for its manufacturer part': () =>
+      validate('ManualRun', partRun(MADE, { files: true })),
     'its issues': () =>
       validate('ManualPreparationResult', { status: 'blocked', issues: partIssues }),
   }

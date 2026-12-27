@@ -15,6 +15,8 @@ export function changeReads(
   { partChanges, partFills }: Pick<ManualMaterial, 'partChanges' | 'partFills'>,
   standings: readonly Standing[],
   catalogue: readonly CatalogueBinding[],
+  /** The lots with a datasheet to put on their manufacturer part. */
+  datasheetLots: ReadonlySet<string> = new Set(),
 ): Map<string, ChangeReads> {
   const reads = new Map<string, ChangeReads>()
   for (const { lotId, targetPartPk } of standings) {
@@ -33,11 +35,13 @@ export function changeReads(
       ...fills.map(({ template_pk: template, value }) => ({ template, value, expected: null })),
     ]
     const companies = (changes?.companies ?? []).map(({ role, company, name, number }) => {
+      const datasheet =
+        role === 'manufacturer' && datasheetLots.has(lotId) ? { datasheet: true as const } : {}
       if ('pk' in company) {
-        return { role, pk: company.pk, name, number }
+        return { role, pk: company.pk, name, number, ...datasheet }
       }
       const made = catalogue.find((item) => item.draftId === company.draft_id)?.prior
-      return { role, pk: made?.pk ?? null, name: null, number }
+      return { role, pk: made?.pk ?? null, name: null, number, ...datasheet }
     })
     reads.set(lotId, { part, parameters, companies })
   }

@@ -11,7 +11,7 @@
 - **Reuse:**
   - the `/3` layering;
   - the research source fetch policy;
-  - the media decoder with `pdf-lib` added (checked in task 6);
+  - the media decoder with `qpdf` added (task 6);
   - a store-only zip writer.
 - **Before writing code,** read `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md` and `frontend/CODE_GUIDELINES.md`. The `media-decoder` follows the shared guidelines. Pass them to any delegated implementer or reviewer.
 
@@ -37,7 +37,7 @@
 | 13. Changes to existing Parts in Review and Changes       | UI                            | Task 11                                                                                   | "Supported record edits" (its Records actions for a populated parameter, and a manufacturer or supplier part on an existing Part); the preview and result rows of "Existing-Part changes expect the value Review showed" and "Apply expected-state changes on existing Parts"                                                                                                                                                          |
 | 14. Settling a create with no record ID                   | Behaviour, migration, UI      | Task 12                                                                                   | "Apply refused writes", "Apply answers for a lost create", "Apply stock that contradicts an answer", "Apply values InvenTree rewrites", "Apply keeping a changed record", "Apply what a settled create rules out", "Added failures", "Added answers for a lost create"                                                                                                                                                                 |
 | 15. Releasing what a settled run never made               | Behaviour, migration, UI      | Task 14                                                                                   | "Claims released by an earlier run", "Preparation cumulative contribution history"                                                                                                                                                                                                                                                                                                                                                     |
-| 6. Datasheets: extracts, fetched copies and placement     | Behaviour, dependency, UI     | Task 11                                                                                   | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads)                                                                                                                                                                                        |
+| 6. Datasheets: extracts, fetched copies and placement     | Behaviour, dependency, UI     | Task 11                                                                                   | "Datasheet page extracts", "Datasheet copies fetched from a web address", "Datasheets on the Part and its manufacturer part", "A datasheet nobody can get doesn't hold a lot", "Whole documents InvenTree can't take", "Datasheet fills are attachments", "Existing-Part datasheets stay gaps fills", "Target semantic read allowlist" (manufacturer part attachment reads)                                                            |
 | 7. Provenance and the import archive                      | Behaviour                     | Task 11                                                                                   | "Provenance and archive in the plan", "Import archive in the plan", "Apply generated provenance attachments", "Target semantic read allowlist" (supplier part and company attachment reads)                                                                                                                                                                                                                                            |
 | 8. `/5` provisioning, designation and local qualification | Behaviour, verification, docs | Tasks 6, 7, 13, 14, 15; BI-042 PR-E, PR-F (task 7, the local media proxy) and PR-G merged | "Designation on the fifth version", "Stock details need the fifth version", "Category create on the first designated version"; the design's real-server row                                                                                                                                                                                                                                                                            |
 | 9. Sync specs and archive                                 | Lifecycle                     | Every other bundle merged; BI-022 and BI-042 archived                                     | –                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -459,7 +459,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: preparation, approval, identity, Match and sequence PG tests; frontend tests; contract regeneration if a reply changes.
 
-- Risks: a released upload can be sent again to a Part that already has its file, if the operator's answer was wrong. InvenTree then stores the second file under a name with a suffix, and `attachmentDifferences` compares the whole name, so the upload wouldn't confirm. Allow for the suffix here.
+- Risks: a released upload can be sent again to a Part that already has its file, if the operator's answer was wrong. InvenTree then stores the second file under a name with a suffix, and `attachmentDifferences` compares the whole name, so the upload wouldn't confirm. Allow for the suffix here. A `manufacturer_datasheet` is compared by the same function, and its file name repeats within a batch.
   A reader left on the old rows would refuse a released lot, or allow a claimed one. The search for claim readers is recorded in `notes.md`.
 
 - [ ] 15.1 Baseline: run the preparation, approval, identity and Match tests.
@@ -479,10 +479,10 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - Outcome: An operator can cut a page range from a retained PDF and fetch a Research datasheet URL as a retained PDF. `/5` plans attach datasheets to the Part and its manufacturer part as the CLI does.
 
 - Scope and approach:
-  - **Decoder:** confirm `pdf-lib`'s license, latest release and maintenance, and its behaviour on encrypted and malformed PDFs, and record the version adopted in `notes.md`. Add a `pdf-page-extract` operation to `media-decoder/` that copies pages and checks the result with `pdfjs-dist`.
+  - **Decoder:** confirm `pdf-lib`'s license, latest release and maintenance, and its behaviour on encrypted and malformed PDFs, and record the outcome in `notes.md`. Add a `media-extract/1` operation to `media-decoder/` that copies pages with `qpdf` and checks the result with `pdfjs-dist`.
   - **Media:** the derivation kind for extracts.
-  - **Fetch:** a Fetch PDF command reusing `research/source-policy.ts` and `source-fetch.ts`.
-  - **Plan:** placement in preparation and the plan (D6).
+  - **Fetch:** a Fetch PDF command on the research source policy and fetch, restored from before #1052.
+  - **Plan:** placement in preparation and the plan (D6), with a way past a datasheet nobody can get and past a book InvenTree can't take.
   - **Frontend:** the page range field and the Fetch PDF action on the Part record.
 
 - Prerequisites: task 11.
@@ -495,17 +495,17 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: if `pdf-lib` fails the checks, use `qpdf` in the decoder image (design D6), and record the change in `notes.md` and the PR body.
 
-- [ ] 6.1 Check `pdf-lib` as described and record the outcome.
+- [x] 6.1 Check `pdf-lib` as described and record the outcome.
 
-- [ ] 6.2 Baseline: run the decoder, media derivation and research fetch tests.
+- [x] 6.2 Baseline: run the decoder, media derivation and research fetch tests.
 
-- [ ] 6.3 RED: add the decoder, fetch, placement and frontend tests.
+- [x] 6.3 RED: add the decoder, fetch, placement and frontend tests.
 
-- [ ] 6.4 GREEN: implement the extract, Fetch PDF, placement and UI.
+- [x] 6.4 GREEN: implement the extract, Fetch PDF, placement and UI.
 
-- [ ] 6.5 Refactor; verify crop derivation and research fetch tests unchanged.
+- [x] 6.5 Refactor; verify crop derivation and research fetch tests unchanged.
 
-- [ ] 6.6 Update `media-decoder/README.md` and the capture media docs.
+- [x] 6.6 Update `media-decoder/README.md` and the capture media docs.
 
 - [ ] 6.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

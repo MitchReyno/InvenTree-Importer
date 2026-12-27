@@ -11,14 +11,13 @@ import {
 } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
-import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
+import { datasheetFinding } from '#/inventory/datasheet.ts'
 import { holdsValue } from '#/inventory/parameter-values.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import {
   decodeMatchListPage,
   PART_ATTACHMENT_MODEL,
   PART_PARAMETER_MODEL,
-  type MatchAttachment,
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
@@ -341,12 +340,11 @@ function fillPage(
     if (!page) {
       return null
     }
-    const proof = proveCompleteList([page], { model: PART_ATTACHMENT_MODEL, id: part })
-    const finding = datasheetConflict(page.rows)
-    if (finding || proof.kind === 'complete') {
-      return { finding }
+    const found = datasheetFinding(page, { model: PART_ATTACHMENT_MODEL, id: part })
+    if (found === 'unknown') {
+      return found
     }
-    return 'unknown'
+    return { finding: found === 'present' ? ('datasheet_present' as const) : null }
   }
   const page = decodeMatchListPage({ kind: 'list_part_parameters', ...bounds }, bytes)
   if (!page) {
@@ -362,11 +360,6 @@ function fillPage(
     return { finding }
   }
   return 'unknown'
-}
-
-/** A datasheet is present by the rule Match and preparation use (`isDatasheetAttachment`). */
-function datasheetConflict(rows: MatchAttachment[]): SupportedConflictReason | null {
-  return rows.some(isDatasheetAttachment) ? 'datasheet_present' : null
 }
 
 /**

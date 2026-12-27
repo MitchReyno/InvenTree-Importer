@@ -452,17 +452,21 @@ describe('preparation-tree', () => {
       prior_remote_pk: null,
       part_id: '77',
       media_type: 'image/png',
+      evidence_id: id(81),
+      version_id: id(80),
     }
     const nodes = preparationTree(
       plan,
       preview([newPartEffect()], { part_attachments: [attachment] }),
       label,
+      [],
+      names,
     )
+    const file = nodes?.find((node) => node.key === `attachment:${id(70)}`)
+    assert.strictEqual(file?.label, 'Image · Crystal crop')
     const part = nodes?.find((node) => node.key === `part:${subject}`)
     assert.strictEqual(part?.state, 'update')
-    assert.deepEqual(part?.changes, [
-      { field: 'Image', before: null, after: 'Image for Carbon film resistor' },
-    ])
+    assert.deepEqual(part?.changes, [{ field: 'Image', before: null, after: 'Crystal crop' }])
     // An attachment an earlier run already added changes nothing.
     const again = preparationTree(
       plan,
@@ -591,6 +595,7 @@ describe('preparation-tree', () => {
   const names = {
     evidence: (evidenceId: string) =>
       ({ [id(81)]: 'Crystal crop', [id(85)]: 'Tube label', [id(87)]: 'mcu.pdf' })[evidenceId],
+    pages: (versionId: string) => (versionId === id(86) ? 'pages 3–5' : undefined),
     template: (pk: string) => ({ '202': 'Flash' })[pk],
   }
 
@@ -609,7 +614,7 @@ describe('preparation-tree', () => {
       [
         ['attachment', 'Part image · Crystal crop', 'new', created],
         ['attachment', 'Part image · Tube label', 'new', existing],
-        ['attachment', 'Datasheet · mcu.pdf', 'new', existing],
+        ['attachment', 'Datasheet · mcu.pdf · pages 3–5', 'new', existing],
         ['parameter', 'Flash: 32 KB', 'new', existing],
         ['parameter', 'Parameter 203', 'update', existing],
       ],
@@ -627,7 +632,7 @@ describe('preparation-tree', () => {
     assert.strictEqual(fill(existing)?.state, 'update')
     assert.deepEqual(fill(existing)?.changes, [
       { field: 'Image', before: null, after: 'Tube label' },
-      { field: 'Datasheet', before: null, after: 'mcu.pdf' },
+      { field: 'Datasheet', before: null, after: 'mcu.pdf · pages 3–5' },
       { field: 'Flash', before: null, after: '32 KB' },
     ])
     assert.deepEqual(

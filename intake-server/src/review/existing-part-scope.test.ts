@@ -110,6 +110,30 @@ describe('existing-part-scope', () => {
     ])
   })
 
+  test('a lot’s manufacturer part is the one InvenTree has, or the step that adds it', () => {
+    const held = { state: 'held', row: '3001', number: 'MPN-1', datasheet: 'present' } as const
+    const [had] = scope(lots({ companies: [maker()], found: [held] })).makers
+    assert.deepEqual(had, {
+      lotId: LOTS[0]!,
+      partSubjectId: SUBJECTS[0]!,
+      part: '144',
+      manufacturerPart: { pk: '3001' },
+      datasheet: 'present',
+    })
+    const { datasheet: _unread, ...notRead } = held
+    const unread = scope(lots({ companies: [maker()], found: [notRead] })).makers
+    assert.strictEqual(unread[0]!.datasheet, 'unknown')
+
+    const adds = scope(lots({ companies: [maker(), supplier()] }))
+    const key = existingPartChangeKey(adds.changes[0]!)
+    assert.deepEqual(
+      adds.makers.map(({ manufacturerPart, datasheet }) => [manufacturerPart, datasheet]),
+      [[{ operationKey: key }, 'absent']],
+    )
+    const refused = lots({ companies: [maker()], found: [{ state: 'other', row: '9' }] })
+    assert.isEmpty(scope(refused).makers)
+  })
+
   test('what InvenTree already holds plans nothing, and a supplier part names its row', () => {
     const held = { state: 'held', row: '3001', number: 'MPN-1' } as const
     const both = lots({
@@ -118,7 +142,8 @@ describe('existing-part-scope', () => {
       companies: [maker(), supplier()],
       found: [held, { ...held, number: 'SKU-1' }],
     })
-    assert.deepEqual(scope(both), { changes: [], issues: [], codes: [] })
+    const { changes: none, issues } = scope(both)
+    assert.isEmpty([...none, ...issues])
 
     const { changes } = scope(lots({ companies: [maker(), supplier()], found: [held] }))
     assert.deepEqual(

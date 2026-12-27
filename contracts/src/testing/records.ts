@@ -20,7 +20,9 @@ const RecordsOptions = Type.Object(
     partImages: Type.Optional(
       Type.Array(Type.Object({ lotId: Id, versionId: Id }, { additionalProperties: false })),
     ),
-    datasheetSubjects: Type.Optional(Type.Array(Id)),
+    datasheets: Type.Optional(
+      Type.Array(Type.Object({ subjectId: Id, versionId: Id }, { additionalProperties: false })),
+    ),
     fillConfirmations: Type.Optional(
       Type.Array(
         Type.Object(

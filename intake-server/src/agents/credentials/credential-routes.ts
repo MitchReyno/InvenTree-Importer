@@ -1,3 +1,4 @@
+import { holdConnection } from '#/api/hold-connection.ts'
 import { checkProvider } from '#/agents/providers/provider-check.service.ts'
 import { requestCleanup } from './credential-cleanup.service.ts'
 // The credential command routes: a version's check, and the holds a dialog makes and releases.
@@ -10,7 +11,7 @@ import {
   codexHoldCommand,
   pollCodexHold,
 } from './credential-holds.service.ts'
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyInstance } from 'fastify'
 import {
   CREDENTIAL_COMMAND_BUDGET_MS,
   CREDENTIAL_SOCKET_MARGIN_MS,
@@ -24,24 +25,9 @@ import {
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import { commandDeadline, type CredentialCommandContext } from './credential-commands.service.ts'
 
-/**
- * Keeps this request's connection open past the server's 10 s inactivity limit, which would drop
- * a Codex command while the guest works, and restores the limit once the response is sent.
- */
-function holdConnection(request: FastifyRequest, reply: FastifyReply, provider: StatusProvider) {
-  const socket = request.raw.socket
-  // An injected request (`app.inject`) has no connection to keep open.
-  if (typeof socket.setTimeout !== 'function') {
-    return
-  }
-  const usual = socket.timeout ?? 0
-  socket.setTimeout(CREDENTIAL_COMMAND_BUDGET_MS[provider] + CREDENTIAL_SOCKET_MARGIN_MS)
-  reply.raw.once('close', () => {
-    if (!socket.destroyed) {
-      socket.setTimeout(usual)
-    }
-  })
-}
+/** Outside the API's wait for the guest, so its answer still has a connection to go out on. */
+const holdTime = (provider: StatusProvider) =>
+  CREDENTIAL_COMMAND_BUDGET_MS[provider] + CREDENTIAL_SOCKET_MARGIN_MS
 
 export function registerCredentialRoutes(
   scope: FastifyInstance,
@@ -59,7 +45,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       const { provider } = request.params
-      holdConnection(request, reply, provider)
+      holdConnection(request, reply, holdTime(provider))
       return checkProvider(context, provider, request.body, commandDeadline(provider)).finally(() =>
         invalidateStatus?.(),
       )
@@ -71,7 +57,7 @@ export function registerCredentialRoutes(
       schema: { response: { 200: schemas.CredentialHolds } },
     },
     (request, reply) => {
-      holdConnection(request, reply, 'claude')
+      holdConnection(request, reply, holdTime('claude'))
       return listHolds(context, commandDeadline('claude'))
     },
   )
@@ -81,7 +67,7 @@ export function registerCredentialRoutes(
       schema: { body: schemas.CredentialCheck, response: { 200: schemas.CredentialHold } },
     },
     (request, reply) => {
-      holdConnection(request, reply, request.body.provider)
+      holdConnection(request, reply, holdTime(request.body.provider))
       return checkCredential(context, request.body, commandDeadline(request.body.provider))
     },
   )
@@ -91,7 +77,7 @@ export function registerCredentialRoutes(
       schema: { body: schemas.CredentialRelease, response: { 200: schemas.CredentialReleased } },
     },
     async (request, reply) => {
-      holdConnection(request, reply, 'claude')
+      holdConnection(request, reply, holdTime('claude'))
       const released = await releaseCredential(context, request.body, commandDeadline('claude'))
       requestCleanup(context.pool, context.config.profileId)
       return released
@@ -106,7 +92,7 @@ export function registerCredentialRoutes(
       },
     },
     (request, reply) => {
-      holdConnection(request, reply, 'codex')
+      holdConnection(request, reply, holdTime('codex'))
       return codexHoldCommand(context, request.body, commandDeadline('codex'))
     },
   )
@@ -116,7 +102,7 @@ export function registerCredentialRoutes(
       schema: { body: schemas.CodexHoldPoll, response: { 200: schemas.CodexHoldStatus } },
     },
     (request, reply) => {
-      holdConnection(request, reply, 'codex')
+      holdConnection(request, reply, holdTime('codex'))
       return pollCodexHold(context, request.body, commandDeadline('codex'))
     },
   )

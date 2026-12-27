@@ -43,10 +43,8 @@ interface VerificationContext {
   partPk: string
   remotePk: string
   artifactKey: string
-  /** A datasheet fill's comment; omitted for other Part attachments. */
-  comment?: string
-  /** A `/4` stock attachment's model; `partPk` is then the stock item's PK. */
-  modelType?: 'stockitem'
+  comment?: PartAttachmentWire['comment']
+  modelType?: PartAttachmentWire['modelType']
   request: PartAttachmentRequest
   metadata: (pk: string) => Promise<Response>
   file: (input: { pk: string; partPk: string; path: string }) => Promise<Response>
@@ -167,6 +165,7 @@ export async function applyPartAttachmentEffect(
     (item) => partTransferKey(item) === step.operationKey,
   )!
   const partPk = body.model_id as string
+  const labelled = transfer.comment ? { comment: transfer.comment } : {}
 
   const verify = async () => {
     const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
@@ -181,6 +180,7 @@ export async function applyPartAttachmentEffect(
       partPk,
       remotePk: checked.remotePk,
       artifactKey: transfer.artifactKey,
+      ...labelled,
       request: (requestKind, spec, send, max) =>
         performSupportedRequest(deps, context, step, requestKind, spec, send, recovery, max),
       metadata: (pk) => transport.readPartAttachmentMetadata(context.plan, pk),
@@ -244,7 +244,7 @@ export async function applyPartAttachmentEffect(
   }
   const bytes = await deps.mediaStore.read(transfer.version.blobDigest)
   const multipart = partAttachmentMultipart(
-    { artifactKey: transfer.artifactKey, partPk, version: transfer.version },
+    { artifactKey: transfer.artifactKey, partPk, version: transfer.version, ...labelled },
     bytes,
   )
   await performSupportedRequest(

@@ -26,7 +26,7 @@ export class TransferRefusal extends IntakeError {
   }
 }
 
-/** The original indexed operation determines the expected remote comment, including across subjects. */
+/** The original upload determines the expected remote comment, including across subjects. */
 export async function priorTransferComment(
   client: Pool | PoolClient,
   prior: NonNullable<PartTransfer['prior']>,
@@ -38,7 +38,24 @@ export async function priorTransferComment(
   if (operation?.kind !== 'part_attachment') {
     throw new Error('part_transfer_history_invalid')
   }
-  return undefined
+  const original = await transferRunPlan(client, prior)
+  const uploaded = original.partAttachments.find(
+    (item) => partTransferKey(item) === prior.operationKey,
+  )
+  return uploaded?.comment ?? undefined
+}
+
+/** The plan of the run that uploaded a file, as it was approved. */
+async function transferRunPlan(client: Pool | PoolClient, row: { runId: string }) {
+  const [authority] = await selectTransferRunPlan(client, row)
+  if (!authority) {
+    throw new Error('part_transfer_history_missing')
+  }
+  const original = decodeExecutablePlan(authority.plan_bytes, authority.plan_digest)
+  if (!isEffectsPlan(original)) {
+    throw new Error('part_transfer_history_invalid')
+  }
+  return original
 }
 
 /** Both upload roles retain the same file identity under their original journal operation. */
@@ -107,14 +124,8 @@ async function confirmedTransfer(
   transfer: PartTransfer,
   row: typeof partTransfers.$inferSelect,
 ): Promise<PartTransfer['prior']> {
-  const approved = await selectTransferRunPlan(client, row)
-  const authority = approved[0]
-  if (!authority) {
-    throw new Error('part_transfer_history_missing')
-  }
-  const original = decodeExecutablePlan(authority.plan_bytes, authority.plan_digest)
+  const original = await transferRunPlan(client, row)
   if (
-    !isEffectsPlan(original) ||
     original.targetId !== plan.targetId ||
     original.originalSourceKey !== plan.originalSourceKey
   ) {

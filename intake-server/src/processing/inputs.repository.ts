@@ -1,14 +1,18 @@
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { leadEvidenceSql } from '#/media/lead-evidence.repository.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import type { CurrentJob, Stage } from './model.ts'
 import { processingInputs } from './schema.ts'
 
-/** Ready originals Examine has not observed. Callers constrain the batch and lead delivery. */
+/**
+ * Ready originals that are Examine's and that it has not observed. Callers constrain the batch and
+ * lead delivery.
+ */
 export const readyUnobservedOriginals = `FROM public.media_version v
   JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
   JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')}
+  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')} AND ${leadEvidenceSql('v')}
     AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)`
 
 /**

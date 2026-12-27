@@ -38,6 +38,7 @@ import {
 } from './match/match-gate.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import {
+  datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
@@ -188,6 +189,7 @@ export async function approvePreparation(
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             catalogue,
           },
         )
@@ -206,6 +208,7 @@ export async function approvePreparation(
               material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              datasheetPlacementAdmitted(binding.capability),
             )
           : { transfers: [], issue: null }
         if (selected.issue) {
