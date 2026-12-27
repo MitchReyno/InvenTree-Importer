@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 
 /**
  * How long a count stands while its batch's stream stays put. A backstop for a write that opens or
@@ -11,7 +11,7 @@ export const FIELD_QUESTION_COUNT_MS = 10 * 60_000
  * from the batch's own rows, and every write to those appends to the batch's stream, so a count
  * read under one stream head stands until that head moves.
  */
-export function fieldQuestionMemory(clock: Pick<Clock, 'now'>) {
+export function fieldQuestionMemory() {
   const counts = new Map<string, { head: string; count: number; at: number }>()
 
   return {

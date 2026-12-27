@@ -3,7 +3,7 @@ import { runs } from '@invimport/test-kit'
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { manualClock, useSystemClock } from '#test/support/clocks.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { catalogue, type Batch } from '#test/support/field-figures.ts'
 import { replace } from '#test/support/continuation.ts'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
@@ -144,7 +144,7 @@ describe('field questions in the header', () => {
   test('a batch whose only work is a field question is counted from outside until it is answered', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     await quiet(batch)
-    const memory = fieldQuestionMemory(manualClock().clock)
+    const memory = fieldQuestionMemory()
     assert.deepEqual((await outside(batch, memory)).batchSteps, [])
 
     assert.isTrue(await publish(batch, 'facts', 'low'))
@@ -414,7 +414,7 @@ describe('field questions in the header', () => {
     const moves = { opened: 0, closed: 0 }
     const batches = await twoBatches(t)
     // Kept for the whole run, as the server keeps it, so a count nothing moved on would show.
-    const memory = fieldQuestionMemory(manualClock().clock)
+    const memory = fieldQuestionMemory()
     const pages = new Map<string, Awaited<ReturnType<typeof page>>>()
     for (const batch of batches) {
       pages.set(batch.batchId, await page(batch))

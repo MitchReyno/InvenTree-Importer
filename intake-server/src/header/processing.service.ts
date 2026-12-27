@@ -17,7 +17,6 @@ import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { readMatchWork, waitingBatches } from '#/processing/match/work.service.ts'
 import { doubtfulBatches, jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
-import { clock } from '#/time/clock.ts'
 import {
   fieldQuestionBatches,
   fieldQuestionCount,
@@ -84,7 +83,7 @@ export async function processingHeaderWork(
   /** Paused batches the popover lists, counted last, within the cap. */
   pausedIds: readonly string[] = [],
   /** What earlier reads worked out; without one, this read works every count out itself. */
-  memory: FieldQuestionMemory = fieldQuestionMemory(clock),
+  memory: FieldQuestionMemory = fieldQuestionMemory(),
 ): Promise<{ work: HeaderWorkDto['work']; batchSteps: BatchSteps; waitingTruncated: boolean }> {
   const work: HeaderWorkDto['work'] = []
   const batchSteps: BatchSteps = []

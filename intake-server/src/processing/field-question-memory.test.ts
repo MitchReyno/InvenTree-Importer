@@ -1,13 +1,14 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { manualClock } from '#test/support/clocks.ts'
+import { manualClock, useClock } from '#test/support/clocks.ts'
 import { FIELD_QUESTION_COUNT_MS, fieldQuestionMemory } from './field-question-memory.ts'
 
 const BATCH = testId('b', 1)
 
 describe('field question memory', () => {
-  test('a count stands only for the stream head it was read under', () => {
-    const memory = fieldQuestionMemory(manualClock().clock)
+  test('a count stands only for the stream head it was read under', (t) => {
+    useClock(t, manualClock().clock)
+    const memory = fieldQuestionMemory()
     assert.isUndefined(memory.recall(BATCH, '7'))
 
     memory.record(BATCH, '7', 2)
@@ -20,9 +21,10 @@ describe('field question memory', () => {
     assert.isUndefined(memory.recall(BATCH, '7'))
   })
 
-  test('an old count is due again, until it is worked out again', () => {
+  test('an old count is due again, until it is worked out again', (t) => {
     const time = manualClock()
-    const memory = fieldQuestionMemory(time.clock)
+    useClock(t, time.clock)
+    const memory = fieldQuestionMemory()
     memory.record(BATCH, '7', 2)
 
     time.advance(FIELD_QUESTION_COUNT_MS - 1)

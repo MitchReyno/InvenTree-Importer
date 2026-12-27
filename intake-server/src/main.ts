@@ -299,7 +299,7 @@ async function main(configure: typeof processingConfig) {
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
-      const fieldQuestions = fieldQuestionMemory(clock)
+      const fieldQuestions = fieldQuestionMemory()
       registerHeader(server, config, connection, (batchId) =>
         headerWork(db.pool, headerConfig, batchId, fieldQuestions),
       )

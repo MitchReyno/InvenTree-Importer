@@ -2,7 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { processingActivity } from '#/processing/read.service.ts'
-import { manualClock, useSystemClock } from '#test/support/clocks.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
 import { batchesToCount, processingHeaderWork } from './processing.service.ts'
@@ -22,7 +22,7 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
     /** The batches with a doubtful value, and how many fields each still asks about. */
     doubtful: new Map<string, number>(),
   }
-  const memory = fieldQuestionMemory(manualClock().clock)
+  const memory = fieldQuestionMemory()
   const fake = await fakeProcessingRead({
     ...setup,
     routes: [
