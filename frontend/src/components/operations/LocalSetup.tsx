@@ -24,6 +24,7 @@ export function LocalSetup({ readiness, compact = false }: LocalSetupProps) {
 
   return (
     <Stack>
+      {/* TODO(#1442): not true in sign-in mode. */}
       {!compact && (
         <Paragraph>
           Single-operator development mode. Account sign-in and complete permission checks are not
