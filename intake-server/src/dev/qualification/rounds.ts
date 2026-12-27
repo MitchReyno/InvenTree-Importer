@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import type { ManualRunDto } from '@invimport/contracts'
 import type { AppApi } from './app-api.ts'
 import {
   approve,
@@ -32,8 +31,6 @@ export interface RoundTools {
   records: KnownRecords
   /** Told apart from every other run of the script. */
   stamp: string
-  /** Waits for the run and its provenance files. Tests drive the runner's work here. */
-  finish?: (runId: string) => Promise<ManualRunDto>
 }
 
 const NOTE = 'Bent lead < 5 mm & marked'
@@ -49,18 +46,23 @@ const DETAILS = {
 const set = (value: unknown) => ({ mode: 'set', value })
 
 /** Starts an approved run and waits for all it does. */
-async function run({ app, finish = (runId) => finished(app, runId) }: RoundTools, runId: string) {
+async function run({ app }: RoundTools, runId: string) {
   await command(app, runId, 'start')
-  return finish(runId)
+  return finished(app, runId)
 }
 
-/** The batch's Part as a new one, in a new category and from a new manufacturer. */
+/**
+ * The batch's Part as a new one, in a new category and from a new manufacturer. Each batch and
+ * record of a run has its own numbers: Match asks about a lot whose MPN or SKU another open batch
+ * has, whoever its supplier is.
+ */
 export async function draftNewPart(
   batch: QualificationBatch,
   { records, stamp }: RoundTools,
   { newTemplate = false } = {},
 ) {
   const name = `Qualification ${newTemplate ? 'template ' : ''}${stamp}`
+  const own = newTemplate ? 'T' : ''
 
   const reference = (kind: string) => ({ draft_id: randomUUID(), kind })
 
@@ -92,8 +94,11 @@ export async function draftNewPart(
         name,
         category,
         parameters: [{ template, category_mapping: link, value: '10 kΩ' }],
-        manufacturer: { company: manufacturer, mpn: `${newTemplate ? 'QT' : 'Q'}-${stamp}` },
-        supplier: { company: await batch.observe('company', records.supplier), sku: `S-${stamp}` },
+        manufacturer: { company: manufacturer, mpn: `Q${own}-${stamp}` },
+        supplier: {
+          company: await batch.observe('company', records.supplier),
+          sku: `S${own}-${stamp}`,
+        },
         tags: ['qualification'],
       },
     },
@@ -115,8 +120,8 @@ export async function newPartRound(tools: RoundTools): Promise<string> {
     Object.entries(DETAILS).map(([field, value]) => [field, set(value)]),
   )
   await batch.edit({ kind: 'lot', id: lotId, stock: { ...details, base } })
-  await files.images(batch.id, lotId!, true)
-  await files.datasheet(batch.id, lotId!, batch.partId)
+  const images = await files.images(batch.id, lotId!, true)
+  const datasheet = await files.datasheet(batch.id, lotId!, batch.partId)
 
   const made = await run(tools, await approve(app, batch))
   checkRun(report, made, [
@@ -188,7 +193,7 @@ export async function newPartRound(tools: RoundTools): Promise<string> {
       text: plain(String(note.content)),
     },
   )
-  await checkMedia(report, app, users, batch.id, made)
+  await checkMedia(report, app, users, made, { ...images, datasheet })
   await checkProvenance(report, users, made)
   return pkOf('create_part')!
 }
@@ -216,7 +221,7 @@ export async function existingPartRound(tools: RoundTools, part: string) {
     id: batch.partId,
     choice: set(await batch.observe('part', part)),
   })
-  await files.images(batch.id, lotId!, false)
+  const images = await files.images(batch.id, lotId!, false)
   const held = rows(
     await users.writer.get(
       `/api/parameter/?model_type=part&model_id=${part}&ordering=template&limit=100&offset=0`,
@@ -263,7 +268,7 @@ export async function existingPartRound(tools: RoundTools, part: string) {
     { part: Number(part), SKU: `S2-${stamp}` },
     only(await read('add_supplier_part'), ['part', 'SKU']),
   )
-  await checkMedia(report, app, users, batch.id, made)
+  await checkMedia(report, app, users, made, images)
   await checkProvenance(report, users, made, part)
 }
 

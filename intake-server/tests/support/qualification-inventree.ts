@@ -12,6 +12,10 @@ export interface Differences {
   gone?: string
   /** A deletion answers this and keeps the record. */
   deletion?: number
+  /** An attachment list starts with the oldest. */
+  oldestFirst?: boolean
+  /** A request starting with this, and a record's ID or nothing, gets no answer. */
+  throwsOn?: string
 }
 
 const MODELS: Record<string, { path: string; gone: string; rules: string[] }> = {
@@ -95,7 +99,8 @@ export function qualificationInventree(differences: Differences = {}) {
     const own = table(path).filter(
       (row) => row.model_type === model && String(row.model_id) === query.get('model_id'),
     )
-    return [200, { results: own.toReversed() }] as const
+    // One day's files, latest ID first: `InvenTreeOrderingFilter` (InvenTree/filters.py, 1.7.8).
+    return [200, { results: differences.oldestFirst ? own : own.toReversed() }] as const
   }
 
   const read = (path: string, pk: string, authorization: string) => {
@@ -154,7 +159,11 @@ export function qualificationInventree(differences: Differences = {}) {
 
   const send = (async (input: URL, init: RequestInit = {}) => {
     const url = new URL(String(input))
-    requests.push(`${init.method ?? 'GET'} ${url.pathname}`)
+    const request = `${init.method ?? 'GET'} ${url.pathname}`
+    requests.push(request)
+    if (differences.throwsOn && request.replace(/\d+\/$/, '') === differences.throwsOn) {
+      throw new Error('socket hang up')
+    }
     if (url.pathname.startsWith('/media/')) {
       const bytes = differences.downloads ?? files.get(url.pathname)
       return new Response(new Uint8Array(bytes ?? []), { status: bytes ? 200 : 404 })

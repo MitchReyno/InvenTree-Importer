@@ -12,7 +12,8 @@ const repository = resolve(__dirname, '../..')
 
 /** Only the local stack is qualified, so its app is looked for whatever `.env` chooses. */
 function qualificationSettings(settings) {
-  return { ...settings, INTAKE_USE_LOCAL_INVENTREE: 'true' }
+  // The mock's switch wins over the local one when it is on.
+  return { ...settings, INTAKE_USE_MOCK_INVENTREE: 'false', INTAKE_USE_LOCAL_INVENTREE: 'true' }
 }
 
 /** What the program is given: where the app's private state is, and no other setting. */

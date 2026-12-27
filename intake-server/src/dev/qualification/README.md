@@ -33,14 +33,14 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 ## What it does to the stack
 
 - It adds batches to the app, and to InvenTree companies, Parts, stock, a category and files. All are named `Qualification` and a code of that run, except stock, which is on those Parts. Nothing removes them.
-- It makes an InvenTree user and group to try missing permissions, then deletes both. A line says so if either is left.
+- It makes an InvenTree user and group to try missing permissions, then deletes both. A line says so if either may be left. If the program is killed then, delete the user and the group named `qualification-` and the run's code.
 - It deletes one manufacturer part and one supplier part it made.
 - It stops the stack's proxy container for the unsupported version, and listens on its port meanwhile. It starts the container again even when the check fails. If the program itself is killed then, run the `docker start` command it printed.
 - It kills the runner's apply child once, while it sends provenance files.
 
 ## What it checks
 
-- **Files on each kind of record.** A JSON file on a Part, company, manufacturer part, supplier part and stock item is found in its list by newest upload, and downloads with the bytes sent, as the writer and as the reader.
+- **Files on each kind of record.** A JSON file on a Part, company, manufacturer part, supplier part and stock item comes first in its list, before one sent earlier, and downloads with the bytes sent, as the writer and as the reader.
 - **A file name that is taken.** The second file on a manufacturer part keeps its whole name and gets a suffix. A new stack has short IDs, so a longer file name makes the path as long as a seven-digit ID would.
 - **Records the writer may not view.** The list is empty with a 200 while the record's own read is a 403. Each is first shown with the permission, so an answer that is empty for another reason fails.
 - **Deleted company parts.** Their read is the 404 the apply child takes for a deletion.
@@ -55,6 +55,7 @@ A failed check is a finding, not a fault in the run. Say what InvenTree did in t
 
 ## Not covered
 
+- A permission missing from the writer's role (`WRITE_ROLES`). The local writer holds every ruleset but `admin`, so nothing here would be refused for one.
 - A new location, a company with a logo and a new Part's description, which the earlier effects versions also write.
 - Creating a parameter template, which needs a staff writer.
 - A lost reply, and each recovery an operator can choose for one. The mock covers those.

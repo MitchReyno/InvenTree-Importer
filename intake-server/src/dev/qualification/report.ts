@@ -17,6 +17,8 @@ export interface QualificationReport {
   note(name: string, found: unknown): void
   notChecked(name: string, why: string): void
   findings(): readonly Finding[]
+  /** Says why the run ended before its totals. */
+  stopped(error: unknown): void
   /** Prints the totals and returns whether every check was made and passed. */
   finish(): boolean
 }
@@ -27,7 +29,10 @@ const MARKS: Record<Outcome, string> = {
   not_checked: 'NOT CHECKED',
 }
 
-/** Collects and prints the results. `secrets` never reach the output, whatever a reply holds. */
+/**
+ * Collects and prints the results. `secrets` never reach the output, whatever a reply holds. The
+ * list may grow as credentials are read.
+ */
 export function qualificationReport(
   write: (line: string) => void,
   secrets: readonly string[] = [],
@@ -69,6 +74,9 @@ export function qualificationReport(
       add(name, 'not_checked', why)
     },
     findings: () => found,
+    stopped(error) {
+      say(`The qualification stopped: ${error instanceof Error ? error.message : 'unknown'}`)
+    },
     finish() {
       const [passed, failed, skipped] = [count('passed'), count('failed'), count('not_checked')]
       say(`\n${passed} passed, ${failed} failed, ${skipped} not checked`)

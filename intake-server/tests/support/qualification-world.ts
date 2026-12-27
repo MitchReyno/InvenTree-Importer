@@ -36,7 +36,7 @@ export function qualificationWorld(
   const report = qualificationReport(() => undefined)
   const tools: RoundTools = {
     app: simulated.app,
-    files: lotFiles(simulated.app),
+    files: lotFiles(simulated.app, 'abc'),
     users: { writer: user(token('writer')), reader: user(token('reader')) },
     report,
     records: {

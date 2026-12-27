@@ -93,8 +93,11 @@ export async function behindStandIn(
     server = await open()
     await work(server)
   } finally {
-    await server?.close()
-    await run('start', container)
-    await until('InvenTree answering again', answering, (value) => value)
+    try {
+      await server?.close()
+    } finally {
+      await run('start', container)
+      await until('InvenTree answering again', answering, (value) => value)
+    }
   }
 }

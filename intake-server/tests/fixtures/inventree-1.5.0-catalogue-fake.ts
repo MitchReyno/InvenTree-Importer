@@ -329,24 +329,45 @@ function templateFields(row: TemplateRow): Json {
   }
 }
 
+/**
+ * Units of `backend/config/parameters.yaml` that 1.7.8 takes. `template_create_units.json` recorded
+ * `ohm`. The others were put through 1.7.8's `get_unit_registry` and `convert_physical_value`
+ * (InvenTree/conversion.py) with the `pint` it pins, 0.26.2. `validate_physical_units`
+ * (InvenTree/validators.py) accepts what that registry reads.
+ */
+const PREFIXED_UNITS = ['ohm', 'V', 'A', 'W', 'F', 'H', 'Hz', 'm', 's']
+const PLAIN_UNITS = ['MHz', 'mm', 'ns', 'pF', '°C', '°', '%', 'ppm', 'ppm/K', 'V/µs', 'bit', 'cd']
+const knownUnits = (units: string) => [...PREFIXED_UNITS, ...PLAIN_UNITS].includes(units)
+
+/**
+ * Whether a value with known units is one `convert_physical_value` was seen to convert: a number
+ * alone, with the unit, or with an SI prefix where the unit takes one.
+ */
+export function convertible(units: string, value: string) {
+  const [, suffix] = /^-?\d{1,9}(?:\.\d{1,9})? ?(\D*)$/.exec(value) ?? []
+  if (suffix === undefined || !knownUnits(units)) {
+    return false
+  }
+  const names = ['', units, ...(units === 'ohm' ? ['Ω'] : [])]
+  const prefixed = PREFIXED_UNITS.includes(units) && /^[GMkmµμunp]/.test(suffix)
+  return names.includes(suffix) || (prefixed && names.includes(suffix.slice(1)))
+}
+
 /** The recorded refusal of a template's units, or null for units that were accepted. */
 function unitsRefusal(units: string, checkbox: boolean): Answer | null {
   if (checkbox) {
     // `template_create_checkbox_with_units.json` sent volts; other real units are taken alike.
-    return ['V', 'ohm'].includes(units)
+    return knownUnits(units)
       ? refused(TEMPLATE_CHECKBOX_UNITS)
       : unmodelledAnswer('template_checkbox_units')
   }
   if (units === 'bogons') {
     return refused(TEMPLATE_UNITS_INVALID)
   }
-  return units === 'ohm' ? null : unmodelledAnswer('template_units')
+  return knownUnits(units) ? null : unmodelledAnswer('template_units')
 }
 
-/**
- * `template_create_*.json`: a name is unique in any case, with a wording for each clash. Which
- * units the server knows is recorded only for `ohm`, `V` and `bogons`.
- */
+/** `template_create_*.json`: a name is unique in any case, with a wording for each clash. */
 export async function createTemplate({ client, body }: Turn): Promise<Answer> {
   if (!hasFields(body, ['name'], ['units', 'choices', 'checkbox'])) {
     return unmodelledAnswer('template_create_fields')

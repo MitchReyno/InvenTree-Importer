@@ -25,6 +25,19 @@ describe('rounds', () => {
     }
   })
 
+  test('a photo sent as it was uploaded, not as it was cropped, is a failure', async (t) => {
+    const { tools, wrong } = qualificationWorld(t, { uncropped: true })
+    await newPartRound(tools)
+    assert.deepEqual(
+      wrong().map(([, name]) => name),
+      ['stock_attachment', 'part_image'].flatMap((kind) =>
+        ['writer', 'reader'].map(
+          (who) => `the ${kind} downloads with the approved bytes, as the ${who}`,
+        ),
+      ),
+    )
+  })
+
   test('lots are prepared again while Match and the decoder are still working', async (t) => {
     const { tools, simulated } = qualificationWorld(t, { blocked: [['image_not_ready'], ['x']] })
     await newPartRound(tools)

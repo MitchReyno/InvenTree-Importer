@@ -116,17 +116,23 @@ Every profile runs agent sessions and seals `/7` inputs. The app and worker refu
 `INTAKE_VM_AGENT_TOOLS` is refused as unused: remove it from your `.env`.
 
 With the mock inventory, first setup provisions the namespace on `owned-fake-effects/5` (`bench-effects-plan/5`), and the mock answers as InvenTree 1.7.8: the API reads with the mock's reader token and the apply worker writes with its writer token. It starts with [a few records](../intake-server/tests/fixtures/README.md#the-records-pnpm-devs-mock-starts-with).
+
+The mock still refuses with a 501, once approved:
+
+- a drafted template whose units aren't ohm, V, A, W, F, H, Hz, m, s, MHz, mm, ns, pF, °C, °, %, ppm, ppm/K, V/µs, bit or cd;
+- a value in those units beyond a number, a unit and an SI prefix, such as `4k7`, `±5 %` or `3 to 5 V`.
+
 A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears the old ones, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
 
-The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; and a switch set to anything other than true or false.
+The app refuses to start, before any setup, when settings conflict: the local switch with a URL, read-only `false` with an external server, which `pnpm dev` only reads, or a switch that isn't true or false.
 Errors never include a value; invalid, retired and conflicting settings are also named.
 
 The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement.
 `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN` are refused too, as unused: remove them.
-The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
+For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
 
 ### External InvenTree server
 
@@ -297,7 +303,7 @@ A partial first setup without `app.json` fails closed; inspect its retained `ini
 ## Processing and native agents
 
 By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, then Research, Images and Inventory run per lot as they do for real agents.
-They perform no inference, image inspection or inventory research. The mock inventory supports local lookup, Capture's location and supplier pickers, and supervised apply on its existing Part 29; it is not a connection to a real inventory server.
+They perform no inference, image inspection or inventory research. The mock inventory is not a connection to a real inventory server.
 
 To use real agents for new work:
 

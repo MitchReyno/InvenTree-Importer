@@ -36,7 +36,7 @@ const stockEffects = (lots: number) => [
  * sends nothing. It starts by itself once the version is right again.
  */
 export async function versionHold(tools: RoundTools, part: string, frontDoor: FrontDoor) {
-  const { app, report, finish = (runId) => finished(app, runId) } = tools
+  const { app, report } = tools
   const batch = await stockBatch(tools, part, { title: 'unsupported version', lots: 1 })
   const runId = await approve(app, batch)
   await behindStandIn(frontDoor, async (server) => {
@@ -53,7 +53,7 @@ export async function versionHold(tools: RoundTools, part: string, frontDoor: Fr
     )
     report.check('nothing was sent while it waited', [], server.writes)
   })
-  checkRun(report, await finish(runId), stockEffects(1))
+  checkRun(report, await finished(app, runId), stockEffects(1))
 }
 
 /** Enough files that the child is still sending them when the first is attached. */

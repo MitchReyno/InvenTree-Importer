@@ -90,7 +90,7 @@ export async function makeRecords(
     supplierpart: await make('supplierpart', {
       part: part.pk,
       supplier: company.pk,
-      SKU: `QS-${stamp}`,
+      SKU: `SS-${stamp}`,
     }),
     stockitem: await make('stockitem', { part: part.pk, quantity: '1', location }),
   }
@@ -105,6 +105,7 @@ export async function checkFiles(
 ) {
   const name = `provenance-${stamp}.json`
   for (const each of Object.values(made)) {
+    const earlier = await attach(writer, each, `earlier-${stamp}.json`, Buffer.from('{}'))
     // Not ASCII alone, and with a trailing newline, so a rewritten file can't pass.
     const bytes = Buffer.from(`${JSON.stringify({ record: each.name, value: '10 kΩ' })}\n`)
     const sent = await attach(writer, each, name, bytes)
@@ -113,8 +114,9 @@ export async function checkFiles(
       `${each.name}'s files`,
     )
     report.check(
-      `a file on a ${each.name} is in its list, newest first`,
-      [sent.pk],
+      `the files on a ${each.name} are in its list, newest first`,
+      // Of one day's files, the later ID is first (`InvenTreeOrderingFilter`, InvenTree/filters.py).
+      [sent.pk, earlier.pk],
       listed.map((row) => responsePk(row.pk)),
     )
     for (const [who, user] of [
@@ -184,6 +186,9 @@ const permissions = (view: boolean) => ({
   can_delete: false,
 })
 
+/** What the account the checks make is called, and its group. */
+export const accountName = (stamp: string) => `qualification-${stamp}`
+
 /**
  * As a writer that may view everything but one kind of record, that kind's attachments must list
  * empty with a 200 while the record's own read is a 403. The account is made for this and removed.
@@ -194,15 +199,22 @@ export async function checkHiddenRecords(
   made: MadeRecords,
   { stamp, password }: { stamp: string; password: string },
 ) {
-  const name = `qualification-${stamp}`
-  const group = record(await admin.send('POST', '/api/user/group/', { name }), 201, 'the group')
-  let user: string | undefined
+  const name = accountName(stamp)
+  // By path, with no ID while a create has had no usable answer.
+  const tried = new Map<string, string | null>()
+
+  const make = async (path: string, fields: Record<string, unknown>) => {
+    tried.set(path, null)
+    const pk = responsePk(record(await admin.send('POST', path, fields), 201, `making ${path}`).pk)
+    tried.set(path, pk)
+    return pk
+  }
+
   try {
+    const group = await make('/api/user/group/', { name })
     const account = { username: name, first_name: '', last_name: '', email: `${name}@localhost` }
-    user = responsePk(
-      record(await admin.send('POST', '/api/user/', account), 201, 'the account').pk,
-    )
-    const change = { is_active: true, group_ids: [group.pk] }
+    const user = await make('/api/user/', account)
+    const change = { is_active: true, group_ids: [Number(group)] }
     record(await admin.send('PATCH', `/api/user/${user}/`, change), 200, 'the account’s group')
     const secret = { password, override_warning: true }
     record(
@@ -211,7 +223,7 @@ export async function checkHiddenRecords(
       'the account’s password',
     )
     const rules = rows(
-      await admin.get(`/api/user/ruleset/?group=${responsePk(group.pk)}&limit=100&offset=0`),
+      await admin.get(`/api/user/ruleset/?group=${group}&limit=100&offset=0`),
       'the group’s permissions',
     )
     const limited = signIn(basic(name, password))
@@ -232,8 +244,22 @@ export async function checkHiddenRecords(
       )
     }
   } finally {
-    await remove(report, admin, user && `/api/user/${user}/`)
-    await remove(report, admin, `/api/user/group/${responsePk(group.pk)}/`)
+    // The account before its group.
+    for (const [path, pk] of [...tried].toReversed()) {
+      const found = pk === null ? 'no ID to delete' : await removal(admin, `${path}${pk}/`)
+      if (found !== 204) {
+        report.note(`${name} may be left at ${path}, for an administrator to delete`, found)
+      }
+    }
+  }
+}
+
+/** The status a deletion answered, or why it had none. Never throws, so the next is still tried. */
+async function removal(admin: InventreeUser, path: string) {
+  try {
+    return (await admin.send('DELETE', path)).status
+  } catch (error) {
+    return error instanceof Error ? error.message : 'unknown'
   }
 }
 
@@ -254,15 +280,6 @@ async function readAndList(user: InventreeUser, each: MadeRecord) {
   const list = await user.get(newestAttachmentsPath(each.name, each.pk))
   const results = (list.body as { results?: unknown[] } | null)?.results
   return { read: read.status, list: list.status, files: results?.length ?? -1 }
-}
-
-async function remove(report: QualificationReport, admin: InventreeUser, path?: string) {
-  if (path) {
-    const { status } = await admin.send('DELETE', path)
-    if (status !== 204) {
-      report.note('left behind, for an administrator to delete', { path, status })
-    }
-  }
 }
 
 /** A deleted company part's read is the exact 404 the apply child takes for a deletion. */

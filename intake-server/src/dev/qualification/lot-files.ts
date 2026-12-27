@@ -6,16 +6,25 @@ import type {
   MediaSnapshotDto,
 } from '@invimport/contracts'
 import { atRevision, type AppApi } from './app-api.ts'
+import { sha256 } from '#/digest.ts'
 import { until } from './wait.ts'
+
+/** The versions confirmed for InvenTree: a crop of each photo, and the PDF itself. */
+export interface ChosenVersions {
+  partImage?: string
+  stockImage: string
+  datasheet?: string
+}
 
 /** Puts a round's photos and PDF in its batch and confirms them, as the operator does. */
 export interface LotFiles {
-  images(batchId: string, lotId: string, partImage: boolean): Promise<void>
-  /** The PDF the lot's Part gets as its datasheet. */
-  datasheet(batchId: string, lotId: string, partId: string): Promise<void>
+  images(batchId: string, lotId: string, partImage: boolean): Promise<ChosenVersions>
+  /** The PDF the lot's Part gets as its datasheet. Resolves with its version. */
+  datasheet(batchId: string, lotId: string, partId: string): Promise<string>
 }
 
-export function lotFiles(app: AppApi): LotFiles {
+/** `stamp` keeps this run's files apart from any other's. */
+export function lotFiles(app: AppApi, stamp: string): LotFiles {
   let made = 0
 
   const media = (batchId: string) => app.get<MediaSnapshotDto>(`/batches/${batchId}/media`)
@@ -53,7 +62,12 @@ export function lotFiles(app: AppApi): LotFiles {
 
   async function photo(batchId: string, lotId: string): Promise<MediaLitViewRecipeDto> {
     made += 1
-    const version = await original(batchId, lotId, `Photo ${made}`, await picture(made))
+    const version = await original(
+      batchId,
+      lotId,
+      `Photo ${made}`,
+      await picture(`${stamp} ${made}`),
+    )
     const [page] = version.pages
     return {
       version: 'bench-intake-view/2',
@@ -81,15 +95,33 @@ export function lotFiles(app: AppApi): LotFiles {
       const part_image = partImage ? await photo(batchId, lotId) : null
       const stock_images = [await photo(batchId, lotId)]
       await command(batchId, { kind: 'select_images', subject_id: lotId, part_image, stock_images })
-      await until(
+      const crops = await until(
         'the crops being made',
-        async () => (await media(batchId)).derivations.map(({ state }) => state),
-        (states) => states.length > 0 && states.every((state) => state !== 'queued'),
+        async () => (await media(batchId)).derivations,
+        (made) => made.length > 0 && made.every(({ state }) => state !== 'queued'),
       )
+
+      const cropOf = (photo: MediaLitViewRecipeDto) => {
+        const crop = crops.find((each) => each.recipe.source_version_id === photo.source_version_id)
+        if (!crop?.version_id) {
+          throw new Error(`a crop was not made: ${crop?.state ?? 'none'}`)
+        }
+        return crop.version_id
+      }
+
+      return {
+        partImage: part_image ? cropOf(part_image) : undefined,
+        stockImage: cropOf(stock_images[0]!),
+      }
     },
     async datasheet(batchId, lotId, partId) {
       made += 1
-      const version = await original(batchId, lotId, `Datasheet ${made}`, onePagePdf(made))
+      const version = await original(
+        batchId,
+        lotId,
+        `Datasheet ${made}`,
+        onePagePdf(`${stamp} ${made}`),
+      )
       await command(batchId, {
         kind: 'select_attachment',
         subject_id: partId,
@@ -97,23 +129,23 @@ export function lotFiles(app: AppApi): LotFiles {
         version_id: version.id,
         destination: 'part_attachment',
       })
+      return version.id
     },
   }
 }
 
-/** A plain picture whose bytes differ from every other round's. */
-export function picture(seed: number) {
-  const shade = (step: number) => (seed * step) % 256
-
-  const background = { r: shade(67), g: shade(131), b: shade(29) }
+/** A plain picture in a colour of the label's own. */
+export function picture(label: string) {
+  const [r, g, b] = sha256(label)
+  const background = { r: r!, g: g!, b: b! }
   return sharp({ create: { width: 640, height: 480, channels: 3, background } })
     .png()
     .toBuffer()
 }
 
 /** One page saying which it is. */
-export function onePagePdf(seed: number) {
-  const text = `BT /F1 24 Tf 60 700 Td (Qualification datasheet ${seed}) Tj ET\n`
+export function onePagePdf(label: string) {
+  const text = `BT /F1 24 Tf 60 700 Td (Qualification datasheet ${label}) Tj ET\n`
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

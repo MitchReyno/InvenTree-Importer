@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import { basic, passwordForms } from './inventree-user.ts'
 import { qualificationReport } from './report.ts'
 
 describe('report', () => {
@@ -64,5 +65,13 @@ describe('report', () => {
       throw new Error('inv-secret')
     })
     assert.notInclude(lines.join('\n'), 'inv-secret')
+  })
+
+  test('the last line hides a secret read after the report began, in each form it is sent', () => {
+    const secrets: string[] = []
+    const { lines, report } = started(secrets)
+    secrets.push(...passwordForms('admin', 'hunter2'))
+    report.stopped(new Error(`sent hunter2 as ${basic('admin', 'hunter2')}`))
+    assert.deepEqual(lines, ['The qualification stopped: sent [hidden] as Basic [hidden]'])
   })
 })

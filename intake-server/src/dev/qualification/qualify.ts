@@ -122,7 +122,7 @@ export async function qualify(given: Qualification): Promise<boolean> {
   const { writer, reader } = accounts
   const tools: RoundTools = {
     app,
-    files: lotFiles(app),
+    files: lotFiles(app, stamp),
     // These two alone: each file is downloaded with every user given.
     users: { writer, reader },
     report,

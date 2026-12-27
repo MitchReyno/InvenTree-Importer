@@ -4089,6 +4089,62 @@ The in-memory app now holds each request to the contract its route does, and ref
 
 **Tried.** A 409 of the same code, a 412 of another, and an answer that isn't JSON: sent once. An edit under a preparation: the lots are reviewed again too, since the review was of the earlier revision. A batch that never holds still: stops after five. Each request has its own idempotency key, so one sent again isn't taken for the refused one.
 
+### First review of PR-H (2026-12-28)
+
+On `55d3883dc`: two Important, five Minor and four small findings. All Introduced but 11, which is Pre-existing: the guide's sentence was there before external servers could be designated. All fixed.
+
+1. **Two batches of a run shared a SKU.** The template batch and the new Part's batch both drafted `S-<code>`. The first is never approved, so Match asked whether the second is the same Part, and the run could not pass. It is fault 7 again, so the rule is now that each number and name a run uses belongs to one batch or record. The PostgreSQL round test runs every batch in `qualify`'s order with Match on. It stops at `match_question_open` with the old SKU.
+2. **The mock took only `ohm`.** It now takes 21 units, all those in `backend/config/parameters.yaml`, and values in them. Each was put through 1.7.8's own `conversion.py` with the `pint` it pins (0.26.2), since only `ohm` is recorded.
+3. **The mock's switch in `.env` won** over the local one the command sets. It is set to false too.
+4. **A failed deletion of the account left its group, unsaid.** Each is tried, and a line names what may be left, a creation with no usable answer included.
+5. **The last error line wasn't redacted.** It goes through the report, which also hides the two passwords as Basic sends them.
+6. **An uncropped photo would have passed.** Each download is compared with the version chosen for that destination.
+7. **"Newest first" was checked on one file.** Two are attached. 1.7.8 orders one day's files by ID, latest first (`InvenTreeOrderingFilter`).
+8. **Pictures and PDFs repeated between runs.** Their bytes now come from the run's code.
+9. **The proxy could stay stopped** if the stand-in failed to close. It now starts either way.
+10. **`WRITE_ROLES` isn't tested by a run**, since the local writer may change every ruleset but `admin`. The README says so.
+11. **The guide said writes to a real InvenTree aren't supported.** `pnpm dev` only reads an external server, which is what the refusal is about.
+
+**What each batch and record uses.** `x` is the run's code. Match compares the MPN with its manufacturer, the type with its manufacturer, NSN, IPN, and the SKU whatever its supplier (`sameKey`, `local-reads.service.ts`). Letters' case and spaces don't count, but hyphens do. These lots have no type, NSN or IPN.
+
+| In `qualify`'s order       | Names it makes             | MPN    | SKU    | Keys Match has | While later ones run              |
+| -------------------------- | -------------------------- | ------ | ------ | -------------- | --------------------------------- |
+| Second supplier            | `Qualification supplier x` |        |        | Not a lot      | Stays                             |
+| Records the checks make    | `Qualification server x`   | `QS-x` | `SS-x` | Not a lot      | Company parts deleted, Part stays |
+| Template batch             | `Qualification template x` | `QT-x` | `ST-x` | MPN and SKU    | **Open**, so it competes          |
+| New Part                   | `Qualification x`          | `Q-x`  | `S-x`  | MPN and SKU    | Approved, so its lot is claimed   |
+| Existing Part              | None                       | `Q2-x` | `S2-x` | None           | Approved                          |
+| Unsupported version, 1 lot | None                       | None   | None   | None           | Approved                          |
+| Files cut short, 8 lots    | None                       | None   | None   | None           | Last                              |
+
+- **Pairs.** Only the template batch is left open with keys, and only the new Part's lot has keys after it. That was the one clash, on the SKU alone. A lot whose Part exists gives Match no key (`operatorKeys`), so the batches sharing the Part never compete, whatever numbers they add to it.
+- **InvenTree's side.** Match also looks for `Q-x` and `S-x` in InvenTree, where only `QS-x` and `SS-x` exist by then. The server's MPN and SKU were the same text, which no check compares, and are now two.
+- **Pictures.** Each upload has its own bytes, from the code and a count over the whole run. The test's are the fixtures' own.
+- **An earlier run's** open template batch has another code in both numbers.
+
+**What the round test can't show.** The mock's writer is staff, so the test answers the template batch's preparation as a designated server does, once Match has settled. The mock's runs start at once and send every file, so the version wait and the crash end as "failed" and "not checked" there, and the test expects that. The records the checks make aren't in it: the mock refuses a company that is both maker and supplier.
+
+**What the mock still refuses** with a 501: other units, and a value in known units beyond a number, a unit and an SI prefix, such as `4k7` or `±5 %`. The guide lists them.
+
+**Searches.**
+
+- `stamp` over the program, for every name, number and file it makes: the table. `sameKey`, `strongKey` and `operatorKeys` for what Match compares.
+- `units` over the fakes and their tests: the template's create, its checkbox refusal and a parameter's value, which would have failed next for a drafted template with units. All three now read one list.
+- `finally` and `DELETE` over the program: the account's removal, the proxy and `checkDeleted`, which already reports a refusal.
+- `say(` and `process.stdout`: only the proxy's line, which holds no secret, goes round the report.
+- `digest` over the program: provenance files have no approved bytes to compare, so they are compared between the two tokens.
+
+**Tried on each fix.**
+
+- 1: every batch after the template's, in order. Nothing else stopped.
+- 2: `5 mm` for a template in `mm` and in `m`, `10k` and `10 kΩ` for `ohm`, `5 A` for `V` and `5k` for `mm`. A value the real server would take but isn't on the list gets a 501, never a wrong answer.
+- 3: `.env` with an external server's address still stops the command, naming the setting, as `pnpm dev` does.
+- 4: the user's deletion failing, the user's creation unanswered, and the group's creation unanswered. The error that began it still fails the section.
+- 5: an error before any credential is read has none to hide. The secrets are added before the first request to InvenTree.
+- 6: a crop that isn't made stops the round by name. A step with no chosen version fails rather than passing.
+- 7: an upload either side of midnight keeps the same order.
+- 9: a proxy that can't start is still an error, after its `docker start` line was printed.
+
 ### Merge of the local InvenTree on 1.7
 
 BI-085's branch was merged at `0f127f34c`, then at its head `d02da84b8`. The only conflict was the guide's paragraph on old mock namespaces, which keeps this change's plan 5 and BI-085's warning about the reset. Main and the provenance files' pages came in at `cd197f7e4`, with a conflict in these notes only.

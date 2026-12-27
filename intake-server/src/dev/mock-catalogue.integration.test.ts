@@ -153,7 +153,7 @@ describe('mock-catalogue', () => {
     const template = await observe(fixture, batchId, 'parameter_template', '201')
     const drafts = {
       category: { name: 'Memory', parent: components },
-      parameter_template: { name: 'Grade', units: null, choices: [], checkbox: false },
+      parameter_template: { name: 'Supply voltage', units: 'V', choices: [], checkbox: false },
       manufacturer: { name: 'Acme' },
     }
     const named = (kind: string) => ({ draft_id: randomUUID(), kind })
@@ -163,7 +163,7 @@ describe('mock-catalogue', () => {
       manufacturer: named('manufacturer'),
     }
     const links = [
-      { ref: named('category_parameter'), template: refs.parameter_template, value: 'Military' },
+      { ref: named('category_parameter'), template: refs.parameter_template, value: '3.3 V' },
       { ref: named('category_parameter'), template, value: '10 kΩ' },
     ]
     await capture.edit({

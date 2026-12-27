@@ -20,6 +20,12 @@ export interface InventreeUser {
 export const basic = (user: string, password: string) =>
   `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
 
+/** A password as it is, and as a request carries it for that user. */
+export const passwordForms = (user: string, password: string) => [
+  password,
+  basic(user, password).slice('Basic '.length),
+]
+
 export const token = (value: string) => `Token ${value}`
 
 const REQUEST_MS = 30_000

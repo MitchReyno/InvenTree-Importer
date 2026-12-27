@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import sharp from 'sharp'
-import type { MediaSnapshotDto, MediaVersionDto } from '@invimport/contracts'
+import type { MediaSnapshotDto } from '@invimport/contracts'
 import { useClock } from '#test/support/clocks.ts'
 import { instantClock, qualificationWorld } from '#test/support/qualification-world.ts'
 import type { AppApi } from './app-api.ts'
@@ -9,7 +9,7 @@ import { lotFiles, onePagePdf, picture } from './lot-files.ts'
 
 describe('lot-files', () => {
   /** A batch's media, whose uploads are decoded by the second read. */
-  function mediaApp(decoded: MediaVersionDto['state'] = 'ready') {
+  function mediaApp({ decoded = 'ready', crop = 'ready' }: Record<string, string> = {}) {
     const evidence: { id: string; reads: number }[] = []
     const changes: Record<string, unknown>[] = []
     const app = {
@@ -21,7 +21,15 @@ describe('lot-files', () => {
           const pages = [{ page: 1, width: 64, height: 48 }]
           return { id: file.id, versions: [{ id: `v-${file.id}`, digest: 'd', state, pages }] }
         }),
-        derivations: [{ state: 'ready' }],
+        derivations: changes
+          .filter(({ kind }) => kind === 'select_images')
+          .flatMap(({ part_image, stock_images }) => [part_image, ...(stock_images as unknown[])])
+          .filter((recipe) => recipe !== null)
+          .map((recipe) => {
+            const { source_version_id: of } = recipe as { source_version_id: string }
+            const made = crop === 'ready' ? `crop-${of}` : null
+            return { state: crop, recipe: { source_version_id: of }, version_id: made }
+          }),
       }),
       send: async (_path: string, { change }: { change: Record<string, unknown> }) => {
         changes.push(change)
@@ -37,7 +45,10 @@ describe('lot-files', () => {
   test('each photo is decoded and linked, then the whole of each is confirmed', async (t) => {
     useClock(t, instantClock())
     const { app, changes } = mediaApp()
-    await lotFiles(app).images('batch', 'lot', true)
+    assert.deepEqual(await lotFiles(app, 'abc').images('batch', 'lot', true), {
+      partImage: 'crop-v-Photo 1',
+      stockImage: 'crop-v-Photo 2',
+    })
     assert.deepEqual(
       changes.map(({ kind }) => kind),
       ['link', 'link', 'select_images'],
@@ -49,7 +60,8 @@ describe('lot-files', () => {
   test('the PDF is chosen as its Part’s datasheet', async (t) => {
     useClock(t, instantClock())
     const { app, changes } = mediaApp()
-    await lotFiles(app).datasheet('batch', 'lot', 'part')
+    const chosen = await lotFiles(app, 'abc').datasheet('batch', 'lot', 'part')
+    assert.strictEqual(chosen, 'v-Datasheet 1')
     assert.deepInclude(changes[1], {
       kind: 'select_attachment',
       subject_id: 'part',
@@ -69,16 +81,42 @@ describe('lot-files', () => {
 
   test('a file the decoder can’t read stops the round', async (t) => {
     useClock(t, instantClock())
-    await expect(lotFiles(mediaApp('malformed').app).images('b', 'l', false)).rejects.toThrow(
-      'Photo 1 was not decoded: malformed',
+    await expect(
+      lotFiles(mediaApp({ decoded: 'malformed' }).app, 'abc').images('b', 'l', false),
+    ).rejects.toThrow('Photo 1 was not decoded: malformed')
+  })
+
+  test('a crop that can’t be made stops the round', async (t) => {
+    useClock(t, instantClock())
+    const { app } = mediaApp({ crop: 'limit_exceeded' })
+    await expect(lotFiles(app, 'abc').images('b', 'l', false)).rejects.toThrow(
+      'a crop was not made: limit_exceeded',
     )
   })
 
-  test('each file differs from the last and is what its type says', async () => {
-    const [one, two] = [await picture(1), await picture(2)]
-    assert.isFalse(one.equals(two))
+  test('two runs send no file the same', async (t) => {
+    const sent: Buffer[] = []
+    for (const stamp of ['abc', 'abd']) {
+      const { tools } = qualificationWorld(t)
+      const app: AppApi = {
+        ...tools.app,
+        upload: (batchId, revision, label, bytes) => {
+          sent.push(bytes)
+          return tools.app.upload(batchId, revision, label, bytes)
+        },
+      }
+      const batch = await openBatch(app, { title: stamp, location: '4' })
+      const files = lotFiles(app, stamp)
+      await files.images(batch.id, batch.lotIds[0]!, true)
+      await files.datasheet(batch.id, batch.lotIds[0]!, batch.partId)
+    }
+    assert.strictEqual(new Set(sent.map((bytes) => bytes.toString('base64'))).size, 6)
+  })
+
+  test('each file is what its type says', async () => {
+    const one = await picture('one')
     assert.strictEqual((await sharp(one).metadata()).format, 'png')
-    const pdf = onePagePdf(3).toString('latin1')
+    const pdf = onePagePdf('abc 3').toString('latin1')
     const start = Number(/startxref\n(\d+)/.exec(pdf)![1])
     assert.strictEqual(pdf.slice(start, start + 4), 'xref')
     const [, offset] = /\n(\d{10}) 00000 n \n/.exec(pdf)!

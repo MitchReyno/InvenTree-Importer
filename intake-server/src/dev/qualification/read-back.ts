@@ -3,6 +3,7 @@ import { RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
 import { newestAttachmentsPath } from '#/inventory/transport.ts'
 import type { AppApi } from './app-api.ts'
 import { digestOf, record, rows, type InventreeUser } from './inventree-user.ts'
+import type { ChosenVersions } from './lot-files.ts'
 import type { QualificationReport } from './report.ts'
 
 type EffectKind = NonNullable<ManualRunDto['supported_effects']>[number]['kind']
@@ -66,17 +67,23 @@ export function checkRun(report: QualificationReport, run: ManualRunDto, kinds: 
   )
 }
 
-/** Each picture and PDF of the round downloads with bytes the batch holds, with both tokens. */
+/** Each picture and PDF of the round downloads as the version chosen for it, with both tokens. */
 export async function checkMedia(
   report: QualificationReport,
   app: AppApi,
   users: Record<'writer' | 'reader', InventreeUser>,
-  batchId: string,
   run: ManualRunDto,
+  { partImage, stockImage, datasheet }: ChosenVersions,
 ) {
-  const media = await app.get<MediaSnapshotDto>(`/batches/${batchId}/media`)
-  const held = new Set(media.evidence.flatMap(({ versions }) => versions.map((v) => v.digest)))
-  const paths = new Map<string, unknown>()
+  const media = await app.get<MediaSnapshotDto>(`/batches/${run.batch_id}/media`)
+  const versions = media.evidence.flatMap((evidence) => evidence.versions)
+  const chosen = {
+    part_image: partImage,
+    stock_attachment: stockImage,
+    part_attachment: datasheet,
+    manufacturer_datasheet: datasheet,
+  }
+  const paths = new Map<keyof typeof chosen, unknown>()
   for (const kind of ['part_attachment', 'manufacturer_datasheet', 'stock_attachment'] as const) {
     if (effectsOf(run, kind).length) {
       paths.set(kind, (await readEffect(users.writer, run, kind)).attachment)
@@ -86,12 +93,13 @@ export async function checkMedia(
     paths.set('part_image', (await readEffect(users.writer, run, 'create_part')).image)
   }
   for (const [kind, path] of paths) {
+    const approved = versions.find(({ id }) => id === chosen[kind])?.digest ?? 'no version chosen'
     for (const [who, user] of Object.entries(users)) {
       const { status, bytes } = await user.get(String(path))
       report.check(
         `the ${kind} downloads with the approved bytes, as the ${who}`,
-        { status: 200, approved: true },
-        { status, approved: held.has(digestOf(bytes)) },
+        { status: 200, digest: approved },
+        { status, digest: digestOf(bytes) },
       )
     }
   }

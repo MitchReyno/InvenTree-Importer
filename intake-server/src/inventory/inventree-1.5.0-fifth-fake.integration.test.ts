@@ -1107,7 +1107,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['GET', '/api/part/category/?parent=3499&ordering=name&limit=100'],
       ['GET', '/api/part/category/?parent=3401&ordering=name'],
       ['GET', '/api/part/category/?search=Fine&limit=100'],
-      ['POST', '/api/parameter/template/', { name: 'Volts', units: 'V' }],
+      ['POST', '/api/parameter/template/', { name: 'Gain', units: 'dB' }],
       ['POST', '/api/parameter/template/', { name: 'Both', units: 'ohm', choices: 'a, b' }],
       ['POST', '/api/parameter/template/', { name: 'Fine', units: 'bogons' }],
       ['POST', '/api/parameter/template/', { name: 'Resistance' }],
@@ -1503,7 +1503,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
         { pk: 3946, name: 'Checked ohms', units: 'ohm' },
         { pk: 3947, name: 'Checked flag', checkbox: true },
         { pk: 3948, name: 'Checked grade', choices: 'Commercial, Military' },
-        { pk: 3949, name: 'Checked volts', units: 'V' },
+        { pk: 3949, name: 'Checked gain', units: 'dB' },
       ],
     })
     const part = (body: Json) => {
@@ -1772,6 +1772,42 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await send('PATCH', '/api/parameter/3801/', { data: 'planned' })
     assert.strictEqual(await read(), 'planned')
     assert.strictEqual(await read(), 'planned')
+  })
+
+  test('a template with known units takes a value in them, with a prefix where they have one', async () => {
+    const taken: [string, string[]][] = [
+      ['V', ['5', '-2.5', '3.3 V', '3.3V', '120 mV', '5 k']],
+      ['ohm', ['10 kΩ', '10k', '4.7 ohm']],
+      ['m', ['5 m', '5 mm']],
+      ['mm', ['5 mm']],
+      ['°C', ['-55 °C']],
+      ['V/µs', ['13 V/µs']],
+    ]
+    const refused: [string, string[]][] = [
+      ['V', ['5 A', '5 volts', '±20', '3 to 5 V', '5 kkV']],
+      ['ohm', ['4k7']],
+      ['mm', ['5 mmm', '5k']],
+    ]
+    const made = new Map<string, unknown>()
+    for (const [units] of taken) {
+      const template = { name: `In ${units}`, units }
+      const reply = await send('POST', '/api/parameter/template/', template)
+      assert.strictEqual(reply.status, 201, JSON.stringify(reply.body))
+      made.set(units, (reply.body as Json).pk)
+    }
+    let part = 3850
+    const parameter = (units: string, data: string) => {
+      part += 1
+      const body = { model_type: 'part', model_id: part, template: made.get(units), data }
+      return ['POST', '/api/parameter/', body] as const
+    }
+    for (const [units, values] of taken) {
+      for (const value of values) {
+        const reply = await send(...parameter(units, value))
+        assert.deepEqual([reply.status, (reply.body as Json).data], [201, value], units)
+      }
+    }
+    await refuses(refused.flatMap(([units, values]) => values.map((v) => parameter(units, v))))
   })
 
   test('faults: a parameter changes only to another value its template takes', async () => {

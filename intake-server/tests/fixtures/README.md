@@ -118,7 +118,7 @@ The `/5` tables live in a test's own database:
 | Category links      | 301, 311, 312, 313 | Which templates each category has                                  |
 | Companies           | 601, 602, 603      | A manufacturer, a supplier and one that is both                    |
 
-The mock answers 501 when a round names a record nobody seeded or made, drafts a template with units other than `ohm`, or drafts a name it already holds.
+The mock answers 501 when a round names a record nobody seeded or made, or drafts a name it already holds. It takes only the units and values `convertible` in `inventree-1.5.0-catalogue-fake.ts` lists, each put through 1.7.8's own conversion code. The others also get a 501.
 
 ### What InvenTree changes before it answers
 

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { qualificationEnvironment, qualificationSettings } = require('../dev/qualify-local.cjs')
+const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
 
 test('the qualification is given where the state is, and no other setting or credential', () => {
   const settings = {
@@ -21,8 +22,14 @@ test('the qualification is given where the state is, and no other setting or cre
 })
 
 test('the local stack’s app is looked for, whatever inventory the settings choose', () => {
-  assert.deepEqual(qualificationSettings({ INTAKE_USE_LOCAL_INVENTREE: 'false', HOME: '/h' }), {
-    INTAKE_USE_LOCAL_INVENTREE: 'true',
-    HOME: '/h',
-  })
+  for (const chosen of [
+    { INTAKE_USE_LOCAL_INVENTREE: 'false' },
+    { INTAKE_USE_MOCK_INVENTREE: 'true' },
+    { INTAKE_USE_MOCK_INVENTREE: 'true', INTAKE_USE_LOCAL_INVENTREE: 'true' },
+  ]) {
+    const settings = qualificationSettings({ ...chosen, HOME: '/h' })
+    assert.equal(settings.HOME, '/h')
+    const { targetSettings } = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
+    assert.equal(targetSettings.INTAKE_TARGET_PROFILE, 'local-inventree')
+  }
 })

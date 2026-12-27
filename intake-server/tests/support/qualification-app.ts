@@ -16,7 +16,16 @@ interface Batch {
   part?: Fields
   drafts: Fields[]
   existing: Fields[]
-  media: { id: string; digest: string; bytes: Buffer; kind: string }[]
+  media: StoredFile[]
+  crops: (StoredFile & { of: StoredFile })[]
+  /** What was confirmed for InvenTree, each lot's stock photo in turn. */
+  chosen: { partImage?: StoredFile; stockImages: StoredFile[]; datasheet?: StoredFile }
+}
+
+interface StoredFile {
+  id: string
+  digest: string
+  bytes: Buffer
 }
 
 export interface AppOptions {
@@ -28,6 +37,8 @@ export interface AppOptions {
   crashAfter?: number
   /** Whether a killed child leaves a second copy on the record it was sending. */
   duplicate?: boolean
+  /** Sends each photo as it was uploaded, not the crop of it that was confirmed. */
+  uncropped?: boolean
   /** Requests naming a revision that find another edit landed since it was read, by path. */
   races?: { on: RegExp; times: number }
 }
@@ -68,11 +79,35 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     }
   }
 
-  const media = (batch: Batch, bytes: Buffer, kind: string) => {
+  const stored = (bytes: Buffer): StoredFile => ({
+    id: randomUUID(),
+    digest: sha256(bytes).toString('hex'),
+    bytes,
+  })
+
+  const upload = (batch: Batch, bytes: Buffer) => {
     batch.mediaRevision += 1
-    const file = { id: randomUUID(), digest: sha256(bytes).toString('hex'), bytes, kind }
+    const file = stored(bytes)
     batch.media.push(file)
     return file
+  }
+
+  /** Makes each confirmed crop at once, as the media worker does (`select_images`). */
+  const choose = (batch: Batch, change: Fields) => {
+    const uploaded = (version: unknown) => batch.media.find(({ id }) => id === version)!
+
+    const crop = (recipe: Fields) => {
+      const of = uploaded(recipe.source_version_id)
+      const made = { ...stored(Buffer.concat([Buffer.from('crop of '), of.bytes])), of }
+      batch.crops.push(made)
+      return options.uncropped ? of : made
+    }
+    if (change.kind === 'select_images') {
+      batch.chosen.partImage = change.part_image ? crop(change.part_image) : undefined
+      batch.chosen.stockImages.push(crop(change.stock_images[0]))
+    } else if (change.kind === 'select_attachment') {
+      batch.chosen.datasheet = uploaded(change.version_id)
+    }
   }
 
   const snapshot = (batch: Batch) => ({
@@ -87,9 +122,14 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
           state: 'ready',
           pages: [{ page: 1, width: 640, height: 480 }],
         },
+        ...batch.crops.filter(({ of }) => of === file).map(({ id, digest }) => ({ id, digest })),
       ],
     })),
-    derivations: batch.media.map(() => ({ state: 'ready' })),
+    derivations: batch.crops.map(({ id, of }) => ({
+      state: 'ready',
+      recipe: { source_version_id: of.id },
+      version_id: id,
+    })),
   })
 
   const edit = (batch: Batch, change: Fields) => {
@@ -130,8 +170,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     const attach = (kind: string, model: string, pk: unknown, name: string, bytes: Buffer) => {
       did(kind, server.attach(model, String(pk), name, bytes).pk)
     }
-    const photos = batch.media.filter(({ kind }) => kind === 'photo')
-    const pdf = batch.media.find(({ kind }) => kind === 'pdf')
+    const { partImage, stockImages, datasheet: pdf } = batch.chosen
     const spec = batch.part!.spec
     let part = batch.part!.value?.pk
     if (spec) {
@@ -146,7 +185,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
         is_manufacturer: true,
       })
       const image = '/media/part_images/part.png'
-      server.files.set(image, photos.shift()!.bytes)
+      server.files.set(image, partImage!.bytes)
       part = make('create_part', 'part', { name: spec.name, category, tags: spec.tags, image })
       did('part_image', part)
       make('parameter', 'parameter', { model_id: part, template, data: parameter.value })
@@ -184,7 +223,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
         purchase_price_currency: 'AUD',
       })
       did('link_stock_barcode', stock)
-      attach('stock_attachment', 'stockitem', stock, 'photo.png', photos[index]!.bytes)
+      attach('stock_attachment', 'stockitem', stock, 'photo.png', stockImages[index]!.bytes)
       if (spec) {
         did('stock_tags', stock)
         make('stock_note', 'note', {
@@ -244,7 +283,8 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     const [, kind, id, action] = /^\/(\w+)(?:\/([\w-]+)\/(.+))?$/.exec(path)!
     if (!id) {
       const batch = { id: randomUUID(), revision: 1, mediaRevision: 1, parts: [], lots: [] }
-      batches.set(batch.id, { ...batch, drafts: [], existing: [], media: [] })
+      const chosen = { stockImages: [] }
+      batches.set(batch.id, { ...batch, drafts: [], existing: [], media: [], crops: [], chosen })
       return batch
     }
     if (kind === 'preparations') {
@@ -276,6 +316,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       case 'media/commands':
         requireRevision(path, batch, body.expected_revision, true)
         batch.mediaRevision += 1
+        choose(batch, body.change)
         return snapshot(batch)
       case 'preparations': {
         requireRevision(path, batch, body.expected_batch_revision)
@@ -306,10 +347,9 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       requests.push({ path, body })
       return post(path, body as Fields) as T
     },
-    async upload<T>(batchId: string, revision: string, label: string, bytes: Buffer) {
+    async upload<T>(batchId: string, revision: string, _label: string, bytes: Buffer) {
       requireRevision('/media/originals', batches.get(batchId)!, revision, true)
-      const kind = label.startsWith('Datasheet') ? 'pdf' : 'photo'
-      const { id } = media(batches.get(batchId)!, bytes, kind)
+      const { id } = upload(batches.get(batchId)!, bytes)
       return { evidence_id: id, version: { id } } as T
     },
   }

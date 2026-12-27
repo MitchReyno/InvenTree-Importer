@@ -54,6 +54,17 @@ describe('front-door', () => {
     }
   })
 
+  test('the proxy goes back though the stand-in can’t be closed', async () => {
+    const { did, run } = docker('proxy1\n')
+    const close = async () => {
+      throw new Error('still open')
+    }
+    const open = async () => ({ port: 1, writes: [], close })
+    const given = { run, open, answering: async () => true, say: () => undefined }
+    await expect(behindStandIn(given, async () => undefined)).rejects.toThrow('still open')
+    assert.deepEqual(did.at(-1), ['start', 'proxy1'])
+  })
+
   test('nothing is stopped unless exactly one proxy is listed', async () => {
     for (const listed of ['', 'one\ntwo']) {
       const { did, run } = docker(listed)
