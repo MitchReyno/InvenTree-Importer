@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { ProcessingFieldDto, RevisionChangeDto, RevisionSourceDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { appendSessionInbox, revisionSent } from '#/agents/tools/inbox.service.ts'
 import {
   activeLotsOf,
   activeLotsOfObservation,
@@ -163,11 +163,12 @@ export async function notifyRevision(
     source: await revisionSource(client, facts, context.origin),
     brief_revision: context.briefRevision,
   }
-  let changes = [...notice.changes]
-  const valuesInBrief = jsonbBytes({ ...base, changes }) > MAX_REVISION_PAYLOAD_BYTES
-  if (valuesInBrief) {
-    changes = valuesLeftOut(changes, context.briefRevision)
-  }
+  const given = [...notice.changes]
+  const changes =
+    jsonbBytes({ ...base, changes: given }) > MAX_REVISION_PAYLOAD_BYTES
+      ? valuesLeftOut(given, context.briefRevision)
+      : given
+  const valuesInBrief = changes.some((change, index) => change !== given[index])
   const head = { ...base, ...(valuesInBrief ? { values_in_brief: true as const } : {}) }
   const parts = inParts(head, changes)
   for (const [index, part] of parts.entries()) {
@@ -184,6 +185,19 @@ export async function notifyRevision(
         ...(split ? { part: { index: index + 1, count: parts.length } } : {}),
       },
     )
+  }
+}
+
+/** Tells a session about a revision once: a key already on its lineage, whole or in parts, stands. */
+export async function notifyRevisionOnce(
+  client: PoolClient,
+  lineageId: string,
+  idempotencyKey: string,
+  notice: RevisionNotice,
+  context: RevisionContext,
+) {
+  if (!(await revisionSent(client, lineageId, idempotencyKey))) {
+    await notifyRevision(client, lineageId, idempotencyKey, notice, context)
   }
 }
 
@@ -286,7 +300,7 @@ export async function staleChanges(
  * Deployments without Processing (manual capture only) grant capture roles nothing on its
  * tables; there is then no session to tell and nothing to mark stale.
  */
-async function processingVisible(client: PoolClient) {
+export async function processingVisible(client: PoolClient) {
   const rows = await selectProposalsVisible(client)
   return rows.rows[0]?.visible === true
 }

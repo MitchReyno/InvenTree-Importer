@@ -12,6 +12,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 import type {
   AgentSelectionDto,
   AgentSettingsDto,
@@ -148,7 +149,10 @@ export const agentSessionInbox = pgTable('agent_session_inbox', {
   payload: jsonb().$type<SessionInboxItemDto['payload']>().notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   actorId: uuid('actor_id'),
-  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  /** When it was written, not when its transaction began: value notices settle from it. */
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 })
+    .notNull()
+    .default(sql`clock_timestamp()`),
   /** The session a chat message was sent to; null for an item any session holding the lot reads. */
   expectedAttemptId: uuid('expected_attempt_id'),
 })

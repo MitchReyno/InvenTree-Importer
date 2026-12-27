@@ -311,12 +311,13 @@ export async function validationSearch(
   const strong = searchable(standing.request.keys)
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
-    candidates = reader
+    const found = reader
       ? await remoteCandidates(pool, config, reader, standing.request, deadline, {
           kind: 'validation',
           target: standing.targetPartPk,
         })
       : 'unavailable'
+    candidates = found === 'unavailable' ? found : found.candidates
   }
   const approvals = await transaction(pool, (client) =>
     contributionApprovals(client, config, standing.lotId),

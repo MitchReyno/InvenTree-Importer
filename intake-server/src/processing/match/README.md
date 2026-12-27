@@ -14,6 +14,7 @@ The API sweep resumes unsettled requests after restart. It listens for committed
 Check original contributions locally. Only a [live claim](../../execution/claims.md) counts as approved, so a lot is searched again once its round is over without adding it. With strong keys, compare other batches and read inventory outside the transaction. A failed read makes the search unavailable. See [keys](keys.ts) for normalisation. An MPN alone is weak. A batch code can narrow stock but cannot establish identity.
 
 Only the latest generation settles, under Capture, media and Match locks, together with the question or outcome and queued stages. Preserve equivalent outcome revisions.
+A result keeps every manufacturer Part each found or chosen Part lists (`part_identities`), for the notices of a decision for that Part. The lot may be any of them, so an agent's MPN or maker that one lists stands, and only a value they all share replaces another.
 Distinguish prior contributions, exact candidates and lost targets. A weak Examine identity can require Research before Images. An operator lot without a strong key requires clarification. See [outcome rules](outcome.ts).
 
 ## Preserve the decision

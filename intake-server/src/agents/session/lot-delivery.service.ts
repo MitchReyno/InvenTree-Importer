@@ -10,6 +10,7 @@ import {
   deliverablePayload,
   INBOX_READ_LIMIT,
   pendingSessionInbox,
+  wakingSessionInbox,
   releaseInboxItems,
 } from '#/agents/tools/inbox.service.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
@@ -58,11 +59,17 @@ export async function deliveryLineages(
   return lineages
 }
 
+/**
+ * The group's pending items: every one for a session in a turn, and for a parked one only those
+ * that may wake it now, or, with `waking` false, those that are still to. Value notices settle
+ * across every lineage it reads, so edits to several of its lots wake it once.
+ */
 export async function groupPendingInbox(
   client: PoolClient,
   group: LotGroup,
   activeTurn = false,
   prepared?: PreparedGroupDelivery,
+  waking = !activeTurn,
 ) {
   const lineages =
     prepared?.lineages ?? (await deliveryLineages(client, group, true, prepared?.work))
@@ -72,8 +79,12 @@ export async function groupPendingInbox(
   }
   let pending = 0
   for (const lane of deliveryLanes(lineages)) {
-    const [row] = await selectLanePendingCount(client, await laneFilter(client, group, lane))
-    pending += row.total
+    const [row] = await selectLanePendingCount(
+      client,
+      await laneFilter(client, group, lane),
+      lineages,
+    )
+    pending += waking ? row.waking : row.pending
   }
   return pending
 }
@@ -105,7 +116,8 @@ export async function groupNeedsWake(
  * (`queueSessionResume`): an item still pending for it, or, for a group, a broken pin to repair
  * (`groupNeedsWake`). A mode the session acknowledged and hasn't worked in is owed a turn too,
  * even with nothing left to deliver, as after a crash between the acknowledgement and the turn's
- * settlement. Session reads ask the same.
+ * settlement. A value notice counts once it has settled (`wakingInboxItem`). Session reads ask the
+ * same.
  */
 export async function resumeOwed(
   client: PoolClient,
@@ -116,8 +128,25 @@ export async function resumeOwed(
 ) {
   const pending = group
     ? await groupNeedsWake(client, group, prepared)
-    : (await pendingSessionInbox(client, lineageId, attemptId)) > 0
+    : (await wakingSessionInbox(client, lineageId, attemptId)) > 0
   return pending || (await turnOwed(client, attemptId, group, prepared))
+}
+
+/**
+ * Whether an idle session that isn't owed a turn yet holds value notices still settling, which will
+ * wake it: every other pending item would have. Session reads show it as waiting for them.
+ */
+export async function noticesSettling(
+  client: PoolClient,
+  attemptId: string,
+  lineageId: string,
+  group: LotGroup | undefined,
+  prepared?: PreparedGroupDelivery,
+) {
+  const pending = group
+    ? await groupPendingInbox(client, group, false, prepared, false)
+    : await pendingSessionInbox(client, lineageId, attemptId)
+  return pending > 0
 }
 
 /**

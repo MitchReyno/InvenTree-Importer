@@ -14,6 +14,8 @@ import {
 import { appendEvent } from '#/db/authority.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { fieldsSuperseded } from '#/processing/currentness.service.ts'
+import { changedLots } from '#/processing/value-notices.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail, sealed } from '#/processing/model.ts'
 import { retainedSessionQuestion } from '#/processing/retained.service.ts'
@@ -205,6 +207,15 @@ export async function answerSessionQuestion(
     captureRevision: BigInt(snapshot.revision),
   })
   await updateQuestionState(client, 'answered', questionId)
+
+  const tellValues = () =>
+    valueNotices(client, config, {
+      capture: after.snapshot,
+      lotIds: changedLots(before.snapshot, after.snapshot),
+      answered: ['quantity'],
+    })
+
+  await tellValues()
   await appendSessionInbox(
     client,
     {
@@ -250,6 +261,7 @@ export async function answerSessionQuestion(
       })
     }
   }
+  await tellValues()
   await capture.publish()
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   return {

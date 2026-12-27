@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { EventEmitter } from 'node:events'
 import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
@@ -271,6 +272,27 @@ export function cancelRunningStatement(
   return true
 }
 
+/** What one transaction's writes are keyed by, kept only while it is open. */
+interface TransactionScope {
+  key: string
+  calls: number
+}
+
+const scopes = new WeakMap<PoolClient, TransactionScope>()
+
+/**
+ * A key for one call within the open transaction, `<transaction>:<ordinal>`: no two transactions
+ * share the first part, whichever pooled client they ran on, and no two calls in one the second.
+ */
+export function nextWriteKey(client: PoolClient) {
+  const scope = scopes.get(client)
+  if (!scope) {
+    throw new Error('write_key_outside_transaction')
+  }
+  scope.calls += 1
+  return `${scope.key}:${scope.calls}`
+}
+
 export async function transaction<T>(
   pool: Pool,
   work: (client: PoolClient) => Promise<T>,
@@ -285,6 +307,7 @@ export async function transaction<T>(
   client.on('error', onError)
   try {
     await client.query('BEGIN')
+    scopes.set(client, { key: randomUUID(), calls: 0 })
     const result = await work(client)
     await client.query('COMMIT')
     return result
@@ -293,6 +316,7 @@ export async function transaction<T>(
     await client.query('ROLLBACK').catch(() => undefined)
     throw error
   } finally {
+    scopes.delete(client)
     client.release(broken)
     client.removeListener('error', onError)
   }

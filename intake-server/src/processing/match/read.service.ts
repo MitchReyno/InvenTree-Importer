@@ -17,6 +17,7 @@ import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
+import type { DecidedPart } from '#/processing/value-notices.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -251,6 +252,46 @@ export async function readMatchLots(client: PoolClient, batchId: string, lotId: 
     lots.push(await lotOf(client, row))
   }
   return lots
+}
+
+/** A settled search's identity for one Part, or nothing when it listed none. */
+async function listedIdentity(
+  client: PoolClient,
+  lotId: string,
+  generation: bigint,
+  partPk: string,
+) {
+  const row = await searchRow(client, lotId, generation)
+  if (!row?.resultBytes || !row.resultDigest) {
+    return undefined
+  }
+  const result = decodeResult(row.resultBytes, row.resultDigest)
+  return result.part_identities?.find((item) => item.part_pk === partPk)
+}
+
+/**
+ * The lot's Match decision in force, with its Part's MPN and maker as the latest settled search
+ * listed them, or else the search it was decided from. Undefined for a lot with no decision.
+ */
+export async function decidedPartOf(
+  client: PoolClient,
+  lotId: string,
+): Promise<DecidedPart | undefined> {
+  const row = await readMatch(client, lotId)
+  const recorded = row && (await currentOutcome(client, row))
+  if (!recorded || recorded.outcome.basis.kind !== 'decision') {
+    return undefined
+  }
+  const partPk = recorded.targetPartPk
+  const identity = partPk
+    ? ((await listedIdentity(client, lotId, row.settledGeneration, partPk)) ??
+      (await listedIdentity(client, lotId, recorded.generation, partPk)))
+    : undefined
+  return {
+    decision: recorded.outcome.basis.decision,
+    targetPartPk: partPk,
+    ...(identity ? { identity } : {}),
+  }
 }
 
 /**
