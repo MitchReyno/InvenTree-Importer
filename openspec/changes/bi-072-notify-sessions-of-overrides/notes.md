@@ -1298,7 +1298,7 @@ A sealed Research brief written before this change has no `values` entry, and it
 - **Order.** The first call of a write stales by value before the coarse stale rows are written, so an output that names the changed value and another reason to be stale gets one stale row, by value. The coarse path then finds it stale already. The same-item branch runs inside the edit, before that call, so it leaves an output that names the quantity to it.
 - **State.** No new stored field but `relies_on.values`, which is immutable. The stale row is what stops a second notice.
 - **Lots that share a Part, merged lots and several makers:** the four values are per lot and never read from the Part. An override's identity fields have no references.
-- **Older browser builds** read neither `relies_on.values` nor the `values` brief entry (read level 15, as `main` has taken 14).
+- **Older browser builds** read neither `relies_on.values` nor the `values` brief entry (read level 16, as `main` has taken 15).
 
 ### The sequence test (task 11)
 

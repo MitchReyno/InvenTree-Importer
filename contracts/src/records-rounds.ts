@@ -1,6 +1,6 @@
 import type { ExistingTarget } from './records-proposed.ts'
 import type { BatchRecordDto } from './records.ts'
-import type { LotRoundDto, PlannedRoundDto } from './round-steps.ts'
+import { alreadyAdded, type LotRoundDto, type PlannedRoundDto } from './round-steps.ts'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
 type PartChange = NonNullable<BatchRecordDto['part_changes']>[number]
@@ -28,6 +28,10 @@ const later = <T extends { round_number: string }>(a: T, b: T) =>
 function latest<T extends { round_number: string }>(rounds: readonly T[]) {
   return rounds.length ? rounds.reduce(later) : undefined
 }
+
+/** The round that speaks for every claimed lot: the last that may still give one back, if any. */
+const speaksFor = (claims: readonly LotRoundDto[]) =>
+  latest(claims.filter((claim) => !alreadyAdded(claim))) ?? latest(claims)
 
 /**
  * Adds to each fill or change of an existing Part what the last round to plan it did, and the round
@@ -65,7 +69,7 @@ export function withRounds<Item extends Fill | PartChange>(
       ),
     )
     const claims = own.flatMap((entry) => entry.claimed_by ?? [])
-    const claimed = claims.length === lots.length ? latest(claims) : undefined
+    const claimed = claims.length === lots.length ? speaksFor(claims) : undefined
     return {
       ...item,
       ...(planned ? { last_planned: planned } : {}),

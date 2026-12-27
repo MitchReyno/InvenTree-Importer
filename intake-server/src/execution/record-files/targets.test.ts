@@ -4,6 +4,7 @@ import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan, EXISTING_PART, id, REUSED_PART } from '#test/support/effects-run-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { datasheetPlan, HELD_MAKER_PART } from '#test/support/manufacturer-datasheets.ts'
+import { linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   createdEarlierFor,
@@ -158,6 +159,21 @@ describe('targets', () => {
     assert.lengthOf(lots(keys.createCompany), 3)
     const { plan: drafted } = cataloguePlan()
     assert.lengthOf(lotsOfStep(drafted, stepOf(drafted, 'create_manufacturer')), 1)
+  })
+
+  test('the lots a file names are those that can bring its step into a later round', () => {
+    const plans = [
+      everyEffectPlan(),
+      cataloguePlan(),
+      changesPlan(everyChange()),
+      ...(['held', 'added', 'new'] as const).map((on) => datasheetPlan(on)),
+    ]
+    for (const { plan } of plans) {
+      for (const step of planSteps(plan).filter((each) => recordTarget(plan, each))) {
+        const needing = linesNeeding(plan, step.operationKey).map((line) => line.operationKey)
+        assert.sameMembers(lotsOfStep(plan, step), needing, step.kind)
+      }
+    }
   })
 
   test('one record has one key, however its ID is known', () => {

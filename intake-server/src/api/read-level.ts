@@ -19,8 +19,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
  * lot to the operator review and the records read, and what can be prepared again to the run reads;
  * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
- * the preparation and run reads;
- * level 15 added the lot values a proposal used, and those in a Research brief, to the Processing read
+ * the preparation and run reads; level 15 added which create lost the record a step needs to the run
+ * reads, and that a step it ruled out was for one to the operator review and the records read;
+ * level 16 added the lot values a proposal used, and those in a Research brief, to the Processing read
  * and the session history.
  * Each name is unique to its field across every response, and the field is optional.
  */
@@ -60,6 +61,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   prepared_again: 13,
   record_file_counts: 14,
   record_files: 14,
+  deleted_need: 15,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -83,7 +85,7 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
 const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   group: { problem: 10 },
   // A Research brief's `values` entry.
-  kind: { values: 15 },
+  kind: { values: 16 },
 }
 
 /**
@@ -99,13 +101,17 @@ const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 1
 const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
 /** A proposal's `relies_on` gained `values`, a name older fields of other shapes have too. */
-const RELIED_VALUES_LEVEL = 15
+const RELIED_VALUES_LEVEL = 16
+
+/** The read level that gave the step that ruled another out a deleted record as its reason. */
+const RULED_OUT_BY_DELETION = 15
 
 const LATEST = Math.max(
   RELIED_VALUES_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
   ...Object.values(RECIPE_LEVEL),
+  RULED_OUT_BY_DELETION,
   ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
     Object.values(fields).flatMap((values) => Object.values(values)),
   ),
@@ -118,6 +124,9 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if (key === 'values' && 'fields' in holder && 'sources' in holder) {
     return RELIED_VALUES_LEVEL
+  }
+  if (key === 'ruled_out_by' && value && typeof value === 'object' && 'target_deleted' in value) {
+    return RULED_OUT_BY_DELETION
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

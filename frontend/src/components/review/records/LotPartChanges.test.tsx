@@ -33,6 +33,8 @@ const show = (changes: PartChange[], props: object = {}) =>
       fills={[]}
       held={HELD}
       blocked={UNKNOWN}
+      unread={null}
+      claim={undefined}
       ready
       save={vi.fn()}
       disabled={false}
