@@ -2,7 +2,7 @@
 
 ### Requirement: Apply stock notes as their own record
 
-Under `bench-effects-plan/5`, a stock line's notes SHALL be created as one titled note record on the stock item the run made, after that item is confirmed. The stock create itself SHALL carry no notes. The note SHALL show the approved text in InvenTree with its characters, lines and paragraphs kept, and SHALL be confirmed only when the reply names one note on that item with the title and content that were sent.
+Under `bench-effects-plan/5`, a stock line's notes SHALL be created as one titled note record on the stock item the run made, after that item is confirmed. The stock create itself SHALL carry no notes. The note SHALL show the approved text in InvenTree with its characters, lines and paragraphs kept, and SHALL be confirmed only when the reply, or a read of the note the operator names after a lost reply, shows a note on that item with the title and content that were sent.
 
 #### Scenario: Notes saved with the stock
 
