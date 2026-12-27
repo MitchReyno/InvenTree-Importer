@@ -22,7 +22,12 @@ from pathlib import Path
 LOCAL_DEV_ORIGIN = "http://127.0.0.1:4320"
 STATE_FILE_NAME = "inventree-dev.json"
 DEFAULT_STATE_DIRECTORY = Path(".local/state/bench-intake")
-INVENTREE_SETTINGS = ("INVENTREE_URL", "INVENTREE_TOKEN", "INVENTREE_USER", "INVENTREE_PASSWORD")
+INVENTREE_SETTINGS = (
+    "INVENTREE_URL",
+    "INVENTREE_TOKEN",
+    "INVENTREE_USER",
+    "INVENTREE_PASSWORD",
+)
 
 # The same limit and token form as the Node side's private-file read and state validation.
 _MAX_STATE_BYTES = 16384
@@ -40,7 +45,11 @@ def development_state_directory(environ: Mapping[str, str]) -> Path:
 
 
 def _private(entry: os.stat_result, *, kind: Callable[[int], bool]) -> bool:
-    return kind(entry.st_mode) and entry.st_uid == os.getuid() and not entry.st_mode & _PRIVATE_MODE_BITS
+    return (
+        kind(entry.st_mode)
+        and entry.st_uid == os.getuid()
+        and not entry.st_mode & _PRIVATE_MODE_BITS
+    )
 
 
 def read_local_writer_token(directory: Path) -> str | None:
@@ -63,7 +72,11 @@ def read_local_writer_token(directory: Path) -> str | None:
     except (OSError, ValueError):
         return None
     # JSON true and 1.0 compare equal to 1 in Python; only the integer is version 1.
-    if not isinstance(state, dict) or type(state.get("version")) is not int or state["version"] != 1:
+    if (
+        not isinstance(state, dict)
+        or type(state.get("version")) is not int
+        or state["version"] != 1
+    ):
         return None
     tokens = state.get("tokens")
     writer = tokens.get("writer") if isinstance(tokens, dict) else None
@@ -91,5 +104,7 @@ def apply_local_inventree_default(
         return False
     environ["INVENTREE_URL"] = LOCAL_DEV_ORIGIN
     environ["INVENTREE_TOKEN"] = token
-    report(f"Using the local development InvenTree at {LOCAL_DEV_ORIGIN} (no InvenTree server configured).")
+    report(
+        f"Using the local development InvenTree at {LOCAL_DEV_ORIGIN} (no InvenTree server configured)."
+    )
     return True
