@@ -1,5 +1,6 @@
 import { assert, chai, describe, test, type TestContext } from 'vitest'
 import type { ManualPreparationResultDto, ManualPreviewDto } from '@invimport/contracts'
+import { runs } from '@invimport/test-kit'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { settleRun } from '#/execution/apply.service.ts'
 import { claimsReader, type ClaimChain } from '#/execution/claims.service.ts'
@@ -25,25 +26,7 @@ useSystemClock()
  * someone else works in the same InvenTree and a second window approves its own preparation.
  */
 describe('released-sequence', () => {
-  /** What the default seeds must reach, which their openings see to. */
-  const REACHED = [
-    'released',
-    'released_twice',
-    'added_after_release',
-    'earlier_stock_found',
-    'made_change_undone',
-    'claim_name_changed',
-    'rival_refused_while_held',
-    'rival_added',
-    'one_of_two',
-    'landed_late',
-    'second_file',
-    'prior_record_spec_changed',
-  ]
-  const DEFAULT_SEEDS = 8
-  const SEEDS = Number(process.env.RELEASE_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
-  // A wide search runs as several processes, each from its own first seed.
-  const FIRST_SEED = Number(process.env.RELEASE_SEQUENCE_FIRST_SEED ?? 1)
+  const SEEDS = runs('intake/released-rounds')
   const STEPS = 4
   const DRAIN_ROUNDS = 30
 
@@ -90,19 +73,21 @@ describe('released-sequence', () => {
 
   const nameOf = (world: World, lot: string) => 'ab'[world.lots.indexOf(lot)] ?? lot
 
-  /** The existing Part's lots: one also changes a value, adds a supplier part and uploads a file. */
-  async function existingParts(t: TestContext) {
+  /** The existing Part's lots. When changed, one also has a new value, supplier part and file. */
+  async function existingParts(t: TestContext, changed: boolean) {
     const batch = await releasedBatch(t)
     const { fixture, batchId, a, accepted, valueChange, companyPart, company } = batch
-    await selectDatasheet(
-      fixture,
-      batchId,
-      a,
-      await seedOriginal(fixture, batchId, 'application/pdf'),
-    )
-    await accepted(valueChange(PART_144.tolerance, '1%'))
-    const mouser = await company(PART_144.supplier)
-    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    if (changed) {
+      await selectDatasheet(
+        fixture,
+        batchId,
+        a,
+        await seedOriginal(fixture, batchId, 'application/pdf'),
+      )
+      await accepted(valueChange(PART_144.tolerance, '1%'))
+      const mouser = await company(PART_144.supplier)
+      await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    }
     return {
       batch,
       lots: [a, batch.b],
@@ -627,7 +612,7 @@ describe('released-sequence', () => {
 
   /** The lots that no round has, as Review offers them. */
   async function freeLots(world: World) {
-    const chains = world.rounds.length ? await lotClaims(world) : []
+    const chains = await lotClaims(world)
     const taken = new Set(chains.flatMap(({ live }) => live?.operationKey ?? []))
     return world.lots.filter((lot) => !taken.has(lot))
   }
@@ -731,53 +716,75 @@ describe('released-sequence', () => {
     }
   }
 
-  /** How the first seeds start, so that they reach what chance seldom does. */
-  const OPENINGS: Record<number, (world: World, random: Random) => Promise<void>> = {
-    // The item of a create the operator denied lands before the lot's next round.
-    1: async (world, random) => {
-      const plan = { ...calm(world.lots[1]!), fault: LOST_STOCK }
-      await round(world, random, plan)
-      await deny(world, random, 'create_stock')
-      await land(world)
-      await round(world, random, calm(world.lots[1]!))
-      assert.ok(world.reached.has('earlier_stock_found'))
-    },
-    // A category the operator denied gets another name.
-    2: async (world, random) => {
-      await round(world, random, { ...calm(world.lots[0]!), fault: 'category_create_lost' })
-      await deny(world, random, 'create_category')
-      await resumeAll(world, random)
-      await world.rename!(true)
-      world.renamed = true
-      await round(world, random, calm(world.lots[0]!))
-      assert.ok(world.reached.has('claim_name_changed'))
-    },
-    // A second window approves what it prepared before a round that then made nothing.
-    3: async (world, random) => {
-      await round(world, random, calm(world.lots[0]!))
-      await round(world, random, { ...calm(world.lots[1]!), taken: false, rival: 'waits' })
-      await approveRival(world, random)
-      assert.ok(world.reached.has('rival_added'))
-    },
-    // Two windows approve at once, then the category that was made gets another name.
-    4: async (world, random) => {
-      await round(world, random, { ...calm(world.lots[0]!), rival: 'races' })
-      await world.rename!(true)
-      world.renamed = true
-      await round(world, random, calm(world.lots[1]!))
-      assert.ok(world.reached.has('prior_record_spec_changed'))
-    },
-    // A round that changed the Part is refused, its file is denied and its change undone.
-    5: async (world, random) => {
-      const lot = world.lots[0]!
-      await round(world, random, { ...calm(lot), fault: 'attachment_drop_part', taken: false })
-      await deny(world, random, 'part_attachment')
-      await resumeAll(world, random)
-      await world.undoChange!()
-      await round(world, random, calm(lot))
-      assert.ok(world.reached.has('made_change_undone'))
-    },
+  interface Opening {
+    name: string
+    parts: Parts
+    /** What it is there to reach, which seeds seldom do. */
+    reaches: string[]
+    run: (world: World, random: Random) => Promise<void>
   }
+
+  /** Fixed sequences, each ended by an operator who answers truly. */
+  const OPENINGS: Opening[] = [
+    {
+      name: "a denied item that lands is found by the lot's next round",
+      parts: 'existing',
+      reaches: ['landed_late', 'released_twice', 'earlier_stock_found'],
+      run: async (world, random) => {
+        const plan = { ...calm(world.lots[1]!), fault: LOST_STOCK }
+        await round(world, random, plan)
+        await deny(world, random, 'create_stock')
+        await land(world)
+        await round(world, random, calm(world.lots[1]!))
+      },
+    },
+    {
+      name: 'a denied category keeps its name',
+      parts: 'new',
+      reaches: ['claim_name_changed', 'added_after_release'],
+      run: async (world, random) => {
+        await round(world, random, { ...calm(world.lots[0]!), fault: 'category_create_lost' })
+        await deny(world, random, 'create_category')
+        await resumeAll(world, random)
+        await world.rename!(true)
+        world.renamed = true
+        await round(world, random, calm(world.lots[0]!))
+      },
+    },
+    {
+      name: 'a second window approves what it prepared before a round that made nothing',
+      parts: 'unchanged',
+      reaches: ['rival_refused_while_held', 'rival_added', 'released_twice'],
+      run: async (world, random) => {
+        await round(world, random, { ...calm(world.lots[1]!), taken: false, rival: 'waits' })
+        await approveRival(world, random)
+      },
+    },
+    {
+      name: 'two windows approve at once, and a category that was made keeps its name',
+      parts: 'new',
+      reaches: ['one_of_two', 'prior_record_spec_changed'],
+      run: async (world, random) => {
+        await round(world, random, { ...calm(world.lots[0]!), rival: 'races' })
+        await world.rename!(true)
+        world.renamed = true
+        await round(world, random, calm(world.lots[1]!))
+      },
+    },
+    {
+      name: 'a refused round leaves its change done, and its denied file is sent again',
+      parts: 'existing',
+      reaches: ['made_change_undone', 'second_file', 'added_after_release'],
+      run: async (world, random) => {
+        const lot = world.lots[0]!
+        await round(world, random, { ...calm(lot), fault: 'attachment_drop_part', taken: false })
+        await deny(world, random, 'part_attachment')
+        await resumeAll(world, random)
+        await world.undoChange!()
+        await round(world, random, calm(lot))
+      },
+    },
+  ]
 
   /** The approved round that holds the source and has not started. */
   async function unstarted(world: World) {
@@ -811,8 +818,15 @@ describe('released-sequence', () => {
 
   /** The last claim of each lot any round took. */
   async function lotClaims(world: World) {
-    const chains = await claimed(world)
-    return [...chains].filter(([key]) => key.startsWith('lot ')).map(([, chain]) => chain)
+    const lines = world.rounds.flatMap(({ plan }) => plan.operations)
+    if (!lines.length) {
+      return []
+    }
+    const { targetId } = world.rounds.at(-1)!.plan
+    const chains = await claimsReader(pool(world)).lots(targetId, [
+      ...new Set(lines.map((line) => line.contributionKey)),
+    ])
+    return [...chains.values()]
   }
 
   /** The Parts InvenTree has under the new Parts' names. */
@@ -875,14 +889,20 @@ describe('released-sequence', () => {
     }
   }
 
-  async function sequence(seed: number) {
+  type Parts = 'existing' | 'unchanged' | 'new'
+
+  /** Runs one sequence in a batch of its own, whose databases go with it. */
+  async function sequence(
+    seed: number,
+    parts: Parts,
+    run: (world: World, random: Random) => Promise<void>,
+  ) {
     const random = generator(seed)
-    // Each seed's databases are dropped with it, not once every seed is done.
     const finished: (() => unknown)[] = []
     const t = {
       onTestFinished: (hook: () => unknown) => finished.push(hook),
     } as unknown as TestContext
-    const start = await (seed % 2 ? existingParts(t) : newParts(t))
+    const start = await (parts === 'new' ? newParts(t) : existingParts(t, parts === 'existing'))
     const world: World = {
       ...start,
       renamed: false,
@@ -895,18 +915,12 @@ describe('released-sequence', () => {
       rival: null,
       disownedFiles: 0,
       neverMade: new Set(),
-      opening: true,
+      opening: false,
       reached: new Set(),
       log: [],
     }
     try {
-      await OPENINGS[seed]?.(world, random)
-      world.opening = false
-      for (let count = 0; count < STEPS; count += 1) {
-        world.log.push(`step ${count}`)
-        await step(world, random)
-        await idle(world, random)
-      }
+      await run(world, random)
       await drain(world, random)
     } catch (error) {
       assert.fail(`seed ${seed}:\n${world.log.join('\n')}\n${(error as Error).stack}`)
@@ -915,28 +929,31 @@ describe('released-sequence', () => {
         await hook()
       }
     }
-    if (process.env.RELEASE_SEQUENCE_TRACE) {
-      console.log(`seed ${seed} reached ${[...world.reached].join()}:\n${world.log.join('\n')}`)
-    }
-    return world.reached
+    return world
+  }
+
+  for (const { name, parts, reaches, run } of OPENINGS) {
+    test(name, { timeout: 300000 }, async () => {
+      const { reached, log } = await sequence(0, parts, async (world, random) => {
+        world.opening = true
+        await run(world, random)
+      })
+      assert.includeMembers([...reached], reaches, log.join('\n'))
+    })
   }
 
   test(
     'seeded sequences never give a lot, Part, record or file to two rounds, or make one twice',
     { timeout: 900000 },
     async () => {
-      const reached = new Set<string>()
-      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-        for (const outcome of await sequence(seed)) {
-          reached.add(outcome)
-        }
-      }
-      if (FIRST_SEED === 1 && SEEDS >= DEFAULT_SEEDS) {
-        assert.deepEqual(
-          REACHED.filter((outcome) => reached.has(outcome)),
-          REACHED,
-          'the default seeds reach every outcome',
-        )
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        await sequence(seed, seed % 2 ? 'existing' : 'new', async (world, random) => {
+          for (let count = 0; count < STEPS; count += 1) {
+            world.log.push(`step ${count}`)
+            await step(world, random)
+            await idle(world, random)
+          }
+        })
       }
     },
   )

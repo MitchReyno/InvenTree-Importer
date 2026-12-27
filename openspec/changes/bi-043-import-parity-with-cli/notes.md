@@ -1989,7 +1989,7 @@ On `844dc74af`. Searched `intake-server/src` for the four claim tables by SQL na
 - **Callers of `claimsReader`:** reservation, the source history, the index of new Parts and records, uploads, preparation, the look for earlier stock, Match, what earlier rounds changed, and what the pages are told.
 - **The rest** are grants and the schema. No other reader decides from a row.
 
-**The sequence test** (`prepare-selection.service.released-sequence.integration.test.ts`) runs eight seeds. The first five open with what chance seldom reaches: a denied item that lands, a denied category renamed, a waiting preparation approved later, two approvals at once, and a refused round whose change is undone. No seed broke a rule once its own mistakes were fixed. Those were that its operator:
+**The sequence test** (`prepare-selection.service.released-sequence.integration.test.ts`) runs five fixed openings and two seeds. The openings hold what chance seldom reaches: a denied item that lands, a denied category renamed, a waiting preparation approved later, two approvals at once, and a refused round whose change is undone. Searches of up to 24 seeds ran while it was built, and no seed broke a rule once the test's own mistakes were fixed. Those were that its operator:
 
 - denied a Part or named another round's item, where a truthful one wouldn't;
 - never took back a rename;
@@ -2006,3 +2006,14 @@ On `844dc74af`. Searched `intake-server/src` for the four claim tables by SQL na
 - Denying a create, then resuming the rest of its round first: the later round waits for it (`prior_record_unconfirmed`).
 - A file denied and sent again: the Part has two copies, as accepted.
 - A released lot split or merged after a denial: refused.
+
+**Its time.** Eight seeds took 240 s here. Applying rounds was 45% of that, preparing and approving 21%, setup 11%, and the test's own reads 12%. One seed makes about 18,000 queries, since every step reads its run's journal again. So fewer rounds was the only large saving: a shared database would save at most a tenth. It now takes 76 s, on a machine where the `/4` sequence test takes 48 s against 36 s in CI. `TEST_PROFILE=deep` runs 20 seeds.
+
+### Coordinator's pass before round 1
+
+On `52f3acff0`, reading the claims, guards, approval, preparation and page facts. No fault found. Tried:
+
+- **A followed claim whose run recovers another step:** stays released, since `neverMade` is final.
+- **Two approvals at once:** the source guard refuses one, and behind it the database's unique key.
+- **A found item that isn't the lot's:** nothing is sent. The way on is to add the lot as a new one.
+- **A file stored under a changed name:** matched by its suffix.
