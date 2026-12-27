@@ -360,10 +360,11 @@ function effectNodeKey(effect: {
     case 'add_manufacturer_part':
     case 'add_supplier_part':
       return changeNodeKey(effect.operationKey)
-    // A link is the stock line's own attribution, and its tags are among its details; its upload
-    // is the stock attachment shown.
+    // A link is the stock line's own attribution, and its tags and notes are among its details; its
+    // upload is the stock attachment shown.
     case 'link_stock_barcode':
     case 'stock_tags':
+    case 'stock_note':
       return `stock:${effect.partSubjectId}`
     case 'stock_attachment':
       return `attachment:${effect.input.artifact}`

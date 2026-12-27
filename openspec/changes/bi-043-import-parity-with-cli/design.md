@@ -102,7 +102,7 @@ A split's children start with the lot's own stock details, and a merged lot with
 **Rendering (CLI `stockimport.py`).**
 
 - Packaging: `"<kind>, <seal>"`; one that doesn't fit 50 characters is refused (`packaging_too_long`), never truncated.
-- Notes: Markdown as the CLI renders them: this stock's own notes as bullets (the lot's notes, the batch's notes, Research's stock notes), then Examine's markings; only when non-empty.
+- Notes: this stock's own notes (the lot's notes, the batch's notes, Research's stock notes), then Examine's markings; only when non-empty. BI-085's design V4 makes them plain text, sent as a note of its own, because InvenTree 1.7 has no stock `notes` field.
 - Status: as in the spec.
 
 **Create body (task 1 recordings).** Unlike tags, a 1.5.0 stock create stores batch, packaging, status, notes, purchase price and currency, and a `PATCH` stores them too (`sequence_stock_create_details.json`, `sequence_stock_patch_details.json`). So the stock create carries every detail but tags. InvenTree's handling of these fields shapes what the plan may send:

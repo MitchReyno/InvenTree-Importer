@@ -17,6 +17,7 @@ import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts
 import {
   linkEffectKey,
   stockAttachmentKey,
+  noteEffectKey,
   tagsEffectKey,
 } from '#/execution/effects/stock-steps.ts'
 import {
@@ -161,6 +162,8 @@ export function newRecordsPlan({
       link: linkEffectKey(id(102 + lines)),
       newTags: tagsEffectKey(id(101 + lines)),
       tags: tagsEffectKey(id(102 + lines)),
+      newNote: noteEffectKey(id(101 + lines)),
+      note: noteEffectKey(id(102 + lines)),
       photo: stockAttachmentKey(id(304 + lines)),
     },
   }

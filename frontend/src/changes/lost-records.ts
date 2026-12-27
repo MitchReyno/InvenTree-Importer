@@ -29,6 +29,7 @@ type Model =
   | 'manufacturer_part'
   | 'supplier_part'
   | 'attachment'
+  | 'note'
 
 const MODELS: Record<Effect['kind'], Model | null> = {
   create_part: 'part',
@@ -48,6 +49,7 @@ const MODELS: Record<Effect['kind'], Model | null> = {
   part_attachment: 'attachment',
   datasheet_fill: 'attachment',
   stock_attachment: 'attachment',
+  stock_note: 'note',
   // These change a record they name, so none is ever lost.
   parameter_change: null,
   part_image: null,
@@ -67,6 +69,7 @@ const NOUNS: Record<Model, string> = {
   manufacturer_part: 'manufacturer part',
   supplier_part: 'supplier part',
   attachment: 'attachment',
+  note: 'note',
 }
 
 /** The words before the ID in a link to each record: InvenTree 1.5.0's pages, or its API's lists. */
@@ -82,6 +85,7 @@ const LINKS: Record<Model, readonly string[]> = {
   manufacturer_part: ['manufacturer-part'],
   supplier_part: ['supplier-part'],
   attachment: ['attachment'],
+  note: ['note'],
 }
 
 /** The Part an effect writes to, by its InvenTree ID when the run knows it. */
@@ -119,10 +123,12 @@ function parameterSought(
   return `the ${template ? `parameter “${template}”` : 'parameter'} with the value “${effect.inputs.data}” on ${partOf(effect, run).text}`
 }
 
+const itemOf = (effect: Effect) =>
+  effect.stock_item ? `stock item #${effect.stock_item}` : 'its stock item'
+
 function attachmentSought(effect: Effect, run: ManualRunDto) {
   const file = effect.inputs.artifact_key ?? effect.inputs.artifact
-  const item = effect.stock_item ? `stock item #${effect.stock_item}` : 'its stock item'
-  const on = effect.kind === 'stock_attachment' ? item : partOf(effect, run).text
+  const on = effect.kind === 'stock_attachment' ? itemOf(effect) : partOf(effect, run).text
   return `a file whose name starts with “bench-${file}” on ${on}`
 }
 
@@ -146,6 +152,8 @@ function sought(
       return `the supplier part “${effect.inputs.SKU}” of ${partOf(effect, run).text}`
     case 'attachment':
       return attachmentSought(effect, run)
+    case 'note':
+      return `the note “${effect.inputs.title}” on ${itemOf(effect)}`
     case 'template':
     case 'category':
     case 'category_link':
@@ -163,8 +171,14 @@ function linkedCategory(effect: Effect, effects: Effects) {
   return effect.inputs.category ?? made?.remote_pks[0]
 }
 
-/** The path of InvenTree's own list of the parameters or attachments on an effect's Part or item. */
-function listOnParent(effect: Effect, model: 'parameter' | 'attachment', run: ManualRunDto) {
+/** The records InvenTree lists by the Part or item they are on. */
+type OnParent = 'parameter' | 'attachment' | 'note'
+
+const isOnParent = (model: Model): model is OnParent =>
+  model === 'parameter' || model === 'attachment' || model === 'note'
+
+/** The path of InvenTree's own list of the records of one kind on an effect's Part or item. */
+function listOnParent(effect: Effect, model: OnParent, run: ManualRunDto) {
   if (effect.stock_item) {
     return `api/${model}/?model_type=stockitem&model_id=${effect.stock_item}`
   }
@@ -172,7 +186,7 @@ function listOnParent(effect: Effect, model: 'parameter' | 'attachment', run: Ma
   return part ? `api/${model}/?model_type=part&model_id=${part}` : null
 }
 
-/** InvenTree 1.5.0 has no page for these four, so its API's own list is where their IDs show. */
+/** InvenTree has no page that shows the ID of these five, so its API's own list is where their IDs show. */
 function listOf(effect: Effect, model: Model, run: ManualRunDto) {
   if (model === 'template') {
     return `api/parameter/template/?search=${encodeURIComponent(effect.inputs.name ?? '')}`
@@ -181,7 +195,7 @@ function listOf(effect: Effect, model: Model, run: ManualRunDto) {
     const category = linkedCategory(effect, run.supported_effects ?? [])
     return category ? `api/part/category/parameters/?category=${category}` : null
   }
-  return model === 'parameter' || model === 'attachment' ? listOnParent(effect, model, run) : null
+  return isOnParent(model) ? listOnParent(effect, model, run) : null
 }
 
 /** What to look for when a write may have made a record that nothing names. `named` is as in `effectTitle`. */

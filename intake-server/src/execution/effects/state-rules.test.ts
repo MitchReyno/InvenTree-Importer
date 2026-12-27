@@ -247,17 +247,19 @@ describe('state-rules', () => {
     }
   })
 
-  test('a link and tags need their records attributed; a stock attachment needs it usable too', () => {
+  test('a link and tags need their records attributed; a note and a stock attachment need it usable too', () => {
     for (const [name, dependency] of UNATTRIBUTED) {
       assert.ok(!dependencyMet('link_stock_barcode', dependency), name)
       assert.ok(!dependencyMet('stock_tags', dependency), name)
       assert.ok(!dependencyMet('stock_attachment', dependency), name)
+      assert.ok(!dependencyMet('stock_note', dependency), name)
     }
     for (const fields of UNUSABLE) {
       const line = supportedState({ ...madeItem, ...fields })
       assert.ok(dependencyMet('link_stock_barcode', line), JSON.stringify(fields))
       assert.ok(dependencyMet('stock_tags', line), JSON.stringify(fields))
       assert.ok(!dependencyMet('stock_attachment', line), JSON.stringify(fields))
+      assert.ok(!dependencyMet('stock_note', line), JSON.stringify(fields))
     }
   })
 

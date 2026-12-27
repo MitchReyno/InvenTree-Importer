@@ -22315,6 +22315,10 @@
             "type": "string"
           },
           {
+            "const": "stock_note",
+            "type": "string"
+          },
+          {
             "const": "stock_attachment",
             "type": "string"
           }
@@ -23433,7 +23437,7 @@
             "type": "string"
           },
           "supported_effects": {
-            "maxItems": 410,
+            "maxItems": 420,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectPreview"
@@ -24485,7 +24489,7 @@
             }
           },
           "supported_effects": {
-            "maxItems": 410,
+            "maxItems": 420,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectResult"

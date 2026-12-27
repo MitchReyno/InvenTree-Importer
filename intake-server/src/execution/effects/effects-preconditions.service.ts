@@ -55,6 +55,10 @@ export async function cataloguePreconditions(
   recovery: SupportedRecovery | undefined,
 ): Promise<Precondition> {
   const kind = effectStepKind(step)
+  // A note names only its stock item, which this run made.
+  if (kind === 'stock_note') {
+    return { state: 'expected' }
+  }
   const part = await plannedPart(context, step, body)
   if (!part) {
     return UNAVAILABLE

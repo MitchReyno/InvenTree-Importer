@@ -35,6 +35,7 @@ import {
   itemTags,
   tagItem,
 } from './inventree-1.5.0-stock-details.ts'
+import { deleteNote, editNote, storedNotes } from './inventree-1.7.8-notes.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import {
   FakeBadRequest,
@@ -319,6 +320,18 @@ export async function inventoryFake(
       return change(() => itemTags(pool, pk))
     },
     /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
+    async notes() {
+      return change(() => storedNotes(pool))
+    },
+
+    async editNote(pk: string, content: string) {
+      await change(() => editNote(pool, pk, content))
+    },
+
+    async deleteNote(pk: string) {
+      await change(() => deleteNote(pool, pk))
+    },
+
     async holdTag(name: string) {
       await change(() => holdTag(pool, name))
     },

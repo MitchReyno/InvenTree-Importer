@@ -3,7 +3,7 @@ import type { EffectKind } from './effects-plan.ts'
 import { responseObject } from '#/execution/response.ts'
 
 /**
- * What InvenTree 1.5.0's 400 to each kind's write says. `nothing_stored`: it validates before it
+ * What InvenTree's 400 to each kind's write says. `nothing_stored`: it validates before it
  * saves, or undoes the save, so no record was made and an update's record holds what it did.
  * `may_be_kept`: an attachment's row and file are saved, then the row is saved again with plugin
  * validation and no transaction (common/models.py:2005-2047), so a 400 can follow a kept file.
@@ -25,6 +25,7 @@ const REFUSAL_SAYS = {
   part_image: 'nothing_stored',
   link_stock_barcode: 'nothing_stored',
   stock_tags: 'nothing_stored',
+  stock_note: 'nothing_stored',
   parameter_change: 'nothing_stored',
   add_manufacturer_part: 'nothing_stored',
   add_supplier_part: 'nothing_stored',

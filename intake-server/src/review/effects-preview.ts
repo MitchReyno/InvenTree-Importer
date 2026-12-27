@@ -26,6 +26,7 @@ const labels: Record<EffectKind, string> = {
   add_supplier_part: 'Add a supplier part to the Part',
   link_stock_barcode: 'Link the stock item to its intake barcode',
   stock_tags: 'Set the stock item’s tags',
+  stock_note: 'Add the stock item’s notes',
   stock_attachment: 'Attach selected photo to the stock item',
 }
 

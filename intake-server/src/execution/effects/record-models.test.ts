@@ -17,6 +17,11 @@ describe('record-models', () => {
     assert.deepEqual(kindsOfModel('create_stock'), ['create_stock'])
   })
 
+  test('a note is a record of its own, not a change to its item', () => {
+    assert.strictEqual(recordModel('stock_note'), 'Note')
+    assert.deepEqual(kindsOfModel('stock_note'), ['stock_note'])
+  })
+
   test('an existing Part’s new value changes its row, and its company parts are records of their own', () => {
     assert.strictEqual(recordModel('parameter_change'), 'Parameter')
     assert.isFalse(makesRecord('parameter_change'))

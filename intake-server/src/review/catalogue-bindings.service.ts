@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { isDraftReference } from '@invimport/contracts'
+import { isDraftReference, type ManualIssueDto } from '@invimport/contracts'
 import {
   catalogueCreateKey,
   catalogueRecordKey,
@@ -133,6 +133,30 @@ export function priorDraftIssues(
       lotOfDraft(material, binding.draftId),
     )
   })
+}
+
+/**
+ * The new templates a designated server's writer can't create. A draft `found` already has an issue
+ * for, such as one InvenTree has since been given, needs no second one.
+ */
+export function staffTemplateIssues(
+  material: Pick<ManualMaterial, 'catalogue'>,
+  catalogue: readonly CatalogueBinding[],
+  found: readonly ManualIssueDto[],
+) {
+  const named = new Set(found.map((issue) => issue.catalogue?.draft_id))
+  return catalogue
+    .filter(
+      ({ kind, prior, draftId }) => kind === 'parameter_template' && !prior && !named.has(draftId),
+    )
+    .map((binding) =>
+      draftIssue(
+        'template_needs_staff',
+        `InvenTree only lets staff create a parameter, so Bench Intake can’t create ${draftName(binding)}. Create it in InvenTree, then use that one instead of the draft.`,
+        binding,
+        lotOfDraft(material, binding.draftId),
+      ),
+    )
 }
 
 /** The values of new Parts InvenTree would refuse. A Part an earlier run made sends none. */

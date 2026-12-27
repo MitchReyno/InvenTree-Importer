@@ -85,15 +85,16 @@ export const SupportedEffectKind = Type.Union(
       'add_supplier_part',
       'link_stock_barcode',
       'stock_tags',
+      'stock_note',
       'stock_attachment',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
 /**
- * A `/5` plan's catalogue effects (300), plus the create, link, tags and up to eight stock
+ * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
  * attachments of each of its ten stock lines.
  */
-export const MAX_SUPPORTED_EFFECTS = 410
+export const MAX_SUPPORTED_EFFECTS = 420
 /**
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`

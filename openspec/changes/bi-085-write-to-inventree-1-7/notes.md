@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Task 2 checks the server's version before every dispatch. Tasks 3 to 5 remain.
+Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Task 2 checks the server's version before every dispatch. Task 3 moves `/5` to 1.7. Tasks 4 and 5 remain.
 
 ## Changes to the plan
 
@@ -16,14 +16,29 @@ Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Task 2 checks the server's version
 
 - **2026-12-27T16:35+11:00, task 2 (PR-B):** A refused token answers the version read with a 401 first. That stays a writer problem, as "Writer identity unconfirmed" requires, and isn't called an unreadable version. Design V2.
 
+- **2026-12-27T18:10+11:00, task 3 (PR-C):** The note's step holds the digest of its HTML, not the HTML. The stock line already holds the text, and a plan is limited to 256 KiB. Design V4.
+
+- **2026-12-27T18:10+11:00, task 3 (PR-C):** The template issue is raised after preparation's reads, not before them. A template created in InvenTree since is then named by its ID, as for any other draft InvenTree already has.
+
+- **2026-12-27T18:10+11:00, task 3 (PR-C):** BI-043's pending specs and design said stock notes are Markdown, part of the stock create and blocked as HTML, and named InvenTree 1.5.0. This change corrects them there, so only one delta updates each requirement.
+
 ## Unexpected challenges
 
 - **2026-12-27T16:05+11:00, task 1:** A role without `stock` can still view stock, because InvenTree also grants it through the build and order roles. The user for the missing-view recordings holds only part categories and stock locations.
+
 - **2026-12-27T16:05+11:00, task 1:** `docs/InvenTree API.yaml` was both the current schema and the one the 1.5.0 recordings are checked against. The 1.5.0 tests now read the few statuses they need from `inventree-1.5.0-statuses.json`.
+
+- **2026-12-27T18:10+11:00, task 3:** The 1.7.8 server was new, so its recordings number a category, a template and a link alike. The fake's replay test now maps an ID by the field that names it.
+
+- **2026-12-27T18:10+11:00, task 3:** The `/5` sequence test failed whenever the operator answered that a stock create made nothing. It had no case for that answer, which its default seeds never reached. It has one now.
 
 ## Decisions made during implementation
 
 - **2026-12-27T16:05+11:00, task 1:** One script sent the same requests, in the same order, to a new 1.5.0 server and a new 1.7.8 server. Record IDs match, so a difference comes from the version. Comparing with the committed 1.5.0 recordings instead would have mixed in differences between their databases.
+
+- **2026-12-27T18:10+11:00, task 3:** No `/5` capability is provisioned: `insertDesignatedDeployment` and the designation script accept only `inventree-effects/1`, and `owned-fake-effects/5` runs only on databases that tests create. So no retained approval holds the old `/5` manifests, and they changed in place.
+
+- **2026-12-27T18:10+11:00, task 3:** The `/5` fake keeps its file names. Most of its code also answers for `/4`, which stays on 1.5.0 until BI-011 removes it.
 
 ## What differs from 1.5.0
 
@@ -95,3 +110,14 @@ Adversarial pass: a server upgraded between two attempts, a version with no text
 **Round 1 (PR-B, `c5940af75`).** Nothing blocking. Fixed: the runner's wait-then-apply test and its seeded sequence now include the version reasons; the page's text speaks of the round rather than of Bench Intake, and names the API version; each reason names its check in an exhaustive table; the redaction test plants the 1.7 form. The plan now names the tests that cover the check, since the core flows' own fixtures have no designated server. Filed as Low, both pre-existing: #1480 (a wait logs no cause) and #1481 (a token after a percent escape).
 
 **Before the merge (PR-B).** The fixes change wording, comments and tests only. The page's text is read by its own tests and by the demo, which was recorded again. The runner's sequence passed at the `ci` count. At the deep count it can't finish within its own time limit, which was so before (#1489).
+
+**Before round 1 (PR-C).** Readers searched for by name:
+
+- `stock_tags` and `isStockStepKind`, to find every list of effect kinds. The note is in each: the state, refusal, record, evidence, transport, journal and preview tables on the server, and the lost-record, refusal and outcome tables on the page. The typed tables don't compile without it.
+- `details.notes` and `'notes'`. A line's notes are read by the review facts, the limits, the preview, the step's digest and the request. Only the stock create stopped sending them.
+- `### Markings` and Markdown. Nothing reads either any more.
+- `drafts` in preparation. The template block looks at the drafts a plan still needs, so a Part that an earlier run made brings in none of its templates.
+
+Adversarial pass: notes with leading, trailing and repeated breaks and spaces, entities, line separators and InvenTree's non-ASCII spellings of `expression(`; the longest notes; a line with notes but no tags; a note named on another item; one rewritten, deleted or never stored after its reply was lost; a template created in InvenTree between two preparations; a second lot that needs no template. The seeded sequence ran 180 seeds beyond its default ones. It found the test gap noted above and no fault in the app.
+
+Accepted: a note sent just after its item was deleted is confirmed on nothing, as an attachment is (#1339). `/5` reads the item with its tags just before a note only when the line has tags.

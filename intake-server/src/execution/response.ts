@@ -87,6 +87,7 @@ export type GoneModel =
   | 'PartCategory'
   | 'ParameterTemplate'
   | 'PartCategoryParameterTemplate'
+  | 'Note'
 
 /**
  * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one

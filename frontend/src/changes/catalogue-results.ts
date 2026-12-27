@@ -179,6 +179,7 @@ export function awaitedRecord(
 
 const FIELDS: Record<string, string> = {
   data: 'value',
+  content: 'text',
   parent: 'parent category',
   template: 'parameter template',
 }
@@ -192,6 +193,7 @@ const WAY_ON = {
   part: 'Add it to the Part in InvenTree instead.',
   change: 'Change it on the Part in InvenTree instead.',
   item: 'Set it on the stock item in InvenTree instead.',
+  note: 'Add it to the stock item in InvenTree instead.',
   draft: 'To send a corrected one, make a new draft for a new lot.',
   lot: 'To send a corrected value, add a new lot.',
 } as const
@@ -219,6 +221,7 @@ const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
   part_image: 'part',
   link_stock_barcode: 'item',
   stock_tags: 'item',
+  stock_note: 'note',
 }
 
 /** What a refused update left as it was, for one that changes something but a value. */
@@ -247,7 +250,8 @@ export function refusalText(effect: Effect) {
   if (effect.remote_pks.length > 0) {
     return updateRefusal(effect)
   }
-  const noun = catalogueNoun(effect)
+  const note = effect.kind === 'stock_note'
+  const noun = note ? 'stock note' : catalogueNoun(effect)
   const added = addedCompanyPart(effect) ?? 'value'
   const by = CORRECTED_BY[effect.kind]
   const after = `so nothing was created. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
@@ -255,9 +259,12 @@ export function refusalText(effect: Effect) {
     return `InvenTree refused this ${added}, ${after}`
   }
   const fields = fieldList(effect)
-  return fields
-    ? `InvenTree refused this ${noun}’s ${fields}, ${after}`
-    : `InvenTree refused this ${noun} without naming a field, ${after} It may already have the same record.`
+  if (fields) {
+    return `InvenTree refused this ${noun}’s ${fields}, ${after}`
+  }
+  // Only a catalogue record can repeat one InvenTree has.
+  const repeated = note ? '' : ' It may already have the same record.'
+  return `InvenTree refused this ${noun} without naming a field, ${after}${repeated}`
 }
 
 /** Whether an effect never will be sent, because a record it needs is gone or was never made. */

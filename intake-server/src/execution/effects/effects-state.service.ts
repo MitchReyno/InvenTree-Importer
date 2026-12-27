@@ -48,7 +48,7 @@ export interface SupportedState {
    * `none` and it is never sent again. An update's `remotePks` still name the record it was sent to.
    */
   rejected: boolean
-  /** The fields that refusal names when a `/5` catalogue create or an update got it, else empty. */
+  /** The fields that refusal names when a `/5` catalogue create, a note or an update got it. */
   refusedFields: string[]
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
@@ -211,7 +211,7 @@ export async function supportedStates(
     return {
       rejected,
       refusedFields:
-        rejected && (isCatalogueCreateKind(operation.kind) || sentUpdate(rows.at(-1)!))
+        rejected && (namesRefusedFields(operation.kind) || sentUpdate(rows.at(-1)!))
           ? refusedFields(rows.at(-1)!.responseBytes)
           : [],
       conflict: conflict?.reason ?? null,
@@ -271,6 +271,10 @@ function takesAnswer({ kind }: SupportedState) {
 }
 
 /** A link names a record too, but its refusal lists the reply's own headings, not sent fields. */
+function namesRefusedFields(kind: string) {
+  return kind === 'stock_note' || isCatalogueCreateKind(kind)
+}
+
 function sentUpdate({ requestBytes, requestDigest }: CreateAttempt) {
   verifyBytes(requestBytes, requestDigest)
   return isUpdate(strictJson(requestBytes.toString('utf8')))

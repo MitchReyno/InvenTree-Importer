@@ -45,7 +45,7 @@ const STOCK_STEPS = {
   link_stock_barcode: applyStockLink,
   stock_tags: applyStockTags,
   stock_attachment: applyStockAttachmentEffect,
-} satisfies Record<StockStepKind, typeof applyStockLink>
+} satisfies Record<Exclude<StockStepKind, 'stock_note'>, typeof applyStockLink>
 
 export { attributedPks, supportedResponseEvidence } from './effects-evidence.ts'
 
@@ -96,7 +96,8 @@ export async function applySupportedEffects(
       }
       continue
     }
-    if ('kind' in step && isStockStepKind(step.kind)) {
+    // A note is one plain create, so it takes the path below.
+    if ('kind' in step && isStockStepKind(step.kind) && step.kind !== 'stock_note') {
       const next = await STOCK_STEPS[step.kind](
         deps,
         context,
@@ -245,12 +246,15 @@ export async function applySupportedEffects(
 }
 
 function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreateBody) {
+  if (kind === 'stock_note') {
+    return JSON.stringify({ ...body, model_id: Number(body.model_id) })
+  }
   return kind === 'create_stock' ? stockCreateWire(body) : canonical(body)
 }
 
 /**
  * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
- * stock line followed by its own link, tags and attachments, so a line is attributed before the next starts.
+ * stock line followed by its own link, tags, note and attachments, so a line is attributed before the next starts.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
   if (!isRealServerVersion(plan.version)) {

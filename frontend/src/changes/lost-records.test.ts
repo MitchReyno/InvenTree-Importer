@@ -75,6 +75,15 @@ describe('what to look for in InvenTree', () => {
     })
   })
 
+  it('names a stock note by its title and item, with InvenTree’s list of that item’s notes', () => {
+    const note = onPart({ kind: 'stock_note', inputs: { title: 'Import notes' } })
+    expect(lostFor({ ...note, stock_item: '7101' })).toEqual({
+      noun: 'note',
+      look: 'the note “Import notes” on stock item #7101',
+      listPath: 'api/note/?model_type=stockitem&model_id=7101',
+    })
+  })
+
   it('says a Part it can’t name or number is the one it is for', () => {
     const unknown = onPart({
       kind: 'manufacturer',
@@ -109,6 +118,7 @@ describe('the record the operator types', () => {
     [`${INVENTREE}web/purchasing/manufacturer/42`, 'create_manufacturer', '42'],
     [`${INVENTREE}web/purchasing/supplier-part/42`, 'supplier', '42'],
     [`${INVENTREE}api/attachment/42/`, 'stock_attachment', '42'],
+    [`${INVENTREE}api/note/42/`, 'stock_note', '42'],
   ] as const)('reads %s for %s', (typed, kind, pk) => {
     expect(typedRecord(typed, kind, INVENTREE)).toEqual({ pk })
   })
