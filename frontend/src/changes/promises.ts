@@ -16,6 +16,9 @@ export const PROMISES = {
   corrected: (place?: Place) => `Correct it${at(place)}, then prepare again.`,
   correct_if_needed: () => 'Correct it if you need to, then prepare again.',
   another_chosen: (place?: Place) => `Choose another${at(place)}, then prepare again.`,
+  /** For a step that names several records, none of which its round says was the one deleted. */
+  deleted_replaced: (otherwise: string, place?: Place) =>
+    `If the Part was deleted, choose another in Lots and set this again for it. If not, ${otherwise}${at(place)}. Then prepare again.`,
   said_not_made: (what?: string) =>
     what ? `Prepare again to ${what}.` : 'Prepare the lot again to send it in a new round.',
   barcode_freed: () =>
@@ -38,7 +41,10 @@ export const PROMISES = {
   cleared: (place?: Place) => `Clear it${at(place)}, then prepare again.`,
   cleared_first: (what = 'it') => `Clear ${what} before approving.`,
   number_chosen: () => 'Choose that number or clear this before approving.',
-  held_already: () => 'Approval doesn’t add it again.',
+  held_already: (after?: string) =>
+    after ? `${after}, so approval doesn’t add it again.` : 'Approval doesn’t add it again.',
+  one_per_company: (after: string) =>
+    `${after}, and approval never adds another from the same company.`,
   part_unlocked: (done = false) =>
     done ? 'Prepare again.' : 'Unlock the Part in InvenTree, then prepare again.',
   part_purchaseable: (done = false) =>
@@ -61,8 +67,9 @@ export const PROMISES = {
   sent_if_gone: () => 'The next round sets it only if InvenTree no longer has it.',
 
   image_left: () => 'Preparing again leaves the Part’s image as it is.',
-  image_set: (again: boolean) =>
-    again ? 'The next round sets it again.' : 'The next round sets one while the Part has none.',
+  image_set: () => 'The next round sets one while the Part has none.',
+  part_replaced: (place?: Place) =>
+    `Choose another Part${at(place)} and set this again for it, then prepare again.`,
   pdf_cleared: (place?: Place) =>
     `Clear the PDF chosen for the Part${at(place)}, then prepare again.`,
   pdf_replaced: () =>

@@ -52,7 +52,11 @@ function takenUp({ supported_effects: effects = [] }: Outcome) {
   return short.length > 0 && short.every((effect) => effect.prepared_again)
 }
 
-/** Whether what a run made or left out still needs the operator, once its dispatch is over. */
+/** Approved, with nothing queued for the runner yet. The steps it took up are its own from then on. */
+export const neverStarted = (run: Pick<ManualRunDto, 'state' | 'dispatch_state'>) =>
+  run.state === 'queued' && run.dispatch_state === 'not_requested'
+
+/** Whether a run needs the operator: to queue it, or for what it made or left out once it is over. */
 export function needsSomebody(run: Outcome & Pick<ManualRunDto, 'dispatch_state'>) {
   if (run.dispatch_state === 'running') {
     // It may still answer what isn't known.
@@ -60,6 +64,7 @@ export function needsSomebody(run: Outcome & Pick<ManualRunDto, 'dispatch_state'
   }
   const results = [...run.operations, ...(run.supported_effects ?? []), ...(run.attachments ?? [])]
   return (
+    neverStarted(run) ||
     recoverable(run) ||
     results.some(({ certainty }) => certainty === 'unknown') ||
     unanswered(run).length > 0 ||

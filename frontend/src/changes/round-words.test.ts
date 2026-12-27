@@ -59,6 +59,10 @@ describe('why a step made nothing', () => {
       'InvenTree refused its name and parent category',
     ],
     [{ rejected: true }, 'InvenTree refused it without naming a field'],
+    [
+      { kind: 'create_part', rejected: true },
+      'InvenTree refused it without naming a field, and may already have the same record',
+    ],
     [{ conflict: 'create_not_made' }, 'you said nothing was made'],
     [
       { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },
@@ -227,10 +231,33 @@ describe('the page a stopped step is changed on', () => {
   it('of one whose Part is gone is where that Part is chosen', () => {
     const gone = (kind: keyof typeof KINDS) => placeOf({ kind, target_deleted: true })
 
-    expect(gone('parameter_change')).toBe('Lots')
     expect(gone('part_image')).toBe('Lots')
-    expect(gone('manufacturer_datasheet')).toBe('Records')
+    expect(gone('datasheet_fill')).toBe('Lots')
     expect(gone('create_location')).toBe('Capture')
+  })
+
+  it('of one that names a record beside its Part says what to do for either', () => {
+    const gone = (kind: keyof typeof KINDS) => beforeAgain({ kind, target_deleted: true })
+
+    for (const kind of [
+      'parameter_fill',
+      'parameter_change',
+      'add_manufacturer_part',
+      'add_supplier_part',
+    ] as const) {
+      expect(gone(kind), kind).toMatchObject({
+        text: 'If the Part was deleted, choose another in Lots and set this again for it. If not, clear this in Records. Then prepare again.',
+        place: 'Records',
+      })
+    }
+    expect(gone('manufacturer_datasheet')).toMatchObject({
+      text: 'If the Part was deleted, choose another in Lots and set this again for it. If not, check its manufacturer part in Records. Then prepare again.',
+      place: 'Records',
+    })
+    expect(gone('datasheet_fill')?.text).toBe(
+      'Choose another Part in Lots and set this again for it, then prepare again.',
+    )
+    expect(gone('part_image')?.text).toBe('Choose another in Lots, then prepare again.')
   })
 })
 
@@ -279,7 +306,15 @@ describe('what became of a lot in its last round', () => {
     ],
     [
       { ruled_out_by: { kind: 'create_company', rejected: true } },
-      'Round 2 didn’t add this lot: its supplier wasn’t made: InvenTree refused it without naming a field. Correct it in Capture, then prepare again.',
+      'Round 2 didn’t add this lot: its supplier wasn’t made: InvenTree refused it without naming a field, and may already have the same record. Correct it in Capture, then prepare again.',
+    ],
+    [
+      { ruled_out_by: { kind: 'create_location', target_deleted: true }, target_deleted: true },
+      'Round 2 didn’t add this lot: its location wasn’t made: a record it needs was deleted in InvenTree. Choose another in Capture, then prepare again.',
+    ],
+    [
+      { ruled_out_by: { kind: 'create_category', target_deleted: true }, target_deleted: true },
+      'Round 2 didn’t add this lot: its category wasn’t made: a record it needs was deleted in InvenTree. Choose another in Records, then prepare again.',
     ],
     [
       { ruled_out_by: { kind: 'create_part', conflict: 'record_kept_as_found' } },

@@ -1,16 +1,21 @@
 import { assert, describe, test, type TestContext } from 'vitest'
-import { FILE_PROMISES, type CaptureSnapshotDto, type FilePromise } from '@invimport/contracts'
+import { FILE_PROMISES, type FilePromise } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { BATCHES } from '#test/support/every-kind-batches.ts'
+import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { finishRound } from '#test/support/losing-rounds.ts'
 import { approveOf, importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
 import { seedOriginal } from '#test/support/stage-images.ts'
 import {
+  answer,
+  besidePart,
   blockedCodes,
+  observe,
   plan,
   prepared,
   selectDatasheet,
+  settle,
   snapshot,
 } from '#test/support/stage-preparation.ts'
 
@@ -26,15 +31,17 @@ const DATASHEET = {
 async function fileBatch(t: TestContext) {
   const { fixture, batchId, lotId } = await BATCHES.existing(t, 'fifth')
   const { pool } = fixture.db
-  const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
-    const current = (await snapshot(fixture, batchId)) as CaptureSnapshotDto
-    const held = current.stock?.lots.find((lot) => lot.lot_id === lotId)?.price
-    const base = { price: held ?? { mode: 'inherit' } }
-    const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: current.revision,
-      change: { kind: 'lot', id: lotId, stock: { price: to, base } },
-    })
+  const edit = async (change: Record<string, unknown>) => {
+    const { revision } = await snapshot(fixture, batchId)
+    const path = `/batches/${batchId}/edits`
+    const { status, value } = await fixture.http(path, { expected_revision: revision, change })
     assert.strictEqual(status, 200, JSON.stringify(value))
+  }
+  const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
+    const { stock } = await snapshot(fixture, batchId)
+    const held = stock?.lots.find((lot) => lot.lot_id === lotId)?.price
+    const base = { price: held ?? { mode: 'inherit' } }
+    await edit({ kind: 'lot', id: lotId, stock: { price: to, base } })
   }
   const next = () => prepared(fixture, batchId, [lotId])
   const rounds = importRounds(fixture, { prepared: next, approve: approveOf(fixture) })
@@ -63,6 +70,21 @@ async function fileBatch(t: TestContext) {
       fixture.fake.seedMatch({ attachments: [{ ...DATASHEET, model_type, model_id }] }),
     removeDatasheet: () =>
       pool.query('DELETE FROM fake_match_attachment WHERE pk = $1', [DATASHEET.pk]),
+    /** The operator chooses the Part InvenTree has beside a deleted one, which has no files. */
+    otherPart: async () => {
+      await fixture.fake.seedMatch(besidePart(null))
+      const path = `/batches/${batchId}/match/checks`
+      assert.strictEqual((await fixture.http(path, { lot_ids: [lotId] })).status, 202)
+      await settle(fixture)
+      await answer(fixture, batchId, lotId, 'fill_gaps_1')
+    },
+    /** The operator confirms the lot's manufacturer part as it was chosen (`BATCHES.existing`). */
+    confirmMaker: async () => {
+      const company = await observe(fixture, batchId, 'company', String(PART_144.maker.pk))
+      const choice = { company, number: 'manufacturer-1' }
+      const own = { lot_id: lotId, part_pk: '144', role: 'manufacturer' }
+      await edit({ ...own, kind: 'confirm_company_part', choice, base: choice })
+    },
     clearPdf: () => selectDatasheet(fixture, batchId, lotId, 'unset'),
     anotherPdf: async () =>
       selectDatasheet(
@@ -103,6 +125,34 @@ const CASES: Record<FilePromise, (t: TestContext) => Promise<void>> = {
     await batch.setImage(null)
 
     assert.include(await batch.planned(), 'part_image')
+  },
+
+  async part_replaced(t) {
+    const batch = await fileBatch(t)
+    await batch.price(REFUSED_PRICE)
+    const runId = await batch.approved(await batch.next())
+    await batch.fake.fault('part_image_wrong_content')
+    await batch.apply(runId)
+    await batch.fake.fault('none')
+    const step = async (kind: string) =>
+      (await batch.states(runId)).find((state) => state.kind === kind)!
+    const { operationKey } = await step('part_image')
+    await batch.fake.deletePart('144')
+    const recoveryIds = [await batch.recover(runId, operationKey, 'verify_effect')]
+    await batch.apply(runId, { recoveryIds })
+    await batch.price(TAKEN_PRICE)
+    assert.strictEqual((await step('part_image')).conflict, 'part_missing')
+    assert.isTrue((await step('datasheet_fill')).targetDeleted)
+    assert.include(await batch.codes(), 'match_target_not_found')
+
+    await batch.otherPart()
+    // The image is the lot's own, and goes as it is.
+    const planned = await batch.planned()
+    assert.include(planned, 'part_image')
+    assert.notInclude(planned, 'datasheet_fill')
+
+    await batch.anotherPdf()
+    assert.include(await batch.planned(), 'datasheet_fill')
   },
 
   async pdf_cleared(t) {
@@ -153,6 +203,26 @@ describe('what the pages promise of a Part’s files', () => {
   for (const [key, promise] of Object.entries(FILE_PROMISES)) {
     test(promise, CASES[key as FilePromise])
   }
+
+  test('a datasheet whose manufacturer part was deleted is sent once that is confirmed again', async (t) => {
+    const batch = await fileBatch(t)
+    let round = ''
+    const step = await batch.released(async (_phase, runId) => {
+      const states = await batch.states(runId)
+      const maker = states.find(({ kind }) => kind === 'add_manufacturer_part')!
+      if (maker.certainty === 'confirmed' && !round) {
+        round = runId
+        await batch.fake.deleteOwnRecord('manufacturer', maker.remotePks[0]!)
+      }
+    })
+    assert.isTrue(step('manufacturer_datasheet').targetDeleted)
+    await finishRound(batch.fixture.db.pool, batch, round)
+    assert.include(await batch.codes(), 'made_change_undone')
+
+    await batch.confirmMaker()
+
+    assert.include(await batch.planned(), 'manufacturer_datasheet')
+  })
 
   test('a datasheet kept as it was found stops the next round until its PDF is cleared', async (t) => {
     const batch = await fileBatch(t)

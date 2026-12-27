@@ -2,6 +2,7 @@ import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
   needsSomebody,
+  neverStarted,
   onlyKept,
   questionView,
   recoverable,
@@ -222,6 +223,9 @@ function decisionItems({ batchId, records }: AttentionSources): AttentionItemDto
 }
 
 function runTitle(run: ManualWorkspaceDto['runs'][number]) {
+  if (neverStarted(run)) {
+    return 'A round is approved but not queued'
+  }
   if (!FAILED_RUN_STATES.has(run.state)) {
     return 'Some changes may or may not have been applied'
   }
@@ -331,7 +335,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
         (lot) => lot.reviewed && lot.issues.length === 0 && !approved.has(lot.lot_id),
       ).length,
       failed,
-      uncertain: results.length - failed,
+      uncertain: results.length - failed - sources.manual.runs.filter(neverStarted).length,
       runs: sources.manual.runs.length,
     },
     items,

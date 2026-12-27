@@ -10,7 +10,7 @@ import {
 } from '#/test/existing-part'
 import { testId } from '@invimport/contracts/testing'
 import { changeStanding, companyPartFound, parameterFound, type Found } from './change-standing'
-import { claimedText, fillRound } from './round-standing'
+import { claimedText, fillRound, type ReadValue } from './round-standing'
 
 const ROUND = { round_number: '2', run_id: testId('e', 2) }
 const ADDED: LotRoundDto = { ...ROUND, outcome: 'made', live: true, stock_item: '60' }
@@ -147,7 +147,7 @@ describe('a changed value, by what a round did with it', () => {
       [
         'warn',
         'Not changed in round 2',
-        'Its Part wasn’t made: InvenTree refused it without naming a field. Preparing again sends this too, once what it needs can be made.',
+        'Its Part wasn’t made: InvenTree refused it without naming a field, and may already have the same record. Preparing again sends this too, once what it needs can be made.',
       ],
     ],
     [
@@ -467,6 +467,45 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     )
   })
 
+  it('stopped by a deleted record says what to do for the Part, or for the other', () => {
+    const says =
+      /If the Part was deleted, choose another in Lots and set this again for it\. If not, clear this\. Then prepare again\.$/
+    expect(fill({ target_deleted: true })?.text).toMatch(says)
+    expect(value({ target_deleted: true }, has('5%')).shown[2]).toMatch(says)
+  })
+
+  it('whose Part was deleted goes with another Part, whatever this one had', () => {
+    const says =
+      'The Part was deleted in InvenTree, with any change round 2 made to it. Choose another Part in Lots and set this again for it, then prepare again.'
+    const gone = { outcome: 'gone', conflict: 'part_missing' } as const
+    expect(fill(gone)?.text).toBe(says)
+    expect(value(gone, has()).shown[2]).toBe(says)
+  })
+
+  it('kept as found is cleared while InvenTree has a value, and sent again once it doesn’t', () => {
+    const item = {
+      kind: 'parameter' as const,
+      label: 'Package',
+      state: 'ready' as const,
+      detail: '',
+      ...own,
+      confirmed,
+      last_planned: planned({ planned: 'SOT-23', outcome: 'kept' }),
+    }
+
+    const says = (read?: ReadValue) => fillRound(item, read)?.text
+
+    expect(says()).toBe('Preparing checks InvenTree again.')
+    expect(says({ value: 'SOT-223' })).toBe(
+      'InvenTree has SOT-223 already. Clear it, then prepare again.',
+    )
+    expect(fillRound({ ...item, claimed_by: HAS }, { value: 'SOT-223' })).toMatchObject({
+      tone: 'neutral',
+      text: null,
+    })
+    expect(says({ value: undefined })).toMatch(/^The next round sends SOT-23 again while InvenTree/)
+  })
+
   it('found there, or gone, by its round says what the next one does', () => {
     expect(fill({ conflict: 'parameter_present' })?.text).toBe(
       'The Part already had a value. Clear it, then prepare again.',
@@ -488,9 +527,16 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       pill: 'Set in round 2',
       text: null,
     })
-    expect(file('part_image', { outcome: 'gone' })?.text).toBe(
-      'Round 2 set the image, and InvenTree no longer has it. The next round sets it again.',
+    expect(file('part_image', { outcome: 'gone', conflict: 'part_missing' })?.text).toBe(
+      'The Part was deleted in InvenTree, with any change round 2 made to it. Choose another in Lots, then prepare again.',
     )
+    expect(
+      file('datasheet', { outcome: 'gone', conflict: 'attachment_parent_missing' })?.text,
+    ).toMatch(/ Choose another Part in Lots and set this again for it, then prepare again\.$/)
+    expect(
+      file('part_image', { outcome: 'gone', conflict: 'part_missing' }, { claimed_by: ADDED })
+        ?.text,
+    ).toBe('The Part was deleted in InvenTree, with any change round 2 made to it.')
     expect(file('datasheet', { outcome: 'gone' })?.text).toBe(
       `Round 2 added the datasheet, and InvenTree no longer has it. ${REPLACE}`,
     )

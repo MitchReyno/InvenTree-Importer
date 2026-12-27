@@ -302,6 +302,16 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Import failed · 1', state: 'failed', idle: false })
     })
 
+    it('says an approved import nobody queued waits for the operator', () => {
+      const approved = { ...failedImport, state: 'queued' } as const
+      const run = importRun(approved, { dispatch: 'not_requested' })
+      for (const counts of [counted(match({})), undefined]) {
+        const summary = workSummary({ ...inBatch, data: read({ work: [run] }), counts })
+        expect(summary).toMatchObject({ state: 'waiting_for_you', importId: run.id, idle: false })
+        expect(summary.headline).not.toMatch(/queued/)
+      }
+    })
+
     it('names an import at work before another that failed, with or without counts', () => {
       const running = importRun({
         id: 'd0000000-0000-4000-8000-0000000000f2',

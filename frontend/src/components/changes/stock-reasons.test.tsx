@@ -205,6 +205,26 @@ function showNotIncluded(round: LotRoundDto, archived = false) {
   return within(screen.getByRole('region', { name: 'Not included' })).getByRole('listitem')
 }
 
+function showReady(round: LotRoundDto) {
+  render(
+    <ReadyToAdd
+      batch={batch}
+      workspace={ready}
+      preview={null}
+      busy={false}
+      choose={() => {}}
+      prepareLots={async () => null}
+      approve={async () => null}
+      readTree={async () => {
+        throw new Error('no preparation to read')
+      }}
+      writesTo={undefined}
+      released={new Map([[LOT, round]])}
+    />,
+  )
+  return screen.getByRole('checkbox', { name: 'Packet A' })
+}
+
 it.each(cases)('a lot never added, %s, reads the same on every page', (_name, said) => {
   showRound(roundOf(step(said.effect)))
   expect(screen.getByText('Packet A · 10').nextElementSibling?.textContent).toBe(said.added)
@@ -227,23 +247,7 @@ it.each(cases)('a lot never added, %s, reads the same on every page', (_name, sa
   expect(container.textContent.split('didn’t add this lot: ')[1]).toBe(said.lot)
   cleanup()
 
-  render(
-    <ReadyToAdd
-      batch={batch}
-      workspace={ready}
-      preview={null}
-      busy={false}
-      choose={() => {}}
-      prepareLots={async () => null}
-      approve={async () => null}
-      readTree={async () => {
-        throw new Error('no preparation to read')
-      }}
-      writesTo={undefined}
-      released={new Map([[LOT, round]])}
-    />,
-  )
-  const box = screen.getByRole('checkbox', { name: 'Packet A' })
+  const box = showReady(round)
   expect(box).toHaveAccessibleDescription(`Not added in round 2 ${said.ready}`)
   expect(box).toBeEnabled()
   // The operator ticks one the next round would stop at again, once that is settled.
@@ -271,6 +275,53 @@ it.each(cases)(
     )
   },
 )
+
+it('a lot whose new location lost its parent is sent to Capture on every page', () => {
+  const location = step({
+    operation_key: testId('c', 2),
+    kind: 'create_location',
+    part_subject_id: testId('c', 2),
+    label: 'Create location Shelf',
+    target_deleted: true,
+  })
+  const stock = step({ target_deleted: true, deleted_need: location.operation_key })
+  const photo = { ...PHOTO, not_sent_because: undefined }
+  showRound(roundOf(location, stock, photo))
+  const line = screen.getByText('Packet A · 10').parentElement!
+  expect(line).toHaveTextContent(/Choose another in Capture, then prepare again\./)
+  expect(line).not.toHaveTextContent(/in Lots/)
+  expect(within(line).getByRole('link', { name: /^See in Capture/ })).toBeVisible()
+  expect(screen.getByText('Attach its photo').nextElementSibling).toHaveTextContent(
+    /^Not sent by this round: .* Preparing again sends this too/,
+  )
+  cleanup()
+
+  const round = {
+    ...roundFor(REASONS.deleted!),
+    ruled_out_by: { kind: 'create_location', target_deleted: true },
+  } satisfies LotRoundDto
+  const { container } = render(
+    <LotRoundNote batch={batch} lot={batch.lots[0]!} round={round} on="Lots" />,
+  )
+  expect(container).toHaveTextContent(/Choose another in Capture, then prepare again\.$/)
+  expect(screen.getByRole('link', { name: 'Capture' })).toBeVisible()
+})
+
+it('a refused new Part may be there already, on the lot’s page and in Ready to add', () => {
+  const round = {
+    ...roundFor(REASONS.part_refused!),
+    ruled_out_by: { kind: 'create_part', rejected: true },
+  } satisfies LotRoundDto
+  const says = /InvenTree refused it without naming a field, and may already have the same record\./
+  expect(showNotIncluded(round)).toBeVisible()
+  cleanup()
+  const { container } = render(
+    <LotRoundNote batch={batch} lot={batch.lots[0]!} round={round} on="Lots" />,
+  )
+  expect(container).toHaveTextContent(says)
+  cleanup()
+  expect(showReady(round)).toHaveAccessibleDescription(says)
+})
 
 it('an archived batch gives a lot’s reason and nothing to do about it', () => {
   const round = roundFor(REASONS.earlier_stock_found!)

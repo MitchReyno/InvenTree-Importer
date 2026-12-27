@@ -715,6 +715,23 @@ describe('an import run’s steps', () => {
     expect(inventory(run('stopping'), { inventory: 'mixed' })).toBe('working')
   })
 
+  it('wait for the operator, not the runner, while an approved run is not queued', () => {
+    const approved = { id: batch, batch_id: batch, state: 'queued' } as const
+
+    const steps = (dispatch: 'not_requested' | 'queued') => {
+      const item = importRun(approved, { dispatch })
+      return [jobState(item), ...segmentSteps(item).map(({ state }) => state)]
+    }
+
+    expect(steps('not_requested')).toEqual([
+      'waiting_for_you',
+      'done',
+      'waiting_for_you',
+      'not_started',
+    ])
+    expect(steps('queued')).toEqual(['queued', 'done', 'queued', 'not_started'])
+  })
+
   it('wait for the operator once the dispatch is over, and stay done while checked again', () => {
     expect(inventory(run('recovery_required'))).toBe('waiting_for_you')
     expect(inventory(run('settled_complete'), { dispatch: 'running' })).toBe('done')

@@ -44,9 +44,9 @@ function confirmable(fill: Fill): fill is ParameterFill {
 
 const shownFills = ({ fills = [] }: BatchRecordDto) => fills
 
-/** Whether a round stopped on something the Part can have since, which only a read shows. */
+/** Whether a round stopped on, or kept, something the Part can have since, which only a read shows. */
 const stoppedOnPart = ({ last_planned: round }: Fill) =>
-  round?.outcome === 'not_made' && round.conflict !== undefined
+  round?.outcome === 'kept' || (round?.outcome === 'not_made' && round.conflict !== undefined)
 
 /** The Part is in the key, so a draft for one Part is never taken for another's. */
 const fillKey = ({ kind, label, part_pk: part = '', lot_id: lot = '', template_pk }: Fill) =>

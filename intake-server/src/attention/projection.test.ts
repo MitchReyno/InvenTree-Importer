@@ -401,6 +401,48 @@ describe('projection', () => {
     })
   })
 
+  test('an approved round nobody queued is listed, and counts as neither failed nor uncertain', () => {
+    const queued = (n: number, taken: boolean) => ({
+      run_id: id(n),
+      state: 'queued',
+      dispatch_state: 'not_requested',
+      effect_certainty: 'none',
+      operations: [],
+      supported_effects: taken ? [] : [{ certainty: 'none', recovery_action: null }],
+    })
+    // The first round's one refused step went to the second.
+    const taken = {
+      run_id: id(6),
+      state: 'settled_incomplete',
+      dispatch_state: 'finished',
+      effect_certainty: 'none',
+      operations: [],
+      supported_effects: [
+        {
+          certainty: 'none',
+          rejected: true,
+          recovery_action: null,
+          prepared_again: { round_number: '2', run_id: id(7) },
+        },
+      ],
+    }
+    for (const runs of [[queued(6, false)], [taken, queued(7, true)]]) {
+      const { changes, items } = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: { ...manual, runs } as unknown as ManualWorkspaceDto,
+        records,
+      })
+      assert.deepEqual([changes.failed, changes.uncertain], [0, 0])
+      const listed = items.filter((item) => item.group === 'result')
+      assert.deepEqual(
+        listed.map(({ title, route }) => [title, route]),
+        [['A round is approved but not queued', `${batch}/changes/added/${runs.at(-1)!.run_id}`]],
+      )
+    }
+  })
+
   test('orders items by tab and keeps counts exact when items are truncated', () => {
     const many = {
       ...processing,

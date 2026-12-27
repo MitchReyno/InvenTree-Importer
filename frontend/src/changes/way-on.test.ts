@@ -15,7 +15,7 @@ import {
   refusal,
 } from '#/components/changes/fixtures/catalogue-round'
 import { partRun } from '#/components/changes/fixtures/existing-part-round'
-import { neverSentLead, sentAgain, wayOn, wayOnNow } from './way-on'
+import { goneEnding, neverSentLead, openLots, sentAgain, wayOn, wayOnNow } from './way-on'
 
 type Results = Parameters<typeof catalogueRun>[0]
 type Later = Pick<SupportedEffectResultDto, 'may_prepare_again' | 'prepared_again'>
@@ -190,7 +190,34 @@ describe('the way on for the batch as it is now', () => {
   })
 })
 
+describe('the lots a step can still go with', () => {
+  it('are those no round has, with one left out last', () => {
+    const [A, B, C, D] = [1, 2, 3, 4].map((n) => testId('b', n))
+    const effect = { ...catalogueRun({}).supported_effects![0]!, part_subject_id: testId('b', 9) }
+    const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
+    const lots = [{ id: A }, { id: B, excluded }, { id: C, retired: true }, { id: D }]
+    const batch = { archived: false, lots } as unknown as Parameters<typeof openLots>[2]
+    const run = { operations: lots.map(({ id }) => ({ lot_id: id })) } as unknown as Parameters<
+      typeof openLots
+    >[1]
+
+    const open = (...claimed: string[]) =>
+      openLots(effect, run, batch, new Set(claimed)).map(({ id }) => id)
+
+    expect(open()).toEqual([A, D, B])
+    expect(open(A!)).toEqual([D, B])
+    expect(open(A!, D!)).toEqual([B])
+  })
+})
+
 describe('what a stopped step’s own words end with', () => {
+  it('speaks for this round alone of a kind a later round sends again', () => {
+    expect(goneEnding({ kind: 'parameter_change' })).toBe(' This round doesn’t send it again.')
+    expect(goneEnding({ kind: 'add_supplier_part' })).toBe(' This round doesn’t send it again.')
+    expect(goneEnding({ kind: 'supplier' })).toBe(' It isn’t sent again.')
+    expect(goneEnding({ kind: 'part_attachment' })).toBe(' It isn’t sent again.')
+  })
+
   const effect = catalogueRun({}).supported_effects![0]
 
   it('says nothing comes only once the round is over and no lot can send it', () => {

@@ -3,7 +3,12 @@ import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { id, supportedState } from '#test/support/effects-run-plan.ts'
 import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
-import { createdRecord, withDeletedTargets, withUnconfirmedDependencies } from './state-rules.ts'
+import {
+  createdRecord,
+  deletedNeed,
+  withDeletedTargets,
+  withUnconfirmedDependencies,
+} from './state-rules.ts'
 
 const { plan, keys } = cataloguePlan()
 type Keys = (keyof typeof keys)[]
@@ -57,6 +62,20 @@ describe('state-rules', () => {
     ] as const) {
       assert.deepEqual(createdRecord({ kind, remotePks: ['5'] }), { model, pk: '5' })
     }
+  })
+
+  test('a step ruled out by a deleted record names the first create that lost it', () => {
+    const lost = { has: (record: TargetRecord | null) => record?.pk === '81' }
+    const states = withDeletedTargets(plan, run(), lost)
+    const need = (name: keyof typeof keys) => {
+      const state = states.find((item) => item.operationKey === keys[name])!
+      const found = deletedNeed(plan, states, state)
+      return found && namesOf([found])[0]
+    }
+    assert.isUndefined(need('memory'), 'its own parent is gone')
+    assert.strictEqual(need('eprom'), 'memory')
+    assert.strictEqual(need('stock'), 'memory')
+    assert.isUndefined(deletedNeed(plan, run(), run()[0]!))
   })
 
   test('a deleted record rules out what names it, and all that waits for those', () => {

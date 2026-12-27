@@ -220,6 +220,16 @@ describe('a value a round found filled, or refused by the Part’s lock', () => 
     expect(within(rows()[0]).getByRole('button', { name: 'Clear' })).toBeEnabled()
   })
 
+  test('kept as found is to be cleared while InvenTree has it', async () => {
+    const kept = stopped('parameter_present')
+    const { conflict: _conflict, ...round } = kept.last_planned!
+    const fill = { ...kept, last_planned: { ...round, outcome: 'kept' as const } }
+    show([fill], 'fill_gaps', { readPart: reading(composition('Metal film')) })
+    const says = 'InvenTree has Metal film already. Clear it, then prepare again.'
+    expect(await screen.findByText(says)).toBeVisible()
+    expect(rows()[0]).toHaveTextContent('Kept as found in round 1')
+  })
+
   test('is prepared again once the value is gone, or the Part unlocked', async () => {
     show([stopped('parameter_present')], 'fill_gaps', { readPart: reading(composition(' ')) })
     expect(await screen.findByText(/Preparing checks InvenTree again\.$/)).toBeVisible()

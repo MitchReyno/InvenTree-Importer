@@ -18,6 +18,8 @@ const reason = {
     Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
   ),
   conflict: Type.Optional(SupportedEffectConflict),
+  /** Never sent, and a record it was for or names is deleted. */
+  target_deleted: Type.Optional(Type.Literal(true)),
 }
 
 /** What a round did with one step it was approved for. */
@@ -30,9 +32,10 @@ const roundStep = {
    */
   outcome: choice(['made', 'gone', 'kept', 'unknown', 'waiting', 'not_made']),
   ...reason,
-  /** Never sent, and a record it was for or names is deleted. */
-  target_deleted: Type.Optional(Type.Literal(true)),
-  /** Never sent, because this step of the same round made nothing or was kept as found. */
+  /**
+   * Never sent, because this step of the same round made nothing, was kept as found, or lost a
+   * record it needs.
+   */
   ruled_out_by: Type.Optional(object({ kind: SupportedEffectKind, ...reason })),
   /** The record its conflict names, as in `SupportedEffectResult`. */
   key_owner: Type.Optional(PositivePk),

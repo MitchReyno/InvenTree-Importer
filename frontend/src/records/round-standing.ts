@@ -74,8 +74,7 @@ const FILLS: Record<Fill['kind'], ItemWords> = {
     send: 'set',
     it: 'the image',
     // A Part with no image is given the one its lots confirm, whatever became of an earlier one.
-    keptNext: { tone: 'neutral', text: PROMISES.image_set(false) },
-    goneNext: PROMISES.image_set(true),
+    keptNext: { tone: 'neutral', text: PROMISES.image_set() },
   },
   datasheet: {
     step: 'datasheet_fill',
@@ -221,13 +220,34 @@ function nextFor({ words, claimSaid }: Item, round: PlannedRoundDto, { editable,
     return null
   }
   // A change's section reads InvenTree, and says by itself what must be confirmed again or cleared.
-  return claimSaid ? PROMISES.checked_again() : inRecords(advice)
+  return claimSaid && !round.target_deleted ? PROMISES.checked_again() : inRecords(advice)
 }
+
+/** An unknown write whose Part was then found deleted, so nothing on this Part can be sent again. */
+const PART_DELETED: ReadonlySet<PlannedRoundDto['conflict']> = new Set([
+  'part_missing',
+  'attachment_parent_missing',
+] as const)
+
+/** An image is the lot's own choice. The rest is set for its Part, and again for another. */
+const afterPart = ({ words }: Item) =>
+  words.step === 'part_image' ? PROMISES.another_chosen('Lots') : PROMISES.part_replaced('Lots')
 
 /** Shared by fills and changes: what is known before InvenTree is looked at. */
 function settledStanding(item: Item, round: PlannedRoundDto): Standing | null {
   const { words } = item
   const what = round.planned ?? words.it
+  if (PART_DELETED.has(round.conflict)) {
+    return standing(
+      'warn',
+      'Undone in InvenTree',
+      say(
+        `The Part was deleted in InvenTree, with any change ${inRound(round)} made to it.`,
+        item.claim ? null : afterPart(item),
+      ),
+      round,
+    )
+  }
   switch (round.outcome) {
     case 'unknown':
       return standing(
@@ -396,6 +416,17 @@ function alreadyFilled(item: Item, round: PlannedRoundDto, { value }: ReadValue)
   )
 }
 
+/** A value kept as found stops the lot while the Part has one, and is sent again once it doesn't. */
+function keptFill(item: Item, round: PlannedRoundDto, read: ReadValue | undefined): Standing {
+  const pill = `Kept as found in ${inRound(round)}`
+  if (!read) {
+    return standing('warn', pill, say(null, PROMISES.checked_again()))
+  }
+  return read.value
+    ? standing('warn', pill, say(`InvenTree has ${read.value} already.`, PROMISES.cleared()))
+    : kept(item, round, null)
+}
+
 /**
  * How a fill stands once a round planned it, or once no lot can send it. Match said what the Part
  * lacks, so a made one says what to do if it was taken out. `read` is what the page has read since.
@@ -433,7 +464,7 @@ export function fillRound(fill: Fill, read?: ReadValue): Standing | null {
         ? alreadyFilled(item, round, read)
         : notMade(item, round, read ? AS_CONFIRMED : null)
     case 'kept':
-      return kept(item, round, null)
+      return fill.kind === 'parameter' ? keptFill(item, round, read) : kept(item, round, null)
     case 'gone':
       return goneFill(item, round, recheck)
     case 'made':

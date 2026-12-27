@@ -8,6 +8,8 @@ export const LOT_PROMISES = {
   corrected: 'a refused step is sent again once what InvenTree refused is corrected',
   correct_if_needed: 'a lot that needs nothing corrected is sent again as it is',
   another_chosen: 'a step whose record was deleted is sent once another is chosen',
+  deleted_replaced:
+    'a lot goes on once another is chosen for its deleted Part, or a step naming another is cleared',
   said_not_made: 'a step said to have made nothing is sent again',
   barcode_freed: 'a lot whose barcode was taken is added once that item gives it up',
   added_as_new: 'a lot whose stock may be there already is added once it is added anew',
@@ -26,6 +28,7 @@ export const CHANGE_PROMISES = {
   cleared_first: 'a change the page finds no longer applies stops nothing once it is cleared',
   number_chosen: 'a manufacturer part InvenTree has stops nothing once its number is chosen',
   held_already: 'what InvenTree has already is not sent again',
+  one_per_company: 'a company part is not added beside another from the same company',
   part_unlocked: 'a change the Part’s lock stopped is sent once it is unlocked',
   part_purchaseable: 'a company part is sent once its Part is purchaseable',
   other_or_fixed: 'a refused change is sent once another is confirmed, or fixed in InvenTree',
@@ -40,6 +43,7 @@ export const CHANGE_PROMISES = {
 export const FILE_PROMISES = {
   image_left: 'an image isn’t sent to a Part that has one',
   image_set: 'an image is sent while the Part has none, whatever became of an earlier one',
+  part_replaced: 'what was set for a deleted Part is sent once it is set again for another',
   pdf_cleared: 'a datasheet that can’t go on its Part stops nothing once its PDF is cleared',
   pdf_replaced: 'a datasheet deleted since is sent once another PDF is chosen, or left out',
   other_gone: 'a manufacturer part’s datasheet is sent once the other one is gone',

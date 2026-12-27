@@ -12,8 +12,14 @@ import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
+import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
-import { datasheetStep, neverMade, rulingStep } from '#/execution/effects/state-rules.ts'
+import {
+  datasheetStep,
+  deletedNeed,
+  neverMade,
+  rulingStep,
+} from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { readableRunIds } from './run-access.service.ts'
@@ -48,19 +54,19 @@ async function roundsOf(client: PoolClient, reader: Reader, runIds: readonly str
   )
 }
 
-const reasonOf = ({ rejected, refusedFields, conflict }: SupportedState) => ({
+const reasonOf = ({ rejected, refusedFields, conflict, targetDeleted }: SupportedState) => ({
   ...(rejected ? { rejected: true as const } : {}),
   ...(refusedFields.length ? { refused_fields: refusedFields } : {}),
   ...(conflict ? { conflict } : {}),
+  ...(targetDeleted ? { target_deleted: true as const } : {}),
 })
 
 /** What became of a step, and why it made nothing when it didn't. */
 function stepFacts(plan: EffectsPlan, states: readonly SupportedState[], state: SupportedState) {
-  const ruling = rulingStep(plan, states, state)
+  const ruling = rulingStep(plan, states, state) ?? deletedNeed(plan, states, state)
   return {
     outcome: outcomeOf(state),
     ...reasonOf(state),
-    ...(state.targetDeleted ? { target_deleted: true as const } : {}),
     ...(ruling ? { ruled_out_by: { kind: ruling.kind as StepKind, ...reasonOf(ruling) } } : {}),
     ...(state.keyOwner ? { key_owner: state.keyOwner } : {}),
     ...(state.existingRecord ? { existing_record: state.existingRecord } : {}),
@@ -302,6 +308,27 @@ function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan
 export type Again = { may_prepare_again?: true; prepared_again?: RoundRefDto }
 
 /**
+ * Whether a step on a stock item waits for a line its round never made. A deleted record rules out
+ * the line alone (`withDeletedTargets`).
+ */
+function onLineNeverMade(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, kind, certainty, conflict, createIntentId }: SupportedState,
+) {
+  if (!isStockStepKind(kind) || certainty !== 'none' || conflict || createIntentId) {
+    return false
+  }
+  const step = plan.effects.find((item) => item.operationKey === operationKey)
+  return states.some(
+    (state) =>
+      state.kind === 'create_stock' &&
+      step?.dependencies.includes(state.operationKey) &&
+      neverMade(state),
+  )
+}
+
+/**
  * For each step a round never made: the later round approved to make it, or that a lot which needs
  * it can be prepared again. A step with neither has no other way on in the app: its Part was made,
  * its lots are in InvenTree, or a later round left it out.
@@ -312,7 +339,9 @@ export async function preparedAgain(
   run: { runId: string; batchId: string; plan: EffectsPlan; states: readonly SupportedState[] },
 ): Promise<Map<string, Again>> {
   const { runId, batchId, plan } = run
-  const over = run.states.filter(neverMade)
+  const over = run.states.filter(
+    (state) => neverMade(state) || onLineNeverMade(plan, run.states, state),
+  )
   if (!over.length) {
     return new Map()
   }

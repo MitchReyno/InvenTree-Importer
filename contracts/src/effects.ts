@@ -276,6 +276,8 @@ export const SupportedEffectResult = object({
   attribution_unreadable: Type.Optional(Type.Literal(true)),
   /** Never sent, and a record it was for or names is deleted, so it never will be. */
   target_deleted: Type.Optional(Type.Literal(true)),
+  /** With `target_deleted`: the create of its round it waits for, when that is what a record is gone for. */
+  deleted_need: Type.Optional(Id),
   /** Never sent, and a create it needs made nothing or was kept as found, so it never will be. */
   not_sent_because: Type.Optional(
     Type.Union([Type.Literal('not_made'), Type.Literal('kept_as_found')]),

@@ -5,6 +5,7 @@ import type {
   ManualRunDto,
   ManualWorkspaceDto,
   OperatorReviewDto,
+  SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
@@ -41,6 +42,7 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
       const { work } = await headerWork(fixture.api.pool, config, batchId)
       return {
         failed: changes.failed,
+        uncertain: changes.uncertain,
         listed: items.filter(({ group }) => group === 'result').map(({ route }) => route),
         header: work
           .filter(({ kind, state }) => kind === 'import' && state !== 'settled_complete')
@@ -88,14 +90,19 @@ describe('round-outcomes.service', () => {
         ['supplier_part', { ...one, outcome: 'made', planned: 'SKU-1' }, undefined],
       ],
     )
+    const ofOther = ({ operation_key: key, dependencies }: SupportedEffectResultDto) =>
+      key === batch.b || dependencies.includes(batch.b)
     const again = new Map(
-      (await effects(first.runId)).map(({ kind, may_prepare_again }) => [kind, may_prepare_again]),
+      (await effects(first.runId))
+        .filter((effect) => !ofOther(effect))
+        .map(({ kind, may_prepare_again }) => [kind, may_prepare_again]),
     )
     assert.isTrue(again.get('create_stock'))
     assert.isTrue(again.get('link_stock_barcode'))
     assert.isUndefined(again.get('parameter_change'))
     assert.deepEqual(await needing(), {
       failed: 1,
+      uncertain: 0,
       listed: [`${batch.batchId}/changes/added/${first.runId}`],
       header: [first.runId],
     })
@@ -105,7 +112,16 @@ describe('round-outcomes.service', () => {
     await accepted(valueChange(tolerance, '1%', { base: '2%' }))
     await price(TAKEN_PRICE)
     await batch.setValue(tolerance, '5%')
-    const second = await round()
+    const runId = await batch.approved(await batch.prepared())
+    // It has taken up what the first left, and nobody has queued it.
+    assert.deepEqual(await needing(), {
+      failed: 0,
+      uncertain: 0,
+      listed: [`${batch.batchId}/changes/added/${runId}`],
+      header: [runId],
+    })
+    await batch.apply(runId)
+    const second = { runId, states: await batch.states(runId) }
 
     const two = { round_number: '2', run_id: second.runId }
     const added = await lot()
@@ -123,7 +139,7 @@ describe('round-outcomes.service', () => {
     assert.notProperty(stock, 'may_prepare_again')
     assert.isTrue((await effects(second.runId)).every((effect) => !effect.may_prepare_again))
     // All the first round fell short in is the second's.
-    assert.deepEqual(await needing(), { failed: 0, listed: [], header: [] })
+    assert.deepEqual(await needing(), { failed: 0, uncertain: 0, listed: [], header: [] })
   })
 
   test('an added lot stays claimed once it can no longer be prepared as it is', async (t) => {
@@ -159,5 +175,35 @@ describe('round-outcomes.service', () => {
     assert.isTrue(again('parameter').every(Boolean))
     // InvenTree has the category, so a later round uses it.
     assert.deepEqual(again('create_category'), [undefined])
+  })
+
+  test('a lot whose new location lost its parent names that step, and all of it can go again', async (t) => {
+    const batch = await releasedBatch(t)
+    const { lot, effects } = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.inNewLocation('43')
+    const runId = await batch.approved(await batch.prepared())
+    await batch.fake.deleteOwnRecord('location', '43')
+    await batch.apply(runId)
+
+    assert.deepEqual((await lot()).last_round, {
+      round_number: '1',
+      run_id: runId,
+      outcome: 'not_made',
+      target_deleted: true,
+      ruled_out_by: { kind: 'create_location', target_deleted: true },
+      live: false,
+    })
+    const results = await effects(runId)
+    const of = (kind: string) => results.find((effect) => effect.kind === kind)!
+    assert.strictEqual(of('create_stock').deleted_need, of('create_location').operation_key)
+    assert.notProperty(of('create_location'), 'deleted_need')
+    // The barcode and the photo wait for the lot, and go with it.
+    for (const { kind, may_prepare_again } of results) {
+      assert.isTrue(may_prepare_again, kind)
+    }
+    assert.includeMembers(
+      results.map(({ kind }) => String(kind)),
+      ['link_stock_barcode'],
+    )
   })
 })

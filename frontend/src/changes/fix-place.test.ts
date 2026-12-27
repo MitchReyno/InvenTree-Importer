@@ -2,7 +2,8 @@ import { expect, it } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { placeHref } from './fix-place'
-import { KINDS, type StepKind } from './round-words'
+import { schemas } from '@invimport/contracts'
+import { KINDS, beforeAgain, placeOf, type StepKind } from './round-words'
 
 const [ID, LOT, PART] = [testId('a', 1), testId('b', 1), testId('c', 1)]
 const batch = { id: ID, catalogue_drafts: [] } as unknown as CaptureSnapshotDto
@@ -16,6 +17,28 @@ it.each<[StepKind, string]>([
   ['part_image', `#${ID}/processing/images?lot=${LOT}`],
 ])('%s is changed at %s', (kind, href) => {
   expect(placeHref(batch, KINDS[kind].place!, { kind, subject: PART }, LOT)).toBe(href)
+})
+
+it('is a link for every place a stopped step of each kind can name', () => {
+  const kinds = schemas.SupportedEffectKind.anyOf.map((item) => item.const)
+  const conflicts = schemas.SupportedEffectConflict.anyOf.map((item) => item.const)
+  const fields = ['quantity', 'location', 'part', 'batch', 'purchase_price']
+  const drafts = [{ draft_id: PART, kind: 'category' }]
+  const withDraft = { ...batch, catalogue_drafts: drafts } as unknown as CaptureSnapshotDto
+
+  for (const kind of kinds) {
+    const places = [
+      placeOf({ kind, rejected: true }),
+      ...fields.map((field) => placeOf({ kind, rejected: true, refused_fields: [field] })),
+      placeOf({ kind, target_deleted: true }),
+      beforeAgain({ kind, target_deleted: true })?.place,
+      ...conflicts.map((conflict) => beforeAgain({ kind, conflict })?.place),
+    ]
+    for (const place of new Set(places.filter((named) => named != null))) {
+      const link = placeHref(withDraft, place, { kind, subject: PART }, LOT)
+      expect.soft(link, `${kind} in ${place}`).toBeDefined()
+    }
+  }
 })
 
 it('is nowhere for a draft retired since, or for a lot’s page with no lot', () => {

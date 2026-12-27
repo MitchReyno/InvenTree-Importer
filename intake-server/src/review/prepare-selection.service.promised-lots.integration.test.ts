@@ -8,11 +8,11 @@ import { releasedBatch } from '#test/support/released-batch.ts'
 import { releasedCatalogue } from '#test/support/released-catalogue.ts'
 import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
-import { snapshot } from '#test/support/stage-preparation.ts'
+import { besidePart, observe, snapshot } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
-const { maker, supplier } = PART_144
+const { maker, supplier, power } = PART_144
 const CLAIMED = 'original_contribution_already_approved'
 
 type Batch = Awaited<ReturnType<typeof releasedBatch>>
@@ -30,6 +30,16 @@ async function lostRound(
 ) {
   const runId = await batch.approved(await batch.prepared(lots))
   return loseSends(batch.fixture.db.pool, batch, runId, (sent) => sent === kind)
+}
+
+/** The step of `kind` in a round, once `meanwhile` happened between its approval and its sends. */
+async function stoppedBy(batch: Batch, kind: string, meanwhile: () => Promise<unknown>) {
+  await batch.price(REFUSED_PRICE)
+  const runId = await batch.approved(await batch.prepared())
+  await meanwhile()
+  await batch.apply(runId)
+  await batch.price(TAKEN_PRICE)
+  return { runId, step: (await batch.states(runId)).find((state) => state.kind === kind)! }
 }
 
 async function lastRound({ fixture, batchId }: Batch, lotId: string) {
@@ -67,7 +77,35 @@ async function wronglyDisowned(t: TestContext) {
   return batch
 }
 
-const CASES: Record<LotPromise, (t: TestContext) => Promise<void>> = {
+/** Puts the new Part in a category InvenTree has, with none of the values the draft gave it. */
+async function inCategory(
+  { fixture, capture, edit }: Awaited<ReturnType<typeof releasedCatalogue>>,
+  pk: string,
+) {
+  const observed = await fixture.http(`/batches/${capture.batch.id}/observations`, {
+    model: 'category',
+    pk,
+  })
+  const { id: observation_id, target_context_id } = observed.value
+  const spec = {
+    name: 'NMC27C256',
+    category: { observation_id, target_context_id, model: 'category', pk },
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags: [],
+  }
+  await capture.edit({
+    kind: 'part',
+    id: capture.partId,
+    choice: { mode: 'create', spec },
+  } as Parameters<typeof edit>[0] as never)
+}
+
+type Case = (t: TestContext) => Promise<void>
+
+/** A promise made in more than one state has a case for each. */
+const CASES: Record<LotPromise, Case | Record<string, Case>> = {
   async corrected(t) {
     const batch = await releasedBatch(t)
     await batch.price(REFUSED_PRICE)
@@ -88,28 +126,115 @@ const CASES: Record<LotPromise, (t: TestContext) => Promise<void>> = {
     assert.lengthOf(await batch.fake.items(), 1)
   },
 
-  async another_chosen(t) {
-    const batch = await releasedBatch(t)
-    const { accepted, companyPart, company, fake, prepared, approved } = batch
-    const first = { company: await company(supplier), number: 'SKU-1' }
-    await accepted(companyPart('supplier', first))
-    await batch.price(REFUSED_PRICE)
-    const runId = await approved(await prepared())
-    await fake.setCompanyRoles(String(supplier.pk), { manufacturer: false, supplier: false })
-    await batch.apply(runId)
-    const states = await batch.states(runId)
-    assert.strictEqual(
-      states.find(({ kind }) => kind === 'add_supplier_part')!.conflict,
-      'company_role_missing',
-    )
+  another_chosen: {
+    async 'the company of a supplier part'(t) {
+      const batch = await releasedBatch(t)
+      const { accepted, companyPart, company, fake, prepared, approved } = batch
+      const first = { company: await company(supplier), number: 'SKU-1' }
+      await accepted(companyPart('supplier', first))
+      await batch.price(REFUSED_PRICE)
+      const runId = await approved(await prepared())
+      await fake.setCompanyRoles(String(supplier.pk), { manufacturer: false, supplier: false })
+      await batch.apply(runId)
+      const states = await batch.states(runId)
+      assert.strictEqual(
+        states.find(({ kind }) => kind === 'add_supplier_part')!.conflict,
+        'company_role_missing',
+      )
 
-    await fake.setCompanyRoles(String(maker.pk), { manufacturer: true, supplier: true })
-    const other = { company: await company(maker), number: 'SKU-2' }
-    await accepted(companyPart('supplier', other, { base: first }))
-    await batch.price(TAKEN_PRICE)
+      await fake.setCompanyRoles(String(maker.pk), { manufacturer: true, supplier: true })
+      const other = { company: await company(maker), number: 'SKU-2' }
+      await accepted(companyPart('supplier', other, { base: first }))
+      await batch.price(TAKEN_PRICE)
 
-    assert.include(await batch.planned(), 'add_supplier_part')
-    await complete(batch)
+      assert.include(await batch.planned(), 'add_supplier_part')
+      await complete(batch)
+    },
+    async 'the location a lot goes in'(t) {
+      const batch = await releasedBatch(t)
+      const runId = await batch.approved(await batch.prepared())
+      await batch.fake.deleteOwnRecord('location', '43')
+      await batch.apply(runId)
+      const states = await batch.states(runId)
+      assert.isTrue(states.find(({ kind }) => kind === 'create_stock')!.targetDeleted)
+
+      const value = await observe(batch.fixture, batch.batchId, 'location', '48')
+      await batch.accepted({ kind: 'lot', id: batch.a, location: { mode: 'set', value } })
+
+      assert.include(await batch.planned(), 'link_stock_barcode')
+      await complete(batch)
+    },
+    async 'the location a new one is in'(t) {
+      const batch = await releasedBatch(t)
+      await batch.inNewLocation('43')
+      const runId = await batch.approved(await batch.prepared())
+      await batch.fake.deleteOwnRecord('location', '43')
+      await batch.apply(runId)
+      const states = await batch.states(runId)
+      assert.isTrue(states.find(({ kind }) => kind === 'create_location')!.targetDeleted)
+
+      await batch.inNewLocation('48')
+
+      assert.includeMembers(await batch.planned(), ['create_location', 'link_stock_barcode'])
+      await complete(batch)
+    },
+    async 'the category a new Part’s new one is in'(t) {
+      const batch = await releasedCatalogue(t)
+      const { fake } = batch
+      const runId = await batch.approved(await batch.prepared())
+      await fake.deleteCatalogue('category', '81')
+      await batch.apply(runId)
+      const states = await batch.states(runId)
+      assert.isTrue(states.find(({ kind }) => kind === 'create_stock')!.targetDeleted)
+
+      await fake.seedMatch({ categories: [{ pk: 82, name: 'Chips' }] })
+      await inCategory(batch, '82')
+
+      await complete(batch)
+    },
+  },
+
+  deleted_replaced: {
+    async 'the parameter template of a filled value'(t) {
+      const batch = await releasedBatch(t, { option: 'fill_gaps_1' })
+      const fill = (value: string | null, base: string | null) => ({
+        ...batch.valueChange({ pk: 1, template: power, data: 'x' }, value, { base }),
+        expected: undefined,
+      })
+      await batch.accepted(fill('0.1 W', null))
+      const { runId, step } = await stoppedBy(batch, 'parameter_fill', () =>
+        batch.fake.deleteCatalogue('template', String(power)),
+      )
+      assert.isTrue(step.targetDeleted)
+      await finishRound(batch.fixture.db.pool, batch, runId)
+      assert.deepEqual(await batch.codes(), ['parameter_fill_no_longer_missing'])
+
+      await batch.accepted(fill(null, '0.1 W'))
+
+      await complete(batch)
+    },
+    async 'the Part'(t) {
+      const batch = await releasedBatch(t)
+      const choice = { company: await batch.company(supplier), number: 'SKU-1' }
+      await batch.accepted(batch.companyPart('supplier', choice))
+      const { step } = await stoppedBy(batch, 'add_supplier_part', () =>
+        batch.fake.deletePart('144'),
+      )
+      assert.isTrue(step.targetDeleted)
+      assert.include(await batch.codes(), 'match_target_not_found')
+
+      await batch.fake.seedMatch(besidePart('/media/part_images/reel.png'))
+      const { status } = await batch.fixture.http(`/batches/${batch.batchId}/match/checks`, {
+        lot_ids: [batch.a],
+      })
+      assert.strictEqual(status, 202)
+      await batch.decide(batch.a)
+      const again = { part_pk: '145' }
+      await batch.accepted(batch.companyPart('supplier', choice, again))
+
+      assert.include(await batch.planned(), 'add_supplier_part')
+      await complete(batch)
+    },
   },
 
   async said_not_made(t) {
@@ -174,7 +299,7 @@ const CASES: Record<LotPromise, (t: TestContext) => Promise<void>> = {
 
   async needed_decided(t) {
     const batch = await releasedCatalogue(t)
-    const { fake, capture, codes, edit } = batch
+    const { fake, codes } = batch
     await fake.fault('category_create_lost')
     const { runId, states } = await batch.round()
     await fake.fault('none')
@@ -186,28 +311,7 @@ const CASES: Record<LotPromise, (t: TestContext) => Promise<void>> = {
     await finishRound(batch.fixture.db.pool, batch, runId)
     assert.deepEqual([...new Set(await codes())], ['prior_record_unconfirmed'])
 
-    // The new Part goes in a category InvenTree has, with none of the values the draft gave it.
-    const observed = await batch.fixture.http(`/batches/${capture.batch.id}/observations`, {
-      model: 'category',
-      pk: '81',
-    })
-    const { id: observation_id, target_context_id } = observed.value
-    const category = { observation_id, target_context_id, model: 'category', pk: '81' }
-    await capture.edit({
-      kind: 'part',
-      id: capture.partId,
-      choice: {
-        mode: 'create',
-        spec: {
-          name: 'NMC27C256',
-          category,
-          parameters: [],
-          manufacturer: null,
-          supplier: null,
-          tags: [],
-        },
-      },
-    } as Parameters<typeof edit>[0] as never)
+    await inCategory(batch, '81')
 
     await complete(batch)
   },
@@ -273,6 +377,13 @@ const CASES: Record<LotPromise, (t: TestContext) => Promise<void>> = {
 
 describe('what the pages promise of a lot’s next round', () => {
   for (const [key, promise] of Object.entries(LOT_PROMISES)) {
-    test(promise, CASES[key as LotPromise])
+    const kept = CASES[key as LotPromise]
+    if (typeof kept === 'function') {
+      test(promise, kept)
+      continue
+    }
+    for (const [state, each] of Object.entries(kept)) {
+      test(`${promise}: ${state}`, each)
+    }
   }
 })

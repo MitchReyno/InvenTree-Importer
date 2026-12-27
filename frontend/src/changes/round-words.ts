@@ -89,9 +89,34 @@ const STOCK_FIELDS_IN_LOTS: ReadonlySet<string> = new Set(['part', 'quantity', '
 const PLACE_OF_TARGET: Partial<Record<StepKind, Place>> = {
   create_stock: 'Lots',
   part_image: 'Lots',
-  parameter_fill: 'Lots',
-  parameter_change: 'Lots',
   manufacturer_datasheet: 'Records',
+}
+
+/**
+ * What a step names besides a Part, and what to do in Records when that is what was deleted. Its
+ * round doesn't say which it was.
+ */
+const BESIDE_PART: Partial<Record<StepKind, string>> = {
+  parameter_fill: 'clear this',
+  parameter_change: 'clear this',
+  add_manufacturer_part: 'clear this',
+  add_supplier_part: 'clear this',
+  manufacturer_datasheet: 'check its manufacturer part',
+}
+
+/** Kinds set for their Part alone, which another Part doesn't take over. */
+const SET_FOR_PART: ReadonlySet<StepKind> = new Set(['datasheet_fill', 'part_attachment'])
+
+/** What to do about a step a deleted record stopped. */
+function afterDeletion(step: Stopped): Advice {
+  const otherwise = BESIDE_PART[step.kind]
+  if (otherwise) {
+    return advice((place) => PROMISES.deleted_replaced(otherwise, place), step)
+  }
+  return advice(
+    SET_FOR_PART.has(step.kind) ? PROMISES.part_replaced : PROMISES.another_chosen,
+    step,
+  )
 }
 
 /** The page with the control for what stopped a step. */
@@ -261,9 +286,16 @@ export function refusedFields({ refused_fields: fields = [] }: Pick<StepReason, 
   return listed.format(fields.map((field) => FIELDS[field] ?? field.replaceAll('_', ' ')))
 }
 
-function refusal(step: StepReason) {
+/** Whether a refusal that names no field may mean InvenTree has the record. Two stock items can be alike. */
+export const mayBeThere = (kind: StepKind) => kind.startsWith('create_') && kind !== 'create_stock'
+
+function refusal(step: Stopped) {
   const fields = refusedFields(step)
-  return fields ? `InvenTree refused its ${fields}` : 'InvenTree refused it without naming a field'
+  if (fields) {
+    return `InvenTree refused its ${fields}`
+  }
+  const there = mayBeThere(step.kind) ? ', and may already have the same record' : ''
+  return `InvenTree refused it without naming a field${there}`
 }
 
 /** Why a step made nothing, as a clause to go in or start a sentence. */
@@ -276,7 +308,7 @@ export function whyNotMade(step: Stopped): string {
   }
   if (step.ruled_out_by) {
     const { kind, ...reason } = step.ruled_out_by
-    const settled = reason.rejected || reason.conflict
+    const settled = reason.rejected || reason.conflict || reason.target_deleted
     return settled
       ? `${KINDS[kind].unmade}: ${whyNotMade({ ...reason, kind })}`
       : KINDS[kind].unmade
@@ -295,18 +327,21 @@ export function beforeAgain(step: Stopped): Advice | null {
   if (step.conflict) {
     return REASONS[step.conflict].first?.(step) ?? null
   }
-  return step.target_deleted ? advice(PROMISES.another_chosen, step) : null
+  return step.target_deleted ? afterDeletion(step) : null
 }
 
 /**
  * The way on for a step that waits on another its round didn't make: `needed`, when that was kept as
- * it was found, or stops the next round too.
+ * it was found, lost a record it needs, or stops the next round too.
  */
 export function onceNeeded(needed?: Stopped): Advice {
   if (needed?.conflict === 'record_kept_as_found') {
     // A lot's Part is chosen in Lots, where the Part itself is edited in Records.
     const place = needed.kind === 'create_part' ? 'Lots' : placeOf(needed)
     return advice(PROMISES.needed_decided, needed, place)
+  }
+  if (needed?.target_deleted) {
+    return afterDeletion(needed)
   }
   const stopped = needed && stopsAgain(needed) ? whyNotMade(needed) : undefined
   return { text: PROMISES.needed_made(stopped) }

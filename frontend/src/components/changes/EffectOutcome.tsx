@@ -21,7 +21,7 @@ import type { LostRecord } from '#/changes/lost-records'
 import { PROMISES } from '#/changes/promises'
 import { stopsAgain } from '#/changes/round-words'
 import { FixLink, type Fix } from './FixLink'
-import { NEVER_AGAIN, neverSentLead, sentAgain } from '#/changes/way-on'
+import { NEVER_AGAIN, goneEnding, neverSentLead, sentAgain } from '#/changes/way-on'
 import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
 
@@ -128,6 +128,7 @@ const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
   create_category_link: 'the category or parameter template it joins, or a category above it,',
   parameter_change: 'the Part, or the parameter template it names,',
   add_manufacturer_part: 'the Part, or the company it names,',
+  parameter_fill: 'the Part, or the parameter template it names,',
 }
 
 function deletedTarget(
@@ -194,16 +195,16 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, en
     return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked.${NEVER_AGAIN}`
   }
   if (conflict === 'attachment_parent_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too.${NEVER_AGAIN}`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too.${goneEnding(effect)}`
   }
   if (conflict === 'part_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it.${NEVER_AGAIN}`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it.${goneEnding(effect)}`
   }
   if (conflict === 'own_record_missing') {
     if (effect.kind === 'stock_tags') {
       return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. ${PROMISES.never_again('sent', 'They aren’t')}`
     }
-    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted.${NEVER_AGAIN}`
+    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted.${goneEnding(effect)}`
   }
   if (conflict === 'earlier_stock_found') {
     const item = effect.existing_record ? ` It is stock item #${effect.existing_record.pk}.` : ''
@@ -216,30 +217,53 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, en
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed.${ending}`
 }
 
+const UPDATE_KINDS: ReadonlySet<SupportedEffectResultDto['kind']> = new Set([
+  'link_stock_barcode',
+  'parameter_change',
+  'part_image',
+  'stock_tags',
+])
+
+/**
+ * Whether an effect changes a record InvenTree has, whose ID its request names (`writeTarget`). A
+ * fill does only where the Part has an empty parameter.
+ */
+const isUpdate = ({ kind, remote_pks: pks }: SupportedEffectResultDto) =>
+  UPDATE_KINDS.has(kind) || (kind === 'parameter_fill' && pks.length > 0)
+
 /** What an effect whose result isn't known says, naming nothing to look for while it may be sent. */
 function unknownStatus(
   effect: SupportedEffectResultDto,
   { lost, sending }: { lost?: LostRecord; sending: boolean },
 ) {
+  if (effect.remote_pks.length > 1) {
+    return 'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. This round never sends it again.'
+  }
+  const update = isUpdate(effect)
+  if (sending) {
+    // One with an ID may still be sent, or be waiting for the read that confirms it.
+    return `InvenTree may be ${update ? 'saving' : 'adding'} this now. Its result isn’t known yet.`
+  }
   if (effect.kind === 'stock_tags') {
     return 'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
   }
   if (effect.effect_answers?.lost && lost) {
     return `It isn’t known whether InvenTree kept this. Look there for ${lost.look}. This round never sends it again.`
   }
-  if (effect.remote_pks.length > 1) {
-    return 'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. This round never sends it again.'
-  }
-  if (sending && effect.remote_pks.length === 0) {
-    return 'InvenTree may be adding this now. Its result isn’t known yet.'
-  }
   if (isPartChange(effect)) {
-    return changeUnknown(effect, sending)
+    return changeUnknown(effect)
   }
   const record = createdRecord(effect)
-  return record
-    ? `The new ${record} may have been created; this round never creates it again`
-    : 'Effect is unknown; no create retry is allowed'
+  if (record) {
+    return `The new ${record} may have been created; this round never creates it again`
+  }
+  if (effect.kind === 'link_stock_barcode') {
+    // It can be linked again (`stepRecovery`).
+    return 'It isn’t known whether InvenTree saved this.'
+  }
+  return update
+    ? 'It isn’t known whether InvenTree saved this. This round never sends it again.'
+    : 'It isn’t known whether InvenTree kept this. This round never sends it again.'
 }
 
 function confirmedStatus(effect: SupportedEffectResultDto, record: string | null) {

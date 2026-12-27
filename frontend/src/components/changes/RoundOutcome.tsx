@@ -10,7 +10,7 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import { onlyKept, recoverable, supportedInventreeText } from '@invimport/contracts'
+import { neverStarted, onlyKept, recoverable, supportedInventreeText } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualRunDto,
@@ -32,7 +32,7 @@ import { lostRecord, stockSought } from '#/changes/lost-records'
 import { placeHref } from '#/changes/fix-place'
 import { PROMISES } from '#/changes/promises'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import { lotsOf, wayOnNow, type WayOn } from '#/changes/way-on'
+import { lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunRecoverySelection } from '#/manual/types'
@@ -305,7 +305,7 @@ export function roundSummary(run: ManualRunDto) {
   if (run.state === 'recovery_required' || run.effect_certainty === 'unknown') {
     return 'needs checking'
   }
-  if (run.state === 'queued' && run.dispatch_state === 'not_requested') {
+  if (neverStarted(run)) {
     return 'waiting to be queued'
   }
   if (run.state === 'settled_incomplete') {
@@ -328,10 +328,6 @@ function TargetLink({
 }) {
   return base ? <Link href={`${base}${path}`}>{children}</Link> : <>{children}</>
 }
-
-/** Approved, with nothing queued for the runner yet. */
-const neverStarted = (run: ManualRunDto) =>
-  run.state === 'queued' && run.dispatch_state === 'not_requested'
 
 function partStatus(
   run: ManualRunDto,
@@ -410,6 +406,7 @@ function fixPlace(
   run: ManualRunDto,
   effect: SupportedEffectResultDto,
   way: WayOn | null,
+  claimed: ReadonlySet<string>,
   titleOf: (effect: SupportedEffectResultDto) => string,
 ) {
   if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {
@@ -423,7 +420,9 @@ function fixPlace(
   const step = way?.at ?? effect
   const place = way?.place ?? placeOf(step)
   const { kind, part_subject_id: subject } = step
-  const lot = lotsOf(effect, run, batch).find(({ retired }) => !retired)
+  const lot =
+    openLots(effect, run, batch, claimed)[0] ??
+    lotsOf(effect, run, batch).find(({ retired }) => !retired)
   const href = place && placeHref(batch, place, { kind, subject }, lot?.id)
   return href ? { place, href, title: titleOf(step) } : undefined
 }
@@ -480,7 +479,7 @@ export function RoundOutcome({
 
   const steps = effects.map((effect) => {
     const way = wayOnNow(effect, run, batch, claimed, over)
-    return { effect, way, fix: fixPlace(batch, run, effect, way, titleOf) }
+    return { effect, way, fix: fixPlace(batch, run, effect, way, claimed, titleOf) }
   })
 
   /** What can be done about a line whose create made nothing, which its step's own row leaves out. */

@@ -269,13 +269,34 @@ function followedSteps(plan: EffectsPlan): StepNeeds[] {
  * steps aren't marked: their unconfirmed line already holds them (`dependencyUnconfirmed`).
  */
 function withoutDeletedCreates(plan: EffectsPlan, states: readonly SupportedState[]) {
-  return withDependants(
-    followedSteps(plan),
-    states,
-    states.filter(
-      (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
-    ),
+  return withDependants(followedSteps(plan), states, deletedCreates(plan, states))
+}
+
+const deletedCreates = (plan: EffectsPlan, states: readonly SupportedState[]) =>
+  states.filter(
+    (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
   )
+
+/**
+ * The first create this step waits for that a deleted record rules out, or undefined when the
+ * deleted record is the step's own.
+ */
+export function deletedNeed(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, targetDeleted }: Pick<SupportedState, 'operationKey' | 'targetDeleted'>,
+) {
+  const steps = followedSteps(plan)
+  const order = new Map(steps.map(({ key }, index) => [key, index]))
+  return targetDeleted
+    ? deletedCreates(plan, states)
+        .filter(
+          (state) =>
+            state.operationKey !== operationKey &&
+            withDependants(steps, states, [state]).has(operationKey),
+        )
+        .sort((a, b) => (order.get(a.operationKey) ?? -1) - (order.get(b.operationKey) ?? -1))[0]
+    : undefined
 }
 
 /** The operations `from` names, and each one never sent that waits for them, however far on. */

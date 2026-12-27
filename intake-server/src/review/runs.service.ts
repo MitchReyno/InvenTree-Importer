@@ -20,7 +20,7 @@ import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { placedStock } from '#/execution/effects/placed-stock.service.ts'
-import { recordUsable } from '#/execution/effects/state-rules.ts'
+import { deletedNeed, recordUsable } from '#/execution/effects/state-rules.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
@@ -605,6 +605,9 @@ export async function manualRunSnapshot(
     const effect = isEffectsPlan(preparation.plan)
       ? preparation.plan.effects.find((effect) => effect.operationKey === item.operationKey)
       : undefined
+    const need = isEffectsPlan(preparation.plan)
+      ? deletedNeed(preparation.plan, supported, item)
+      : undefined
     const stock = preparation.preview.effects.find((stock) => stock.lot_id === item.operationKey)
     return {
       operation_key: item.operationKey,
@@ -629,6 +632,7 @@ export async function manualRunSnapshot(
         { inactive, recoveryRequired: journal.state === 'recovery_required' },
         supported,
       ),
+      ...(need ? { deleted_need: need.operationKey } : {}),
       ...again?.get(item.operationKey),
     }
   })

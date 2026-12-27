@@ -25,7 +25,8 @@ const RECORDS: Record<StepKind, 'draft' | 'part' | 'stock_item' | null> = {
   create_company: null,
   part_attachment: null,
   datasheet_fill: null,
-  manufacturer_datasheet: null,
+  // Its manufacturer part is a choice of the Part's record.
+  manufacturer_datasheet: 'part',
   part_image: null,
   stock_attachment: null,
 }

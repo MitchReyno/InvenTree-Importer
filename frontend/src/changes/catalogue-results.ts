@@ -6,7 +6,7 @@ import {
 } from '@invimport/contracts'
 import { DRAFT_KIND_LABELS, draftOf } from '#/records/catalogue-drafts'
 import { addedCompanyPart, isMakerFile, isPartChange } from './existing-part-results'
-import { refusedFields } from './round-words'
+import { mayBeThere, refusedFields } from './round-words'
 
 type Effect = SupportedEffectResultDto
 type Effects = readonly Effect[]
@@ -238,8 +238,7 @@ export function refusalText(effect: Effect, ending: string) {
   if (fields) {
     return `InvenTree refused this ${noun}’s ${fields}, ${after}`
   }
-  // Two stock items can be alike.
-  const same = effect.kind === 'create_stock' ? '' : ' It may already have the same record.'
+  const same = mayBeThere(effect.kind) ? ' It may already have the same record.' : ''
   return `InvenTree refused this ${noun} without naming a field, ${after}${same}`
 }
 

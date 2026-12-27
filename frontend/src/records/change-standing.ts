@@ -144,7 +144,7 @@ export function companyPartFound(
 
   const said = (next: string) => ({
     fact: `${has}.`,
-    text: `${has}, and approval never adds another from the same company. ${next}`,
+    text: `${PROMISES.one_per_company(has)} ${next}`,
   })
 
   // Records takes only a manufacturer part InvenTree has already, for a supplier part to link to.

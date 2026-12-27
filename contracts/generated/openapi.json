@@ -19304,6 +19304,10 @@
                         },
                         "conflict": {
                           "$ref": "#/components/schemas/SupportedEffectConflict"
+                        },
+                        "target_deleted": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       }
                     },
@@ -19447,6 +19451,10 @@
                         },
                         "conflict": {
                           "$ref": "#/components/schemas/SupportedEffectConflict"
+                        },
+                        "target_deleted": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       }
                     },
@@ -19879,6 +19887,10 @@
                         },
                         "conflict": {
                           "$ref": "#/components/schemas/SupportedEffectConflict"
+                        },
+                        "target_deleted": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       }
                     },
@@ -20022,6 +20034,10 @@
                         },
                         "conflict": {
                           "$ref": "#/components/schemas/SupportedEffectConflict"
+                        },
+                        "target_deleted": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       }
                     },
@@ -23636,6 +23652,10 @@
           "target_deleted": {
             "const": true,
             "type": "boolean"
+          },
+          "deleted_need": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
           },
           "not_sent_because": {
             "anyOf": [
@@ -41407,6 +41427,10 @@
                   },
                   "conflict": {
                     "$ref": "#/components/schemas/SupportedEffectConflict"
+                  },
+                  "target_deleted": {
+                    "const": true,
+                    "type": "boolean"
                   }
                 }
               },

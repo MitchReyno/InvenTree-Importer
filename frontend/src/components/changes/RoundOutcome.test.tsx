@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import {
@@ -118,6 +118,7 @@ function show(
     targetUrl = 'https://inventory.example.test/',
     files = new Map(),
     batch: shown = batch,
+    claimed = [],
   }: Shown = {},
 ) {
   const command = vi.fn()
@@ -126,7 +127,7 @@ function show(
       batch={shown}
       run={run}
       runs={[run]}
-      claimed={new Set()}
+      claimed={new Set(claimed)}
       files={files}
       busy={busy}
       command={command}
@@ -139,6 +140,7 @@ function show(
 }
 
 type Shown = {
+  claimed?: readonly string[]
   busy?: boolean
   writesTo?: ApprovalTarget
   targetUrl?: string | null
@@ -598,6 +600,31 @@ test('a step of an excluded lot leads to that lot, where it is included again', 
   )
 })
 
+test('a step of a Part leads to a lot of it that can still be prepared', () => {
+  const [added, left] = [id(21), id(22)]
+  const image = effect({
+    kind: 'part_image',
+    part_subject_id: PART,
+    certainty: 'none',
+    rejected: true,
+    may_prepare_again: true,
+  })
+  const lots = [added, left].map((lot) => ({ id: lot, label: lot, part_subject_id: PART }))
+  const run = round({
+    state: 'settled_incomplete',
+    supported_effects: [image],
+    operations: lots.map(({ id: lot }) =>
+      line({ operation_key: lot, lot_id: lot, lot_label: lot, certainty: 'confirmed' }),
+    ),
+  })
+  const shown = { ...batch, lots } as unknown as CaptureSnapshotDto
+  show(run, { batch: shown, claimed: [added] })
+  expect(screen.getByRole('link', { name: /^See in Processing › Images/ })).toHaveAttribute(
+    'href',
+    `#${id(1)}/processing/images?lot=${left}`,
+  )
+})
+
 test('without an address for InvenTree its records are named, not linked', () => {
   show(round({ operations: [line({ certainty: 'confirmed', remote_pk: '7' })] }), {
     targetUrl: null,
@@ -666,3 +693,77 @@ test('each file of a Part says its name, its role and the record it is on, once'
     'https://inventory.example.test/web/part/144/',
   )
 })
+
+const ADDING = 'InvenTree may be adding this now. Its result isn’t known yet.'
+const SAVING = 'InvenTree may be saving this now. Its result isn’t known yet.'
+const KEPT = 'It isn’t known whether InvenTree kept this. This round never sends it again.'
+const SAVED = 'It isn’t known whether InvenTree saved this. This round never sends it again.'
+
+const createdOr = (record: string) =>
+  `The new ${record} may have been created; this round never creates it again`
+
+/** What each kind says while it is sent, and once its round stopped with an ID and no result. */
+const UNKNOWN: Record<SupportedEffectResultDto['kind'], [sent: string, stopped: string]> = {
+  create_stock: [ADDING, KEPT],
+  create_part: [ADDING, KEPT],
+  parameter: [ADDING, KEPT],
+  manufacturer: [ADDING, KEPT],
+  supplier: [ADDING, KEPT],
+  part_attachment: [ADDING, KEPT],
+  create_location: [ADDING, createdOr('location')],
+  create_company: [ADDING, createdOr('supplier')],
+  create_category: [ADDING, createdOr('category')],
+  create_template: [ADDING, createdOr('parameter template')],
+  create_category_link: [ADDING, createdOr('template link')],
+  create_manufacturer: [ADDING, createdOr('manufacturer')],
+  part_image: [SAVING, SAVED],
+  datasheet_fill: [ADDING, KEPT],
+  parameter_fill: [ADDING, SAVED],
+  parameter_change: [
+    SAVING,
+    'It isn’t known whether the value changed from “5%” to “1%”. An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. This round never sends it again.',
+  ],
+  add_manufacturer_part: [
+    ADDING,
+    'This manufacturer part may have been added to the Part. This round never sends it again.',
+  ],
+  add_supplier_part: [
+    ADDING,
+    'This supplier part may have been added to the Part. This round never sends it again.',
+  ],
+  manufacturer_datasheet: [ADDING, KEPT],
+  link_stock_barcode: [SAVING, 'It isn’t known whether InvenTree saved this.'],
+  stock_tags: [
+    SAVING,
+    'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.',
+  ],
+  stock_attachment: [ADDING, KEPT],
+}
+const UNKNOWN_KINDS = Object.entries(UNKNOWN) as [
+  SupportedEffectResultDto['kind'],
+  [string, string],
+][]
+
+test.each(UNKNOWN_KINDS)(
+  '%s says what is known of it while it is sent, and after',
+  (kind, said) => {
+    const [sent, stopped] = said
+    const inputs = { expected: '5%', data: '1%' }
+    const step = effect({ kind, inputs, certainty: 'unknown' })
+    const answered = { ...step, remote_pks: ['55'] }
+    // An update has an ID from its request, and a create once InvenTree answers.
+    const withId = kind === 'parameter_fill' ? SAVING : sent
+    for (const [each, says] of [
+      [step, sent],
+      [answered, withId],
+    ] as const) {
+      show(round({ ...sending, supported_effects: [each] }))
+      expect(screen.getByText(says)).toBeVisible()
+      expect(screen.queryByText(/never|It isn’t known/)).toBeNull()
+      cleanup()
+    }
+
+    show(round({ ...checking, supported_effects: [answered] }))
+    expect(screen.getByText(stopped)).toBeVisible()
+  },
+)

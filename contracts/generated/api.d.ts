@@ -9286,6 +9286,8 @@ export interface components {
                         rejected?: true;
                         refused_fields?: string[];
                         conflict?: components["schemas"]["SupportedEffectConflict"];
+                        /** @constant */
+                        target_deleted?: true;
                     };
                     /** Format: int64 */
                     key_owner?: string;
@@ -9315,6 +9317,8 @@ export interface components {
                         rejected?: true;
                         refused_fields?: string[];
                         conflict?: components["schemas"]["SupportedEffectConflict"];
+                        /** @constant */
+                        target_deleted?: true;
                     };
                     /** Format: int64 */
                     key_owner?: string;
@@ -9397,6 +9401,8 @@ export interface components {
                         rejected?: true;
                         refused_fields?: string[];
                         conflict?: components["schemas"]["SupportedEffectConflict"];
+                        /** @constant */
+                        target_deleted?: true;
                     };
                     /** Format: int64 */
                     key_owner?: string;
@@ -9426,6 +9432,8 @@ export interface components {
                         rejected?: true;
                         refused_fields?: string[];
                         conflict?: components["schemas"]["SupportedEffectConflict"];
+                        /** @constant */
+                        target_deleted?: true;
                     };
                     /** Format: int64 */
                     key_owner?: string;
@@ -10016,6 +10024,7 @@ export interface components {
             attribution_unreadable?: true;
             /** @constant */
             target_deleted?: true;
+            deleted_need?: string;
             not_sent_because?: "not_made" | "kept_as_found";
             /** @constant */
             parent_deleted?: true;
@@ -13044,6 +13053,8 @@ export interface components {
                     rejected?: true;
                     refused_fields?: string[];
                     conflict?: components["schemas"]["SupportedEffectConflict"];
+                    /** @constant */
+                    target_deleted?: true;
                 };
                 /** Format: int64 */
                 key_owner?: string;

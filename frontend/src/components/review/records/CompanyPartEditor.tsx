@@ -10,6 +10,7 @@ import {
 import { Button, Small } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
+import { PROMISES } from '#/changes/promises'
 import { useRecordSaving } from '#/context'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
@@ -102,13 +103,13 @@ function heldNote(
   const has = `${partName} already has ${companyPartText(held.row)}`
   if (held.kind === 'other') {
     return {
-      text: `${has}, and approval never adds another from the same company. Change it in InvenTree.`,
+      text: `${PROMISES.one_per_company(has)} Change it in InvenTree.`,
       refused: true,
     }
   }
   return role === 'manufacturer'
     ? {
-        text: `${has}, so approval doesn’t add it again. ${MAKER_PART_USED}`,
+        text: `${PROMISES.held_already(has)} ${MAKER_PART_USED}`,
         refused: false,
       }
     : { text: `${has}, so there is nothing to add.`, refused: true }

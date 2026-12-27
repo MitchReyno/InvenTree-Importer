@@ -124,6 +124,10 @@ export function wayOn(
   if (beside) {
     return beforeAgain(beside)
   }
+  const deleted = effects.find((step) => step.operation_key === effect.deleted_need)
+  if (deleted) {
+    return { ...onceNeeded(deleted), at: deleted }
+  }
   // A stock line's step doesn't list the records it waits for.
   const kept =
     effect.not_sent_because === 'kept_as_found' &&
@@ -158,6 +162,18 @@ export function lotsOf(
   return own.length ? own : inRound
 }
 
+/** The step's lots that no round added or still has, those the operator left out last. */
+export function openLots(
+  effect: Effect,
+  run: Pick<ManualRunDto, 'operations'>,
+  batch: Lots,
+  claimed: ReadonlySet<string>,
+) {
+  return lotsOf(effect, run, batch)
+    .filter((lot) => !lot.retired && !claimed.has(lot.id))
+    .sort((first, second) => Number(Boolean(first.excluded)) - Number(Boolean(second.excluded)))
+}
+
 /**
  * `wayOn` for the batch as it is now. The server's fact counts a lot the operator left out, and an
  * archived batch, though neither can be prepared. `claimed` are the lots a round added or still has.
@@ -180,7 +196,7 @@ export function wayOnNow(
     return way
   }
   const lots = lotsOf(effect, run, batch)
-  const open = lots.filter((lot) => !lot.retired && !claimed.has(lot.id))
+  const open = openLots(effect, run, batch, claimed)
   if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }
@@ -211,6 +227,21 @@ const goesAgain = ({ may_prepare_again: again, prepared_again: later }: Effect) 
   Boolean(again || later)
 
 export const NEVER_AGAIN = ` ${PROMISES.never_again()}`
+const NOT_THIS_ROUND = ' This round doesn’t send it again.'
+
+/** Kinds no claim holds: a later round of the lot sends one again once InvenTree lacks it. */
+const UNCLAIMED: ReadonlySet<StepKind> = new Set([
+  'parameter_fill',
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+  'manufacturer_datasheet',
+  'part_image',
+])
+
+/** What a step says of itself once what it wrote was deleted. */
+export const goneEnding = ({ kind }: Pick<Effect, 'kind'>) =>
+  UNCLAIMED.has(kind) ? NOT_THIS_ROUND : NEVER_AGAIN
 
 /** What a stopped step's own words end with: nothing where a later round can send it, or has. */
 export function sentAgain(effect: Effect, roundOver: boolean) {
@@ -218,7 +249,7 @@ export function sentAgain(effect: Effect, roundOver: boolean) {
     return ''
   }
   // Only once the round is over is it known that no lot is freed.
-  return roundOver ? NEVER_AGAIN : ' This round doesn’t send it again.'
+  return roundOver ? NEVER_AGAIN : NOT_THIS_ROUND
 }
 
 /** How the words of a step that was never sent begin. */

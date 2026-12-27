@@ -369,7 +369,7 @@ test('a Part image or value whose Part was deleted says the Part is gone', () =>
   )
   expect(
     screen.getByText(
-      'No longer in InvenTree: Part 144 was deleted, with any change this run made to it. It isn’t sent again.',
+      'No longer in InvenTree: Part 144 was deleted, with any change this run made to it. This round doesn’t send it again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -427,8 +427,31 @@ test('a create or upload deleted on its own names the record that went, with no 
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
+test('a company part added to an existing Part and deleted since can go in a later round', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'add_supplier_part',
+        certainty: 'none',
+        remote_pks: ['9103'],
+        verification: 'missing_or_changed',
+        recovery_action: null,
+        conflict: 'own_record_missing',
+        stock_item: undefined,
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(/record #9103, which held this, was deleted\. This round doesn’t send it/),
+  ).toBeVisible()
+  expect(screen.queryByText(/It isn’t sent again/)).toBeNull()
+})
+
 test('an unsent effect names the record it needed, or both when either could have gone', () => {
   for (const [kind, needed] of [
+    ['parameter_fill', 'the Part, or the parameter template it names,'],
     ['supplier', 'the Part, the manufacturer part it names, or a company either names,'],
     ['manufacturer', 'the Part, or the company it names,'],
     ['parameter', 'the Part, or the parameter template it names,'],

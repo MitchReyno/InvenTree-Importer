@@ -1,6 +1,13 @@
 import { expect, test } from 'vitest'
 import type { ManualRunDto } from './manual.ts'
-import { needsSomebody, notMade, onlyKept, recoverable, unanswered } from './run-outcome.ts'
+import {
+  needsSomebody,
+  neverStarted,
+  notMade,
+  onlyKept,
+  recoverable,
+  unanswered,
+} from './run-outcome.ts'
 
 type Run = Parameters<typeof recoverable>[0]
 type Effect = NonNullable<ManualRunDto['supported_effects']>[number]
@@ -116,6 +123,18 @@ test('a round needs somebody for anything not taken up, unknown or recoverable',
   expect(needs(taken, outcome({}))).toBe(true)
   expect(needs(made, kept)).toBe(true)
   expect(needs()).toBe(true)
+})
+
+test('an approved round needs somebody until it is queued', () => {
+  const approved = (dispatch_state: ManualRunDto['dispatch_state']) => ({
+    ...finished(dispatch_state, outcome({ certainty: 'none' })),
+    state: 'queued' as const,
+  })
+  expect(neverStarted(approved('not_requested'))).toBe(true)
+  expect(needsSomebody(approved('not_requested'))).toBe(true)
+  expect(neverStarted(approved('queued'))).toBe(false)
+  expect(needsSomebody(approved('queued'))).toBe(false)
+  expect(neverStarted(finished('finished'))).toBe(false)
 })
 
 test('a round needs nobody while its dispatch runs, nor once it did all it was for', () => {
