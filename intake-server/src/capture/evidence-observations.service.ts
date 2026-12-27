@@ -62,7 +62,7 @@ import {
   relabelSubject,
   selectSubjectLabel,
 } from './subjects.repository.ts'
-import { lockCaptureForAgentWrite } from './capture.service.ts'
+import { captureInTransaction, lockCaptureForAgentWrite } from './capture.service.ts'
 import { fail, type CaptureBinding } from './model.ts'
 import { sessionInputVersion } from '#/processing/reads.service.ts'
 
@@ -450,6 +450,8 @@ export async function recordObservation(
       revision: next,
     })
   }
+  const lotId = await observationLot(client, writer.batchId, id)
+  await tellValues(client, writer, lotId ? [lotId] : [], locked.nextRevision)
   const revision = await locked.finish(
     { tool: 'record_observation', ...args, id },
     writer.sessionId,
@@ -633,6 +635,7 @@ export async function proposeLot(
     })
     // Relinking an identified lot to another Part changes what it is.
     if (partSubjectId !== undefined && partSubjectId !== target.partSubjectId) {
+      await tellValues(client, writer, [lotId], locked.nextRevision)
       await partRelinked(client, writer, lotId, target.partSubjectId, partSubjectId, next)
     }
     if (args.label) {
@@ -706,6 +709,7 @@ export async function proposeLot(
     }
   }
   await requireLotRoom(client, lotId)
+  await tellValues(client, writer, [lotId, ...currentLots], locked.nextRevision)
   const revision = await locked.finish(
     { tool: 'propose_lot', ...args, id: lotId },
     writer.sessionId,
@@ -797,6 +801,7 @@ export async function regroup(
   for (const target of targets) {
     await requireLotRoom(client, target)
   }
+  await tellValues(client, writer, [...lots.keys()], locked.nextRevision)
   const revision = await locked.finish({ tool: 'regroup', ...args }, writer.sessionId)
   const suggested = moves.some((move) => move.outcome === 'suggested')
   return { ok: true, revision, id: targets[0], suggested, moves }
@@ -963,6 +968,29 @@ async function markSameItem(
     await setReexamine(client, row.lotId, true)
     await recordReexamine(client, batchId, row.lotId, revision, 'same_item_changed', row.id)
   }
+}
+
+/**
+ * Tells the sessions whose values the operator's now replace on lots a lead session's write
+ * changed, before `finish` takes the stream head.
+ */
+async function tellValues(
+  client: PoolClient,
+  writer: LeadWriter,
+  lotIds: readonly string[],
+  revision: string,
+) {
+  if (!lotIds.length) {
+    return
+  }
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { valueNotices } = await import('#/processing/value-notices.service.ts')
+  const { snapshot } = await captureInTransaction(client, writer.config, writer.batchId)
+  await valueNotices(client, writer.config, {
+    capture: snapshot,
+    lotIds,
+    briefRevision: revision,
+  })
 }
 
 /**

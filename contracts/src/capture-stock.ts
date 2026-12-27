@@ -258,38 +258,28 @@ export function conditionFromText(text: string): StockConditionDto | null {
   return null
 }
 
-const HEADING = '###'
-
-function bullets(items: readonly string[]) {
-  return items
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) => `- ${item.replace(/\n/gu, '\n  ')}`)
-    .join('\n')
-}
-
-/** Indented rather than fenced, as the CLI writes it, so InvenTree's sanitiser keeps it intact. */
-function codeBlock(lines: readonly string[]) {
-  return lines.map((line) => (line.trim() ? `    ${line}` : '')).join('\n')
+/** Whether an observation's markings hold any text. */
+export function hasMarkings(lines: readonly string[]) {
+  return lines.some((line) => line.trim())
 }
 
 /**
- * Stock notes as the CLI renders them (`notes.py` STOCK_SECTIONS): this stock's own notes as
- * bullets, then each observation's markings verbatim, separated by a blank line. Null when empty.
+ * Stock notes as plain text, which InvenTree 1.7 shows as written: this stock's own notes, one to
+ * a line, then each observation's markings verbatim, separated by a blank line. Null when empty.
  */
 export function renderStockNotes(input: {
   stock: readonly string[]
   markings: readonly (readonly string[])[]
 }) {
   const blocks: string[] = []
-  const stock = bullets(input.stock)
-  if (stock) {
-    blocks.push(`${HEADING} This stock\n\n${stock}`)
+  const stock = input.stock.map((item) => item.trim()).filter(Boolean)
+  if (stock.length) {
+    blocks.push(`This stock\n\n${stock.join('\n')}`)
   }
-  const marked = input.markings.filter((lines) => lines.some((line) => line.trim()))
+  const marked = input.markings.filter(hasMarkings)
   if (marked.length) {
     const lines = marked.flatMap((group, index) => (index === 0 ? [...group] : ['', ...group]))
-    blocks.push(`${HEADING} Markings\n\n${codeBlock(lines)}`)
+    blocks.push(`Markings\n\n${lines.map((line) => (line.trim() ? line : '')).join('\n')}`)
   }
   return blocks.length ? blocks.join('\n\n') : null
 }

@@ -23,7 +23,7 @@ const BY_HAND = {
   part: 'Add it to the Part in InvenTree instead.',
   change: 'Change it on the Part in InvenTree instead.',
   item: 'Set it on the stock item in InvenTree instead.',
-  itemFile: 'Add it to the stock item in InvenTree instead.',
+  itemRecord: 'Add it to the stock item in InvenTree instead.',
   makerFile: 'Add it to the manufacturer part in InvenTree instead.',
 } as const
 
@@ -48,9 +48,10 @@ const WRITTEN_TO: Record<StepKind, keyof typeof BY_HAND | null> = {
   datasheet_fill: 'part',
   part_image: 'part',
   manufacturer_datasheet: 'makerFile',
-  stock_attachment: 'itemFile',
+  stock_attachment: 'itemRecord',
   link_stock_barcode: 'item',
   stock_tags: 'item',
+  stock_note: 'itemRecord',
 }
 
 /** Whether InvenTree has the record a step was to be written to, as far as its round says. */
@@ -59,7 +60,7 @@ function hasTarget(effect: Effect, effects: readonly Effect[]) {
   if (effect.target_deleted) {
     return false
   }
-  if (target === 'item' || target === 'itemFile') {
+  if (target === 'item' || target === 'itemRecord') {
     return effect.stock_item !== undefined
   }
   const makers: ReadonlySet<StepKind> = new Set(['manufacturer', 'add_manufacturer_part'])

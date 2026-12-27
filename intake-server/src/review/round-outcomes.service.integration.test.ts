@@ -1,4 +1,4 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, test, type TestContext } from 'vitest'
 import type {
   BatchAttentionDto,
   BatchRecordsDto,
@@ -10,7 +10,9 @@ import type {
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { finishRound } from '#test/support/losing-rounds.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
@@ -205,5 +207,136 @@ describe('round-outcomes.service', () => {
       results.map(({ kind }) => String(kind)),
       ['link_stock_barcode'],
     )
+  })
+})
+
+describe('a stock note, on every page', () => {
+  const CLAIMED = 'original_contribution_already_approved'
+
+  /** A lot with a note, whose stock is made unless a test says otherwise. */
+  async function noted(t: TestContext) {
+    const batch = await releasedBatch(t)
+    const notes = { mode: 'set', value: 'Bent lead' }
+    const base = { notes: { mode: 'inherit' } }
+    await batch.accepted({ kind: 'lot', id: batch.a, stock: { notes, base } })
+    const { fake } = batch.fixture
+    const page = pages(batch.fixture, batch.batchId, batch.a)
+    const note = async (runId: string) =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'stock_note')!
+
+    /** The item was made, so its lot stays with this round and nothing says it can go again. */
+    const assertOver = async (runId: string, expected: Partial<SupportedEffectResultDto>) => {
+      // The lot's photo may still be unsent, and is resumed.
+      await finishRound(batch.fixture.db.pool, batch, runId)
+      const shown = await note(runId)
+      assert.deepInclude(shown, expected)
+      assert.notProperty(shown, 'may_prepare_again')
+      assert.notProperty(shown, 'prepared_again')
+      assert.strictEqual((await page.lot()).last_round!.live, true)
+      assert.strictEqual((await batch.review()).value.code, CLAIMED)
+      assert.lengthOf(await fake.items(), 1)
+    }
+    return { ...batch, page, note, assertOver }
+  }
+
+  test('one InvenTree refused isn’t prepared again, since its item was made', async (t) => {
+    const { fake, round, page, assertOver } = await noted(t)
+    await fake.fault('reject_stock_note')
+    const { runId } = await round()
+    await fake.fault('none')
+
+    assert.strictEqual((await page.lot()).last_round!.outcome, 'made')
+    assert.strictEqual((await page.needing()).failed, 1)
+    await assertOver(runId, { certainty: 'none', rejected: true, refused_fields: ['content'] })
+    assert.isEmpty(await fake.notes())
+  })
+
+  test('one whose reply was lost ends by each answer, and is never sent again', async (t) => {
+    for (const answer of ['named', 'kept', 'not_made'] as const) {
+      const batch = await noted(t)
+      const { fake, note, page, assertOver } = batch
+      await fake.fault('stock_note_lost')
+      const { runId } = await batch.round()
+      await fake.fault('none')
+      const lost = await note(runId)
+      assert.deepInclude(lost, { certainty: 'unknown', remote_pks: [] })
+      assert.exists(lost.effect_answers?.lost)
+      const [stored] = await fake.notes()
+      const remotePk = String(stored!.pk)
+      const give = (given: Parameters<typeof answerEffect>[3]) =>
+        answerEffect(batch, runId, lost.operation_key, given)
+
+      if (answer === 'not_made') {
+        await fake.deleteNote(remotePk)
+        await give({ kind: 'settle_not_made', shownPks: [] })
+        await assertOver(runId, { certainty: 'none', conflict: 'create_not_made' })
+      } else if (answer === 'named') {
+        await give({ kind: 'name_record', remotePk })
+        await assertOver(runId, { certainty: 'confirmed', remote_pks: [remotePk] })
+      } else {
+        await fake.editNote(remotePk, '<p>theirs</p>')
+        await give({ kind: 'name_record', remotePk })
+        await give({ kind: 'keep_as_found', remotePk })
+        await assertOver(runId, { certainty: 'none', conflict: 'record_kept_as_found' })
+      }
+      // A round that fell short stays listed, even only in a record kept as found.
+      assert.strictEqual((await page.needing()).failed, answer === 'named' ? 0 : 1)
+      assert.lengthOf(await fake.notes(), answer === 'not_made' ? 0 : 1)
+    }
+  })
+
+  test('one whose stock was refused goes with it in the next round', async (t) => {
+    const { fake, price, round, page, note } = await noted(t)
+    await price(REFUSED_PRICE)
+    const first = await round()
+    assert.deepInclude(await note(first.runId), {
+      certainty: 'none',
+      not_sent_because: 'not_made',
+      may_prepare_again: true,
+    })
+
+    await price(TAKEN_PRICE)
+    const { runId } = await round()
+
+    const two = { round_number: '2', run_id: runId }
+    assert.deepInclude(await note(first.runId), { prepared_again: two })
+    assert.strictEqual((await note(runId)).certainty, 'confirmed')
+    assert.lengthOf(await fake.notes(), 1)
+    assert.deepEqual(await page.needing(), { failed: 0, uncertain: 0, listed: [], header: [] })
+  })
+
+  test('one whose item was deleted first is never sent, and nor is its lot', async (t) => {
+    const batch = await noted(t)
+    const { fake, note } = batch
+    let deleted = false
+    const checkpoint = async (phase: string) => {
+      const [item] = await fake.items()
+      const [run] = (await batch.fixture.db.pool.query('SELECT id FROM executor_run')).rows
+      const states = await batch.states(run.id)
+      const linked = states.find(({ kind }) => kind === 'link_stock_barcode')
+      if (phase === 'before_authorize' && item && linked?.certainty === 'confirmed' && !deleted) {
+        deleted = true
+        await fake.deleteItem(item.pk)
+      }
+    }
+    const { runId } = await batch.round(undefined, { checkpoint })
+    await finishRound(batch.fixture.db.pool, batch, runId)
+
+    const shown = await note(runId)
+    assert.deepInclude(shown, { certainty: 'none', target_deleted: true })
+    assert.notProperty(shown, 'deleted_need')
+    assert.notProperty(shown, 'may_prepare_again')
+    assert.strictEqual((await batch.review()).value.code, CLAIMED)
+    assert.isEmpty(await fake.notes())
+  })
+
+  test('one on a new location that lost its parent can go again with its lot', async (t) => {
+    const batch = await noted(t)
+    await batch.inNewLocation('43')
+    const runId = await batch.approved(await batch.prepared())
+    await batch.fake.deleteOwnRecord('location', '43')
+    await batch.apply(runId)
+
+    assert.isTrue((await batch.note(runId)).may_prepare_again)
   })
 })

@@ -63,6 +63,7 @@ export const KINDS: KindTable = {
   },
   link_stock_barcode: { unmade: 'its intake barcode wasn’t linked', place: null },
   stock_tags: { unmade: 'its tags weren’t set', place: 'Records' },
+  stock_note: { unmade: 'its notes weren’t added', place: 'Records' },
   stock_attachment: { unmade: 'its photo wasn’t attached', place: null },
 }
 
@@ -275,6 +276,7 @@ export const REASONS: ReasonTable = {
 
 const FIELDS: Record<string, string> = {
   data: 'value',
+  content: 'text',
   parent: 'parent category',
   purchase_price_currency: 'currency',
   template: 'parameter template',

@@ -103,8 +103,8 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
     const { manufacturer_part: pk } = effect.inputs
     return pk ? `manufacturer part #${pk}` : 'the manufacturer part'
   }
-  // The run names a photo's or tags step's item only while that item's create is confirmed.
-  if (effect.kind === 'stock_attachment' || effect.kind === 'stock_tags') {
+  // The run names the item of a photo, note or tags step only while its create is confirmed.
+  if (['stock_attachment', 'stock_tags', 'stock_note'].includes(effect.kind)) {
     return 'its stock item'
   }
   return 'the Part'

@@ -582,7 +582,7 @@ export async function manualRunSnapshot(
       })
     : null
 
-  // A link, tags step or stock attachment names the confirmed item of the stock line it depends on.
+  // A stock step names the confirmed item of the stock line it depends on.
   const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
     const line = supported?.find((state) => state.operationKey === stockKey)
     const lineCreatedOneItem = line?.certainty === 'confirmed' && line.remotePks.length === 1

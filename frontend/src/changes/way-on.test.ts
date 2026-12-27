@@ -94,6 +94,17 @@ describe('the one way on for a step a round never made', () => {
     expect(wayFor(BARCODE_KEY, { ...madeBefore(LOT), [LOT]: RULED_OUT })).toBeNull()
   })
 
+  it('is InvenTree for a stock item’s notes, while it has the item', () => {
+    const [step] = catalogueRun({}).supported_effects!
+    const refused = { ...step!, kind: 'stock_note' as const, rejected: true as const }
+    const note = { ...refused, may_prepare_again: undefined, prepared_again: undefined }
+    expect(wayOn({ ...note, stock_item: '7101' }, [], true)?.text).toBe(
+      'Add it to the stock item in InvenTree instead.',
+    )
+    expect(wayOn(note, [], true)).toBeNull()
+    expect(wayOn({ ...note, stock_item: '7101', target_deleted: true }, [], true)).toBeNull()
+  })
+
   it('is nothing for a step that was made, kept, or can still be sent', () => {
     expect(wayFor(PART_KEY, madeBefore(LOT))).toBeNull()
     expect(wayFor(PARAMETER_KEY, madeBefore(PARAMETER_KEY))).toBeNull()
@@ -216,6 +227,7 @@ describe('what a stopped step’s own words end with', () => {
     expect(goneEnding({ kind: 'add_supplier_part' })).toBe(' This round doesn’t send it again.')
     expect(goneEnding({ kind: 'supplier' })).toBe(' It isn’t sent again.')
     expect(goneEnding({ kind: 'part_attachment' })).toBe(' It isn’t sent again.')
+    expect(goneEnding({ kind: 'stock_note' })).toBe(' It isn’t sent again.')
   })
 
   const effect = catalogueRun({}).supported_effects![0]

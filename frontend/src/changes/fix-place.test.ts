@@ -12,6 +12,7 @@ it.each<[StepKind, string]>([
   ['create_part', `#${ID}/review/records/part/${PART}`],
   ['parameter_change', `#${ID}/review/records/part/${PART}`],
   ['stock_tags', `#${ID}/review/records/stock_item/${LOT}`],
+  ['stock_note', `#${ID}/review/records/stock_item/${LOT}`],
   ['create_company', `#${ID}/capture`],
   ['datasheet_fill', `#${ID}/review/lots/${LOT}`],
   ['part_image', `#${ID}/processing/images?lot=${LOT}`],

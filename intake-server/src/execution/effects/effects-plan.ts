@@ -238,7 +238,7 @@ export interface EffectsStockOperation {
   locationOperationKey?: string | null
   quantity: string
   barcode: string
-  /** `/5` only: what the create sends besides Part, quantity and location. */
+  /** `/5` only: what the create sends besides Part, quantity and location, and its note's text. */
   details?: StockLineDetails
   /** `/5` only: the tags set after the link; none derives no step. */
   tags?: string[]
@@ -407,12 +407,12 @@ export function maxCatalogueEffects(version: EffectsVersion) {
 
 export const MAX_PLAN_OPERATIONS = 10
 
-/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags. */
+/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags and note. */
 function maxStockSteps(version: EffectsVersion) {
   if (!isRealServerVersion(version)) {
     return 0
   }
-  const own = version === FIFTH_EFFECTS_VERSION ? 2 : 1
+  const own = version === FIFTH_EFFECTS_VERSION ? 3 : 1
   return MAX_PLAN_OPERATIONS * (own + MAX_STOCK_ATTACHMENTS_PER_STOCK)
 }
 
@@ -828,7 +828,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     artifactKeys.add(artifactKey)
   }
   if (real) {
-    // Links, tags and uploads derive from the stock lines and attachments checked above.
+    // Links, tags, notes and uploads derive from the stock lines and attachments checked above.
     expectedEffects.push(
       ...stockSteps(
         value.operations as EffectsStockOperation[],

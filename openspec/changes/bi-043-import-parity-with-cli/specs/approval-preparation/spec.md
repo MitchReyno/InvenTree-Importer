@@ -105,13 +105,13 @@ A lot tagged `NOS` without both a packaging kind and a seal state SHALL be block
 
 ### Requirement: Stock text InvenTree would refuse
 
-A lot whose stock batch, packaging or notes InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
+A lot whose stock batch or packaging InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
 
 #### Scenario: A comparison typed without a space
 
-- **GIVEN** a lot whose stock notes are `If<Imax`
+- **GIVEN** a lot whose stock batch is `If<Imax`
 - **WHEN** it is prepared
-- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock notes.
+- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock batch.
 
 ### Requirement: Catalogue records created before the Parts that use them
 

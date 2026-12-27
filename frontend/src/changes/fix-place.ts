@@ -20,6 +20,7 @@ const RECORDS: Record<StepKind, 'draft' | 'part' | 'stock_item' | null> = {
   add_supplier_part: 'part',
   create_stock: 'stock_item',
   stock_tags: 'stock_item',
+  stock_note: 'stock_item',
   link_stock_barcode: null,
   create_location: null,
   create_company: null,

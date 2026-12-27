@@ -737,6 +737,7 @@ const UNKNOWN: Record<SupportedEffectResultDto['kind'], [sent: string, stopped: 
     SAVING,
     'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.',
   ],
+  stock_note: [ADDING, KEPT],
   stock_attachment: [ADDING, KEPT],
 }
 const UNKNOWN_KINDS = Object.entries(UNKNOWN) as [
@@ -767,3 +768,42 @@ test.each(UNKNOWN_KINDS)(
     expect(screen.getByText(stopped)).toBeVisible()
   },
 )
+
+const NOTE_REFUSED = 'InvenTree refused this stock note’s text, so nothing was created.'
+const BY_HAND = 'Add it to the stock item in InvenTree instead.'
+
+test.each<[string, Partial<SupportedEffectResultDto>, string]>([
+  [
+    'refused on stock that was made',
+    { rejected: true, refused_fields: ['content'] },
+    `${NOTE_REFUSED} It isn’t sent again. ${BY_HAND}`,
+  ],
+  [
+    'said not made',
+    { conflict: 'create_not_made' },
+    `You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it. ${BY_HAND}`,
+  ],
+  [
+    'of an item deleted before it',
+    { target_deleted: true, stock_item: undefined },
+    'Not sent, and never will be: its stock item was deleted in InvenTree.',
+  ],
+  [
+    'whose stock was refused',
+    { not_sent_because: 'not_made', may_prepare_again: true, stock_item: undefined },
+    'Not sent by this round: a record it needs was never made. Preparing again sends this too, once what it needs can be made.',
+  ],
+])('a stock note %s says what can be done, and nothing else', (_state, extra, says) => {
+  const note = effect({
+    kind: 'stock_note',
+    label: 'Add the stock item’s notes',
+    part_subject_id: LOT,
+    inputs: { title: 'Import notes' },
+    stock_item: '7101',
+    ...extra,
+  })
+  show(round({ state: 'settled_incomplete', supported_effects: [note] }))
+  const row = screen.getByText('Add the stock item’s notes').parentElement!
+  expect(row.querySelector('p')).toHaveTextContent(says)
+  expect(row.querySelector('p')!.textContent).toHaveLength(says.length)
+})

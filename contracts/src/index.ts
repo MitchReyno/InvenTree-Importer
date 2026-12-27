@@ -111,6 +111,7 @@ export type { ChangeConfirmation, CompanyPartConfirmation } from './records-part
 export type { LotPartRounds, PartRound } from './records-rounds.ts'
 export * from './field-basis.ts'
 export * from './value-in-force.ts'
+export * from './value-notice-words.ts'
 export * from './identifiers.ts'
 export * from './inventree-versions.ts'
 export * from './media.ts'

@@ -221,6 +221,7 @@ const OTHER_NOUNS: Partial<Record<Effect['kind'], string>> = {
   create_stock: 'stock item',
   create_location: 'location',
   create_company: 'supplier',
+  stock_note: 'stock note',
 }
 
 /** Why nothing came of a write InvenTree answered as invalid; `ending` says what its round does now. */

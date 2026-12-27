@@ -87,15 +87,16 @@ export const SupportedEffectKind = Type.Union(
       'manufacturer_datasheet',
       'link_stock_barcode',
       'stock_tags',
+      'stock_note',
       'stock_attachment',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
 /**
- * A `/5` plan's catalogue effects (300), plus the create, link, tags and up to eight stock
+ * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
  * attachments of each of its ten stock lines.
  */
-export const MAX_SUPPORTED_EFFECTS = 410
+export const MAX_SUPPORTED_EFFECTS = 420
 /** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
 export const MAX_PART_FILES = 2
 /**

@@ -3171,3 +3171,62 @@ The other calls made for each step:
 - `onLineNeverMade` looked each unsent stock step up in the plan. `onLinesNeverMade` works the lines out once for the round.
 - `wayOn` searched the round for a `deleted_need` that wasn't there. It asks only when there is one.
 - `openLots` reads the batch's lots and the round's stock lines, at most ten. That grows with the lots and not with the steps, and only for a step with a way on.
+
+### Main merged into the pages: stock notes and session notices (2026-12-27)
+
+Main at `cc570dc5a`, which brings [#1495](https://github.com/MitchReyno/InvenTree-Importer/pull/1495) (a `stock_note` step), [#1469](https://github.com/MitchReyno/InvenTree-Importer/pull/1469) (sessions told of overrides) and [#1509](https://github.com/MitchReyno/InvenTree-Importer/pull/1509). This branch adds no migration.
+
+**Conflicts.**
+
+- `catalogue-results.ts`: main added a note to `FIELDS`, `IN_INVENTREE`, `WRITTEN_TO` and `refusalText`. The first three had moved here, so the note went to `round-words.ts` and `way-on.ts`. This branch's `refusalText` stays, with "stock note" among its nouns. `mayBeThere` already leaves out a kind that isn't a `create_` one, as main's special case did.
+- `RoundOutcome.tsx`: main added the note to `SET_IN`, which `placeOf` replaced here. Dropped.
+- Main's test of a refused note expected the way on inside the reason. The row shows it after the reason here, so a test of the row covers it.
+
+**Every place that names `stock_tags`,** from `git grep stock_tags` without recordings, generated files and archived changes:
+
+| Place                                                                                                                     | Does a note follow the tags' rule?                                           |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `round-words.ts` `KINDS`                                                                                                  | Yes: "its notes weren’t added", set in Records                               |
+| `fix-place.ts` `RECORDS`                                                                                                  | Yes: the stock item's record                                                 |
+| `way-on.ts` `WRITTEN_TO`                                                                                                  | No: "Add it to the stock item", as a photo, where tags are set on it         |
+| `way-on.ts` `UNCLAIMED`                                                                                                   | Yes: neither is there. Both stay with their lot's claim                      |
+| `catalogue-results.ts` `UNCHANGED`                                                                                        | No: a note is a create, so its refusal says nothing was created              |
+| `EffectOutcome.tsx` `UPDATE_KINDS`, and the words of a tags update that isn't known                                       | No: a note being sent is being added, and a lost one takes the three answers |
+| `EffectOutcome.tsx` `inspectionTarget`                                                                                    | Yes: its stock item                                                          |
+| `lost-records.ts` `MODELS`                                                                                                | No: tags are never lost, and a note can be                                   |
+| `effects.ts`, `effects-capability.ts`, `effects-preview.ts`, `record-models.ts`, `write-refusals.ts`, `transport.ts`      | Its own row or branch, from main. A refusal stores nothing for either        |
+| `stock-steps.ts` `isStockStepKind`, so `onLinesNeverMade`, `needing-lines.ts`, `followedSteps` and the run's `stock_item` | Yes: it goes again only with its stock line                                  |
+| `state-rules.ts` `writtenTo`                                                                                              | Yes: the item its line made                                                  |
+| `state-rules.ts` `dependencyMet`                                                                                          | No: a note needs the item still usable, as a photo does                      |
+| `effects-request.service.ts` `replyConfirms`, `effects-state.service.ts` (what its reply proves, and `tagsFacts`)         | No: a note is confirmed as a create                                          |
+| `effects-apply.service.ts`, `stock-tags.service.ts`, `tags-facts.service.ts`, `tags-recovery.ts`, `stock-line-details.ts` | No: how tags alone are sent, read and sent again                             |
+| `preparation-tree.ts`                                                                                                     | Yes: shown with the stock item's details                                     |
+| `capture/schema.ts`, `records.ts`, `records-stock.ts`, `stock-details.ts`                                                 | These name a lot's detail or an issue code, not a step. Notes have their own |
+| Fixtures and tests: `every-kind-batches.ts`, the released kinds, `RoundOutcome.test.tsx` `UNKNOWN`, `fix-place.test.ts`   | Yes: a row each                                                              |
+| `catalogue-round.ts` `CHANGES_ONLY`, `write-refusals.test.ts` `UPDATES`                                                   | No: a note makes a record                                                    |
+| `stock_handlers.py`, and the tags faults of the fake                                                                      | No: the CLI's own check, and tags' own replies. Main gave notes their faults |
+
+**Rounds tried on PostgreSQL,** in `round-outcomes.service.integration.test.ts`:
+
+| Round                                                       | What the pages are given                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| A note refused on stock that was made                       | No `may_prepare_again`. The lot stays added and claimed, and the row says to add the note to the stock item in InvenTree |
+| Its reply lost, then named, kept as found, or said not made | Settled by each answer and never sent again. The round stays listed for the last two, as for any other step              |
+| Its stock refused                                           | The note may go again, goes in round 2 with the stock, and round 1 names round 2                                         |
+| Its item deleted before it                                  | Ruled out as its target being deleted, with nothing promised and the lot still claimed                                   |
+| A new location that lost its parent, under stock with notes | The note may go again with its lot                                                                                       |
+
+A named note that differs leaves the run stopped before the lot's photo. Keeping it as found doesn't send the photo, which is then offered as any stopped step is.
+
+**What the two do together.**
+
+- **[#1469](https://github.com/MitchReyno/InvenTree-Importer/pull/1469) in a second round.** Review, preparation and approval each tell sessions of overrides. A lineage is told a pair once (`toldOverrides`), so preparing again repeats nothing. A price, currency or location isn't a value it compares, so correcting one tells nobody. A corrected date code, packaging, condition or quantity is told when it is edited. Read, not run: no fixture has both an agent's facts and an import round.
+- **Attention and the header.** Neither reads the notices. A session a notice wakes shows in the header as any working session does. The only new page text is that session's, "once the notices of the operator’s recent changes settle".
+- **New parameters on a designated server** are now blocked in preparation. No round there can hold a `create_template` step, so no page offers to send one again. The block names the draft and what to do.
+- **An approximate quantity** is written as a note, so a lot with that mark has a note step without any notes of its own. Its row and place are the same.
+
+**What looks different in an ordinary refused, corrected and added round.** Only a lot with stock notes or an approximate quantity: its round has one more row in Added, "Add the stock item’s notes". Ready to add still shows the notes among the stock item’s details, and drafted notes no longer carry Markdown headings and bullets.
+
+**Impact check.** Readers of a step's kind were found with `git grep` for `stock_tags`, `stock_attachment` and `isStockStepKind`. The tables typed over every kind don't compile without the note. `OTHER_NOUNS`, `UNCLAIMED`, `UPDATE_KINDS`, `STOCK_FIELDS_IN_LOTS` and the fixtures' sets do, so each was read. A note's fields aren't set in Lots, so `STOCK_FIELDS_IN_LOTS` needs none.
+
+**Pass over the merge.** Tried: a refused note with its item, without it and with it deleted since; each answer to a lost note with the lot's photo still unsent; the note's row in each state for a promise its lot can't keep; a second preparation after each. No fault was found in the pages. Each fault was in a new test, which had left the photo unresumed and expected a round with a kept record to be off the list.

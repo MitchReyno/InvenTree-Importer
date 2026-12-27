@@ -11,7 +11,8 @@ import type { EffectStep } from './effects-step.ts'
 
 useSystemClock()
 
-const DETAILS = { batch: '9402', status: '50', purchase_price: '1', purchase_price_currency: 'AUD' }
+const SENT = { batch: '9402', status: '50', purchase_price: '1', purchase_price_currency: 'AUD' }
+const DETAILS = { ...SENT, notes: 'R&D' }
 
 type Sent = { kind: string; body: Record<string, unknown>; partPk?: string }
 
@@ -106,7 +107,7 @@ describe('effects-sent-body.service', () => {
 
   test('a `/5` line’s details are compared as sealed, with nothing added or left out', async () => {
     const { keys, rewrite, sent } = await settled(5)
-    assert.deepInclude(await sent(keys.newStock), DETAILS)
+    assert.deepInclude(await sent(keys.newStock), SENT)
     for (const change of [{ status: '10' }, { batch: 'other' }, { notes: 'added' }, { tags: [] }]) {
       const restore = await rewrite(keys.newStock, ({ kind, body }) => ({
         kind,
@@ -117,6 +118,20 @@ describe('effects-sent-body.service', () => {
     }
     await rewrite(keys.newStock, ({ kind, body: { batch: _batch, ...body } }) => ({ kind, body }))
     await expect(sent(keys.newStock)).rejects.toThrow('verification_binding_unavailable')
+  })
+
+  test('a `/5` line’s note is compared as the item and HTML it was sent with', async () => {
+    const { keys, rewrite, sent } = await settled(5)
+    const note = await sent(keys.newNote)
+    assert.strictEqual(note.content, '<p>R&amp;D</p>')
+    for (const change of [{ content: 'R&D' }, { model_id: '1' }, { title: 'Other' }]) {
+      const restore = await rewrite(keys.newNote, ({ kind, body }) => ({
+        kind,
+        body: { ...body, ...change },
+      }))
+      await expect(sent(keys.newNote)).rejects.toThrow('verification_binding_unavailable')
+      restore()
+    }
   })
 
   test('a damaged request, or an effect never sent, has no body to compare', async () => {
