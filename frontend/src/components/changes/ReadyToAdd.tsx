@@ -15,7 +15,7 @@ import {
   leftOutLots,
   locationTree,
   nodeLines,
-  onExistingPart,
+  onRecord,
   overridingLocation,
   previewNodes,
   readyLotIds,
@@ -359,7 +359,7 @@ export function ReadyToAdd({
                       </RecordStatePill>
                     ),
                     detail:
-                      [...nodeLines(node), onExistingPart(node, nodes)]
+                      [...nodeLines(node), onRecord(node, nodes)]
                         .filter((line) => line !== null)
                         .join(' · ') || undefined,
                   })),

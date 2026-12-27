@@ -9,7 +9,7 @@ import {
   leftOutLots,
   locationTree,
   nodeLines,
-  onExistingPart,
+  onRecord,
   readyLotIds,
   summary,
 } from './model'
@@ -144,16 +144,40 @@ describe('preparation views', () => {
     const created = node({ key: 'part:new', kind: 'part', label: 'New resistor' })
 
     const under = (value: Partial<PreparationNodeDto>) =>
-      onExistingPart(
-        node({ key: 'x', kind: 'supplier_part', parent_key: existing.key, ...value }),
-        [existing, created],
-      )
+      onRecord(node({ key: 'x', kind: 'supplier_part', parent_key: existing.key, ...value }), [
+        existing,
+        created,
+      ])
 
     expect(under({})).toBe('on RES-0144')
     expect(under({ kind: 'parameter', state: 'update' })).toBe('on RES-0144')
     expect(under({ parent_key: created.key })).toBeNull()
     expect(under({ state: 'exists' })).toBeNull()
     expect(under({ kind: 'stock_item' })).toBeNull()
+  })
+
+  it('names the record each file goes on, new or not', () => {
+    const records = [
+      node({ key: 'part', kind: 'part', label: 'NH5550D' }),
+      node({ key: 'maker', kind: 'manufacturer_part', label: 'NH5550D · TI' }),
+      node({
+        key: 'held',
+        kind: 'manufacturer_part',
+        label: 'Manufacturer part #88',
+        state: 'update',
+      }),
+      node({ key: 'stock', kind: 'stock_item', label: 'Lot A · 5' }),
+    ]
+    const on = records.map(({ key }) =>
+      onRecord(node({ key: 'x', kind: 'attachment', parent_key: key }), records),
+    )
+    expect(on).toEqual([
+      'on Part NH5550D',
+      'on manufacturer part NH5550D · TI',
+      'on manufacturer part #88',
+      'on stock item Lot A · 5',
+    ])
+    expect(onRecord(node({ key: 'x', kind: 'attachment' }), records)).toBeNull()
   })
 
   it('groups By type in the operator’s order and totals new and updated records', () => {

@@ -59,7 +59,13 @@ export interface SelectedRecovery {
   kind: SupportedRecoveryKind
 }
 
-const FILE_KINDS = ['part_attachment', 'datasheet_fill', 'part_image', 'stock_attachment']
+const FILE_KINDS = [
+  'part_attachment',
+  'datasheet_fill',
+  'part_image',
+  'stock_attachment',
+  'manufacturer_datasheet',
+]
 
 /**
  * What the executor keeps of a write's reply (`retain`, effects-request.service.ts). A lost reply

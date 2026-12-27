@@ -31,6 +31,8 @@ export const KEYS = {
   maker: id(903),
   manufacturerPart: id(904),
   supplierPart: id(905),
+  pages: id(906),
+  book: id(907),
 }
 type Key = keyof typeof KEYS
 
@@ -117,8 +119,27 @@ const change = (
   inputs,
 })
 
-/** The round's changes; with `drafted`, its manufacturer part is of a maker the round creates. */
-export function partEffects(drafted = false): Effect[] {
+/** The two datasheet files of the new manufacturer part (`manufacturerDatasheetEffects`). */
+const makerFiles = (): Effect[] =>
+  (['Datasheet', 'Datasheet (full document)'] as const).map((comment, n) =>
+    change(
+      n ? 'book' : 'pages',
+      'manufacturer_datasheet',
+      `Attach “${comment}” to the manufacturer part`,
+      { manufacturer_part_operation_key: KEYS.manufacturerPart, comment },
+      [KEYS.manufacturerPart, ...(n ? [KEYS.pages] : [])],
+    ),
+  )
+
+interface Extras {
+  /** The manufacturer part is of a maker the round creates. */
+  drafted?: boolean
+  /** The manufacturer part gets pages of a data book, and the book beside them. */
+  files?: boolean
+}
+
+/** The round's changes. */
+export function partEffects({ drafted = false, files = false }: Extras = {}): Effect[] {
   const maker = change('maker', 'create_manufacturer', 'Create new manufacturer company', {
     name: 'SEEQ',
     is_manufacturer: 'true',
@@ -163,6 +184,7 @@ export function partEffects(drafted = false): Effect[] {
       },
       [KEYS.manufacturerPart],
     ),
+    ...(files ? makerFiles() : []),
   ]
 }
 
@@ -262,6 +284,8 @@ export const MADE: Required<Results> = {
   grade: { certainty: 'confirmed', remote_pks: ['3002'] },
   manufacturerPart: { certainty: 'confirmed', remote_pks: ['8101'] },
   supplierPart: { certainty: 'confirmed', remote_pks: ['8201'] },
+  pages: { certainty: 'confirmed', remote_pks: ['8301'], verification: 'matches' },
+  book: { certainty: 'confirmed', remote_pks: ['8302'], verification: 'matches' },
 }
 
 /** A lost value change whose check found the parameter holding something else. */
@@ -276,12 +300,12 @@ export const DIFFERS: Result = {
 }
 
 /** A stopped round with what became of each change; one not named was never sent, or is ruled out. */
-export function partRun(results: Results, { drafted = false } = {}): ManualRunDto {
+export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const keyOf = (effect: Effect) =>
     (Object.keys(KEYS) as Key[]).find((key) => KEYS[key] === effect.operation_key)!
 
   const supported = settled(
-    partEffects(drafted).map((effect) => ({
+    partEffects(extras).map((effect) => ({
       ...effect,
       certainty: 'none' as const,
       remote_pks: [],

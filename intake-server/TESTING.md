@@ -47,9 +47,12 @@ An area is a top-level directory of `src`; the modules directly under `src` are 
 
 1. **One subject.** Put the test beside it, named for it: `sessions.service.test.ts` beside `sessions.service.ts`. When several files cover one module, each adds a behaviour after the stem: `sessions.service.cursor.test.ts`. The kind suffix comes last: `routes.integration.test.ts`.
 2. **Several subjects in one area.** Put the test in the closest directory that holds them all. It keeps its own name.
-3. **Subjects in several areas, or outside `src`.** Put the test directly in `tests/<area>/`, in the area of its entry point, and list it in the register. `tests/app/` holds the ones whose entry point is a module directly under `src`.
+3. **Subjects in several areas.** Put the test directly in `src/<area>/`, in the area of its entry point.
+4. **A subject outside `src`.** Put the test directly in the `src/<area>/` it serves: a migration's in the area that owns its tables, and a script's, fixture's or support module's in the area it is for. A test of another package's code goes in that package.
 
-A test that drives one area's routes through the HTTP server has that area's route module as its subject, and sits beside `routes.ts`. A test of a script, a fixture, a support module or a built artefact has a subject outside `src`.
+Only a functional test goes under `tests/`: where rule 3 or 4 applies, put it in `tests/<area>/` and list it in the register. The placement check reports any other kind there as `belongs-in-src`.
+
+A test that drives one area's routes through the HTTP server has that area's route module as its subject, and sits beside `routes.ts`.
 
 **The register**, `tests/placement.json`, has one entry for every test file under `tests/`: its `file`, a `reason`, and `why` in one line a reviewer can check against the file.
 
@@ -60,7 +63,7 @@ A test that drives one area's routes through the HTTP server has that area's rou
 | `vm-mounted`  | Nothing                                                                    | A VM smoke script names the file. The image mounts `tests/agents/`, so it stays there |
 
 The placement check reports a test under `tests/` with no entry (`unlisted-tests-file`), an entry with no file (`stale-placement-entry`), an entry whose reason, areas or subject do not hold (`invalid-placement-entry`), and a `vm-mounted` entry no smoke script names (`unmounted-vm-entry`).
-It cannot judge whether a reason is true; review does. Adding a test under `tests/` means adding its line.
+It cannot judge whether a reason is true; review does. Adding a functional test under `tests/` means adding its line.
 
 Unit and policy tests may write and open SQLite under the OS temporary directory, start loopback TCP servers and temporary Unix sockets, and connect to their own listeners.
 They may look up localhost and import a database driver to stub it. They cannot start processes or workers, reach another service, write outside temporary storage or assemble the app.
@@ -86,9 +89,8 @@ Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.m
 To accelerate a spawned worker process without adding a test mode to `src/time/install.ts`, pass `--import tsx --import <resolved tests/support/workers/fast-clock-preload.ts>` and set `INTAKE_TEST_FAST_CLOCK_SPEED=<speed>` in the child's environment.
 The preload uses `node:module` `registerHooks` to intercept the resolved clock-install module URL before application imports load and invoke `useFastClock(speed, { scaleWall: false })`, so monotonic deadlines and clock timers run faster while wall timestamps stay aligned with PostgreSQL and the parent test process.
 Keep cases that compare a real-time external timeout (such as DBOS's 10 s shutdown wait) against an application cutoff on `systemClock` without the preload.
-The no-receipt stale-slot case sets `INTAKE_TEST_REAP_CHECK_MS` on that worker only. Unset, the reap budget stays `STARTUP_REAP_CHECK_MS` (45 s).
 
-The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `tests/app/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and nested cleanup scopes, with each seed's end checked by the last cleanup the seed registers.
+The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `src/time/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and nested cleanup scopes, with each seed's end checked by the last cleanup the seed registers.
 
 The clocks to install:
 

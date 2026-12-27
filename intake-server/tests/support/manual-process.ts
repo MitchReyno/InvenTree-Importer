@@ -155,6 +155,7 @@ export async function manualProcess(
       'web health',
       async () => {
         if (web!.exitCode !== null || web!.signalCode !== null) {
+          // TODO(#1491): leaves out the process's own error, so a failed start isn't explained.
           throw new Error('manual_web_failed')
         }
         if (!bound) {

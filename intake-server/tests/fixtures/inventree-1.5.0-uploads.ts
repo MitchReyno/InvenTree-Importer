@@ -1,5 +1,6 @@
 import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
 import {
+  FIRST_PKS,
   modelId,
   plainName,
   unmodelledAnswer,
@@ -12,7 +13,7 @@ import { formParts, parseAttachmentMultipart, type FormPart } from './part-attac
 
 // The files `/5` uploads: attachments, Part images and company logos.
 
-/** `docs/InvenTree API.yaml`: `Attachment.comment`. */
+/** 1.5.0's API schema: `Attachment.comment`. */
 const MAX_COMMENT_LENGTH = 250
 
 /** The types of file `/5` attaches, by the extension Caddy would serve each under. */
@@ -86,7 +87,7 @@ export function imageForm(
   return { body, image: { extension, bytes: file.bytes } }
 }
 
-/** An upload whose framing and fields the recordings or `docs/InvenTree API.yaml` cover, or null. */
+/** An upload whose framing and fields the recordings or 1.5.0's API schema cover, or null. */
 export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
   let upload: Upload
   let fields
@@ -113,7 +114,26 @@ async function attachmentTargetHeld(client: Client, modelType: string, pk: strin
     manufacturerpart: 'fake_listed_manufacturer_part',
     supplierpart: 'fake_listed_supplier_part',
   }[modelType]
-  return Boolean(list && (await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])).rowCount)
+  if (!list) {
+    return false
+  }
+  const held = await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])
+  return Boolean(held.rowCount) || companyPartDeleted(client, pk)
+}
+
+/**
+ * Whether a run made this company part and someone deleted it since. An upload naming one is
+ * stored: neither `AttachmentSerializer.save` (common/serializers.py) nor `Attachment.save`
+ * (common/models.py) looks the record up.
+ */
+async function companyPartDeleted(client: Client, pk: string) {
+  const issued = await client.query(
+    `SELECT 1 FROM fake_supported_pk_seq
+     WHERE is_called AND $1::bigint BETWEEN ${FIRST_PKS.supported} AND last_value
+       AND NOT EXISTS (SELECT 1 FROM fake_supported WHERE pk = $1::bigint)`,
+    [pk],
+  )
+  return Boolean(issued.rowCount)
 }
 
 /** Whether an attachment of this record, seeded or uploaded, has the file name already. */

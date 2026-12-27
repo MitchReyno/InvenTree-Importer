@@ -2,6 +2,7 @@ import { assert, describe, expect, test } from 'vitest'
 import {
   anthropicModelPages,
   apiKeyGeneration,
+  catalogRoute,
   hostClaudeApiReader,
   NO_API_KEY_GENERATION,
 } from './readers.ts'
@@ -109,5 +110,13 @@ describe('readers', () => {
     await expect(
       hostClaudeApiReader('secret', () => undefined, api().fetcher).read(never),
     ).rejects.toMatchObject({ code: 'signed_out' })
+  })
+
+  test('shared-vm-agent/4 reads model lists in the guest', () => {
+    assert.strictEqual(catalogRoute('shared-vm-agent/4'), 'guest')
+  })
+
+  test('a scripted profile reads no model list, so both providers keep the built-in ones', () => {
+    assert.strictEqual(catalogRoute('synthetic-session/1'), undefined)
   })
 })

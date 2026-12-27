@@ -1,9 +1,21 @@
-import { MEDIA_TOOLCHAIN, renditionDimensions, viewLayout } from '@invimport/contracts/media'
+import {
+  MEDIA_TOOLCHAIN,
+  PDF_EXTRACT_TOOLCHAIN,
+  renditionDimensions,
+  viewLayout,
+} from '@invimport/contracts/media'
 import type { ViewInput } from '@invimport/media-decoder/protocol'
 import { assert, describe, test } from 'vitest'
-import { decoderReply, describedImage, fakePng, fakeWebp } from '#test/support/decoder-images.ts'
+import {
+  decoderReply,
+  describedImage,
+  extractedPage,
+  fakePng,
+  fakeWebp,
+} from '#test/support/decoder-images.ts'
 import { croppedFrom, originalVersion } from '#test/support/media-inputs.ts'
 import {
+  parseExtractOutput,
   parseGridOutput,
   parseLogoMatchOutput,
   parsePreviewOutput,
@@ -14,6 +26,55 @@ import {
 const READY = { state: 'ready', toolchain: MEDIA_TOOLCHAIN }
 
 describe('decoder-output: operations on one image', () => {
+  describe('a page extract', () => {
+    const PDF = Buffer.from('%PDF-1.7 cut')
+    const one = { first_page: 4, last_page: 4 }
+
+    test('comes back as its PDF and its rendered pages', () => {
+      const parsed = parseExtractOutput(extractedPage(PDF, 100, 50), one)
+
+      assert.strictEqual(parsed.state, 'ready')
+      assert.deepEqual(parsed.state === 'ready' && parsed.extract, PDF)
+      assert.lengthOf(parsed.state === 'ready' ? parsed.pages : [], 1)
+    })
+
+    test('is refused unless it is a PDF of the pages asked for, whole and unchanged', () => {
+      const reply = extractedPage(PDF, 100, 50)
+      const changed = Buffer.from(reply)
+      changed.write('X', changed.indexOf('%PDF-1.7 cut') + 9)
+
+      const two = { first_page: 4, last_page: 5 }
+      assert.throws(() => parseExtractOutput(reply, two), 'invalid_decoder_extract')
+      assert.throws(() => parseExtractOutput(changed, one), 'decoder_output_digest_mismatch')
+      const page = extractedPage(Buffer.from('<html> page'), 100, 50)
+      assert.throws(() => parseExtractOutput(page, one), 'invalid_decoder_extract')
+      const long = Buffer.concat([reply, Buffer.from('x')])
+      assert.throws(() => parseExtractOutput(long, one), 'decoder_output_trailing_bytes')
+      assert.throws(
+        () => parseExtractOutput(Buffer.from('no header'), one),
+        'invalid_decoder_header',
+      )
+    })
+
+    test('says why there is none, with nothing after it', () => {
+      const refused = {
+        state: 'refused',
+        toolchain: PDF_EXTRACT_TOOLCHAIN,
+        reason: 'pdf_encrypted',
+      }
+
+      assert.deepEqual<unknown>(parseExtractOutput(decoderReply(refused), one), refused)
+      assert.throws(
+        () => parseExtractOutput(decoderReply(refused, Buffer.from('x')), one),
+        'decoder_output_trailing_bytes',
+      )
+      assert.throws(
+        () => parseExtractOutput(decoderReply({ ...refused, reason: 'other' }), one),
+        'invalid_decoder_output',
+      )
+    })
+  })
+
   describe('renditions of a retained page', () => {
     const page = { width: 1000, height: 500 }
     const items = (['thumb', 'card'] as const).map((size) => {

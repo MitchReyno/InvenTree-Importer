@@ -10,6 +10,14 @@ import {
   existingPartChangeKey,
   type ExistingPartChange,
 } from '#/execution/effects/existing-part-changes.ts'
+import {
+  manufacturerDatasheetKey,
+  type ManufacturerDatasheet,
+} from '#/execution/effects/manufacturer-datasheets.ts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import { cutFrom, placed } from '#test/support/manufacturer-datasheets.ts'
+import { seedPages } from '#test/support/stage-images.ts'
 import { neverSent } from '#/execution/effects/state-rules.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import { gapsFillKey, type GapsFill } from '#/execution/effects/stage-effects-scope.ts'
@@ -37,7 +45,16 @@ useSystemClock()
  * operator answers for what is left unknown, between attempts and once events stop.
  */
 describe('existing-part-changes-sequence', () => {
-  type Step = 'acme' | 'value' | 'grade' | 'note' | 'makerPart' | 'supplierPart' | 'stock'
+  type Step =
+    | 'acme'
+    | 'value'
+    | 'grade'
+    | 'note'
+    | 'makerPart'
+    | 'supplierPart'
+    | 'datasheet'
+    | 'book'
+    | 'stock'
 
   /** What someone else does in InvenTree. */
   type Change =
@@ -57,6 +74,8 @@ describe('existing-part-changes-sequence', () => {
     | 'supplier_role_lost'
     | 'part_unpurchaseable'
     | 'made_maker_part_deleted'
+    | 'datasheet_added'
+    | 'made_datasheet_deleted'
 
   type Event =
     | { kind: 'change'; change: Change }
@@ -71,19 +90,26 @@ describe('existing-part-changes-sequence', () => {
   const templatePath = (pk: number) => `/api/parameter/template/${pk}/`
   const parameterPath = (pk: number) => `/api/parameter/${pk}/`
 
-  const WRITES: Record<Step, { method: string; path: string }> = {
+  const FILES = '/api/attachment/'
+  /** `comment` tells the two files' uploads apart. */
+  const WRITES: Record<Step, { method: string; path: string; comment?: string }> = {
     acme: { method: 'POST', path: '/api/company/' },
     value: { method: 'PATCH', path: parameterPath(HELD.value.pk) },
     grade: { method: 'PATCH', path: parameterPath(HELD.grade.pk) },
     note: { method: 'POST', path: '/api/parameter/' },
     makerPart: { method: 'POST', path: MAKER_PARTS },
     supplierPart: { method: 'POST', path: SUPPLIER_PARTS },
+    datasheet: { method: 'POST', path: FILES, comment: DATASHEET_COMMENT },
+    book: { method: 'POST', path: FILES, comment: FULL_DATASHEET_COMMENT },
     stock: { method: 'POST', path: '/api/stock/' },
   }
 
   /** The read that must show each change, before a step it rules out is sent. */
   function readOf(change: Change, step: Step, world: World): string | null {
     const parameters = '/api/parameter/'
+    const made = `${MAKER_PARTS}${world.madeMakerPart}/`
+    // A deleted Part or maker takes the manufacturer part with it.
+    const files = { datasheet: made, book: made }
     const reads: Partial<Record<Change, Partial<Record<Step, string>>>> = {
       value_edited: { value: parameters },
       value_matched: { value: parameters },
@@ -98,16 +124,18 @@ describe('existing-part-changes-sequence', () => {
         note: PART,
         makerPart: PART,
         supplierPart: PART,
+        ...files,
         stock: PART,
       },
       maker_part_added: { makerPart: MAKER_PARTS },
       supplier_part_added: { supplierPart: SUPPLIER_PARTS },
-      maker_deleted: { makerPart: `/api/company/${world.maker}/` },
+      maker_deleted: { makerPart: `/api/company/${world.maker}/`, ...files },
       supplier_deleted: { supplierPart: SUPPLIER },
       maker_role_lost: { makerPart: `/api/company/${world.maker}/` },
       supplier_role_lost: { supplierPart: SUPPLIER },
       part_unpurchaseable: { makerPart: PART, supplierPart: PART },
-      made_maker_part_deleted: { supplierPart: `${MAKER_PARTS}${world.madeMakerPart}/` },
+      made_maker_part_deleted: { supplierPart: made, ...files },
+      datasheet_added: { datasheet: FILES, book: FILES },
     }
     return reads[change]?.[step] ?? null
   }
@@ -126,6 +154,8 @@ describe('existing-part-changes-sequence', () => {
     supplier_part_present: ['supplier_part_added'],
     company_role_missing: ['maker_role_lost', 'supplier_role_lost'],
     part_not_purchaseable: ['part_unpurchaseable'],
+    datasheet_present: ['datasheet_added'],
+    attachment_parent_missing: ['made_maker_part_deleted', 'maker_deleted', 'part_deleted'],
     own_record_missing: [
       'value_deleted',
       'template_deleted',
@@ -133,6 +163,7 @@ describe('existing-part-changes-sequence', () => {
       'maker_deleted',
       'supplier_deleted',
       'made_maker_part_deleted',
+      'made_datasheet_deleted',
     ],
   }
   /** Conflicts found by the reads before a write, so nothing was sent. */
@@ -146,15 +177,22 @@ describe('existing-part-changes-sequence', () => {
     'supplier_part_present',
     'company_role_missing',
     'part_not_purchaseable',
+    'datasheet_present',
   ]
-  /** What each company part is of, when this run should add that too. */
-  const NEEDED: Partial<Record<Step, Step>> = { supplierPart: 'makerPart', makerPart: 'acme' }
+  /** What each step needs of those this run makes, the first needed first. */
+  const NEEDED: Partial<Record<Step, readonly Step[]>> = {
+    supplierPart: ['makerPart'],
+    makerPart: ['acme'],
+    datasheet: ['makerPart'],
+    book: ['makerPart', 'datasheet'],
+  }
   const DELETIONS: readonly Change[] = [
     'template_deleted',
     'part_deleted',
     'maker_deleted',
     'supplier_deleted',
     'made_maker_part_deleted',
+    'made_datasheet_deleted',
   ]
   const LOST: Partial<Record<Step, string>> = {
     acme: 'manufacturer_create_lost',
@@ -163,6 +201,7 @@ describe('existing-part-changes-sequence', () => {
     note: 'parameter_create_lost',
     makerPart: 'manufacturer_part_create_lost',
     supplierPart: 'supplier_part_create_lost',
+    datasheet: 'attachment_drop_manufacturerpart',
   }
 
   const maker = manufacturerPartAddition()
@@ -178,6 +217,8 @@ describe('existing-part-changes-sequence', () => {
     changes: ExistingPartChange[]
     fills: GapsFill[]
     steps: readonly Step[]
+    /** Whether pages and the book they are from go on the manufacturer part. */
+    files?: true
   }
   const PLANS = {
     drafted: {
@@ -194,6 +235,12 @@ describe('existing-part-changes-sequence', () => {
       fills: [note],
       steps: ['note', 'value', 'makerPart', 'supplierPart', 'stock'],
     },
+    placed: {
+      changes: [maker, suppliedBy(maker, { supplier: String(HELD.supplier) })],
+      fills: [],
+      steps: ['makerPart', 'supplierPart', 'datasheet', 'book', 'stock'],
+      files: true,
+    },
   } satisfies Record<string, Plan>
   type PlanName = keyof typeof PLANS
 
@@ -206,7 +253,13 @@ describe('existing-part-changes-sequence', () => {
     then?: Change
   }
   const does = (change: Change): Event => ({ kind: 'change', change })
-  const loses = (step: Step): Event => ({ kind: 'fault', value: LOST[step]! })
+  const faults = (value: string): Event => ({ kind: 'fault', value })
+  const loses = (step: Step) => faults(LOST[step]!)
+  /** Faults that answer an upload 400, with its file kept or not. */
+  const REFUSED_UPLOADS = [
+    'attachment_refused_manufacturerpart',
+    'attachment_refused_kept_manufacturerpart',
+  ]
   const at = (plan: PlanName, before: Focus['before'], ...events: Event[]) =>
     events.map((event): Focus => ({ plan, before, event }))
   const FOCUSES: Focus[] = [
@@ -245,7 +298,7 @@ describe('existing-part-changes-sequence', () => {
       does('maker_part_added'),
       loses('makerPart'),
     ),
-    ...at('existing', 'makerPart', does('part_deleted'), loses('makerPart')),
+    ...at('placed', 'makerPart', does('part_deleted'), loses('makerPart')),
     ...at(
       'drafted',
       'supplierPart',
@@ -253,9 +306,11 @@ describe('existing-part-changes-sequence', () => {
       does('supplier_role_lost'),
       does('part_unpurchaseable'),
     ),
-    ...at('existing', 'supplierPart', does('supplier_part_added'), loses('supplierPart')),
+    ...at('placed', 'supplierPart', does('supplier_part_added'), loses('supplierPart')),
     // The check then finds another value, which only the operator can settle.
     { plan: 'drafted', before: 'value', event: loses('value'), then: 'value_edited' },
+    ...at('placed', 'datasheet', does('datasheet_added'), ...REFUSED_UPLOADS.map(faults)),
+    ...at('placed', 'book', loses('datasheet')),
   ]
   const REACHED = [
     ...FOUND_BEFORE,
@@ -268,7 +323,11 @@ describe('existing-part-changes-sequence', () => {
     'refused_add_supplier_part',
     'lost',
     'named',
-    'named_maker_part_used',
+    'named_maker_part_used_by_supplierPart',
+    'named_maker_part_used_by_datasheet',
+    'refused_upload',
+    'named_datasheet',
+    'datasheet_not_made',
     'not_made',
     'kept',
     'complete',
@@ -279,10 +338,11 @@ describe('existing-part-changes-sequence', () => {
   const range = (first: number, count: number) =>
     Array.from({ length: count }, (_, index) => first + index)
   /**
-   * CI's share of them: each focus inside a run, then the seeds that reach what those miss. Changes
-   * made before the run are left to the scenarios in `apply.service.existing-parts.integration.test.ts`.
+   * CI's share of them: each focus inside a run but 28, whose loss 30 repeats with files, and 156
+   * for 36, whose focus it shares. 54 and 84 reach what those miss. Changes made before the run are
+   * left to the scenarios in `apply.service.existing-parts.integration.test.ts`.
    */
-  const CI_SEEDS = [...range(15, 22), 14, 37, 38, 39]
+  const CI_SEEDS = [...range(16, 12), ...range(29, 7), ...range(37, 4), 156, 54, 84]
   // A wide search runs as several processes, each from its own first seed.
   const { EXISTING_PART_SEQUENCE_SEEDS: COUNT, EXISTING_PART_SEQUENCE_FIRST_SEED: FIRST } =
     process.env
@@ -304,6 +364,7 @@ describe('existing-part-changes-sequence', () => {
     changes: Map<Change, number>
     maker: string | null
     madeMakerPart: string | null
+    madeDatasheet: string | null
     stopping: boolean
     final: Map<string, string>
     /** What the operator said of each effect. */
@@ -352,6 +413,10 @@ describe('existing-part-changes-sequence', () => {
         return !done('supplier_deleted')
       case 'made_maker_part_deleted':
         return world.madeMakerPart !== null && !done('maker_deleted')
+      case 'datasheet_added':
+        return world.madeMakerPart !== null && !done('maker_deleted', 'made_maker_part_deleted')
+      case 'made_datasheet_deleted':
+        return world.madeDatasheet !== null && !done('made_maker_part_deleted')
       default:
         return true
     }
@@ -422,6 +487,20 @@ describe('existing-part-changes-sequence', () => {
         return fake.setPurchaseable(EXISTING_PART, false)
       case 'made_maker_part_deleted':
         return fake.deleteOwnRecord('manufacturer', world.madeMakerPart!)
+      case 'datasheet_added':
+        return fake.seedMatch({
+          attachments: [
+            {
+              pk: 5593,
+              model_type: 'manufacturerpart',
+              model_id: Number(world.madeMakerPart),
+              attachment: '/media/attachments/other.pdf',
+              comment: 'Datasheet',
+            },
+          ],
+        })
+      case 'made_datasheet_deleted':
+        return fake.deleteOwnRecord('attachment', world.madeDatasheet!)
     }
   }
 
@@ -452,15 +531,24 @@ describe('existing-part-changes-sequence', () => {
       world.steps.includes(step) ? (stateOf(states, world, step).remotePks[0] ?? null) : null
     world.maker ??= made('acme')
     world.madeMakerPart ??= made('makerPart')
+    world.madeDatasheet ??= made('datasheet')
   }
 
-  function anyEvent(random: Random): Event {
+  function anyEvent(random: Random, { focus }: World): Event {
+    const files = focus.plan === 'placed'
     if (random.chance(0.55)) {
-      return does(random.pick(Object.keys(EVERY_CHANGE) as Change[])!)
+      const changes = Object.keys(EVERY_CHANGE) as Change[]
+      const others = changes.filter((change) => !FILES_ONLY.includes(change))
+      return does(random.pick(files ? FILE_CHANGES : others)!)
     }
     if (random.chance(0.6)) {
       const reads = ['mapping_unavailable', 'read_unavailable', 'list_count_ahead']
-      const faults = random.chance(0.6) ? reads : ['none', ...Object.values(LOST)]
+      const { datasheet, ...others } = LOST
+      const uploads = [...REFUSED_UPLOADS, 'attachment_wrong_bytes']
+      const lost = files
+        ? [LOST.makerPart, LOST.supplierPart, datasheet, ...uploads]
+        : Object.values(others)
+      const faults = random.chance(0.6) ? reads : ['none', ...lost]
       return { kind: 'fault', value: random.pick(faults)! }
     }
     return { kind: random.pick(['cancel', 'stop', 'crash'] as const)! }
@@ -482,7 +570,21 @@ describe('existing-part-changes-sequence', () => {
     supplier_role_lost: true,
     part_unpurchaseable: true,
     made_maker_part_deleted: true,
+    datasheet_added: true,
+    made_datasheet_deleted: true,
   }
+  const FILES_ONLY: Change[] = ['datasheet_added', 'made_datasheet_deleted']
+  /** What others can do to a manufacturer part that gets files. */
+  const FILE_CHANGES: Change[] = [
+    ...FILES_ONLY,
+    'made_maker_part_deleted',
+    'maker_part_added',
+    'maker_deleted',
+    'maker_role_lost',
+    'supplier_part_added',
+    'part_deleted',
+    'part_unpurchaseable',
+  ]
 
   function callEvent(random: Random, sending: Step | undefined, world: World): Event | null {
     // After the last check and before the write: the gap no read can close.
@@ -491,7 +593,7 @@ describe('existing-part-changes-sequence', () => {
       return world.focus.event
     }
     // Mostly quiet until then, so that most sequences reach it.
-    return random.chance(world.focused ? 0.95 : 0.99) ? null : anyEvent(random)
+    return random.chance(world.focused ? 0.95 : 0.99) ? null : anyEvent(random, world)
   }
 
   function describeEvent(event: Event) {
@@ -512,7 +614,11 @@ describe('existing-part-changes-sequence', () => {
     for (const step of world.steps) {
       const own = WRITES[step]
       const sends = requests.flatMap((sent, index) =>
-        sent.method === own.method && pathOf(sent.path) === own.path ? [index] : [],
+        sent.method === own.method &&
+        pathOf(sent.path) === own.path &&
+        (!own.comment || sent.body.includes(`\r\n\r\n${own.comment}\r\n`))
+          ? [index]
+          : [],
       )
       assert.isAtMost(sends.length, 1, `${step} is sent once`)
       const { certainty, conflict } = stateOf(states, world, step)
@@ -600,6 +706,9 @@ describe('existing-part-changes-sequence', () => {
       }
       if (state.certainty === 'unknown' && step) {
         world.reached.add('lost')
+        if (isFile(step) && (await uploadRefused(f, state))) {
+          world.reached.add('refused_upload')
+        }
       }
     }
     const unknowns = states.filter((state) => state.certainty === 'unknown')
@@ -621,28 +730,42 @@ describe('existing-part-changes-sequence', () => {
     return states
   }
 
-  /** A company part is ruled out only by what it is of, and for the same reason. */
+  /** A step is ruled out only by what it needs, and for the same reason. */
   function assertRuledOut(
     states: SupportedState[],
     state: SupportedState,
     step: Step,
     world: World,
   ) {
-    const needed = NEEDED[step]
-    assert.ok(needed && world.steps.includes(needed), `${step} needs a record of this run`)
-    const need = stateOf(states, world, needed)
-    const kept = need.conflict === 'record_kept_as_found' ? 'kept_as_found' : 'not_made'
-    const settled = need.rejected || need.conflict
-    assert.strictEqual(state.ruledOutBy, settled ? kept : need.ruledOutBy, `${step} blames it`)
+    const needed = (NEEDED[step] ?? []).filter((need) => world.steps.includes(need))
+    assert.isNotEmpty(needed, `${step} needs a record of this run`)
+    const blamed = needed.flatMap((each) => {
+      const need = stateOf(states, world, each)
+      const kept = need.conflict === 'record_kept_as_found' ? 'kept_as_found' : 'not_made'
+      return need.rejected || need.conflict ? [kept] : (need.ruledOutBy ?? [])
+    })
+    assert.strictEqual(state.ruledOutBy, blamed[0], `${step} blames it`)
+  }
+
+  const isFile = (step: Step | undefined) => step === 'datasheet' || step === 'book'
+
+  /** Whether InvenTree answered an upload with a 400, which doesn't say if it kept the file. */
+  async function uploadRefused(f: FourthEffects, { createIntentId }: SupportedState) {
+    const { rowCount } = await f.fixture.db.pool.query(
+      'SELECT 1 FROM executor_supported_result WHERE intent_id = $1 AND status = 400',
+      [createIntentId],
+    )
+    return Boolean(rowCount)
   }
 
   /** Whether what became of an effect is the operator's answer, which must be one they gave. */
   function assertSaid(state: SupportedState, world: World) {
     const said = world.said.get(state.operationKey)
     const [pk] = state.remotePks
+    const file = isFile(world.names.get(state.operationKey))
     if (state.conflict === 'create_not_made') {
       assert.ok(said?.has('settle_not_made'), 'the operator said nothing was made')
-      world.reached.add('not_made')
+      world.reached.add(file ? 'datasheet_not_made' : 'not_made')
       return true
     }
     if (state.conflict === 'record_kept_as_found') {
@@ -651,7 +774,7 @@ describe('existing-part-changes-sequence', () => {
       return true
     }
     if (state.certainty === 'confirmed' && said?.has(`name_record ${pk}`)) {
-      world.reached.add('named')
+      world.reached.add(file ? 'named_datasheet' : 'named')
     }
     return false
   }
@@ -663,17 +786,19 @@ describe('existing-part-changes-sequence', () => {
       makerPart: 'manufacturer',
       supplierPart: 'supplier',
     }
-    const { pool } = f.fixture.db
-    const { rows } =
+    const [from, value] =
       step === 'acme'
-        ? await pool.query<{ pk: string }>(
-            'SELECT pk::text FROM fake_company WHERE pk >= $1 ORDER BY pk DESC',
-            [FIRST_PKS.catalogue],
-          )
-        : await pool.query<{ pk: string }>(
-            'SELECT pk::text FROM fake_supported WHERE family = $1 ORDER BY pk DESC',
-            [families[step] ?? null],
-          )
+        ? ['fake_company WHERE pk >= $1', FIRST_PKS.catalogue]
+        : isFile(step)
+          ? [
+              "fake_part_attachment WHERE model_type = 'manufacturerpart' AND comment = $1",
+              WRITES[step].comment,
+            ]
+          : ['fake_supported WHERE family = $1', families[step] ?? null]
+    const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
+      `SELECT pk::text FROM ${from} ORDER BY pk DESC`,
+      [value],
+    )
     const held = step === 'stock' ? await f.fixture.fake.items() : rows
     return held
       .map(({ pk }) => pk)
@@ -792,8 +917,8 @@ describe('existing-part-changes-sequence', () => {
 
   /**
    * Once events stop, following what the run offers and answering for what is left unknown ends it:
-   * every effect is confirmed, settled or barred, and the source is free. A supplier part goes on
-   * once the operator names the manufacturer part it is of.
+   * every effect is confirmed, settled or barred, and the source is free. A supplier part or file
+   * goes on once the operator names the manufacturer part it is of.
    */
   async function drain(
     f: FourthEffects,
@@ -826,27 +951,44 @@ describe('existing-part-changes-sequence', () => {
     await laterRun(f)
   }
 
-  /** A supplier part sent after its manufacturer part was named is made on that record. */
+  /** A supplier part or file sent after its manufacturer part was named is made on that record. */
   async function assertNamedMakerPart(f: FourthEffects, states: SupportedState[], world: World) {
     const makerPart = stateOf(states, world, 'makerPart')
     const [pk] = makerPart.remotePks
     const named = world.said.get(makerPart.operationKey)?.has(`name_record ${pk}`)
-    const supplierPart = stateOf(states, world, 'supplierPart')
     if (makerPart.certainty !== 'confirmed' || !named) {
       return
     }
-    assert.isNull(supplierPart.ruledOutBy, 'a named manufacturer part rules nothing out')
-    if (supplierPart.certainty === 'confirmed') {
-      const { rows } = await f.fixture.db.pool.query(
-        "SELECT body->>'manufacturer_part' AS part FROM fake_supported WHERE pk = $1",
-        [supplierPart.remotePks[0]],
-      )
-      assert.deepEqual(rows, [{ part: pk }])
-      world.reached.add('named_maker_part_used')
+    const made = {
+      supplierPart: "SELECT body->>'manufacturer_part' AS part FROM fake_supported WHERE pk = $1",
+      datasheet: 'SELECT part::text FROM fake_part_attachment WHERE pk = $1',
+    }
+    for (const step of ['supplierPart', 'datasheet'] as const) {
+      const state = world.steps.includes(step) ? stateOf(states, world, step) : null
+      assert.ok(!state?.ruledOutBy, 'a named manufacturer part rules nothing out')
+      if (state?.certainty === 'confirmed') {
+        const { rows } = await f.fixture.db.pool.query(made[step], [state.remotePks[0]])
+        // Someone may have deleted it since.
+        assert.ok(rows.every(({ part }) => part === pk))
+        world.reached.add(`named_maker_part_used_by_${step}`)
+      }
     }
   }
 
-  function namesOf({ changes, fills }: Plan, stock: string) {
+  /** The files of a plan that has any, kept as the approval would name them. */
+  async function filesOf(f: FourthEffects, { files }: Plan) {
+    if (!files) {
+      return { evidence: [], manufacturerDatasheets: [] }
+    }
+    const book = await f.seedVersion('application/pdf', Buffer.from('%PDF-1.7\n% data book'))
+    const source = { evidence: book.evidenceId, version: book.versionId, digest: book.blobDigest }
+    const cut = await seedPages(f.fixture, f.capture.batch.id, source)
+    const file = { versionId: cut.version, blobDigest: cut.digest, byteSize: cut.byteSize }
+    const pages = cutFrom(book, file, cut.recipeDigest)
+    return { evidence: [pages, book], manufacturerDatasheets: placed('added', pages, book) }
+  }
+
+  function namesOf({ changes, fills }: Plan, files: ManufacturerDatasheet[], stock: string) {
     const names = new Map<string, Step>([[stock, 'stock']])
     for (const change of changes) {
       const key = existingPartChangeKey(change)
@@ -858,6 +1000,12 @@ describe('existing-part-changes-sequence', () => {
     }
     for (const fill of fills) {
       names.set(gapsFillKey(fill), 'note')
+    }
+    for (const file of files) {
+      names.set(
+        manufacturerDatasheetKey(file),
+        file.document === 'datasheet' ? 'datasheet' : 'book',
+      )
     }
     return names.set(catalogueCreateKey(DRAFTS.acme), 'acme')
   }
@@ -871,20 +1019,23 @@ describe('existing-part-changes-sequence', () => {
       const focus = FOCUSES[(seed - 1) % FOCUSES.length]!
       const plan: Plan = PLANS[focus.plan]
       const stock = f.stock('a')
+      const files = await filesOf(f, plan)
       const { runId } = await f.reserve({
         operations: [stock],
         existingPartChanges: plan.changes,
         gapsFills: plan.fills,
         catalogue: changesCatalogue(plan.changes),
+        ...files,
       })
       const world: World = {
-        names: namesOf(plan, stock.operationKey),
+        names: namesOf(plan, files.manufacturerDatasheets, stock.operationKey),
         steps: plan.steps,
         focus,
         focused: false,
         changes: new Map(),
         maker: focus.plan === 'drafted' ? null : String(HELD.maker),
         madeMakerPart: null,
+        madeDatasheet: null,
         stopping: false,
         final: new Map(),
         said: new Map(),
@@ -901,7 +1052,7 @@ describe('existing-part-changes-sequence', () => {
         // Selected while the record was as sent, and dispatched after it changed.
         const idle = async () => {
           if (random.chance(required ? 0.4 : 0.15)) {
-            const event = anyEvent(random)
+            const event = anyEvent(random, world)
             log.push(`  idle: ${describeEvent(event)}`)
             if (event.kind !== 'crash') {
               await land(f, runId, event, world)

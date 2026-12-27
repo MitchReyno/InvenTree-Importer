@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { DATASHEET_FETCH_REFUSALS } from '@invimport/contracts/media'
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { classifyFailure, failureMessage, isDefiniteRefusal } from './command-failure'
 
@@ -54,6 +55,12 @@ describe('failureMessage', () => {
     expect(failureMessage({ kind: 'rejected', code: null })).toBe(
       'The server did not accept this change. Your input is kept.',
     )
+  })
+
+  it('says in its own words why a datasheet couldn’t be fetched', () => {
+    const words = DATASHEET_FETCH_REFUSALS.map((code) => failureMessage({ kind: 'rejected', code }))
+    expect(new Set(words).size).toBe(DATASHEET_FETCH_REFUSALS.length)
+    expect(words).not.toContain(failureMessage({ kind: 'rejected', code: null }))
   })
 
   it('says what may be done next', () => {

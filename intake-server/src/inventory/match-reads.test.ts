@@ -99,6 +99,15 @@ describe('match-reads', () => {
       '/api/attachment/?model_type=part&model_id=12&ordering=upload_date&limit=50&offset=50',
     ],
     [
+      {
+        kind: 'list_manufacturer_part_attachments',
+        manufacturer_part: '88',
+        limit: 100,
+        offset: 0,
+      },
+      '/api/attachment/?model_type=manufacturerpart&model_id=88&ordering=upload_date&limit=100&offset=0',
+    ],
+    [
       { kind: 'list_category_parameters', category: '81' },
       '/api/part/category/parameters/?category=81&limit=100&offset=0',
     ],
@@ -229,6 +238,8 @@ describe('match-reads', () => {
       { kind: 'list_part_attachments', part: '12', limit: 10.5, offset: 0 },
       { kind: 'list_part_attachments', part: '12', limit: '10', offset: 0 },
       { kind: 'list_part_attachments', part: '12' },
+      { kind: 'list_manufacturer_part_attachments', ...page },
+      { kind: 'list_manufacturer_part_attachments', part: '12', ...page },
       { kind: 'list_category_parameters' },
       { kind: 'list_category_parameters', category: '81', limit: 100, offset: 0 },
       { kind: 'list_category_parameters', category: '81', offset: 100 },

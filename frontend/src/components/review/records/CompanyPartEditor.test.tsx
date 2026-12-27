@@ -121,7 +121,9 @@ describe('CompanyPartEditor', () => {
     render(editor({ save }))
     await pick('Manufacturer', 'Vishay')
     await userEvent.type(screen.getByLabelText('MPN'), 'CRCW-10K')
-    expect(screen.getByText(/so approval adds nothing.*links to it/)).toBeVisible()
+    expect(
+      screen.getByText(/so approval doesn’t add it again.*links to it.*datasheet/),
+    ).toBeVisible()
     await userEvent.click(add())
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ choice: { company: VISHAY, number: 'CRCW-10K' } }),
@@ -164,7 +166,7 @@ describe('CompanyPartEditor', () => {
     const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC0603' }]
     render(editor({ change: chosen(YAGEO, 'RC0603'), rows }))
     expect(screen.getByText('InvenTree has this already')).toBeVisible()
-    expect(screen.getByText(/^Nothing is left to do here/)).toBeVisible()
+    expect(screen.getByText(/^Approval doesn’t add it again/)).toBeVisible()
     expect(screen.queryByText(/already has/)).toBeNull()
     expect(screen.queryByText('Confirmed')).toBeNull()
     expect(screen.queryByText(/One approval adds/)).toBeNull()

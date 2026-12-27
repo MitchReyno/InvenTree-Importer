@@ -169,6 +169,7 @@ describe('session tool server', () => {
           group
             ? [
                 {
+                  attempt_id: session.attemptId,
                   lineage_id: group.lineageId,
                   stage: group.stage,
                   lots_per_session: group.lotsPerSession,

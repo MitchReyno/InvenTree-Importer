@@ -1,0 +1,656 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Each list the app reads: its count with no filter, then with each filter the app sends alone, at a value that leaves records out, then with a filter no list has. A filter InvenTree does not know changes nothing. Reply bodies are trimmed to count.",
+  "name": "sequence_list_filters",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/?search=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/manufacturer/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/manufacturer/?MPN=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/manufacturer/?search=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/manufacturer/?manufacturer=3&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/manufacturer/?part=2&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/manufacturer/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/?SKU=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/?supplier=3&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/?part=2&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/part/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 27
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?part=2&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?batch=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?tags__name=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?created_after=2099-01-01&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 27
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/?model_type=company&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/?model_id=99999&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/attachment/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 9
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/attachment/?model_type=company&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/attachment/?model_id=99999&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/attachment/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 9
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/parameters/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/parameters/?category=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/parameters/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/?parent=2&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/?name=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/?search=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/?top_level=true&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/category/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/template/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/template/?search=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/template/?name=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/template/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 7
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/?name=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/?search=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/?is_supplier=true&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/?is_manufacturer=true&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/company/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 7
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/location/?limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 6
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/location/?search=zzz&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/location/?unknown_filter=1&limit=1",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 6
+        }
+      }
+    }
+  ]
+}

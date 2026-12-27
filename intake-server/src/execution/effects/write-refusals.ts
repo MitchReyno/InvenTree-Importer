@@ -31,6 +31,7 @@ const REFUSAL_SAYS = {
   part_attachment: 'may_be_kept',
   datasheet_fill: 'may_be_kept',
   stock_attachment: 'may_be_kept',
+  manufacturer_datasheet: 'may_be_kept',
 } as const satisfies Record<EffectKind | 'create_stock', 'nothing_stored' | 'may_be_kept'>
 
 /** One write of an effect as the journal keeps it. */

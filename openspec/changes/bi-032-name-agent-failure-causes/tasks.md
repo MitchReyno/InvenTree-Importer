@@ -182,35 +182,29 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 
 - PR delivery: PR-D.
 
-- Outcome: a failed turn's fields are written to `<attemptId>-<turn>.detail` before its outcome line; a failed detail write falls back to the legacy entry; the probe answer and a replayed command carry them; the coordinator rebuilds the same error as from the final frame. Older guests behave as today. An older coordinator ignores the detail on a probe answer, as today; on a first report or a replayed command with detail it decodes the final frame as today, so it keeps a memory cause and requeues a replayed admission timeout while its retries remain (design, compatibility table).
+- Outcome: a failed turn's fields are written to `<attemptId>-<turn>.detail` after its outcome line, and the probe answer and a replayed command carry them, so the coordinator rebuilds the same error as from the final frame. A record that can't be written or used leaves the outcome alone. The design's compatibility table covers mixed versions.
 
-- Scope and approach: `agents/shared-vm/journal.ts` (`journalTurnEnd` takes and returns a `TurnEnd`; `journalTurn` keeps its string API as a wrapper; `recordedEnd` replaces `recordedOutcome`; `MAX_JOURNAL_DETAIL_BYTES`; publication through a temporary file, `fsync`, rename and directory `fsync`, with readers opening only the final name; an injectable file-operations parameter; the `journal_detail_unavailable` event), `guest-turn.ts` (probe answer, replay), the codec's probe and journal envelopes, and the coordinator's probe branch. The journal file's bytes don't change. Update the memory paragraph in `agents/ARCHITECTURE.md` and the journal paragraph of `tooling/deployment/README.md` (lines 233–235).
+- Scope and approach: `agents/shared-vm/turns/journal-detail.ts` (new), `guest-turn.ts`, the codec's probe envelope and `journal` hop, and the coordinator's probe branch. `journal.ts` and the journal file's bytes don't change.
 
 - Prerequisites: task 5.
 
 - Acceptance: "A turn recovered from the guest's journal keeps its cause", all scenarios; "Memory exhaustion is its own failure", "The final report is lost"; `shared-vm-execution` "Guest-reported provider error", all scenarios.
 
-- TDD approach: the process-tier probe test with a cause, and the journal unit tests, written first; they fail on today's code because a recovered failure has no cause and no detail record is written.
+- TDD approach: the existing codec, turn-end and replay tests pin the outcome alone, so their new expectations fail first.
 
-- Verification: `pnpm test:intake` (`shared-vm-journal`, the codec tests), `pnpm db:intake test` (a recovered admission timeout driven from a probe answer through the coordinator's probe decoding and requeued as a startup timeout), `pnpm db:intake test:functional` (`intake-server/tests/system/process/agents/shared-vm-terminal`); typecheck, lint, format; rebuild the runner image and run the smoke default mode. The lost-report path on a real VM is covered only by the process tier's inline guest peer; the PR says so and registers the limit (6.6).
+- Verification: `pnpm test:intake`; the affected integration and functional files; typecheck, lint, format; rebuild the runner image and run the smoke default mode.
 
-- Risks and decisions: BI-031 PR-D modifies the same requirement; whichever syncs second merges the two blocks as the design describes.
+- Risks and decisions: replaces the draft in #576 (design, "Journal the detail beside the outcome").
 
-- [ ] 6.1 Baseline: run `shared-vm-journal`, `shared-vm-guest-claim` and `intake-server/tests/system/process/agents/shared-vm-terminal`.
+- [x] 6.1 RED: change the codec, turn-end and replay expectations, and add the record's unit tests.
 
-- [ ] 6.2 RED: add the tests.
-  - [ ] 6.2.1 Journal: the detail record precedes the outcome; the journal file is exactly `digest\noutcome\n`; a probe and a replay return the detail; a missing detail gives the outcome alone with no event, as for an older guest's entry; oversized, malformed, other-digest and unregistered details give the outcome alone with the event; a stop after the detail and before the outcome needs reconciliation. Fault injection at each publication step (create, write, file `fsync` after all bytes were written, rename, directory `fsync`): the outcome line is still appended, `journal_detail_unavailable` is logged with the step, no file is left at the final name, and both the probe and a replayed command return the outcome alone; after a directory `fsync` failure the result follows only what is at the final name when read: a removal that fails leaves a record the probe and a replayed command both read, with its cause; that name then removed, as a crash that loses it would, gives both the outcome alone with no event; a removal that succeeds but whose directory `fsync` fails, with the record then restored at the final name, as a crash undoing the removal would, gives both the cause; a leftover `.tmp-` file with a valid record is ignored; an abort fired while the detail write is pending still leaves a complete entry; a partial outcome-line append leaves the entry needing reconciliation, with or without a detail record; a full outcome-line append whose `fsync` fails propagates the error, and a probe reads the entry as complete (the known limit in the design).
-  - [ ] 6.2.2 Probe, process tier: the inline guest peer in `shared-vm-terminal.functional.test.ts` answering with a cause only (`agent_memory_exhausted`) stores that cause in `resources`; one answering with a provider error only stores it in `provider_network`; one answering with both keeps both fields, and its stored category equals the one the same fields give through the final frame in the same file, compared rather than written as a literal, so the test holds whichever of PR-A and PR-D merges first; one answering with neither stores a generic failed turn.
-  - [ ] 6.2.3 PG: a probe answer carrying `terminalOutcome: agent_turn_failed` and `cause: agent_admission_timeout`, not an already-built error, passes through the coordinator's probe decoding and is requeued as a startup timeout.
-  - [ ] 6.2.4 Replay: a re-sent command whose entry has a valid record gets a final frame with the first report's outcome, cause and provider error, compared field by field for those three only; separately, once BI-029 PR-C is in, a negotiated live report sends a `{ raw_output }` trailer after its terminal frame, a probe answer sends none, and a command replayed to a completed entry in a negotiated `{ command, capture_ms }` envelope with a live cutoff runs no turn and sends no trailer; through the coordinator's final-frame decoding, which task 4 pins as unchanged and so stands for an older coordinator's, a replayed `agent_admission_timeout` cause is requeued as a startup timeout while retries remain and fails with `agent_admission_timeout` once they are spent (design, "Replay detail is not gated by the coordinator's version").
+- [x] 6.2 GREEN: write and read the detail record, and carry it in the probe answer and a replayed command.
 
-- [ ] 6.3 GREEN: write and read the detail record and carry it in the probe answer.
+- [x] 6.3 Requeue an admission timeout recovered from a probe answer (database test).
 
-- [ ] 6.4 Extend `guest-restart.sh`: the candidate image writes a failed entry with detail through `journalTurnEnd`, and the rollback image reads it through `journalTurn`, getting `agent_turn_failed` with an `execute` that throws if called. Run it and `journal-recovery.sh` unchanged otherwise on a qualification VM, against the candidate and the previous image, with output on the PR.
+- [x] 6.4 Update `agents/diagnostics.md` and the deployment guide.
 
-- [ ] 6.5 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md` and the deployment README.
-
-- [ ] 6.6 File the known issue for the deferred limit (design, Risks): a real paired guest recovering detail after a dropped connection is untested, since only the process tier's inline guest peer drops the report. Priority Medium; area `src/agents/shared-vm-terminal.functional.test.ts` and `tooling/deployment/tests/`; direction, a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause. List its ID in the PR body.
+- [x] 6.5 Rebuild the runner image, run the smoke default mode and attach its output.
 
 ## 7. Name the cause in the decoder's summary
 
@@ -235,6 +229,18 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 7.2 GREEN: add `stopSummary`, escaping control characters, and use it in `media-main.ts`.
 
 - [x] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
+
+## 8. Fail a session that keeps crashing
+
+- PR delivery: its own PR, for [#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527). It replaces draft #822's rule and none of its other changes.
+
+- Outcome: the third crashed turn in a row settles the session `failed`, so the wake sweep stops running it (design, "A session that keeps crashing fails").
+
+- [x] 8.1 RED: `crashed-turns.integration.test.ts` reproduces the repeated wakes, with a seeded sequence of turn endings and messages.
+
+- [x] 8.2 GREEN: migration `0101`, `crashedTurnsAfter` and the limit in settlement.
+
+- [ ] 8.3 Reviewed, CI green and merged; #527 closed and draft #822 closed as replaced.
 
 ## Delivery evidence and lifecycle follow-up
 

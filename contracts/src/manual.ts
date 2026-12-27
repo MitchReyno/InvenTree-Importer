@@ -13,6 +13,7 @@ import {
 import { CatalogueDraftKindSchema, MAX_CATALOGUE_DRAFTS } from './capture-catalogue.ts'
 import {
   MAX_MATCHING_STOCK,
+  MAX_PART_FILES,
   MAX_SUPPORTED_EFFECTS,
   PartOutput,
   SupportedEffectPreview,
@@ -25,7 +26,8 @@ const object = <T extends TProperties>(properties: T) =>
 const text = Type.String({ maxLength: 256 })
 /** Ten stock lines with up to eight stock attachments each, under `bench-effects-plan/3`. */
 const MAX_STOCK_ATTACHMENTS = 80
-const selected = Type.Array(Id, { minItems: 1, maxItems: 10, uniqueItems: true })
+const MAX_SELECTED_LOTS = 10
+const selected = Type.Array(Id, { minItems: 1, maxItems: MAX_SELECTED_LOTS, uniqueItems: true })
 const cursor = object({ stream_id: Id, sequence: CursorSequence })
 export const ManualScope = object({ expected_batch_revision: Revision, selected_lot_ids: selected })
 const catalogueRecord = object({ pk: PositivePk, label: text })
@@ -129,6 +131,10 @@ const capability = Type.Union([
   Type.Literal('inventree-effects/1'),
   Type.Literal('inventree-effects/2'),
 ])
+/** The files a round puts on its lots' Parts, as its preview and its run both list them. */
+const partAttachments = Type.Array(ManualPartAttachment, {
+  maxItems: MAX_SELECTED_LOTS * MAX_PART_FILES,
+})
 export const ManualPreview = object({
   id: Id,
   batch_id: Id,
@@ -139,7 +145,7 @@ export const ManualPreview = object({
   target_revision: Revision,
   capability,
   attachments: Type.Optional(Type.Array(ManualAttachment, { maxItems: MAX_STOCK_ATTACHMENTS })),
-  part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
+  part_attachments: Type.Optional(partAttachments),
   evidence: Type.Optional(Type.Array(ManualMediaEvidence, { maxItems: 64 })),
   media_inputs_sha256: Type.Optional(Digest),
   supported_effects: Type.Optional(
@@ -230,7 +236,7 @@ export const ManualRun = object({
   effect_certainty: Type.Union(
     (['none', 'confirmed', 'unknown', 'mixed'] as const).map((value) => Type.Literal(value)),
   ),
-  part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
+  part_attachments: Type.Optional(partAttachments),
   part_outputs: Type.Optional(Type.Array(PartOutput, { maxItems: 10 })),
   supported_effects: Type.Optional(
     Type.Array(SupportedEffectResult, { maxItems: MAX_SUPPORTED_EFFECTS }),
@@ -246,9 +252,14 @@ export const ManualRun = object({
   /** Why a queued dispatch has not started yet, while the runner refuses to start it. */
   dispatch_waiting: Type.Optional(
     Type.Union(
-      (['writer_identity_changed', 'writer_identity_unreadable'] as const).map((value) =>
-        Type.Literal(value),
-      ),
+      (
+        [
+          'server_version_unsupported',
+          'server_version_unreadable',
+          'writer_identity_changed',
+          'writer_identity_unreadable',
+        ] as const
+      ).map((value) => Type.Literal(value)),
     ),
   ),
   attachments: Type.Optional(

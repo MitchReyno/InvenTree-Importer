@@ -40,7 +40,7 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
             part_label: 'ATmega328P',
             part_id: 42,
             kind: 'original',
-            prior_remote_pk: null,
+            prior_remote_pk: '7',
             version_id: 'version-c01f',
             blob_sha256: digest,
             byte_size: 2048,
@@ -48,9 +48,10 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
             prior_run_id: null,
           } as never,
         ]}
+        files={new Map()}
       />
     ),
-    operator: 'Part #42',
+    operator: 'On Part ATmega328P as attachment #7',
     internal: digest,
   },
   {
@@ -82,6 +83,7 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
       <RoundOutcome
         batch={{ id: 'batch-1' } as never}
         runs={[]}
+        files={new Map()}
         run={
           {
             run_id: 'run-5d1e',

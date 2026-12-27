@@ -7,16 +7,33 @@ import {
 import { canonical } from '@invimport/contracts/json'
 import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import type { ExecutablePlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { catalogueTree, newRecordKey, type CatalogueNames } from './catalogue-tree.ts'
-import { changeNodeKey, existingPartNodes, type ChangeNames } from './existing-part-tree.ts'
+import {
+  changeNodeKey,
+  datasheetNodeKey,
+  existingPartNodes,
+  manufacturerDatasheetNodes,
+  wholeLeftOut,
+  type ChangeNames,
+} from './existing-part-tree.ts'
+
+type FileIds = Pick<MediaPlanEvidence, 'evidenceId' | 'versionId'>
+
+/** A file by its name and, for cut pages, which pages of it. */
+const fileNamer =
+  (names: TreeNames) =>
+  ({ evidenceId, versionId }: FileIds, fallback: string) =>
+    [names.evidence?.(evidenceId) || fallback, names.pages?.(versionId)].filter(Boolean).join(' · ')
 
 type Node = PreparationNodeDto
 type Label = (observationId: string) => string | undefined
 
-/** Names the plan keeps only as keys: retained evidence by its id, parameter templates by pk. */
+/** Names the plan keeps only as keys: retained files by their ids, parameter templates by pk. */
 export interface TreeNames {
   evidence?: (evidenceId: string) => string | undefined
+  /** The source pages a version was cut from, for one that is cut pages. */
+  pages?: (versionId: string) => string | undefined
   template?: (pk: string) => string | undefined
   record?: CatalogueNames['record']
   draft?: CatalogueNames['draft']
@@ -267,8 +284,18 @@ export function preparationTree(
       part_subject_id: operation ? subjectOf(operation) : null,
     })
   }
+  const versions = isEffectsPlan(plan) ? plan.evidence : []
+  const fileName = fileNamer(names)
   for (const attachment of preview.part_attachments ?? []) {
-    const kind = attachment.media_type === 'application/pdf' ? 'PDF' : 'Image'
+    const transfer = isEffectsPlan(plan)
+      ? plan.partAttachments.find((item) => item.artifactKey === attachment.artifact_key)
+      : undefined
+    const role = transfer?.comment
+    const kind = role || (attachment.media_type === 'application/pdf' ? 'PDF' : 'Image')
+    const file = fileName(
+      { evidenceId: attachment.evidence_id, versionId: attachment.version_id },
+      'Selected file',
+    )
     const parent =
       attachment.part_id === null
         ? `part:${attachment.part_subject_id}`
@@ -278,19 +305,15 @@ export function preparationTree(
     add({
       key: `attachment:${attachment.artifact_key}`,
       kind: 'attachment',
-      label: `${kind} for ${attachment.part_label}`,
+      label: `${kind} · ${file}`,
       state: attachment.prior_remote_pk ? 'exists' : 'new',
+      detail: transfer && role ? wholeLeftOut(transfer.version, versions) : null,
       parent_key: parent,
       part_subject_id: attachment.part_subject_id,
     })
     // A plan never rewrites an existing Part's own fields; a new file is what it changes there.
-    const part = nodes.find((node) => node.key === parent)
-    if (!attachment.prior_remote_pk && part && part.state !== 'new') {
-      part.state = 'update'
-      part.changes = [
-        ...(part.changes ?? []),
-        { field: kind, before: null, after: clip(`${kind} for ${attachment.part_label}`) },
-      ]
+    if (!attachment.prior_remote_pk) {
+      partGains(nodes, parent, kind, file)
     }
   }
   addStageEffects(plan, nodes, add, partKey, names)
@@ -298,6 +321,17 @@ export function preparationTree(
     template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
     company: (company) => tree.namedBy('manufacturer', company).label,
   })
+  const datasheets = (isEffectsPlan(plan) && plan.manufacturerDatasheets) || []
+  for (const { parent_key: parent, gains, ...node } of manufacturerDatasheetNodes(datasheets, {
+    fileName: (version) => fileName(version, 'Datasheet PDF'),
+    versions,
+    partKey: (part) => targetKey(plan, partKey, part, null),
+  })) {
+    add({ ...node, parent_key: parent })
+    if (gains) {
+      partGains(nodes, parent, gains.field, gains.after)
+    }
+  }
   for (const lot of unticked) {
     const part = lot.part_subject_id ? `part:${lot.part_subject_id}` : null
     add({
@@ -360,6 +394,8 @@ function effectNodeKey(effect: {
     case 'add_manufacturer_part':
     case 'add_supplier_part':
       return changeNodeKey(effect.operationKey)
+    case 'manufacturer_datasheet':
+      return datasheetNodeKey(effect.operationKey)
     // A link is the stock line's own attribution, and its tags are among its details; its upload
     // is the stock attachment shown.
     case 'link_stock_barcode':
@@ -406,7 +442,7 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
   return effectsShown && stockShown && attachmentsShown
 }
 
-/** Marks an existing Part as updated, naming the field a `/3` effect gives it. */
+/** Marks an existing record as updated, naming the field an effect gives it. */
 // TODO(#1432): the write has its own row as new, so it is counted twice.
 function partGains(nodes: Node[], partKey: string, field: string, after: string) {
   const part = nodes.find((node) => node.key === partKey)
@@ -469,12 +505,11 @@ function addStageEffects(
   const targetOf = (part: string | null, partOperationKey: string | null) =>
     targetKey(plan, partKey, part, partOperationKey)
 
-  const evidenceName = (evidenceId: string, fallback: string) =>
-    names.evidence?.(evidenceId) || fallback
+  const fileName = fileNamer(names)
 
   for (const image of plan.partImages ?? []) {
     const parent = targetOf(image.part, image.partOperationKey)
-    const artifact = evidenceName(image.version.evidenceId, 'Confirmed image')
+    const artifact = fileName(image.version, 'Confirmed image')
     add({
       key: `part_image:${partImageKey(image)}`,
       kind: 'attachment',
@@ -489,7 +524,7 @@ function addStageEffects(
     const parent = targetOf(fill.part, null)
     const key = gapsFillKey(fill)
     if (fill.kind === 'datasheet') {
-      const artifact = evidenceName(fill.version.evidenceId, 'Datasheet PDF')
+      const artifact = fileName(fill.version, 'Datasheet PDF')
       add({
         key: `datasheet:${key}`,
         kind: 'attachment',

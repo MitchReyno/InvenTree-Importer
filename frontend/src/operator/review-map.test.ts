@@ -59,6 +59,10 @@ describe('reviewMap', () => {
     const map = reviewMap(batch, evidence, new Set(['old']))
 
     expect(map.files.filter((item) => item.unused).map((item) => item.id)).toEqual(['f4', 'f5'])
+    // A datasheet fetched for a lot is there to be attached, not to form one from.
+    const fetched_from = { url: 'https://example.com/a.pdf', fetched_at: '2026-12-01T00:00:00Z' }
+    const fetched = [{ ...evidence[3]!, fetched_from }]
+    expect(reviewMap(batch, fetched, new Set()).files.map((item) => item.unused)).toEqual([false])
     expect(map.lots.filter((item) => item.singleSource).map((item) => item.id)).toEqual(['b', 'c'])
   })
 

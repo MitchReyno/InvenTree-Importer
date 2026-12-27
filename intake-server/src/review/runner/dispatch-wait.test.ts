@@ -32,6 +32,12 @@ describe('dispatch-wait', () => {
       )
     })
 
+    test('a server whose version is unsupported or unreadable waits', () => {
+      for (const reason of ['server_version_unsupported', 'server_version_unreadable']) {
+        assert.strictEqual(waitReason(new Error(reason)), reason)
+      }
+    })
+
     test('a lost or refused database connection waits', () => {
       for (const error of [
         coded('ECONNREFUSED'),

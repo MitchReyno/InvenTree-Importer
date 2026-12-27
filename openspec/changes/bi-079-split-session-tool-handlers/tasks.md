@@ -68,7 +68,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: task 1; BI-011 PR-G, BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C merged.
 
-- Acceptance: the derived suites pass unchanged, including `tests/agents/question-figures.integration.test.ts`.
+- Acceptance: the derived suites pass unchanged, including `src/agents/tools/handlers.service.figure-previews.integration.test.ts`.
 
 - TDD approach: characterization unit tests for the pure question logic, written first.
 

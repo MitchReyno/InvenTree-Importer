@@ -3,7 +3,7 @@ import { assert, test, describe } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
-import { decodeIsolated } from '#/media/decoder-runner.ts'
+import { decodeIsolated, extractIsolated } from '#/media/decoder-runner.ts'
 import type { DecodeInput } from '@invimport/media-decoder/protocol'
 
 useSystemClock()
@@ -39,13 +39,18 @@ describe('decoder-runner', () => {
     }
   }
 
-  function vectorPdf() {
-    const content = '1 0 0 rg 0 0 40 60 re f 0 0 1 rg 40 0 40 60 re f\n'
+  /** Red on the left and blue on the right; with `hidden`, the red is a layer that is off. */
+  function vectorPdf({ hidden = false } = {}) {
+    const red = '1 0 0 rg 0 0 40 60 re f'
+    const content = `${hidden ? `/OC /H BDC ${red} EMC` : red} 0 0 1 rg 40 0 40 60 re f\n`
+    const layers = '/OCProperties << /OCGs [5 0 R] /D << /OFF [5 0 R] >> >>'
+    const resources = hidden ? '/Properties << /H 5 0 R >>' : ''
     const objects = [
-      '<< /Type /Catalog /Pages 2 0 R >>',
+      `<< /Type /Catalog /Pages 2 0 R ${hidden ? layers : ''} >>`,
       '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 60] /Resources << >> /Contents 4 0 R >>',
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 60] /Resources << ${resources} >> /Contents 4 0 R >>`,
       `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`,
+      ...(hidden ? ['<< /Type /OCG /Name (Hidden) >>'] : []),
     ]
     let bytes = '%PDF-1.4\n'
     const offsets = [0]
@@ -54,13 +59,40 @@ describe('decoder-runner', () => {
       bytes += `${index + 1} 0 obj\n${object}\nendobj\n`
     }
     const xref = Buffer.byteLength(bytes)
-    bytes += 'xref\n0 5\n0000000000 65535 f \n'
+    bytes += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`
     for (const offset of offsets.slice(1)) {
       bytes += `${String(offset).padStart(10, '0')} 00000 n \n`
     }
-    bytes += `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+    bytes += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
     return Buffer.from(bytes)
   }
+
+  mediaTest('a page extract is cut and rendered in the container, or refused by name', async () => {
+    const pdf = vectorPdf()
+    const extract = (bytes: Buffer, page: number) =>
+      extractIsolated(decoderImage(), {
+        version: 'media-extract/1',
+        digest: createHash('sha256').update(bytes).digest('hex'),
+        bytes,
+        first_page: page,
+        last_page: page,
+      })
+
+    const cut = await extract(pdf, 1)
+    assert.ok(cut.state === 'ready')
+    assert.strictEqual(cut.extract.subarray(0, 5).toString(), '%PDF-')
+    assert.lengthOf(cut.pages, 1)
+    const left = async (page: { bytes: Buffer }) =>
+      [...(await sharp(page.bytes).removeAlpha().raw().toBuffer()).subarray(0, 3)].join()
+    assert.strictEqual(await left(cut.pages[0]), '255,0,0')
+    const layered = await extract(vectorPdf({ hidden: true }), 1)
+    assert.ok(layered.state === 'ready')
+    assert.strictEqual(await left(layered.pages[0]), '255,255,255')
+    const past = await extract(pdf, 2)
+    assert.strictEqual(past.state === 'refused' && past.reason, 'page_range_out_of_bounds')
+    const junk = await extract(Buffer.from('%PDF-1.7\njunk'), 1)
+    assert.strictEqual(junk.state === 'refused' && junk.reason, 'pdf_malformed')
+  })
 
   mediaTest(
     'actual image bytes crop then rotate with independent literal pixel ordering',

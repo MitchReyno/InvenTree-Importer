@@ -31,7 +31,7 @@ import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0
 // Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
 // one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.
 
-/** Lengths `docs/InvenTree API.yaml` declares. */
+/** Lengths 1.5.0's API schema declares. */
 const MAX_DESCRIPTION_LENGTH = 250
 
 /** Match's records and the run's own, which InvenTree would list and read alike. */
@@ -244,7 +244,9 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
  * has the record. `part`, `manufacturer` and `supplier` are the company part lists' foreign keys
  * (`Meta.fields`, company/api.py), whose choices are limited to the role (`limit_choices_to`,
  * company/models.py): a Part must be purchaseable, a company have the role. The stock list's `part`
- * is any Part (stock/api.py), and `parent` any category (part/api.py).
+ * is any Part (stock/api.py), and `parent` any category (part/api.py). An attachment list's
+ * `model_id` is a plain number (`AttachmentFilter`, common/api.py), so a deleted record's list
+ * answers 200, with whatever files a cascade left.
  */
 const CHOICES: Record<string, (client: Client, pk: string) => Promise<boolean>> = {
   part: partChoice,

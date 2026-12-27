@@ -1,0 +1,97 @@
+# Implementation notes
+
+Task 1 recorded InvenTree 1.7.8 beside 1.5.0. Task 2 checks the server's version before every dispatch. Tasks 3 to 5 remain.
+
+## Changes to the plan
+
+- **2026-12-27T16:05+11:00, task 1 (PR-A):** The oldest supported patch is 1.7.8, the one recorded. Design V1.
+
+- **2026-12-27T16:05+11:00, task 1 (PR-A):** An upgrade doesn't always stop the old server first, so design V2 now covers one that keeps running on an upgraded database.
+
+- **2026-12-27T16:05+11:00, task 1 (PR-A):** `expression(` is the only encoded note text InvenTree changes. Design V4 now gives the exact rule, and notes no longer need BI-043's block on text that reads as HTML.
+
+- **2026-12-27T16:05+11:00, task 1 (PR-A):** InvenTree 1.7.8 answers a deactivated user's role read with no roles, where 1.5.0 fails with a 500. The app denies access either way. Task 4 changes the sign-in check and the spec scenario that expect the 500.
+
+- **2026-12-27T16:35+11:00, task 2 (PR-B):** The supported versions live in the contracts package, not in `CAPABILITY_GATES`, because the page names them too. Design V1.
+
+- **2026-12-27T16:35+11:00, task 2 (PR-B):** A refused token answers the version read with a 401 first. That stays a writer problem, as "Writer identity unconfirmed" requires, and isn't called an unreadable version. Design V2.
+
+## Unexpected challenges
+
+- **2026-12-27T16:05+11:00, task 1:** A role without `stock` can still view stock, because InvenTree also grants it through the build and order roles. The user for the missing-view recordings holds only part categories and stock locations.
+- **2026-12-27T16:05+11:00, task 1:** `docs/InvenTree API.yaml` was both the current schema and the one the 1.5.0 recordings are checked against. The 1.5.0 tests now read the few statuses they need from `inventree-1.5.0-statuses.json`.
+
+## Decisions made during implementation
+
+- **2026-12-27T16:05+11:00, task 1:** One script sent the same requests, in the same order, to a new 1.5.0 server and a new 1.7.8 server. Record IDs match, so a difference comes from the version. Comparing with the committed 1.5.0 recordings instead would have mixed in differences between their databases.
+
+## What differs from 1.5.0
+
+Every other recorded request got the same status and the same fields. IDs and dates aside, values matched too. The API root and the user read also gained fields the app doesn't read. Currencies are the same eight, once the server has loaded its rates.
+
+| Request                                                  | 1.5.0                                         | 1.7.8                                                                    |
+| -------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
+| Parameter template by a non-staff                        | 201                                           | 403                                                                      |
+| Stock quantity in a `PATCH`                              | 200                                           | 400                                                                      |
+| `notes` in a stock create                                | Stored                                        | Ignored, with a 201                                                      |
+| `/api/note/`                                             | 404                                           | Create, read and list                                                    |
+| Stock, Part and company records                          | `notes`; stock also `tracking_items`          | Neither field                                                            |
+| Company records                                          | -                                             | `is_internal`                                                            |
+| Part prices without the pricing role                     | Shown                                         | Left out                                                                 |
+| Roles                                                    | -                                             | `pricing`                                                                |
+| The role read's `permissions` for the writer             | `stockitemtracking`; add and change on prices | No `stockitemtracking`; only view on prices; add and change on `bomitem` |
+| An attachment's `thumbnail`                              | `/media/thumb_<name>`                         | Beside the file                                                          |
+| Parameters and attachments of a type the user can't view | Listed                                        | Left out, with a 200                                                     |
+| A request outside a sign-in token's scopes               | Answered                                      | 403                                                                      |
+| A deactivated user's roles                               | 500                                           | 200, all null                                                            |
+
+Every filter the app sends works on 1.7.8 as on 1.5.0. A filter InvenTree doesn't know is still ignored.
+
+**During an upgrade.** A 1.5.0 database was upgraded to 1.7.8 while its server ran and took requests:
+
+| State                              | API root                                  | Reads                   | Writes                                                                                   |
+| ---------------------------------- | ----------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
+| Migrations running                 | 200, still 1.5.0                          | 200, then 500           | Company creates and barcode links fail first, then stock, Part and parameter writes: 500 |
+| Migrated, old server still running | 200, still 1.5.0                          | 500 for stock and Parts | 500, except location and attachment creates, which are stored                            |
+| Server stopped                     | Connection refused, or 502 from the proxy | The same                | The same                                                                                 |
+| New server started                 | 200, 1.7.8                                | 200                     | 201. The old tokens work, and old stock notes have become notes titled `Note`            |
+
+## What a 400 means on 1.7.8
+
+Each kind was refused on a running server, with a checksum of every table and of the media files before and after. Only sessions, error reports, the task queue and the tables that log a user's last visit were left out. No 400 changed either. The source says the same for what wasn't provoked:
+
+- Stock, Part, company, manufacturer part and supplier part creates are still atomic (`stock/api.py:1287`, `part/serializers.py:985`, `company/serializers.py:206`, `:279`, `:583`).
+- Parameters, templates, category links, categories, locations, Part images, tags and barcode links still validate before they save.
+- `stock_note` stores nothing on a 400: `Note.save` is atomic (`common/models.py:3338`) and validates before it writes.
+- An attachment is still saved twice with no transaction, so a 400 can follow a kept file.
+- The audit entry 1.7 saves beside a record raises no validation error, so it can't turn a saved record into a 400 (`audit/signals.py`, `audit/helpers.py`).
+
+What InvenTree changes in a value is also unchanged for every kind BI-043 lists. A note is the one addition.
+
+A tag over 100 characters gets a 500 on both versions. A stock tags update has saved the item by then; a Part create is undone. The app allows at most 100.
+
+## Open items
+
+- Task 3 can start: BI-043's #1434 has merged.
+
+## Review rounds
+
+**Before round 1 (PR-A).** Readers of `inventree-recordings.ts`, found by searching for its name: the 1.5.0 fakes, which `pnpm dev`'s mock also runs on, their suites, and twelve unit tests under `src/`. All use the unqualified exports, which still mean 1.5.0. Readers of `docs/InvenTree API.yaml`, by searching for its name: the backend's test stub (its suite passes on the new routes), the CI path rule, the notices and comments in the 1.5.0 fakes, which now name 1.5.0's schema.
+
+Adversarial pass: sent 300 random texts through the V4 encoding, and separately carriage returns, control characters, direction marks, entities and the longest allowed notes. Only `expression(`, carriage returns, no-break spaces and NUL changed or were refused. Signed in as a deactivated superuser, who also holds no role. Upgraded a server under load.
+
+**Round 1 (PR-A, `d9808cf93`, Opus).** One blocking finding. The currency list was recorded empty, because the new server hadn't loaded its rates, and these notes said nothing else differed. Recorded again and pinned. Smaller findings, fixed: InvenTree's `expression(` pattern also matches three letters outside ASCII, the design didn't say which upgrade was recorded, the guide described `minimal` and the resent requests loosely, and the "same outcome" test didn't compare the requests.
+
+Impact of the fixes: only fixtures, their test and prose changed. No other test reads the 1.7.8 currency recording. The comparison with 1.5.0 now covers methods, paths and query names for every shared recording.
+
+Left: BI-043's proposal still calls `docs/InvenTree API.yaml` version 530, which was true when it was written, and one fake identity server cites shapes the current schema still has.
+
+**Round 2 (PR-A, `135d93a85`, Opus).** Nothing blocking. Three wording points fixed after it, in prose and one comment. V4's pattern now leaves out U+FEFF, which JavaScript counts as whitespace and InvenTree doesn't.
+
+**Before round 1 (PR-B).** Readers searched for by name: `WriterWait`, `writer_identity_`, `dispatch_waiting`, `readApiVersion`, `apiVersions` and `inv-`. Every reader of a wait goes through `isWriterWait`, the contract's union or the page's `WAITING` table, which must name each reason. Recovery and checks use the same dispatch, so they wait too, as design V2 accepts. A cancelled dispatch is settled before the wait is recorded. The token patterns in the local setup still expect the old form and move in task 4.
+
+Adversarial pass: a server upgraded between two attempts, a version with no text, a 502, an echoed token and a 401 at the root; versions with a suffix, a longer series, a missing or extra patch part and padding. An upgrade between the version read and the claim isn't caught, which design V2 accepts.
+
+**Round 1 (PR-B, `c5940af75`).** Nothing blocking. Fixed: the runner's wait-then-apply test and its seeded sequence now include the version reasons; the page's text speaks of the round rather than of Bench Intake, and names the API version; each reason names its check in an exhaustive table; the redaction test plants the 1.7 form. The plan now names the tests that cover the check, since the core flows' own fixtures have no designated server. Filed as Low, both pre-existing: #1480 (a wait logs no cause) and #1481 (a token after a percent escape).
+
+**Before the merge (PR-B).** The fixes change wording, comments and tests only. The page's text is read by its own tests and by the demo, which was recorded again. The runner's sequence passed at the `ci` count. At the deep count it can't finish within its own time limit, which was so before (#1489).
