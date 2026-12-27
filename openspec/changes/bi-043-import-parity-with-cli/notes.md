@@ -2836,3 +2836,17 @@ This replaces the first review's answer to G3 in one respect: a failed writer ch
 | **Stop** while the runner waits to look again                                  | The run says `stopping` for up to a minute. Accepted, and in D7                                         |
 
 **Open: provenance files are shown on 1.5.0 only.** Main now lets `inventree-effects/2` write to InvenTree 1.7.8 or later in 1.7 and no longer to 1.5. What D7 says of attachments, and the fake, come from 1.5.0. BI-085's task 3 moves the `/5` fake to 1.7, and this change's task 8 proves `/5` there. Two things to check for files: 1.7 answers a list the writer may not view with an empty one, which would read as "not attached" and send the file again, and the note effect BI-085 adds needs its record and giver, which the types require.
+
+### Coordinator's pass before the second review of provenance files (2026-12-27)
+
+On `64332c94f`, reading the fixes, the merge of `main` and the version wait:
+
+| Tried                                                            | Result                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **Try again** after a cancel, before the child ends              | The stop goes and the request becomes the operator's, which the trigger allows one way only |
+| A file that always stops the pass, with others never tried       | The never-tried ones go first, then the one tried longest ago                               |
+| The writer check fails, passes, then fails for the same reason   | The reason is cleared as the request is taken up, so it is written again, once              |
+| A step kind or a sent value with no giver                        | Doesn't compile, or the givers' test fails                                                  |
+| A server that stores files at another address                    | **Limit:** the file stays "not known", since only its own server's downloads settle it      |
+| InvenTree 1.7 listing nothing because the writer may not view it | **Open:** it reads as "not attached". Settle it with BI-085 before this writes to 1.7       |
+| The stock notes step BI-085 adds                                 | It needs a target and a giver. The types ask for both                                       |
