@@ -1,6 +1,14 @@
-import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, expect, test } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { testCleanup } from '@invimport/test-kit'
 import type { Pool } from 'pg'
+import { assert, describe, expect, test } from 'vitest'
+import { grantCapture } from '#/capture/grants.ts'
+import { transaction } from '#/db/database.ts'
+import { approvedStock } from '#/execution/authority.service.ts'
+import { grantFoundation } from '#/operations/grants.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
+import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { grantAgentWriter, grantProcessing } from './grants.ts'
 
@@ -32,6 +40,40 @@ describe('processing grants', () => {
       }
     } finally {
       await fixture.dispose()
+    }
+  })
+
+  test('the API role reads what became of an approved lot, without the grants that approve one', async (t) => {
+    const f = await fifthEffectsFixture()
+    testCleanup(t).after(() => f.dispose())
+    const { pool } = f.fixture.db
+    const role = `intake_${randomUUID().replaceAll('-', '')}`
+    await pool.query(`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE`)
+    try {
+      await grantFoundation(pool, role)
+      await grantCapture(pool, role)
+      await grantProcessing(pool, role)
+      const { runId } = await f.reserve()
+      const key = f.capture.a.id
+      const found = () =>
+        transaction(pool, async (client) => {
+          await client.query(`SET LOCAL ROLE ${role}`)
+          return approvedStock(client, runId)
+        })
+
+      await f.fixture.fake.fault('drop_response')
+      await f.apply(runId)
+      await f.fixture.fake.fault('none')
+      assert.deepEqual(await found(), [{ operationKey: key, certainty: 'unknown', remotePk: null }])
+
+      const [made] = await f.fixture.fake.items()
+      await answerEffect(f, runId, key, { kind: 'name_record', remotePk: made!.pk })
+      assert.deepEqual(await found(), [
+        { operationKey: key, certainty: 'confirmed', remotePk: made!.pk },
+      ])
+    } finally {
+      await pool.query(`DROP OWNED BY ${role}`)
+      await pool.query(`DROP ROLE ${role}`)
     }
   })
 })

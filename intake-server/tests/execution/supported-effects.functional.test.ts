@@ -174,7 +174,7 @@ describe('supported-effects', () => {
     }
   })
 
-  test('a value InvenTree refuses is reported as rejected, and only that one', async () => {
+  test('a value InvenTree refuses is reported as rejected with nothing made, and only that one', async () => {
     const fixture = await manualFixture({ effects: true })
     try {
       const capture = await createChoice(fixture)
@@ -189,7 +189,8 @@ describe('supported-effects', () => {
       const byKind = (kind: string) =>
         current.supported_effects!.find((effect) => effect.kind === kind)!
       assert.strictEqual(byKind('parameter').rejected, true)
-      assert.strictEqual(byKind('parameter').certainty, 'unknown')
+      assert.strictEqual(byKind('parameter').certainty, 'none')
+      assert.strictEqual(byKind('parameter').recovery_action, null)
       assert.deepEqual(byKind('parameter').remote_pks, [])
       assert.strictEqual(byKind('create_part').certainty, 'confirmed')
       assert.strictEqual('rejected' in byKind('create_part'), false)

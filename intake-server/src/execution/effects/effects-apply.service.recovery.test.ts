@@ -1,4 +1,4 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { LATER_RUN, newRecordsRun, recordsOf } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
@@ -130,13 +130,33 @@ describe('effects-apply.service', () => {
     assert.isNull((await state(keys.createPart)).verification)
   })
 
-  test('a refused write may still have stored something, so the run waits', async () => {
+  test('a refused create settles, and the run sends what doesn’t need it', async () => {
     const refused = onCreate('create_location', { status: 400, body: { name: ['Taken'] } })
-    const { apply, inventory, keys, state } = await newRecordsRun({}, refused)
+    const { apply, inventory, keys, recover, state } = await newRecordsRun({}, refused)
+
+    assert.strictEqual((await apply()).state, 'settled_incomplete')
+
+    assert.deepInclude(await state(keys.createLocation), { certainty: 'none', rejected: true })
+    assert.deepInclude(await state(keys.newStock), { ruledOutBy: 'not_made' })
+    assert.deepInclude(await state(keys.createPart), { certainty: 'confirmed' })
+    assert.deepInclude(await state(keys.stock), { certainty: 'confirmed' })
+    for (const key of [keys.createLocation, keys.newStock]) {
+      await expect(recover(key, 'resume_effect')).rejects.toThrow('effect_create_not_recoverable')
+    }
+    const sent = inventory.writes().length
+    await apply()
+    assert.lengthOf(inventory.writes(), sent)
+  })
+
+  test('a refused upload may have kept its file, so the run waits', async () => {
+    const refused: Instead = ([method]) =>
+      method === 'sendPartAttachment'
+        ? { status: 400, body: { attachment: ['Not allowed'] } }
+        : undefined
+    const { apply, keys, state } = await newRecordsRun({ makes: 'file' }, refused)
 
     assert.strictEqual((await apply()).state, 'recovery_required')
-    assert.deepInclude(await state(keys.createLocation), { certainty: 'unknown', rejected: true })
-    assert.lengthOf(inventory.writes(), 1)
+    assert.deepInclude(await state(keys.file), { certainty: 'unknown', rejected: false })
   })
 
   test('new stock is not put in a new location that was found missing', async () => {

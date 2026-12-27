@@ -200,7 +200,7 @@ describe('deleted-created-records', () => {
       ['supplier', 'manufacturer'],
     ] as const) {
       test(
-        `a /${version} ${kind} whose ${victim} goes between its check and its create is refused, and stops the run`,
+        `a /${version} ${kind} whose ${victim} goes between its check and its create is refused, and rules out only what needs it`,
         { timeout: 120000 },
         async () => {
           const f = await partEffectsFixture(version)
@@ -208,13 +208,15 @@ describe('deleted-created-records', () => {
             const run = await everyCreate(f, version)
             const result = await applyDeletingBeforeSend(f, run, kind, victim)
 
-            assert.strictEqual(result.state, 'recovery_required')
+            assert.strictEqual(result.state, 'settled_incomplete')
             const refused = await run.state(kind)
             assert.deepEqual(
               [refused.certainty, refused.rejected, refused.remotePks],
-              ['unknown', true, []],
+              ['none', true, []],
             )
-            assert.strictEqual((await writes(f)).length, CREATE_KINDS.indexOf(kind) + 1)
+            // The stock needs only the Part, so it is still made while that stands.
+            const stock = victim === 'create_part' ? 0 : 1
+            assert.lengthOf(await writes(f), CREATE_KINDS.indexOf(kind) + 1 + stock)
           } finally {
             await f.dispose()
           }

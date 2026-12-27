@@ -6,6 +6,7 @@ import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { PageStack } from '#/components/ui'
 import { Added } from '#/components/changes/Added'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
+import { LOST, NOT_MADE, kept, refusal } from './catalogue-round'
 import {
   LOT,
   MADE,
@@ -15,11 +16,12 @@ import {
   partPreview,
   partRun,
   type Results,
+  DIFFERS,
 } from './existing-part-round'
 
 /**
  * Owned browser fixture for changes to an existing Part: blocked, rounds that made them, found them
- * overtaken and lost one, then ready By type. Nothing reaches an API, provider or InvenTree.
+ * overtaken, lost one, were refused and were answered, then ready By type. Nothing reaches an API, provider or InvenTree.
  */
 const scope = {
   origin: location.origin,
@@ -55,13 +57,22 @@ const rounds = [
       conflict: 'manufacturer_part_present',
       existing_record: { pk: '8001', value: 'RC-OTHER' },
     },
-    supplierPart: { dependency_conflict: true },
+    supplierPart: {},
   }),
   round(3, {
     ...MADE,
-    manufacturerPart: { certainty: 'unknown', manual_inspection: true },
+    manufacturerPart: LOST,
     supplierPart: {},
   }),
+  round(4, {
+    ...MADE,
+    tolerance: { ...refusal('data'), remote_pks: ['3001'] },
+    grade: DIFFERS,
+    manufacturerPart: refusal(),
+    supplierPart: {},
+  }),
+  round(5, { ...MADE, tolerance: kept('3001'), manufacturerPart: NOT_MADE, supplierPart: {} }),
+  round(6, { ...MADE, manufacturerPart: kept('8101'), supplierPart: {} }),
 ]
 
 const nothing = () => undefined
