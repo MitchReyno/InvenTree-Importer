@@ -36,15 +36,23 @@ describe('match search.service', () => {
 
     const found = await search(request)
     assert.sameDeepMembers(found.part_identities ?? [], [
-      { part_pk: '415', mpn: MPN, manufacturer: { pk: '61', name: 'Lite-On' } },
-      { part_pk: '416' },
+      {
+        part_pk: '415',
+        makers: [{ mpn: MPN, manufacturer: { pk: '61', name: 'Lite-On' } }],
+        complete: true,
+      },
+      { part_pk: '416', makers: [], complete: true },
     ])
 
     // A Part the operator chose is read for itself, whatever the lot's keys find.
     const chosen = await search({ ...request, reason: 'operator_choice', chosen_part_pk: '415' })
     assert.deepEqual(chosen.candidates, [])
     assert.deepEqual(chosen.part_identities, [
-      { part_pk: '415', mpn: MPN, manufacturer: { pk: '61', name: 'Lite-On' } },
+      {
+        part_pk: '415',
+        makers: [{ mpn: MPN, manufacturer: { pk: '61', name: 'Lite-On' } }],
+        complete: true,
+      },
     ])
   })
 })

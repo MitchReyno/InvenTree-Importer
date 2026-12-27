@@ -30,11 +30,21 @@ import type { PartIdentity } from './match/outcome.ts'
 /** The fields the operator's write set by answering a question; any other it set by an edit. */
 export type AnsweredFields = readonly ValueField[]
 
-/** What the operator said the lot is: their own Part's identifiers, or a Match decision's Part. */
+interface OperatorMaker {
+  value: ManufacturerValue
+  name: string
+}
+
+/**
+ * What the operator said the lot is: their own Part's identifiers, or every one that a Match
+ * decision's Part lists. The lot may be any of a Part's several manufacturer Parts.
+ */
 export interface OperatorIdentity {
   kind: 'edit' | 'match'
-  mpn?: string
-  manufacturer?: { value: ManufacturerValue; name: string }
+  mpns: readonly string[]
+  makers: readonly OperatorMaker[]
+  /** Whether these are all of them. */
+  complete: boolean
 }
 
 /** The lot's Match decision in force, and what the search it rests on said of its Part. */
@@ -46,7 +56,7 @@ export interface DecidedPart {
 
 /**
  * A lot's operator identity, from its Part's choice in Capture and its Match decision. A new-Part
- * decision names no Part, so it gives none, and a decided Part gives only what it lists.
+ * decision names no Part, so it gives none, and a decided Part gives what it lists.
  */
 export function operatorIdentityOf(
   capture: CaptureSnapshotDto,
@@ -59,19 +69,24 @@ export function operatorIdentityOf(
   if (maker) {
     const name = (specReferenceLabel(capture, maker.company) ?? '').replace(/ \(new\)$/, '')
     const value = 'pk' in maker.company ? { company_pk: maker.company.pk } : { name }
-    return { kind: 'edit', mpn: maker.mpn, manufacturer: { value, name } }
+    return { kind: 'edit', mpns: [maker.mpn], makers: [{ value, name }], complete: true }
   }
   const linked = choice?.mode === 'set' && choice.value.pk === decided?.targetPartPk
   const adds = decided?.decision === 'add_stock' || decided?.decision === 'fill_gaps'
   if (!linked || !adds || !decided.identity) {
     return undefined
   }
-  const { mpn, manufacturer: company } = decided.identity
-  return {
-    kind: 'match',
-    ...(mpn ? { mpn } : {}),
-    ...(company ? { manufacturer: { value: { company_pk: company.pk }, name: company.name } } : {}),
-  }
+  const { makers, complete } = decided.identity
+  const mpns = new Map(makers.flatMap(({ mpn }) => (mpn ? [[mpnKey(mpn), mpn]] : [])))
+  const companies = new Map(
+    makers.map(({ manufacturer: { pk, name } }) => [pk, { value: { company_pk: pk }, name }]),
+  )
+  return { kind: 'match', mpns: [...mpns.values()], makers: [...companies.values()], complete }
+}
+
+/** The identity's one value for the field: a Part that lists several doesn't say which it is. */
+function onlyValue<T>(identity: OperatorIdentity | undefined, values: readonly T[] = []) {
+  return identity?.complete && values.length === 1 ? values[0] : undefined
 }
 
 /** What the lots' fields are read from. */
@@ -179,26 +194,23 @@ export function publishedValue(
 }
 
 /**
- * Whether the agent's own identifier is the operator's: a spelling Match compares as the same part
- * number, the same catalogue company, or a name Match reads as that company's.
+ * Whether the agent's own identifier is one the operator's identity has: a spelling Match compares
+ * as the same part number, the same catalogue company, or a name Match reads as that company's.
  */
 function sameIdentifier(field: ValueField, said: Published, given: OperatorIdentity) {
   if (said.value === undefined) {
     return false
   }
   if (field === 'mpn') {
-    return given.mpn !== undefined && mpnKey(String(said.value)) === mpnKey(given.mpn)
-  }
-  const maker = given.manufacturer
-  if (!maker) {
-    return false
+    return given.mpns.some((mpn) => mpnKey(String(said.value)) === mpnKey(mpn))
   }
   const chosen =
     typeof said.value === 'object' ? (said.value as { company_pk?: string }) : undefined
-  if (chosen && 'company_pk' in maker.value) {
-    return chosen.company_pk === maker.value.company_pk
-  }
-  return companiesAgree(said.company ?? String(said.value), maker.name)
+  return given.makers.some(({ value, name }) =>
+    chosen && 'company_pk' in value
+      ? chosen.company_pk === value.company_pk
+      : companiesAgree(said.company ?? String(said.value), name),
+  )
 }
 
 /** One value of an agent's the operator replaced, both in the record's form and as told. */
@@ -228,12 +240,14 @@ export function overridesOf(
 ): FoundOverride[] {
   const viaOf = (field: ValueField) => (answered.includes(field) ? 'answer' : 'edit')
 
+  const maker = onlyValue(identity, identity?.makers)
+
   /** The operator's value for the field, when they gave one. */
   const operatorOf = (field: ValueField): OperatorValue | undefined => {
     if (field !== 'mpn' && field !== 'manufacturer') {
       return operatorFactValue(capture, lotId, field, viaOf(field))
     }
-    const value = field === 'mpn' ? identity?.mpn : identity?.manufacturer?.value
+    const value = field === 'mpn' ? onlyValue(identity, identity?.mpns) : maker?.value
     const via = identity?.kind === 'match' ? 'match' : viaOf(field)
     return value === undefined ? undefined : { via, value }
   }
@@ -263,12 +277,7 @@ export function overridesOf(
             coarse: coarseField(field),
             proposalId: agent.proposal_id,
             agentText: publishedText(field, said),
-            operatorText: overrideText(
-              field,
-              override.operator,
-              'operator',
-              identity?.manufacturer?.name,
-            ),
+            operatorText: overrideText(field, override.operator, 'operator', maker?.name),
             via: operator.via,
             pair: override.pair,
           },

@@ -262,10 +262,10 @@ describe('match read.service', () => {
       const client = await pool.connect()
       const identity = {
         part_pk: PART.part.pk,
-        mpn: 'LTST-C190',
-        manufacturer: { pk: '61', name: 'Lite-On' },
+        makers: [{ mpn: 'LTST-C190', manufacturer: { pk: '61', name: 'Lite-On' } }],
+        complete: true,
       }
-      const other = { part_pk: '999', mpn: 'OTHER' }
+      const other = { part_pk: '999', makers: [], complete: true }
 
       assert.isUndefined(await decidedPartOf(client, FIRST))
       decide('add_stock')

@@ -250,20 +250,14 @@ export class ValueRecord {
       (row) => change.operator_value === (change.field === 'mpn' ? row.mpn : row.maker.name),
     )
     assert.isNotEmpty(rows, `told what the Part doesn't list: ${what}`)
-    if (part.rows.length > 1) {
-      // Only what someone called the lot says which of a Part's several manufacturer Parts it is.
-      const said = [...this.#published.values()].filter((item) => item.lot === change.lot_id)
-      const named = rows.some((row) =>
-        said.some(
-          ({ values }) =>
-            (values.mpn && samePartNumber(values.mpn, row.mpn)) ||
-            (change.field === 'manufacturer' &&
-              values.manufacturer &&
-              companiesAgree(values.manufacturer, row.maker.name)),
-        ),
-      )
-      assert.isTrue(named, `told one of several the Part lists: ${what}`)
-    }
+    // The lot may be any of the manufacturer Parts it lists, so none the agent named is replaced,
+    // and only what they all share is the Part's.
+    const listed = part.rows.map((row) => (change.field === 'mpn' ? row.mpn : row.maker.name))
+    assert.isFalse(
+      listed.some((value) => agree(agent, value)),
+      `told a value the Part lists: ${what}`,
+    )
+    assert.lengthOf(rows, listed.length, `told one of several the Part lists: ${what}`)
   }
 }
 

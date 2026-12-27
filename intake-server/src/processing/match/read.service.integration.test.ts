@@ -36,7 +36,10 @@ describe('match read.service', () => {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const linked = { decision: 'fill_gaps', targetPartPk: '415' } as const
-    assert.deepEqual(await decided(), { ...linked, identity: { part_pk: '415' } })
+    assert.deepEqual(await decided(), {
+      ...linked,
+      identity: { part_pk: '415', makers: [], complete: true },
+    })
 
     const maker = { pk: 61, part: 415, mpn: MPN, manufacturer: 61, manufacturer_name: 'Lite-On' }
     await fake.seedMatch({ parts: [], manufacturerParts: [maker] })
@@ -44,7 +47,11 @@ describe('match read.service', () => {
     await settleMatch(fixture, reader)
     assert.deepEqual(await decided(), {
       ...linked,
-      identity: { part_pk: '415', mpn: MPN, manufacturer: { pk: '61', name: 'Lite-On' } },
+      identity: {
+        part_pk: '415',
+        makers: [{ mpn: MPN, manufacturer: { pk: '61', name: 'Lite-On' } }],
+        complete: true,
+      },
     })
   })
 })

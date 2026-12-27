@@ -125,23 +125,31 @@ describe('match-search-budgets', () => {
       keys: [{ kind: 'mpn', mpn: 'LTST-C190', manufacturer: 'Lite-On' }],
     }
 
-    test('is the matching manufacturer Part whose maker agrees', async () => {
-      const reader = holding([
-        listed('LTST-C190', 'Vishay', '7'),
-        listed('LTST-C190', 'Lite-On', '61'),
-      ])
+    const reads = (rows: ReturnType<typeof listed>[], complete = true) => ({
+      part_pk: PART.pk,
+      makers: rows.map((row) => ({
+        ...(row.MPN ? { mpn: row.MPN.trim() } : {}),
+        manufacturer: { pk: row.manufacturer, name: row.manufacturer_name },
+      })),
+      complete,
+    })
+
+    test('is every manufacturer Part a found Part lists, once each', async () => {
+      const makers = [listed('LTST-C190', 'Vishay', '7'), listed('LTST-C190', 'Lite-On', '61')]
       const world = fakeLotClaim()
       const found = await remoteCandidates(
         world.pool,
         { ...config, ...world.config },
-        { ...reader, targetContextId: world.config.targetContextId },
+        { ...holding(makers), targetContextId: world.config.targetContextId },
         { ...byMpn, batch_id: BATCH },
         Date.now() + 60_000,
       )
       assert.ok(found !== 'unavailable')
-      assert.deepEqual(found.identities, [
-        { part_pk: '415', mpn: 'LTST-C190', manufacturer: { pk: '61', name: 'Lite-On' } },
-      ])
+      // Both were hits for the MPN too.
+      assert.deepEqual(found.identities, [reads(makers)])
+      const [candidate] = found.candidates
+      assert.ok(candidate.kind === 'part')
+      assert.ok(!candidate.missing.some((item) => item.kind === 'manufacturer_part'))
     })
 
     test('of a chosen Part is read, and one InvenTree can’t give leaves the choice standing', async () => {
@@ -156,113 +164,13 @@ describe('match-search-budgets', () => {
         assert.equal(result.searched, 'remote')
         return result.part_identities
       }
-      assert.deepEqual(await settled([listed(' LTST-C190 ', 'Lite-On', '61')]), [
-        { part_pk: '415', mpn: 'LTST-C190', manufacturer: { pk: '61', name: 'Lite-On' } },
-      ])
-      assert.deepEqual(await settled([listed(null, 'Lite-On', '61')]), [
-        { part_pk: '415', manufacturer: { pk: '61', name: 'Lite-On' } },
-      ])
-      assert.deepEqual(await settled([]), [{ part_pk: '415' }])
+      const rows = [listed(' LTST-C190 ', 'Lite-On', '61'), listed(null, 'Vishay', '7')]
+      assert.deepEqual(await settled(rows), [reads(rows)])
+      assert.deepEqual(await settled([]), [reads([])])
       assert.deepEqual(await settled('down'), [])
-    })
-
-    test('of a chosen Part with several makers is the one the lot’s keys name', async () => {
-      const chosen: MatchRequest = {
-        ...byMpn,
-        reason: 'operator_choice',
-        identity: { kind: 'operator', revision: '1' },
-        chosen_part_pk: PART.pk,
-      }
-      const settled = async (makers: ReturnType<typeof listed>[]) =>
-        (await matchSearch(empty(), config, holding(makers))(chosen)).part_identities
-      const other = listed('VLMS1500', 'Vishay', '7')
-      const samePart = listed('ltst-c190', 'Vishay', '8')
-
-      assert.deepEqual(await settled([other, samePart, listed('LTST-C190', 'Lite-On', '61')]), [
-        { part_pk: '415', mpn: 'LTST-C190', manufacturer: { pk: '61', name: 'Lite-On' } },
-      ])
-      assert.deepEqual(await settled([other, samePart]), [
-        { part_pk: '415', mpn: 'ltst-c190', manufacturer: { pk: '8', name: 'Vishay' } },
-      ])
-      assert.deepEqual(await settled([other]), [
-        { part_pk: '415', mpn: 'VLMS1500', manufacturer: { pk: '7', name: 'Vishay' } },
-      ])
-    })
-
-    describe('listing several manufacturer Parts', () => {
-      const texas = listed('LM358AP', 'Texas Instruments', '3')
-      const st = listed('LM358DT', 'STMicroelectronics', '4')
-
-      /** What the search says of a Part found by its name, as the operator's choice and a hit. */
-      const named = async (makers: ReturnType<typeof listed>[], keys: MatchRequest['keys']) => {
-        const reader = holding(makers)
-        const list = reader.list as unknown as (operation: { kind: string }) => Promise<unknown>
-        const byName = {
-          ...reader,
-          list: async (operation: { kind: string; part?: string }) => {
-            if (operation.kind === 'search_parts') {
-              return { kind: 'found', count: 1, rows: [{ ...PART, name: 'LM358' }] }
-            }
-            // The MPN reads name no Part, and find nothing.
-            return operation.kind === 'list_manufacturer_parts' && !operation.part
-              ? { kind: 'found', count: 0, rows: [] }
-              : list(operation)
-          },
-        } as unknown as MatchReader
-        const world = fakeLotClaim()
-        const found = await remoteCandidates(
-          world.pool,
-          { ...config, ...world.config },
-          { ...byName, targetContextId: world.config.targetContextId },
-          { ...byMpn, keys, batch_id: BATCH },
-          Date.now() + 60_000,
-        )
-        assert.ok(found !== 'unavailable')
-        const chosen = await matchSearch(
-          empty(),
-          config,
-          reader,
-        )({
-          ...request,
-          keys,
-          reason: 'operator_choice',
-          identity: { kind: 'operator', revision: '1' },
-          chosen_part_pk: PART.pk,
-        })
-        assert.deepEqual(chosen.part_identities, found.identities)
-        const [candidate] = found.candidates
-        assert.ok(candidate.kind === 'part')
-        return { identity: found.identities[0], missing: candidate.missing }
-      }
-      const key = (manufacturer: string, mpn = 'LM358') => [
-        { kind: 'mpn' as const, mpn, manufacturer },
-      ]
-
-      test('gives the maker the keys name, and no MPN they don’t', async () => {
-        const { identity } = await named([texas, st], key('STMicroelectronics'))
-        assert.deepEqual(identity, {
-          part_pk: '415',
-          manufacturer: { pk: '4', name: 'STMicroelectronics' },
-        })
-      })
-
-      test('gives neither when the keys name none of them', async () => {
-        const { identity, missing } = await named([texas, st], key('Onsemi'))
-        assert.deepEqual(identity, { part_pk: '415' })
-        // It still has manufacturer Parts, so none is offered as missing.
-        assert.ok(!missing.some((item) => item.kind === 'manufacturer_part'))
-      })
-
-      test('gives the MPN alone when several makers list it and none is the keys’', async () => {
-        const both = [listed('LM358', 'Texas Instruments', '3'), listed('LM358', 'ST', '4')]
-        const { identity } = await named(both, key('Onsemi'))
-        assert.deepEqual(identity, { part_pk: '415', mpn: 'LM358' })
-      })
-
-      test('gives its only one, whatever the keys name', async () => {
-        const { identity } = await named([texas], key('Onsemi'))
-        assert.strictEqual(identity.mpn, 'LM358AP')
-      })
+      // One page of more than it holds.
+      const many = Array.from({ length: 101 }, (_, index) => listed('X', 'Maker', String(index)))
+      assert.deepEqual(await settled(many), [reads(many.slice(0, 100), false)])
     })
   })
 })

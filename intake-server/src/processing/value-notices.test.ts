@@ -202,8 +202,9 @@ describe('value-notices', () => {
       const identity = operatorIdentityOf(read, LOT, undefined)
       assert.deepEqual(identity, {
         kind: 'edit',
-        mpn: 'LTST-C190',
-        manufacturer: { value: { company_pk: '61' }, name: 'Lite-On' },
+        mpns: ['LTST-C190'],
+        makers: [{ value: { company_pk: '61' }, name: 'Lite-On' }],
+        complete: true,
       })
       assert.deepEqual(shown(overrides(read, { candidate }, identity)), [
         ['mpn', 'LTST-C191KRKT', 'LTST-C190', 'edit'],
@@ -221,14 +222,21 @@ describe('value-notices', () => {
         observations: [{ ...observed, model: 'part', pk: '415', label: 'LED' }],
       },
     )
+    const listing = (
+      rows: [mpn: string | undefined, pk: string, name: string][],
+      complete = true,
+    ): DecidedPart['identity'] => ({
+      part_pk: '415',
+      makers: rows.map(([mpn, pk, name]) => ({
+        ...(mpn ? { mpn } : {}),
+        manufacturer: { pk, name },
+      })),
+      complete,
+    })
     const decided = (more: Partial<DecidedPart> = {}): DecidedPart => ({
       decision: 'add_stock',
       targetPartPk: '415',
-      identity: {
-        part_pk: '415',
-        mpn: 'LTST-C190',
-        manufacturer: { pk: '61', name: 'Lite-On' },
-      },
+      identity: listing([['LTST-C190', '61', 'Lite-On']]),
       ...more,
     })
 
@@ -258,12 +266,57 @@ describe('value-notices', () => {
         ['manufacturer', 'Lite-On', 'match'],
       ])
       // A spelling Match reads as the same part number, and a Part that lists no maker.
-      assert.deepEqual(against({ part_pk: '415', mpn: 'ltst-c191 krkt' }), [])
-      assert.deepEqual(against({ part_pk: '415' }), [])
+      assert.deepEqual(against(listing([['ltst-c191 krkt', '9', 'Vishay Semiconductors']])), [])
+      assert.deepEqual(against(listing([])), [])
+      assert.deepEqual(against(listing([[undefined, '61', 'Lite-On']])), [
+        ['manufacturer', 'Lite-On', 'match'],
+      ])
+    })
+
+    test('a Part that lists several replaces only what none of them is, with what they share', () => {
+      const against = (rows: Parameters<typeof listing>[0], complete?: boolean) =>
+        shown(
+          overrides(
+            linked,
+            { candidate },
+            operatorIdentityOf(linked, LOT, decided({ identity: listing(rows, complete) })),
+          ),
+        ).map(([field, , operator]) => [field, operator])
+      const [liteOn, kingbright]: [string, string][] = [
+        ['61', 'Lite-On'],
+        ['8', 'Kingbright'],
+      ]
+      // The agent's MPN and maker are each one the Part lists, though not on one row.
       assert.deepEqual(
-        against({ part_pk: '415', manufacturer: { pk: '9', name: 'Vishay Semiconductors' } }),
+        against([
+          ['LTST-C191KRKT', ...liteOn],
+          ['VLMS1500', '9', 'Vishay'],
+        ]),
         [],
       )
+      assert.deepEqual(
+        against([
+          ['LTST-C190', ...liteOn],
+          ['APT2012', ...kingbright],
+        ]),
+        [],
+      )
+      assert.deepEqual(
+        against([
+          ['LTST-C190', ...liteOn],
+          ['ltst-c190', ...kingbright],
+        ]),
+        [['mpn', 'ltst-c190']],
+      )
+      assert.deepEqual(
+        against([
+          ['LTST-C190', ...liteOn],
+          ['LTST-C150', ...liteOn],
+        ]),
+        [['manufacturer', 'Lite-On']],
+      )
+      // One of more than were read says nothing of the rest.
+      assert.deepEqual(against([['LTST-C190', ...liteOn]], false), [])
     })
   })
 

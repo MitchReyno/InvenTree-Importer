@@ -95,60 +95,21 @@ interface Hit {
   makers: MatchManufacturerPart[]
 }
 
-/**
- * The MPN and maker a Part gives a lot found by these keys, from the manufacturer Parts it lists.
- * One listing several gives only what the keys settle: the maker's own row for their MPN, or their
- * maker with no MPN. `count` is how many it lists, when that was read.
- */
+/** What a Part lists, once each. `count` is how many it has, when that was read. */
 function partIdentity(
   partPk: string,
-  listed: readonly MatchManufacturerPart[],
+  rows: readonly MatchManufacturerPart[],
   count: number | undefined,
-  keys: readonly MatchKeyDto[],
 ): PartIdentity {
-  const named = keys.flatMap((key) =>
-    key.kind === 'mpn' || key.kind === 'type' ? listed.map((row) => matchedRow(key, row)) : [],
-  )
-
-  const of = (
-    row: MatchManufacturerPart | undefined,
-    maker: MatchManufacturerPart | undefined,
-  ): PartIdentity => ({
-    part_pk: partPk,
-    ...(row?.MPN?.trim() ? { mpn: row.MPN.trim() } : {}),
-    ...(maker ? { manufacturer: { pk: maker.manufacturer, name: maker.manufacturer_name } } : {}),
-  })
-
-  const exact = named.find((item) => item.mpn && item.maker)
-  if (exact) {
-    return of(exact.row, exact.row)
-  }
-  const byMpn = named.filter((item) => item.mpn).map((item) => item.row)
-  if (byMpn.length) {
-    return of(byMpn[0], soleMaker(byMpn))
-  }
-  if (count === 1) {
-    return of(listed[0], listed[0])
-  }
-  return of(undefined, soleMaker(named.filter((item) => item.maker).map((item) => item.row)))
-}
-
-/** A manufacturer Part against one key: whether its MPN and its maker are the key's. */
-function matchedRow(
-  key: Extract<MatchKeyDto, { kind: 'mpn' | 'type' }>,
-  row: MatchManufacturerPart,
-) {
-  const mpn = key.kind === 'mpn' ? key.mpn : key.type
+  const listed = [...new Map(rows.map((row) => [row.pk, row])).values()]
   return {
-    row,
-    mpn: Boolean(row.MPN) && mpnKey(row.MPN!) === mpnKey(mpn),
-    maker: makerAgrees(key, row),
+    part_pk: partPk,
+    makers: listed.map((row) => ({
+      ...(row.MPN?.trim() ? { mpn: row.MPN.trim() } : {}),
+      manufacturer: { pk: row.manufacturer, name: row.manufacturer_name },
+    })),
+    complete: listed.length === count,
   }
-}
-
-/** The row whose maker every one of these shares, or none. */
-function soleMaker(rows: readonly MatchManufacturerPart[]) {
-  return rows.every((row) => row.manufacturer === rows[0].manufacturer) ? rows[0] : undefined
 }
 
 function budgeted(deadline: number, now: number) {
@@ -510,7 +471,6 @@ async function candidate(
       part.pk,
       [...hit.makers, ...(gaps.makers?.rows ?? [])],
       gaps.makers?.count,
-      keys,
     ),
   }
 }
@@ -764,13 +724,8 @@ export async function remoteCandidates(
   }
 }
 
-/** The chosen Part's identity, or nothing when it can't be read: the choice stands without it. */
-async function chosenIdentity(
-  reader: MatchReader,
-  partPk: string,
-  keys: readonly MatchKeyDto[],
-  deadline: number,
-) {
+/** What the chosen Part lists, or nothing when it can't be read: the choice stands without it. */
+async function chosenIdentity(reader: MatchReader, partPk: string, deadline: number) {
   try {
     const read = await rows(
       reader.list(
@@ -778,7 +733,7 @@ async function chosenIdentity(
         budgeted(deadline, clock.now()),
       ),
     )
-    return [partIdentity(partPk, read.rows, read.count, keys)]
+    return [partIdentity(partPk, read.rows, read.count)]
   } catch (error) {
     if (error instanceof Unavailable) {
       return []
@@ -826,12 +781,7 @@ export function matchSearch(
         return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
       }
       base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
-      base.part_identities = await chosenIdentity(
-        reader!,
-        part.value.pk,
-        request.keys,
-        clock.now() + budgetMs,
-      )
+      base.part_identities = await chosenIdentity(reader!, part.value.pk, clock.now() + budgetMs)
       if (request.reason === 'operator_choice') {
         return {
           ...base,

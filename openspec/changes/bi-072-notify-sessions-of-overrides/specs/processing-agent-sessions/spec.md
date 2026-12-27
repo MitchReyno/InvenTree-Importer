@@ -62,7 +62,7 @@ When the operator's value for a lot's MPN, manufacturer, quantity, packaging, da
 
 ### Requirement: An override names only what was published and what was sent
 
-An `override` notice SHALL name a value only as the told session's own output gave it for that lot, and the operator's value only as they gave it. Another lot's value, a detail a merge left undecided, and a manufacturer Part the lot was not called, of several its InvenTree Part lists, SHALL NOT be told. A part number or manufacturer that Match compares as the same SHALL NOT be an override.
+An `override` notice SHALL name a value only as the told session's own output gave it for that lot, and the operator's value only as they gave it. Another lot's value and a detail a merge left undecided SHALL NOT be told. Where the lot's InvenTree Part lists several manufacturer Parts, a value one of them has SHALL NOT be told as replaced, nor one of their several values as the operator's. A part number or manufacturer that Match compares as the same SHALL NOT be an override.
 
 #### Scenario: Two lots on one Part
 
@@ -80,7 +80,7 @@ An `override` notice SHALL name a value only as the told session's own output ga
 
 - **GIVEN** a lot named LM358 from ST, and an InvenTree Part named LM358 that lists LM358AP from Texas Instruments and LM358DT from ST
 - **WHEN** the operator adds the lot's stock to that Part
-- **THEN** no `override` notice is sent
+- **THEN** no `override` notice is sent, nor when the lead later publishes it as LM358AP from Texas Instruments
 
 #### Scenario: A manufacturer whose name starts another's
 

@@ -14,11 +14,18 @@ import type {
 import { RESEARCH_GAP_FIELDS, validate } from '@invimport/contracts'
 import { searchable } from './keys.ts'
 
-/** An existing Part's MPN and maker as InvenTree listed them; a blank one is left out. */
+/** One manufacturer Part an existing Part lists; a blank MPN is left out. */
+export interface ListedMaker {
+  mpn?: string
+  manufacturer: { pk: string; name: string }
+}
+
+/** Every manufacturer Part an existing Part lists, as InvenTree gave them. */
 export interface PartIdentity {
   part_pk: string
-  mpn?: string
-  manufacturer?: { pk: string; name: string }
+  makers: ListedMaker[]
+  /** Whether `makers` is all of them: with any missing, the Part gives a lot no value. */
+  complete: boolean
 }
 
 /** What one settled search found, retained with its request. */
@@ -36,7 +43,7 @@ export interface MatchResult {
   chosenPartImage?: { pk: string; present: boolean }
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
-  /** The identity of each Part found or chosen, which a decision for that Part gives the lot. */
+  /** What each Part found or chosen lists, which a decision for that Part gives the lot. */
   part_identities?: PartIdentity[]
   contribution?: MatchContributionHitDto
   verdict: 'none' | 'exact' | 'possible' | 'duplicate'

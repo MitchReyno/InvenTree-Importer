@@ -200,6 +200,22 @@ describe('value notices for a Match decision', () => {
     assert.deepEqual(await lot.toldResearch(), [])
   })
 
+  test('a maker the Part lists under another MPN is not replaced', async (t) => {
+    const row = { part: 415, manufacturer: 3, manufacturer_name: 'Texas Instruments' }
+    const lot = await identifying(t, {
+      parts: [{ pk: 415, name: 'LM358', ipn: 'OPA-0415' }],
+      manufacturerParts: [
+        { ...row, pk: 4151, mpn: 'LM358' },
+        { ...row, pk: 4152, mpn: 'LM358DT', manufacturer: 4, manufacturer_name: 'ST' },
+      ],
+    })
+    await lot.amend('LM358', 'ST')
+    assert.deepEqual(await lot.applied(), ['merged'])
+    assert.deepEqual(await lot.settle(), ['question'])
+    await lot.answer('add_stock_1')
+    assert.deepEqual(await lot.toldResearch(), [])
+  })
+
   test('a maker InvenTree lists only once the lot is decided is told when Check again finds it', async (t) => {
     const lot = await identifying(t, part(undefined))
     await lot.amend(MPN, 'Vishay')
@@ -259,6 +275,36 @@ describe('value notices for Match answered in one batch', () => {
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     assert.deepEqual(await toldValues(batch, batch.leadJob), [[`mpn: 1N914 -> ${MPN} (match)`]])
+  })
+
+  test('a lead that names another of the Part’s makers once it is decided is told nothing', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const { fake, reader } = await fakeMatchReader(t, fixture)
+    const row = { part: 415, manufacturer: 3, manufacturer_name: 'Texas Instruments' }
+    await fake.seedMatch({
+      parts: [{ pk: 415, name: 'LM358', ipn: 'OPA-0415' }],
+      manufacturerParts: [
+        { ...row, pk: 4151, mpn: 'LM358AP' },
+        { ...row, pk: 4152, mpn: 'LM358DT', manufacturer: 4, manufacturer_name: 'ST' },
+      ],
+    })
+    const led = await ledLot(batch)
+    await publishIdentity(batch, led, { mpn: 'LM358AP', manufacturer: 'Texas Instruments' })
+    await settleMatch(fixture, reader)
+    const read = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+    const asked = read.questions.find(
+      (item) => item.lot_id === led.lot.id && item.state === 'open',
+    )!
+    const answered = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+      expected_question_revision: asked.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [])
+
+    await publishIdentity(batch, led, { mpn: 'LM358DT', manufacturer: 'ST' })
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [])
   })
 
   test('an exact match is the agent’s own MPN and maker, so nobody is told', async (t) => {

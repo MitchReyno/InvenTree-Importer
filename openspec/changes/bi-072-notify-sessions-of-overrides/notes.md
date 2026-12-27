@@ -1230,6 +1230,18 @@ The deep profile then passed 40 runs from seed 1286080958 in 19 minutes. No run 
 - **A wait list with nothing in it** can't reach the chat panel: the contract requires at least one.
 - **No Examine lead.** #1368 closed with the plan's half fixed, so what is left here is #1490.
 
+### Review round 2 (the same two Opus 5.6 subagents on `887ac9e62`)
+
+**Rule and writers:** 1 blocking, 2 non-blocking.
+
+- **R2-1 (blocking), what was left of B1.** The search reduced a Part to one MPN and maker by its own keys, and a later write judged against that. A lead that corrected itself to another manufacturer Part the same Part lists was told it was replaced, and so was a maker the Part lists under another MPN. The result now keeps every one listed, and `overridesOf` compares with all of them at each write. The key-based selector is gone. Both routes have cases that failed first.
+- **R2-N1:** the sequence test's check accepted both routes. It now fails any told MPN or maker that the Part lists.
+- **R2-N2:** a conflict with `main`, resolved in the merge.
+
+**Waking:** 1 blocking, none other.
+
+- **B1:** with `main`'s #1470, which limits the statements a browser read makes, the settling check's second count for each parked session went over the limit. One statement now returns both counts.
+
 ## Open items
 
 - From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.
