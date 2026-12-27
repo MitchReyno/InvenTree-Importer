@@ -1,3 +1,4 @@
+import { refusedForAccess } from '#/operator/command-failure'
 import { useState } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -123,8 +124,9 @@ async function deliver(
     }
     if (
       onPreDispatchRefusal !== undefined &&
-      error instanceof WritesBlocked &&
-      !(error instanceof HistoryChanged && error.dispatched) &&
+      (refusedForAccess(error) ||
+        (error instanceof WritesBlocked &&
+          !(error instanceof HistoryChanged && error.dispatched))) &&
       onPreDispatchRefusal(text)
     ) {
       dropPendingSend(session.storeKey, key)

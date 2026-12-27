@@ -356,6 +356,7 @@ export function ExamineView({
                     </Button>
                   )}
                 </PhotoHead>
+                {/* TODO(#1439): a request refused for access was never queued. */}
                 {requests[version]?.state === 'failed' && (
                   <div role="alert">
                     <Small>

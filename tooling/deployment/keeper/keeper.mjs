@@ -9,7 +9,7 @@ import {
   DELIVERIES,
   GUEST_DIR,
   IMAGE,
-  KINDS,
+  KIND,
   HANDSHAKE_LABEL,
   ROUTES,
   RUN_ID,
@@ -18,8 +18,6 @@ import {
   codexThreadStore,
   containerNames,
   laneSelector,
-  plainKeyPolicy,
-  plainTurn,
   sessionDirectory,
   toolTurn,
   toolTurnDirectories,
@@ -77,12 +75,9 @@ export class KeeperError extends Error {
   }
 }
 
-/** Every container name a journal entry may have, all of both kinds when its kind is unknown. */
+/** Every container name a journal entry may have. */
 function entryContainers(entry) {
-  const kinds = KINDS.has(entry.kind) ? [entry.kind] : [...KINDS]
-  return kinds.flatMap((kind) =>
-    Object.values(containerNames(entry.run_id, kind, entry.route ?? 'codex-key')),
-  )
+  return Object.values(containerNames(entry.run_id))
 }
 
 function checkVersionId(versionId) {
@@ -96,7 +91,7 @@ function checkStartRequest(request) {
     typeof request.run_id === 'string' &&
     RUN_ID.test(request.run_id) &&
     ROUTES.has(request.route) &&
-    KINDS.has(request.kind) &&
+    request.kind === KIND &&
     DELIVERIES.has(request.delivery) &&
     typeof request.guest_dir === 'string' &&
     GUEST_DIR.test(request.guest_dir) &&
@@ -259,9 +254,7 @@ export class TurnKeeper {
       // that will mount a version, and a later change of default never changes this run's.
       ...this.resolveSelector(request),
       phase: 'creating',
-      ...(request.kind === 'tools' || request.route.endsWith('-key')
-        ? { turn_dir: join(this.turnsDir, request.run_id) }
-        : {}),
+      turn_dir: join(this.turnsDir, request.run_id),
     }
     const run = { entry, owner, removal: undefined, progress }
     this.runs.set(entry.run_id, run)
@@ -368,14 +361,12 @@ export class TurnKeeper {
     await this.journal.write(entry)
     await this.prepareCodexMounts(entry)
     if (entry.route.endsWith('-key')) {
-      const role = entry.kind === 'tools' ? 'peer' : 'plain'
       await guestDirectory(
-        sessionDirectory(entry.guest_dir, entry.route, role),
+        sessionDirectory(entry.guest_dir, entry.route, 'peer'),
         this.ownsGuestFiles,
       )
     }
-    const attach =
-      entry.kind === 'tools' ? await this.createToolTurn(run) : await this.createPlainTurn(run)
+    const attach = await this.createToolTurn(run)
     entry.phase = 'running'
     await this.journal.write(entry)
     return attach
@@ -389,32 +380,6 @@ export class TurnKeeper {
       credentialMissing: entry.credential_missing === true,
       removalRecords: this.journal.recordsDir,
     }
-  }
-
-  async createPlainTurn(run) {
-    const { entry } = run
-    if (entry.turn_dir) await this.prepareTurnDirectory(entry)
-    const image = entry.turn_dir ? (await this.inspectImage(entry.image)).id : entry.image
-    const spec = plainTurn({
-      turnDir: entry.turn_dir,
-      runId: entry.run_id,
-      route: entry.route,
-      guestDir: entry.guest_dir,
-      image,
-      ...this.laneOf(entry),
-    })
-    if (spec.egress && entry.version_id) {
-      // Plain guests run the provider themselves. Keep the policy outside that container
-      // so the provider cannot enable public pages by editing it.
-      const policy = plainKeyPolicy(entry.route)
-      const policyPath = join(entry.turn_dir, 'policy', 'policy.json')
-      await writeFile(policyPath, JSON.stringify(policy), { mode: 0o444, flag: 'wx' })
-      if (this.ownsGuestFiles) await chown(policyPath, GUEST_USER, GUEST_USER)
-      await this.launch(run, { ...spec.egress, image })
-      await this.waitForKeyEgress(entry)
-    }
-    await this.launch(run, { image, role: spec.role, name: spec.name, args: spec.create })
-    return spec.attach
   }
 
   async prepareTurnDirectory(entry) {
@@ -573,7 +538,7 @@ export class TurnKeeper {
     const eligible = []
     for (const line of listing.stdout.trim().split('\n')) {
       const [id, name, state, created] = line.split(' ')
-      const run = /^\/bench-(?:tool|turn)-([0-9a-f-]+)(?:-peer|-egress)?$/.exec(name)?.[1]
+      const run = /^\/bench-tool-([0-9a-f-]+)(?:-peer|-egress)?$/.exec(name)?.[1]
       if (
         ids.includes(id) &&
         RUN_ID.test(run) &&
@@ -709,10 +674,8 @@ export class TurnKeeper {
       await (this.fencedBy.get(entry.run_id) ?? this.recoverDocker(entry.run_id))
     }
     await this.removeContainers(entry)
-    if (entry.kind === 'tools' && entry.turn_dir) {
-      await this.untilSucceeded('reap_receipt', () => this.reapReceiptAttempt(entry))
-    }
     if (entry.turn_dir) {
+      await this.untilSucceeded('reap_receipt', () => this.reapReceiptAttempt(entry))
       await this.untilSucceeded('turn_dir_removal', async () => {
         try {
           await rm(entry.turn_dir, { recursive: true, force: true })

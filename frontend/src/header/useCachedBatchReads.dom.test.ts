@@ -4,7 +4,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope } from '#/test/render'
 import { serverState } from '#/test/server-state'
-import { useCachedBatchReads } from './useCachedBatchReads'
+import { useCachedBatchReads, useKnownBatchTitle } from './useCachedBatchReads'
 
 const cache = createServerQueryClient()
 afterEach(() => cache.clear())
@@ -27,4 +27,19 @@ it('useCachedBatchReads gives the counts of the revision the batch is at, and re
   )
   expect(none.result.current.title).toBeUndefined()
   expect(cache.isFetching()).toBe(0)
+})
+
+it('useKnownBatchTitle keeps the title once a refresh invalidates it with the batch closed', async () => {
+  const key = serverQueryKey(fixtureScope, 'capture', 'b')
+  cache.setQueryData(key, { title: 'Bench bag', revision: '1' })
+  const wrapper = serverState(cache)
+  const known = renderHook(() => useKnownBatchTitle('b'), { wrapper })
+  const current = renderHook(() => useCachedBatchReads('b'), { wrapper })
+  expect(known.result.current).toBe('Bench bag')
+
+  await act(() => cache.invalidateQueries({ queryKey: key }))
+
+  await waitFor(() => expect(current.result.current.title).toBeUndefined())
+  expect(known.result.current).toBe('Bench bag')
+  expect(renderHook(() => useKnownBatchTitle('other'), { wrapper }).result.current).toBeUndefined()
 })

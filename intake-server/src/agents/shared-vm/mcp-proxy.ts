@@ -33,7 +33,6 @@ function safeToolRequest(body: string, key: string) {
 /** Serializes provider tool responses with their delivery receipts for one guest turn. */
 export async function startMcpProxy(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
-  guestTools: boolean,
   delivery: EvidenceDelivery,
   guestKey?: string,
 ) {
@@ -77,7 +76,7 @@ export async function startMcpProxy(
             if (typeof reply.body !== 'string' || typeof reply.status !== 'number') {
               throw new Error('invalid_reply')
             }
-            const evidence = guestTools && reply.status === 200 && evidenceRequest(body)
+            const evidence = reply.status === 200 && evidenceRequest(body)
             let responseBody = reply.body
 
             const stagingDirectory = () =>

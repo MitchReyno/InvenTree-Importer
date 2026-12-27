@@ -22,7 +22,6 @@ import {
   laneWorld,
   realGuest,
   type LaneBinding,
-  type LaneKind,
   type StartedLane,
 } from '#test/support/vm-lanes.ts'
 
@@ -55,7 +54,6 @@ describe('shared-vm-lane-sequence', () => {
 
   interface Attempt {
     id: string
-    kind: LaneKind
     plan: Plan
     /** The selector its start line must carry. */
     selector: string
@@ -192,18 +190,16 @@ describe('shared-vm-lane-sequence', () => {
       world.keeper.versions.add(id)
     }
     world.keeper.defaults.claude = known[0]
-    await world.offer('claude', 'plain')
-    await world.offer('claude', 'tools')
+    await world.offer('claude')
 
     for (let index = 0; index < ATTEMPTS_PER_SEED; index++) {
       droppedProbe = false
-      const kind = random.pick(['plain', 'tools'] as const)
       const plan = random.pick(['done', 'done', 'fail', 'drop_at_record', 'drop_in_turn'] as const)
       const named = random.chance(0.3) ? random.pick(known) : undefined
       const hold = random.chance(0.4)
       world.keeper.holdRemovals = false
       let laneOfAttempt: StartedLane | undefined
-      const context = laneContext(laneManifest('claude', kind), {
+      const context = laneContext(laneManifest('claude'), {
         credentialVersion: named,
         onRecord: async () => {
           await inject('record')
@@ -219,14 +215,13 @@ describe('shared-vm-lane-sequence', () => {
       }
       const attempt: Attempt = {
         id: context.value.identity.attemptId,
-        kind,
         plan,
         selector: named ?? 'default',
         hold,
         children: context.children as { command: string }[],
       }
       attempts.set(attempt.id, attempt)
-      trace.push(`dispatch ${index} ${kind} ${plan} ${attempt.selector.slice(0, 7)} hold=${hold}`)
+      trace.push(`dispatch ${index} ${plan} ${attempt.selector.slice(0, 7)} hold=${hold}`)
       attempt.settled = await world.bridge.driver(laneTurn, context.value).then(
         () => 'done',
         (error: unknown) => error,

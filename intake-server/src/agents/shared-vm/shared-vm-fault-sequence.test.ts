@@ -23,7 +23,6 @@ import {
   laneTurn,
   laneWorld,
   realGuest,
-  type LaneKind,
   type StartedLane,
 } from '#test/support/vm-lanes.ts'
 import { RunnerFrameError } from './frames.ts'
@@ -58,7 +57,6 @@ describe('shared-vm-fault-sequence', () => {
   type Fault = (typeof FAULTS)[number]
 
   interface Plan {
-    kind: LaneKind
     fault: Fault
     /** The poll the fault lands before, or in for the coordinator's own faults. */
     at: number
@@ -73,7 +71,6 @@ describe('shared-vm-fault-sequence', () => {
   }
 
   const PLAN: Plan = {
-    kind: 'plain',
     fault: 'none',
     at: 1,
     then: 'none',
@@ -170,8 +167,7 @@ describe('shared-vm-fault-sequence', () => {
     )
     world.keeper.versions.add(VERSION)
     world.keeper.defaults.claude = VERSION
-    await world.offer('claude', 'plain')
-    await world.offer('claude', 'tools')
+    await world.offer('claude')
 
     /**
      * Runs one attempt to its end and checks what every attempt must keep. `meanwhile` runs beside
@@ -187,7 +183,7 @@ describe('shared-vm-fault-sequence', () => {
       cancel = () => stop.abort()
 
       world.keeper.holdRemovals = plan.hold
-      const context = laneContext(laneManifest('claude', plan.kind), { signal: stop.signal })
+      const context = laneContext(laneManifest('claude'), { signal: stop.signal })
       let polls = 0
       const turn = {
         ...laneTurn,
@@ -326,10 +322,10 @@ describe('shared-vm-fault-sequence', () => {
     const plans: Plan[] = [
       ...FAULTS.map((fault) => ({ ...PLAN, fault })),
       { ...PLAN, fault: 'disconnect', hold: true },
-      { ...PLAN, fault: 'oversized_reply', hold: true, kind: 'tools' },
-      { ...PLAN, fault: 'cancel_at_start', hold: true, kind: 'tools' },
+      { ...PLAN, fault: 'oversized_reply', hold: true },
+      { ...PLAN, fault: 'cancel_at_start', hold: true },
       { ...PLAN, fault: 'inbox_failure', older: true },
-      { ...PLAN, fault: 'refused_turn', kind: 'tools', hold: true },
+      { ...PLAN, fault: 'refused_turn', hold: true },
       { ...PLAN, fault: 'refused_turn', older: true },
       { ...PLAN, fault: 'inbox_failure', then: 'disconnect' },
     ]
@@ -404,7 +400,6 @@ describe('shared-vm-fault-sequence', () => {
         const world = await faultWorld(t)
         for (let index = 0; index < ATTEMPTS_PER_SEED; index++) {
           const plan: Plan = {
-            kind: random.pick(['plain', 'tools'] as const),
             fault: random.pick(FAULTS),
             at: random.pick([0, 1, 2]),
             then: random.pick(['none', 'none', 'disconnect', 'cancel'] as const),

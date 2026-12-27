@@ -419,7 +419,6 @@ async function main() {
       },
       drivers: {
         'synthetic-session/1': syntheticSessionDriver,
-        'shared-vm-agent/1': bridge?.driver,
         'shared-vm-agent/4': bridge?.driver,
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.

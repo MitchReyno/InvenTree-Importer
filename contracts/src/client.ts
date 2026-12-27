@@ -217,10 +217,7 @@ export function intakeClient(baseUrl: string, transport: typeof fetch = fetch) {
   }
 }
 
-/**
- * Signing in and out. Only starting a sign-in works without a session's CSRF token.
- * @planned bi-083-sign-in-with-inventree task 5 the sign-in pages use it
- */
+/** Signing in and out. Only starting a sign-in works without a session's CSRF token. */
 export function sessionClient(
   baseUrl: string,
   csrfToken: string | null,

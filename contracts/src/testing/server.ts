@@ -1,4 +1,4 @@
-import type { BootstrapDto, DevelopmentKeyBootstrapDto } from '../index.ts'
+import type { BootstrapDto, DevelopmentKeyBootstrapDto, SignInBootstrapDto } from '../index.ts'
 import { DevelopmentKeyBootstrap } from '../index.ts'
 import { Type } from '@sinclair/typebox'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
@@ -14,6 +14,12 @@ export function bootstrapProblem(reply: BootstrapDto): string | undefined {
   const withoutToken = reply.status === 'setup_required' || reply.status === 'sign_in_required'
   if ((reply.csrf_token === null) !== withoutToken) {
     return `csrf_token ${reply.csrf_token === null ? 'null' : 'set'} with status ${reply.status}`
+  }
+  if (
+    reply.mode === 'inventree-login' &&
+    reply.missing_permissions.length > 0 !== (reply.status === 'access_denied')
+  ) {
+    return `${reply.missing_permissions.length} missing permissions with status ${reply.status}`
   }
   if (reply.media_enabled && reply.history_id === undefined) {
     return 'media_enabled with no database'
@@ -57,6 +63,34 @@ export function bootstrapReply(
   const problem =
     (!database && reply.history_id !== undefined ? 'history_id with no database' : undefined) ??
     bootstrapProblem(reply)
+  if (problem) {
+    throw new Error(`Bootstrap refuses the built value: ${problem}`)
+  }
+  return reply
+}
+
+/** The bootstrap reply of a server in sign-in mode (`signInBootstrap` in `config.ts`). */
+export function signInBootstrapReply(
+  overrides: Partial<SignInBootstrapDto> = {},
+): SignInBootstrapDto {
+  checkedArgument('Bootstrap', overrides)
+  const status = overrides.status ?? 'configured'
+  const signedOut = status === 'setup_required' || status === 'sign_in_required'
+  const reply: SignInBootstrapDto = {
+    mode: 'inventree-login',
+    status,
+    missing_permissions: status === 'access_denied' ? ['stock.change'] : [],
+    actor_id: TEST_IDS.actor,
+    target_id: TEST_IDS.target,
+    target_context_id: TEST_IDS.targetContext,
+    mutation_enabled: false,
+    media_enabled: false,
+    csrf_token: signedOut ? null : 'c'.repeat(64),
+    history_id: TEST_IDS.history,
+    ...overrides,
+  }
+  checked('Bootstrap', reply)
+  const problem = bootstrapProblem(reply)
   if (problem) {
     throw new Error(`Bootstrap refuses the built value: ${problem}`)
   }

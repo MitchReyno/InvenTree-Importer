@@ -21,7 +21,11 @@ import {
   unseal,
   type RetainedMediaDescriptor,
 } from './model.ts'
-import { sessionProfiles, vmToolProfile, type SessionProfileId } from './sessions/session-policy.ts'
+import {
+  sessionProfiles,
+  vmAgentProfile,
+  type SessionProfileId,
+} from './sessions/session-policy.ts'
 import { stageOnlyProfile } from './stage-policy.service.ts'
 
 /** The profile, selection and sealed settings a session input records. */
@@ -158,7 +162,7 @@ export function stageInputManifest(
   const manifest = {
     ...base,
     schema_version: 'bench-intake-input/7',
-    session_route: vmToolProfile(base.profile_id) ? 'bridge' : 'local',
+    session_route: vmAgentProfile(base.profile_id) ? 'bridge' : 'local',
     tool_profile_version: STAGE_TOOL_PROFILE,
     stage_instructions_sha256: stagePackDigest,
     brief,

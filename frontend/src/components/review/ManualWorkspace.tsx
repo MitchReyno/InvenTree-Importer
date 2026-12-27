@@ -21,6 +21,7 @@ import {
   type ManualStage,
   type RunRecoverySelection,
 } from '#/manual/types'
+import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ApprovalCheck } from './ApprovalCheck'
 import { PreparationIssues } from './PreparationIssues'
@@ -79,6 +80,10 @@ function recoveryOf(selection?: RunRecoverySelection) {
 }
 
 function commandMessage(error: unknown) {
+  // Refused before anything was recorded, here or by the server.
+  if (refusedForAccess(error)) {
+    return failureMessage(classifyFailure(error))
+  }
   if (error instanceof IntakeRequestError) {
     const messages: Record<string, string> = {
       stale_preparation:
@@ -104,6 +109,8 @@ function commandMessage(error: unknown) {
         'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. If it is a location or supplier, choose or draft another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       prior_record_spec_changed:
         'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
+      run_writes_unavailable:
+        'This server isn’t set up to start or recover runs while you sign in with InvenTree. It needs a deployment ID.',
     }
     return (
       messages[error.code] ??
@@ -267,6 +274,11 @@ export function ManualWorkspace({
       await work()
     } catch (error) {
       setError(commandMessage(error))
+      if (refusedForAccess(error)) {
+        // A read would wait for access, and nothing changed for one to show.
+        setBusy('')
+        return
+      }
     }
 
     void queryClient.invalidateQueries({

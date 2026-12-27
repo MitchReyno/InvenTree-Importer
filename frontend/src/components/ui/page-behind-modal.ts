@@ -9,7 +9,10 @@
 const stack: HTMLElement[] = []
 let restorePage: (() => void) | null = null
 
-// Every top-level element except the top modal's surface and backdrop; only attributes added
+/** Marks the access cover, which stays in reach above any modal left open beneath it. */
+export const ACCESS_COVER = 'data-access-cover'
+
+// Every top-level element except the access cover and the top modal's surface and backdrop; only attributes added
 // here are removed again.
 function isolate(top: HTMLElement) {
   const backdrop = top.previousElementSibling
@@ -20,7 +23,7 @@ function isolate(top: HTMLElement) {
   }
   const restores: Array<() => void> = []
   for (const element of Array.from(document.body.children)) {
-    if (element === top || element === backdrop) {
+    if (element === top || element === backdrop || element.hasAttribute(ACCESS_COVER)) {
       continue
     }
     if (!element.hasAttribute('inert')) {

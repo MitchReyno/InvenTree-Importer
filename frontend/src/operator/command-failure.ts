@@ -14,6 +14,26 @@ export interface CommandFailure {
   code: string | null
 }
 
+/** The sign-in gate's answers, given before any route runs. */
+export const ACCESS_REFUSALS: ReadonlySet<string> = new Set([
+  'sign_in_required',
+  'access_unverified',
+  'access_denied',
+  'setup_required',
+])
+
+/** Whether a command was refused before any record was read or written, for want of access. */
+export function refusedForAccess(error: unknown) {
+  return error instanceof WritesBlocked
+    ? error.reason === 'no_access'
+    : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
+}
+
+/** As `refusedForAccess`, for a failure already classified. */
+export function isAccessFailure({ kind, code }: CommandFailure) {
+  return kind === 'rejected' && code !== null && (code === 'no_access' || ACCESS_REFUSALS.has(code))
+}
+
 export function classifyFailure(error: unknown): CommandFailure {
   // Sent before a restore: never resent, since its key and revision describe the earlier history.
   if (error instanceof HistoryChanged && error.dispatched) {
@@ -23,6 +43,10 @@ export function classifyFailure(error: unknown): CommandFailure {
     return { kind: 'rejected', code: error.reason }
   }
   if (error instanceof IntakeRequestError) {
+    // Definite whatever its status: a server without its sign-in settings answers 503.
+    if (refusedForAccess(error)) {
+      return { kind: 'rejected', code: error.code }
+    }
     if (error.status >= 500) {
       return { kind: 'uncertain', code: error.code }
     }
@@ -52,6 +76,14 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
   update_required:
     'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
+  no_access: 'Bench Intake can’t confirm your access, so this wasn’t sent. Your input is kept.',
+  sign_in_required: 'Your session has ended, so this wasn’t saved. Your input is kept.',
+  access_unverified:
+    'InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.',
+  setup_required:
+    'This server isn’t fully set up, so this wasn’t saved. Your input is kept; try again once it is.',
+  access_denied:
+    'This page’s access was out of date, so this wasn’t saved. Your input is kept; try again.',
   no_database: 'No database is connected right now, so changes cannot be sent. Your input is kept.',
   nsn_invalid: 'An NSN tag needs all 13 digits, such as NSN 5961-00-123-4567.',
   packaging_too_long: 'Packaging and its seal fit InvenTree’s 50 characters.',
@@ -110,6 +142,17 @@ const REJECTION_MESSAGES: Record<string, string> = {
   company_role_incompatible:
     'InvenTree doesn’t have that company in this role, so nothing was saved. Choose another company.',
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
+}
+
+/** An answer refused for want of access: nothing was saved, and it may be sent again. */
+export function accessRefusal(error: unknown) {
+  return refusedForAccess(error)
+    ? {
+        kind: 'retry' as const,
+        beforeLookup: true,
+        message: failureMessage(classifyFailure(error)),
+      }
+    : null
 }
 
 /** Refusals of a batch edit that are definite: nothing was applied. */

@@ -4,7 +4,7 @@ import { codexRequestRefused, requireCodexItem, requireOnlyAppServer } from './c
 
 describe('codex-items', () => {
   const host = { server: 'intake', tools: ['status', 'propose'] }
-  const guest = { ...host, guestTools: true }
+  const guest = { ...host, guest: true }
 
   /** The refusal `act` ends with, or undefined when it is allowed. */
   function refusal(act: () => void) {

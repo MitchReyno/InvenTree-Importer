@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 is delivered in PR-A. Task 2 is in progress.
+Tasks 1 to 4 are delivered. Task 5 is in progress in PR-E.
 
 ## Changes to the plan
 
@@ -25,6 +25,8 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 - **2026-12-24T10:40+11:00, task 3 (PR-C):** **Check again** is its own session command, `POST /api/v1/session/check`. The page reads bootstrap for the result, so there is one place that says what access is.
 
 ## Unexpected challenges
+
+- **2026-12-24, task 5 (PR-E):** Hiding a covered page with the app's global stylesheet failed once the app had been mounted before in the same document, and moving focus to the cover closed an open menu, losing its edit. The cover now carries its own rule and attaches its guards before taking focus.
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
 
@@ -82,7 +84,27 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24, impact check of the round 1 fixes:** `requireFreshAccess` is passed only in sign-in mode, so development-key mode still starts runs without a deployment. Approval needs no such refusal, because it can't bind without a deployment. Cancel stays allowed. Repeating an accepted start still returns the first result.
 
+- **2026-12-24, PR-E impact check before review:** In development-key mode the write gate behaves as before, because only sign-in mode takes access away. A stale security token there now leaves settings waiting for **Try again**, and a retried command keeps its key. The queue has one user, the batch settings form. `hasUnsavedStores` also counts answers still being sent, so a restore now waits for those too.
+  - Tried: an old allowed answer after a sign-out, a sign-out during the first read, an open dialog and an open menu under the cover, typing as access is lost, a restore that ends the session, another operator, and a stale CSRF token.
+  - Found and fixed: a failed sign-out message stayed after access changed. The sequence test missed two of four planted faults until its generator strung refusals together.
+
+- **2026-12-24, PR-E review round 1:** Two blocking findings had one cause: some code that sorts failures didn't know that a refusal for access applied nothing. A logo picked at that moment was dropped, and Batch defaults couldn't be saved again. One rule, `refusedForAccess`, now covers every place that sorts command failures. Such a refusal keeps the input, and keeps the key when an earlier send got no answer.
+  - Searched for `isWriteGateError|instanceof IntakeRequestError|classifyFailure(|blocked()|WritesBlocked` and for every key that is dropped after a refusal. That also found Match, which dropped its key.
+  - A held read can delay a command that reads first. Uploads, instruction delivery and the resend after a conflict now stop if access was lost meanwhile, found by searching for awaited reads before a send. Round 2 found one more, the agent sign-in check, which waits on its read through a helper. Round 3 found that a press made with access already lost still got through there, so the rule moved into one helper, `watchAccess` on the write gate, which all four places now use. Round 4 found that a run of uploads read again between files, so one watch now covers the whole run.
+
+- **2026-12-24, task 5.7:** With the writer's token revoked partway through a run, four effects were confirmed, the other seven weren't applied, and none were unknown. A queued run waited and wrote nothing. It started by itself within a minute of the token working again.
+
 ## Decisions made during implementation
+
+- **2026-12-24, task 5 (PR-E):** Mitch approved the page designs, and asked for a spinner while the page waits for InvenTree.
+
+- **2026-12-24, task 5 (PR-E):** While access is lost, the write gate holds reads until it returns instead of failing them. Failed reads put up to four notices on a paused page, where the approved design has one.
+
+- **2026-12-24, task 5 (PR-E):** An autosaved edit held back by lost access waits for **Try again**. Before this, the settings form said the server refused the values and gave no way to retry.
+
+- **2026-12-24, task 5 (PR-E):** An unconfirmed command keeps its key when its retry is refused for access. The refusal comes before any record is read, so it says nothing about the first attempt.
+
+- **2026-12-24, task 5 (PR-E):** The Dev mode button is hidden in sign-in mode, as the approved design shows. Settings › Developer still has the same tools.
 
 - **2026-12-24, task 4 (PR-D):** The write permissions are needed whenever the server has a deployment ID. An approval reads the deployment each time, so a designation made while the server runs can make approvals write, but never without an ID fixed at startup. This closes the limit left by the PR-C review.
 
@@ -103,3 +125,15 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 ## Open items
 
 - Supporting writes to InvenTree 1.7.0 or later, which fixes GHSA-m4r7-7rrj-gfm2, has no owner yet.
+
+- **Pre-existing:** [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404). Batch defaults offers no **Try again** after a save with no answer. Found in PR-E's review.
+
+- **Pre-existing, fixed here:** [#395](https://github.com/MitchReyno/InvenTree-Importer/issues/395). Settings' back link lost the batch's name after a live refresh, which failed CI twice on PR-E. The link now keeps the last title while the cache holds it.
+
+- **Merge review of PR-E (round 7):** nothing blocking. Two wording faults fixed: `setup_required` arrives as a 503 and was called unconfirmed, and choosing a record without access blamed the inventory. The tests now give each refusal the status the server sends.
+
+- **Rounds 8 and 9 of PR-E:** nothing blocking. The image redo form, the new batch form and the agent sign-in dialogs also gave the wrong reason for an access refusal. All three now say why.
+
+- **Introduced, Low:** [#1439](https://github.com/MitchReyno/InvenTree-Importer/issues/1439). Four forms call a request refused for access unconfirmed. Left because the text is cautious and a resend is safe.
+
+- **Pre-existing:** [#1440](https://github.com/MitchReyno/InvenTree-Importer/issues/1440). A closed batch's name still drops out of the back link after five minutes, and out of the activity pill after one refresh.

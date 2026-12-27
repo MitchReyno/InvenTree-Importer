@@ -2,7 +2,6 @@
 
 Moved unchanged from `bi-038-faster-vm-agent-turns`. When this change is planned, it becomes `specs/shared-vm-execution/spec.md`.
 
-
 ## MODIFIED Requirements
 
 ### Requirement: Relays carry concurrent turns
@@ -11,7 +10,7 @@ A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`,
 
 #### Scenario: Two turns for one provider
 
-- **GIVEN** a session limit of 2 and one tool-capable Claude relay
+- **GIVEN** a session limit of 2 and one Claude relay
 - **WHEN** two Claude sessions start turns at about the same time
 - **THEN** both turns run at once on separate guest connections, and neither fails
 
@@ -59,13 +58,13 @@ For each route whose guests carry tool turns, the coordinator SHALL keep at most
 
 #### Scenario: Idle relay
 
-- **GIVEN** a tool-capable relay with no turns, prepared guests on, and a VM whose memory report holds a prepared guest
+- **GIVEN** a relay with no turns, prepared guests on, and a VM whose memory report holds a prepared guest
 - **WHEN** it has connected to the coordinator
 - **THEN** the coordinator asks one of its offers for a guest, the guest connects and waits idle, and the relay holds one further open offer
 
 #### Scenario: Idle relay without a prepared guest
 
-- **GIVEN** a relay with no turns that is plain-route, or whose worker has prepared guests off, or whose VM has not reported memory that holds one
+- **GIVEN** a relay with no turns whose worker has prepared guests off, or whose VM has not reported memory that holds one
 - **WHEN** it has connected to the coordinator
 - **THEN** it holds one open offer and no guest containers
 

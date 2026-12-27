@@ -145,7 +145,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 5.2 RED: the Start command test expecting `['research', 'images']`; feature tests expecting no Inventory row or step.
 
-- [ ] 5.3 Remove; run the common gates and frontend checks.
+- [x] 5.3 Remove; run the common gates and frontend checks.
 
 ## 6. Plain lanes
 
@@ -153,17 +153,17 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Outcome: no plain lane can be offered or admitted: the coordinator, guest and relay keep only tool lanes, and the VM test support runs on the tool route.
 
-- Spec obligations: none written here; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
+- Spec obligations: `development-launcher` "Launcher brings up the VM, tunnels and relays" (delta written); any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 
 - Risks: draft #576 edits the same test support; whichever lands second rebases.
 
-- [ ] 6.1 Derive.
+- [x] 6.1 Derive.
 
-- [ ] 6.2 Move the VM test support to the tool route.
+- [x] 6.2 Move the VM test support to the tool route.
 
-- [ ] 6.3 RED: a plain lane offer is refused; remove the route.
+- [x] 6.3 RED: a plain lane offer is refused; remove the route.
 
-- [ ] 6.4 Update docs; run the common gates and the deployment smoke.
+- [x] 6.4 Update docs; run the common gates and the deployment smoke.
 
 ## 7. The `/6` pipeline
 
@@ -173,7 +173,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Invariants: D6's PR-G row.
 
-- Traps: design "Known traps", PR-G. The frontend no longer reads `pipeline`, `match_batches` or `steps.inventory`. Its `/5` fixtures (`RecordsProof.tsx`), the `inventory` entry in `activity-words.ts` and the bridge-route fixtures (`App.restore-boundary.feature.test.tsx`, `BatchRevision.test.tsx`, the end-to-end server) go with the types and the route.
+- Traps: design "Known traps", PR-G. The frontend no longer reads `pipeline`, `match_batches` or `steps.inventory`. Its `/5` fixtures (`RecordsProof.tsx`), the `inventory` entry in `activity-words.ts` and the bridge-route fixtures (`App.restore-boundary.feature.test.tsx`, `BatchRevision.test.tsx`, the end-to-end server) go with the types and the route, and so do the `native-agent/2` fixtures in `ProcessingWorkspace.session-page.test.tsx` and `ProcessingProof.tsx`. `VM_PROFILES` in `worker-profiles.ts` keeps `shared-vm-agent/1` until then, so a host worker never claims a retained one.
 
 - Spec obligations: the ten PR-G deltas; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. Known issues: recheck #386, #411, #412, #1043 and #1165 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
 

@@ -2,7 +2,7 @@ import type { SessionInputDto } from '@invimport/contracts'
 
 /**
  * Session profiles share one handler; each has its own instruction digest and tool profile.
- * The VM tool profile `shared-vm-agent/4` has the web tool surface. It and the host profile
+ * The VM profile `shared-vm-agent/4` has the web tool surface. It and the host profile
  * `native-agent/3` are the stage profiles: they seal only `/7` inputs (`configuredInputVersion`).
  */
 export const sessionHandlerVersion = 'processing/5'
@@ -36,14 +36,9 @@ export const sessionProfiles = {
 } as const
 export type SessionProfileId = keyof typeof sessionProfiles
 
-/** The VM profile whose turns run through a tool worker, with web access and protected hosts. */
-export function vmToolProfile(profileId: unknown): boolean {
-  return profileId === 'shared-vm-agent/4'
-}
-
-/** Every profile a paired VM deployment runs as a native agent. */
+/** The profile a paired VM runs, through a tool worker, with web access and protected hosts. */
 export function vmAgentProfile(profileId: unknown): boolean {
-  return profileId === 'shared-vm-agent/1' || vmToolProfile(profileId)
+  return profileId === 'shared-vm-agent/4'
 }
 
 /** Every profile whose provider sessions run directly on the worker's host. */
@@ -58,9 +53,9 @@ export function hostStageInput(
   return hostAgentProfile(manifest.profile_id) && manifest.schema_version === 'bench-intake-input/7'
 }
 
-/** Whether sessions under this processing profile have web access; only the VM tool profile does. */
+/** Whether sessions under this processing profile have web access; only the VM profile does. */
 export function webAccess(profileId: string | undefined): 'available' | 'unavailable' {
-  return vmToolProfile(profileId) ? 'available' : 'unavailable'
+  return vmAgentProfile(profileId) ? 'available' : 'unavailable'
 }
 
 const selectableProfiles: readonly string[] = [

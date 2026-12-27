@@ -140,7 +140,7 @@ describe('shared-vm-provider-status', () => {
     testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'connect')
-    socket.write(`bench-lane/2 ${provider} subscription plain\n`)
+    socket.write(`bench-lane/2 ${provider} subscription tools\n`)
     return socket
   }
 

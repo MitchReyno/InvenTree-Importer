@@ -25,7 +25,7 @@ vi.mock('#/agents/session/turn/turn-runtime.ts', () => ({
   },
 }))
 vi.mock('#/agents/shared-vm/mcp-proxy.ts', () => ({
-  startMcpProxy: async (_request: unknown, _tools: unknown, _delivery: unknown, key?: string) => {
+  startMcpProxy: async (_request: unknown, _delivery: unknown, key?: string) => {
     guest.key = key
     return {
       capability: 'capability',
@@ -77,7 +77,6 @@ describe('a turn inside the guest', () => {
         sent.push(body)
         return reply
       },
-      false,
       'file',
       root,
     )

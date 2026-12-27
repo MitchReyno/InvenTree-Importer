@@ -79,6 +79,8 @@ pnpm dev
 Open <http://127.0.0.1:4330>. The first start builds the decoder image and creates a private namespace under `~/.local/state/bench-intake`.
 By default, scripted agents show source-bound proposals and make no model calls, against a built-in mock inventory. Switches in `.env` choose the inventory, read-only access and real agents; see [choosing what the app runs](docs/development.md#choosing-what-the-app-runs).
 
+To ask who is using the app, [set up signing in with InvenTree](docs/sign-in.md).
+
 `pnpm dev --tailscale` also serves the app over HTTPS on this machine's tailnet. `pnpm inventree:dev up` starts a seeded local InvenTree at <http://127.0.0.1:4320>; set `INTAKE_USE_LOCAL_INVENTREE=true` in `.env` before `pnpm dev` to read from it.
 Both are covered in [local app development](docs/development.md).
 

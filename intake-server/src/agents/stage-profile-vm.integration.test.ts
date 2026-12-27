@@ -198,14 +198,13 @@ describe('stage-profile-vm', () => {
       AbortSignal.timeout(30000),
     )
     // The guest its lane started for this turn.
-    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude')
     testCleanup(t).after(() => socket.destroy())
     const policyPath = join(root, 'policy', 'policy.json')
     const seen: { policy: unknown; instructions: string; tools: readonly string[] }[] = []
     await serveGuestTurn(socket, {
       lane,
       provider: 'claude',
-      isolated: true,
       reapProof: true,
       sessionsRoot,
       reapPath: join(root, 'reap', 'turn'),
@@ -262,7 +261,7 @@ describe('stage-profile-vm', () => {
       call: (name: string, args: unknown, signal?: AbortSignal) => Promise<unknown>,
     ) => Promise<void>,
   ) {
-    const proxy = await startMcpProxy(request, true, 'file')
+    const proxy = await startMcpProxy(request, 'file')
     let id = 0
     const call = async (name: string, args: unknown, signal?: AbortSignal) => {
       const response = await fetch(proxy.toolUrl, {
@@ -559,13 +558,12 @@ describe('stage-profile-vm', () => {
       }, 3000)
     }
     // The guest its lane started for this turn.
-    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude')
     testCleanup(t).after(() => socket.destroy())
     let sent = 0
     const guest = serveGuestTurn(socket, {
       lane,
       provider: 'claude',
-      isolated: true,
       reapProof: true,
       sessionsRoot: join(root, 'guest-sessions'),
       reapPath: join(root, 'reap', 'turn'),

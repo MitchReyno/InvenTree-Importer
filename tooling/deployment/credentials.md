@@ -32,7 +32,7 @@ Removing the credential blocks future launches. An already running provider proc
 First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
 
 ```sh
-INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
+INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
@@ -59,7 +59,7 @@ First install the browser policy and guest memory, as [native tools](dispatch.md
 Keep all three private and exclude them from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
 
 ```sh
-INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CODEX_SUBSCRIPTION=1 \
+INTAKE_VM_CODEX_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
@@ -139,9 +139,9 @@ A missing version reads as signed out. Checking a key only holds it. See [creden
 
 ## API-key relays
 
-For standalone key turns run a separate relay with `INTAKE_VM_BUILTIN_TOOLS=1`, `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`, and neither subscription flag.
-See [native tools](dispatch.md#shared-vm-sessions-with-native-tools) for the rest of the setup. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
-Each provider’s key route keeps separate session directories for its plain guest, tool worker and paired supervisor. These directories persist across key rotations.
+For standalone key turns run a separate relay with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`, and neither subscription flag.
+See [native tools](dispatch.md#shared-vm-sessions-with-native-tools) for the rest of the setup. Keep subscription relays for the management connections. Only the isolated provider worker mounts the named key version read-only.
+Each provider’s key route keeps separate session directories for its tool worker and paired supervisor. These directories persist across key rotations.
 The supervisor keeps its journal and removal receipt together. No subscription lane mounts a key session directory.
 
 A key turn with a mounted version has a private egress sidecar. Probes and missing-key greetings use local state and skip that sidecar.

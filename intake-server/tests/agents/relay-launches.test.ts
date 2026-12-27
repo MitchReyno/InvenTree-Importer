@@ -23,11 +23,4 @@ describe('relay-launches', () => {
       { runId: OTHER, lanePort: 50002 },
     ])
   })
-
-  test("the keeper's plain supervisor record is not a launch; the relay's dispatch is", () => {
-    const log =
-      record({ run_id: RUN, lane_port: 50001, role: 'dispatch' }) +
-      record({ run_id: RUN, role: 'supervisor', name: `bench-turn-${RUN}` })
-    assert.deepEqual(relayLaunches(log), [{ runId: RUN, lanePort: 50001 }])
-  })
 })
