@@ -100,12 +100,16 @@ describe('server-read-optimizations', () => {
           steps: countStageWork(fullActive, liveLotIds(cap)),
         })
 
-        // Zero proposal, answer, or figure queries on the summary paths.
+        // Zero proposal, answer, or figure queries on the summary paths, but for the header's one
+        // search of the other batches for a doubtful value, however many there are.
+        const search = spy.statements.filter((sql) => sql.includes('WITH record AS MATERIALIZED'))
+        assert.lengthOf(search, 1)
         const forbidden = spy.statements.filter(
           (sql) =>
-            sql.includes('processing_proposal') ||
-            sql.includes('processing_answer') ||
-            sql.includes('processing_question_figure'),
+            !search.includes(sql) &&
+            (sql.includes('processing_proposal') ||
+              sql.includes('processing_answer') ||
+              sql.includes('processing_question_figure')),
         )
         assert.deepEqual(forbidden, [])
       } finally {

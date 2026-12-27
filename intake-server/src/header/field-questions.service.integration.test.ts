@@ -1,0 +1,407 @@
+import { randomUUID } from 'node:crypto'
+import { runs } from '@invimport/test-kit'
+import { assert, describe, test, type TestContext } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { manualClock, useSystemClock } from '#test/support/clocks.ts'
+import { catalogue, type Batch } from '#test/support/field-figures.ts'
+import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
+import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running } from '#test/support/stage-sessions.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { transaction } from '#/db/database.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
+import { waitingBatches } from '#/processing/match/work.service.ts'
+import { recordsReader } from '#/records/reader.service.ts'
+import { processingHeaderWork } from './processing.service.ts'
+
+useSystemClock()
+
+describe('field questions in the header', () => {
+  type Memory = ReturnType<typeof fieldQuestionMemory>
+
+  const LED = 'led 0603 red'
+
+  /** The header's Processing part from outside a batch, with no agent at work in the account. */
+  function outside(batch: Batch, memory: Memory) {
+    return transaction(batch.fixture.api.pool, async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      await prepareMediaTransaction(client)
+      const { config } = batch.fixture
+      const header = await processingHeaderWork(
+        client,
+        config,
+        { jobs: [], truncated: false },
+        undefined,
+        [],
+        memory,
+      )
+      const waiting = await waitingBatches(client, config, undefined, 10)
+      return { ...header, otherwise: [...waiting.asking, ...waiting.queued] }
+    })
+  }
+
+  /** What the batch's own page counts, from the read attention projects it from. */
+  async function page(batch: Batch) {
+    const { api, config } = batch.fixture
+    const read = await recordsReader(api.pool, config, config, true).withProcessing(batch.batchId)
+    return { asked: read.fieldQuestions.length, steps: read.stageWork!.steps }
+  }
+
+  const lotOf = (snapshot: CaptureSnapshotDto, label = LED) =>
+    snapshot.lots.find((lot) => lot.label === label)
+
+  /** What the lead may cite for the lot now, or nothing once its photo or the lot is gone. */
+  async function sourcesOf(batch: Batch) {
+    const snapshot = await snapshotOf(batch.fixture, batch.batchId)
+    const lot = lotOf(snapshot)
+    const observation = snapshot.evidence_observations?.find(
+      (item) => item.id === lot?.evidence_observation_ids?.[0],
+    )
+    if (!lot || lot.retired || !observation) {
+      return undefined
+    }
+    const { note } = citations((await inputOf(batch.fixture, batch.leadAttempt)).manifest)
+    const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
+    return {
+      lot,
+      note,
+      reading,
+      observation,
+      sources: [
+        note,
+        { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! },
+        { ...reading, revision: observation.revision },
+      ],
+    }
+  }
+
+  /** The lead publishes the lot's facts, or its identity, with each value as sure as `level`. */
+  async function publish(batch: Batch, kind: 'facts' | 'identity', level: string, count = '50') {
+    const led = await sourcesOf(batch)
+    if (!led) {
+      return false
+    }
+    const lead = await running(batch.fixture, batch.leadAttempt)
+    const doubtful = level !== 'high'
+    const question = { prompt: 'What does the reel say?', free_text: true }
+    const said = (value: object) =>
+      level === 'undetermined'
+        ? { determined: false, why: 'The label is torn.' }
+        : { ...value, confidence: level, sources: [led.reading] }
+    const asked = (value: object) => ({ ...said(value), ...(doubtful ? { question } : {}) })
+    const base = { subject_id: led.lot.id, summary: 'Red LEDs.', sources: [led.note] }
+    const relies = (field: string) => ({ fields: [field], sources: led.sources })
+    const proposal =
+      kind === 'facts'
+        ? {
+            schema_version: 'examine-facts/1',
+            ...base,
+            relies_on: relies('quantity'),
+            quantity: asked({ value: count, basis: 'Estimated from the reel.' }),
+            date_code: asked({ value: '2318' }),
+          }
+        : {
+            schema_version: 'examine-identity/2',
+            ...base,
+            relies_on: relies('identity'),
+            markings: [{ observation_id: led.observation.id, text: ['LED 0603 red'] }],
+            ...(level === 'undetermined'
+              ? {
+                  candidates: [],
+                  undetermined: { mpn: { why: 'Torn.' }, manufacturer: { why: 'Torn.' } },
+                }
+              : { candidates: [said({ mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })] }),
+            ...(doubtful ? { questions: { mpn: question, manufacturer: question } } : {}),
+          }
+    const published = await result(tools(batch).propose(lead, { proposal }))
+    return published.ok === true
+  }
+
+  const quiet = async (batch: Batch) => {
+    // Every other job has finished, so only a question can put the batch in the header.
+    await batch.fixture.db.pool.query(
+      "UPDATE processing_job SET state='ready' WHERE batch_id=$1 AND stage<>'examine'",
+      [batch.batchId],
+    )
+  }
+
+  async function twoBatches(t: TestContext) {
+    const first = await formedBatch(t, { stageInputs: true })
+    const second = await formedBatch(t, { stageInputs: true, fixture: first.fixture })
+    await quiet(first)
+    await quiet(second)
+    return [first, second] as const
+  }
+
+  test('a batch whose only work is a field question is counted from outside until it is answered', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    await quiet(batch)
+    const memory = fieldQuestionMemory(manualClock().clock)
+    assert.deepEqual((await outside(batch, memory)).batchSteps, [])
+
+    assert.isTrue(await publish(batch, 'facts', 'low'))
+
+    const asking = await outside(batch, memory)
+    assert.deepEqual(
+      asking.batchSteps.map((entry) => [entry.batch_id, entry.steps.examine.questions]),
+      [[batch.batchId, 2]],
+    )
+    assert.deepEqual(asking.batchSteps[0].steps, (await page(batch)).steps)
+    assert.isFalse(asking.waitingTruncated)
+
+    // A page open on the batch has it already, and an archived batch waits for nobody.
+    await edit(batch.fixture, batch.batchId, { kind: 'batch', archived: true })
+    assert.deepEqual((await outside(batch, memory)).batchSteps, [])
+    await edit(batch.fixture, batch.batchId, { kind: 'batch', archived: false })
+    assert.lengthOf((await outside(batch, memory)).batchSteps, 1)
+
+    await edit(batch.fixture, batch.batchId, {
+      kind: 'lot',
+      id: lotOf(await snapshotOf(batch.fixture, batch.batchId))!.id,
+      quantity: { mode: 'set', value: '58' },
+      stock: { batch: { mode: 'set', value: '2319' }, base: { batch: { mode: 'inherit' } } },
+    })
+    assert.strictEqual((await page(batch)).asked, 0)
+    assert.deepEqual((await outside(batch, memory)).batchSteps, [])
+  })
+
+  const SEEDS = runs('intake/header-questions')
+  /** Set to replay the seed a failure names, first. */
+  const FIRST_SEED = Number(process.env.HEADER_QUESTION_SEED ?? 1)
+  const STEPS = 24
+
+  type Next = () => number
+
+  /** Each event that opens or closes a field question; false when the batch refused it. */
+  const EVENTS: Record<string, (batch: Batch, next: Next) => Promise<boolean>> = {
+    facts: (batch, next) =>
+      publish(
+        batch,
+        'facts',
+        pick(next, ['low', 'low', 'high', 'undetermined']),
+        pick(next, ['50', '60']),
+      ),
+    identity: (batch, next) =>
+      publish(batch, 'identity', pick(next, ['low', 'high', 'undetermined'])),
+    quantity: (batch, next) =>
+      editLot(batch, {
+        quantity: pick(next, [
+          { mode: 'set', value: '58' },
+          { mode: 'inherit' },
+          { mode: 'inherit' },
+          { mode: 'unknown' },
+        ]),
+      }),
+    date_code: async (batch, next) => {
+      const { stock, lots } = await snapshotOf(batch.fixture, batch.batchId)
+      const lot = lots.find((item) => item.label === LED)
+      const base = stock?.lots.find((item) => item.lot_id === lot?.id)?.batch ?? { mode: 'inherit' }
+      const value = pick(next, [{ mode: 'set', value: '2319' }, { mode: 'inherit' }])
+      return editLot(batch, { stock: { batch: value, base: { batch: base } } })
+    },
+    default_date_code: async (batch, next) => {
+      const { stock } = await snapshotOf(batch.fixture, batch.batchId)
+      const base = stock?.defaults.batch ?? { mode: 'unset' }
+      const value = pick(next, [{ mode: 'set', value: '2320' }, { mode: 'unset' }])
+      return change(batch, { kind: 'defaults', stock: { batch: value, base: { batch: base } } })
+    },
+    answer: async (batch, next) => {
+      const read = await batch.fixture.http(`/batches/${batch.batchId}/field-questions`)
+      const { questions } = read.value as {
+        questions: { lot_id: string; field: string; basis: string }[]
+      }
+      const asked = questions.filter(({ field }) => field === 'quantity' || field === 'date_code')
+      if (!asked.length) {
+        return false
+      }
+      const question = pick(next, asked)
+      const answered = await batch.fixture.http(`/batches/${batch.batchId}/field-answers`, {
+        lot_id: question.lot_id,
+        field: question.field,
+        basis: question.basis,
+        expected_capture_revision: (await snapshotOf(batch.fixture, batch.batchId)).revision,
+        answer: { kind: 'text', text: '2321' },
+      })
+      return answered.status === 200
+    },
+    exclusion: async (batch, next) => {
+      const lot = lotOf(await snapshotOf(batch.fixture, batch.batchId))
+      const reason = pick(next, ['Not this order.', null, null, null])
+      return change(batch, { kind: 'lot_exclusion', lot_id: lot?.id, reason })
+    },
+    archive: (batch, next) =>
+      change(batch, { kind: 'batch', archived: pick(next, [true, false, false, false]) }),
+    start_part: async (batch) => {
+      const lot = lotOf(await snapshotOf(batch.fixture, batch.batchId))
+      const refs = await catalogue(batch)
+      return change(batch, {
+        kind: 'start_part',
+        label: 'Red LED',
+        lot_ids: [lot?.id],
+        spec: {
+          name: 'Red LED',
+          category: refs.category,
+          parameters: [],
+          manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+          supplier: null,
+          tags: [],
+        },
+      })
+    },
+    unlink_part: (batch) => editLot(batch, { part_subject_id: null }),
+    settings: async (batch, next) => {
+      const { api, config } = batch.fixture
+      const { revision } = await readAgentSettings(api.pool, config)
+      await saveAgentSettings(api.pool, config, {
+        ...singleProvider({
+          expected_revision: revision,
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+        }),
+        low_confidence: pick(next, ['holding', 'provisional']),
+        important_fields: pick(next, [[], ['quantity'], ['date_code']]),
+      })
+      return true
+    },
+    settle: async (batch) => {
+      await settleClear(batch.fixture)
+      return true
+    },
+    pause: async (batch, next) => {
+      const { api, config } = batch.fixture
+      await setBatchPause(api.pool, config, batch.batchId, next() < 0.5)
+      return true
+    },
+    photo: async (batch, next) => {
+      const { config, db } = batch.fixture
+      const found = await db.pool.query<{ id: string }>(
+        'SELECT id FROM media_evidence WHERE batch_id=$1 ORDER BY id LIMIT 1',
+        [batch.batchId],
+      )
+      const edited = await mediaEditor(db.pool, config, batch.batchId).edit({
+        kind: pick(next, ['remove', 'restore', 'restore'] as const),
+        evidence_ids: [found.rows[0].id],
+      })
+      return !('refused' in edited)
+    },
+    merge: async (batch, next) => {
+      // Rare: the lot does not come back.
+      const { fixture, batchId } = batch
+      const snapshot = await snapshotOf(fixture, batchId)
+      const live = snapshot.lots.filter((lot) => !lot.retired && lot.evidence_observation_ids)
+      if (next() < 0.8 || live.length < 2) {
+        return false
+      }
+      return operatorReviewService(fixture.db.pool, fixture.config)
+        .restructure(batchId, randomUUID(), {
+          expected_revision: snapshot.revision,
+          preview: false,
+          change: {
+            kind: 'merge_lots',
+            lot_ids: live.slice(0, 2).map((lot) => lot.id),
+            label: 'All of it',
+            quantity: '30',
+            part_subject_id: null,
+            confirm_same_physical_contribution: true,
+          },
+        })
+        .then(
+          () => true,
+          () => false,
+        )
+    },
+  }
+
+  /** A result and an answer come up more often than the edits around them. */
+  const DRAWN = [
+    ...Object.keys(EVENTS),
+    ...['facts', 'facts', 'facts', 'facts', 'identity', 'answer', 'answer', 'quantity'],
+  ]
+
+  /** Applies one event. A refused one changes nothing, so another is drawn in its place. */
+  async function applyNext(batches: readonly Batch[], next: Next) {
+    for (;;) {
+      const batch = pick(next, batches)
+      const name = pick(next, DRAWN)
+      if (await EVENTS[name](batch, next)) {
+        return { batch, name }
+      }
+    }
+  }
+
+  async function change(batch: Batch, body: object) {
+    const { revision } = await snapshotOf(batch.fixture, batch.batchId)
+    const sent = await batch.fixture.http(`/batches/${batch.batchId}/edits`, {
+      expected_revision: revision,
+      change: body,
+    })
+    return sent.status === 200
+  }
+
+  async function editLot(batch: Batch, fields: object) {
+    const lot = lotOf(await snapshotOf(batch.fixture, batch.batchId))
+    return change(batch, { kind: 'lot', id: lot?.id, ...fields })
+  }
+
+  test(
+    'the header lists the batches whose own page asks, with its counts, after every event',
+    { timeout: 180_000 * SEEDS },
+    async (t) => {
+      const applied = new Set<string>()
+      const moves = { opened: 0, closed: 0 }
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+        const batches = await twoBatches(t)
+        // Kept for the whole run, as the server keeps it, so a count nothing moved on would show.
+        const memory = fieldQuestionMemory(manualClock().clock)
+        const next = seededRandom(seed)
+        const events: string[] = []
+        const pages = new Map<string, Awaited<ReturnType<typeof page>>>()
+        for (const batch of batches) {
+          pages.set(batch.batchId, await page(batch))
+        }
+        for (let step = 0; step < STEPS; step += 1) {
+          const { batch, name } = await applyNext(batches, next)
+          await quiet(batch)
+          events.push(`${batches.indexOf(batch)}:${name}`)
+          applied.add(name)
+
+          const seen = await outside(batch, memory)
+          const where = `seed ${seed}, after ${events.join(', ')}`
+          // Only this batch's own page can have changed.
+          const { archived } = await snapshotOf(batch.fixture, batch.batchId)
+          const own = await page(batch)
+          const now = { asked: archived ? 0 : own.asked, steps: own.steps }
+          const was = pages.get(batch.batchId)?.asked ?? 0
+          moves.opened += Number(now.asked > was)
+          moves.closed += Number(now.asked < was)
+          pages.set(batch.batchId, now)
+
+          for (const entry of seen.batchSteps) {
+            assert.deepEqual(entry.steps, pages.get(entry.batch_id)?.steps, where)
+          }
+          const expected = new Set(seen.otherwise)
+          for (const [id, { asked }] of pages) {
+            if (asked) {
+              expected.add(id)
+            }
+          }
+          assert.deepEqual(
+            seen.batchSteps.map(({ batch_id }) => batch_id).sort(),
+            [...expected].sort(),
+            where,
+          )
+          assert.isFalse(seen.waitingTruncated, where)
+        }
+      }
+      // The run reached what it is for; a fixed seed keeps this from varying.
+      assert.isAbove(moves.opened, 3, JSON.stringify(moves))
+      assert.isAbove(moves.closed, 3, JSON.stringify(moves))
+      assert.isAbove(applied.size, 10, [...applied].join(', '))
+    },
+  )
+})

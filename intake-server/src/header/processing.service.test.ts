@@ -1,22 +1,28 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
+import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { processingActivity } from '#/processing/read.service.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
-import { processingHeaderWork } from './processing.service.ts'
+import { batchesToCount, processingHeaderWork } from './processing.service.ts'
 
 useSystemClock()
 
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
 const ASKED = testId('5', 1)
+/** The fake batch's stream head. */
+const HEAD = '7'
 
 /** The header's Processing work, seen from the batch or from no batch. */
 async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
   const state = {
     /** The batches with something waiting, and whether it is a question. */
     waiting: [] as { batch_id: string; asks: boolean }[],
+    /** The batches with a doubtful value, and how many fields each still asks about. */
+    doubtful: new Map<string, number>(),
   }
+  const memory = fieldQuestionMemory(manualClock().clock)
   const fake = await fakeProcessingRead({
     ...setup,
     routes: [
@@ -24,6 +30,17 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
       {
         match: 'bool_or(w.asks) AS asks',
         reply: ([, , , , , open]) => state.waiting.filter(({ batch_id }) => batch_id !== open),
+      },
+      // `selectDoubtfulBatches`
+      {
+        match: 'WITH record AS MATERIALIZED',
+        reply: ([, , , , open]) =>
+          [...state.doubtful]
+            .filter(([batch_id]) => batch_id !== open)
+            .map(([batch_id, asked]) => {
+              memory.record(batch_id, HEAD, asked)
+              return { batch_id, head: HEAD }
+            }),
       },
     ],
   })
@@ -34,6 +51,7 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
       await processingActivity(fake.client, fake.config),
       batchId,
       paused,
+      memory,
     )
   return { ...fake, seen: state, work }
 }
@@ -105,6 +123,24 @@ describe('processing.service', () => {
     assert.strictEqual(job(THIRD.job)!.state, 'unclaimed')
   })
 
+  test('a batch with only a field question is counted, and one whose question was answered is not', async () => {
+    const { job, seen, work } = await world()
+    for (const { job: id } of [FIRST, SECOND]) {
+      job(id)!.state = 'ready'
+    }
+    seen.doubtful.set(BATCH, 2)
+
+    const asking = await work()
+    assert.deepEqual(
+      asking.batchSteps.map(({ batch_id, steps }) => [batch_id, steps.examine.questions]),
+      [[BATCH, 2]],
+    )
+    assert.isFalse(asking.waitingTruncated)
+
+    seen.doubtful.set(BATCH, 0)
+    assert.deepEqual((await work()).batchSteps, [])
+  })
+
   test('a paused batch is counted, and one counted already is not again', async () => {
     const { facts, seen, work } = await world()
     facts.paused = true
@@ -134,5 +170,40 @@ describe('processing.service', () => {
     await expect(processingHeaderWork(client, config, activity)).rejects.toThrow(
       'header_job_stage_missing',
     )
+  })
+})
+
+describe('batchesToCount', () => {
+  const none = { asking: [], active: [], fields: [], unchecked: [], queued: [], paused: [] }
+
+  test('counts a match question, then work, a field question, a waiting lot and a pause', () => {
+    const found = {
+      ...none,
+      asking: ['match'],
+      active: ['working'],
+      fields: ['field', 'working'],
+      queued: ['queued', 'field'],
+      paused: ['paused'],
+    }
+
+    assert.deepEqual(batchesToCount(5, found), {
+      counted: ['match', 'working', 'field', 'queued', 'paused'],
+      truncated: false,
+    })
+    assert.deepEqual(batchesToCount(3, found), {
+      counted: ['match', 'working', 'field'],
+      truncated: true,
+    })
+  })
+
+  test('says more wait for a field question that did not fit or was not worked out', () => {
+    const active = ['one', 'two']
+    assert.isTrue(batchesToCount(2, { ...none, active, fields: ['field'] }).truncated)
+    assert.isTrue(batchesToCount(5, { ...none, active, unchecked: ['field'] }).truncated)
+    // The popover lists a paused batch and one at work, counted or not.
+    const paused = ['field']
+    assert.isFalse(batchesToCount(2, { ...none, active, fields: ['field'], paused }).truncated)
+    assert.isFalse(batchesToCount(2, { ...none, active, unchecked: ['field'], paused }).truncated)
+    assert.isFalse(batchesToCount(1, { ...none, active }).truncated)
   })
 })

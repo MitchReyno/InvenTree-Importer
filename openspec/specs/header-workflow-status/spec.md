@@ -270,13 +270,27 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 
 ### Requirement: Batches waiting without an agent are found
 
-The header's read SHALL count, within its bound, the live batches whose work has no agent job to list: a lot whose Match is open, or a job waiting for a session to claim it. Batches with a match question or a failed search SHALL come first, then those with agent jobs, then the others waiting. When more batches wait than the read counts, the workflow details SHALL say so and link to Batches.
+The header's read SHALL count, within its bound, the live batches whose work has no agent job to list: a lot whose Match is open, a field question, or a job waiting for a session to claim it. Batches with a match question or a failed search SHALL come first, then those with agent jobs, then those with a field question, then the others waiting. When more batches wait than the read counts, or the read has not yet worked out whether a batch asks about a field, the workflow details SHALL say so and link to Batches.
+
+Whether a batch has a field question, and how many, SHALL be what the batch's own page says at the same moment. An archived batch SHALL NOT be listed for one.
 
 #### Scenario: A match choice waits in another batch
 
 - **GIVEN** a `/7` batch, paused or not, whose only work is one lot's match question
 - **WHEN** the operator is on the Batches page
 - **THEN** the chip reads "Match waiting for you · 1" over that batch's stages, and the workflow details list the batch with "1 lot needs you to choose a match" and don't say that no active work is listed.
+
+#### Scenario: A field question waits in another batch
+
+- **GIVEN** a `/7` batch, paused or not, whose only work is one field Examine was unsure of
+- **WHEN** the operator is on the Batches page
+- **THEN** the chip and the workflow details show that batch's Examine waiting for the operator with one question, as the batch's own page does.
+
+#### Scenario: The field question is answered
+
+- **GIVEN** that batch, listed for its field question
+- **WHEN** the operator answers it, or sets the value in Review
+- **THEN** the header no longer lists the batch.
 
 ### Requirement: Outside a batch the summary claims no idle state
 
