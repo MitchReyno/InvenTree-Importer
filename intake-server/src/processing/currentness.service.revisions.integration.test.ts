@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// The revision notices sent to sessions, and how they name what changed.
 import { assert, test, describe, type TestContext } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
@@ -9,8 +8,8 @@ import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { notifyRevision } from '#/processing/currentness.service.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { notifyRevision } from './currentness.service.ts'
+import { stableIdentityOf } from './stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
@@ -26,7 +25,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-revisions', () => {
+// The revision notices sent to sessions, and how they name what changed.
+describe('telling sessions about a revision', () => {
   test('an operator’s reading correction tells the /7 lead and the lot’s sessions, and stales what relied on it', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadJob, leadAttempt } = batch

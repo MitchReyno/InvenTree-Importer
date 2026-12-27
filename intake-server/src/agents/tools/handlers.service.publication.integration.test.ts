@@ -1,9 +1,11 @@
-import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
+import {
+  DEFAULT_DECISION_SETTINGS,
+  projectRecords,
+  type SealedMatchDto,
+} from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
-// What a Processing stage may publish, and the typed outputs it stores.
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
@@ -12,9 +14,9 @@ import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
+import { recordPhotoRelease } from './photo-release.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { sessionTools } from './handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
@@ -34,7 +36,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-publication', () => {
+// What a Processing stage may publish, and the typed outputs it stores.
+describe('publishing a stage’s outputs', () => {
   /** Waits until some other backend is blocked on a lock the holder's connection holds. */
   async function waitForBlocked(fixture: Fixture, holder: PoolClient) {
     const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid

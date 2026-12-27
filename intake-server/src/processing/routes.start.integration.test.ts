@@ -3,13 +3,25 @@ import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Fixture, settleMatch } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { claimLotGroups, lotClaimRuns } from './lot-claim.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { testCleanup } from '@invimport/test-kit'
+import {
+  snapshotOf,
+  stageInputsOf,
+  sealedInput,
+  stageInput,
+  running,
+  call,
+  withClients,
+  requeueResearch,
+} from '#test/support/stage-briefs.ts'
 
 useSystemClock()
 
@@ -573,6 +585,158 @@ describe('the Processing start command on a session profile', () => {
       } finally {
         await fixture.dispose()
       }
+    })
+  })
+
+  describe('the input a start seals', () => {
+    test('Start before a lead follows the configuration on both synthetic routes', async (t) => {
+      const { processingFixture } = await import('#test/support/processing.ts')
+      for (const route of ['local', 'bridge'] as const) {
+        const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+        testCleanup(t).after(() => fixture.dispose())
+        // The bridge route never has the switch: its worker refuses it, so it keeps `/6`.
+        if (route === 'local') {
+          fixture.config.syntheticRoute = 'local'
+        }
+        const capture = await fixture.seedCapture()
+        const batchId = capture.batch.id
+        const started = await fixture.http(`/batches/${batchId}/processing`, {
+          schema_version: 'bench-intake-processing/1',
+          expected_capture_revision: capture.batch.revision,
+          subject_ids: [capture.packetA.id],
+          stages: ['research', 'images', 'inventory'],
+        })
+        if (route === 'local') {
+          // A `/7` batch has no Inventory session, and its lots start only through Match: a lot Match
+          // hasn't searched starts nothing until Check again asks about it.
+          assert.strictEqual(started.status, 409, JSON.stringify(started.value))
+          assert.strictEqual((started.value as { code?: string }).code, 'match_waiting')
+          await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [capture.packetA.id] })
+          await settleMatch(fixture)
+          const match = (await fixture.http(`/batches/${batchId}/match`)).value as {
+            questions: { id: string; revision: string; lot_id: string; kind: string }[]
+          }
+          const asked = match.questions.find((question) => question.lot_id === capture.packetA.id)!
+          assert.strictEqual(asked.kind, 'unresolved')
+          const decided = await fixture.http(
+            `/batches/${batchId}/match/questions/${asked.id}/answers`,
+            {
+              expected_question_revision: asked.revision,
+              steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+            },
+          )
+          assert.strictEqual(decided.status, 200, JSON.stringify(decided.value))
+          const ids = (
+            await fixture.db.pool.query<{ id: string }>(
+              `SELECT a.id FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
+           WHERE j.subject_id=$1 ORDER BY j.stage`,
+              [capture.packetA.id],
+            )
+          ).rows.map((row) => row.id)
+          assert.deepEqual(await stageInputsOf(fixture, ids), [
+            ['images', 'bench-intake-input/7'],
+            ['research', 'bench-intake-input/7'],
+          ])
+          const inventoryOnly = await fixture.http(`/batches/${batchId}/processing`, {
+            schema_version: 'bench-intake-processing/1',
+            expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+            subject_ids: [capture.packetA.id],
+            stages: ['inventory'],
+          })
+          assert.strictEqual(inventoryOnly.status, 422)
+        } else {
+          // Today's Start: Inventory waits for current Research and Images.
+          assert.strictEqual(started.status, 409)
+          assert.strictEqual((started.value as { code?: string }).code, 'inventory_waiting')
+          const research = await fixture.http(`/batches/${batchId}/processing`, {
+            schema_version: 'bench-intake-processing/1',
+            expected_capture_revision: capture.batch.revision,
+            subject_ids: [capture.packetA.id],
+            stages: ['research', 'images'],
+          })
+          assert.strictEqual(research.status, 202, JSON.stringify(research.value))
+          const ids = await receiptAttempts(fixture, research.value)
+          assert.deepEqual(await stageInputsOf(fixture, ids), [
+            ['images', 'bench-intake-input/6'],
+            ['research', 'bench-intake-input/6'],
+          ])
+        }
+      }
+    })
+
+    test('on the synthetic bridge, a /7 lead’s batch seals no new /7 input', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, batchId } = batch
+      const led = await batch.lot('led 0603 red')
+      fixture.config.syntheticRoute = 'bridge'
+      const started = await fixture.http(`/batches/${batchId}/processing`, {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        subject_ids: [led.id],
+        stages: ['research'],
+      })
+      assert.strictEqual(started.status, 422)
+      assert.strictEqual((started.value as { code: string }).code, 'unsupported_processing_profile')
+    })
+
+    test('a profile that can’t run a /7 lead’s pipeline is refused before its provider settings', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, batchId } = batch
+      const led = await batch.lot('led 0603 red')
+      fixture.config.syntheticRoute = 'bridge'
+      fixture.config.profileId = 'native-agent/2'
+      const started = await fixture.http(`/batches/${batchId}/processing`, {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        subject_ids: [led.id],
+        stages: ['research'],
+      })
+      assert.strictEqual(started.status, 422)
+      assert.strictEqual((started.value as { code: string }).code, 'unsupported_processing_profile')
+    })
+  })
+
+  describe('the identity a start pins', () => {
+    test('Start pins the lot’s own identity, not another lot’s that cites its observations', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const { fixture, batchId, leadAttempt } = batch
+      const led = await batch.lot('led 0603 red')
+      const crystal = await batch.lot('16 mhz crystal')
+      const [ledIdentity] = await batch.identities(led.id)
+      // The lead publishes an identity about the crystal that also cites the LED lot's set.
+      const value = await fixture.db.pool.query<{ value: { sources: unknown[] } }>(
+        "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+        [ledIdentity.id],
+      )
+      await withClients(async (open) => {
+        const lead = await open(batch.deps.toolUrl, await running(fixture, leadAttempt))
+        const published = await call(lead, 'propose', {
+          proposal: {
+            schema_version: 'examine-identity/2',
+            subject_id: crystal.id,
+            summary: 'The crystal, read beside the LED reel.',
+            sources: value.rows[0].value.sources,
+            relies_on: {
+              fields: ['identity'],
+              sources: [
+                ...value.rows[0].value.sources,
+                {
+                  kind: 'observation_set',
+                  lot_id: crystal.id,
+                  version: crystal.observation_set_version,
+                },
+                { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
+              ],
+            },
+            markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+            candidates: [],
+          },
+        })
+        assert.strictEqual(published.ok, true, JSON.stringify(published))
+      })
+      const attemptId = await requeueResearch(fixture, batchId, led.id)
+      const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
+      assert.deepEqual(manifest.pinned_proposal_ids, [ledIdentity.id])
     })
   })
 })

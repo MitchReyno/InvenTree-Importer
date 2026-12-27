@@ -1,26 +1,20 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Edits to observations in Capture and Review, and what they make stale.
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { receiptAttempts, requeueLot, running } from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import {
-  type BatchMatchDto,
-  type SealedMatchDto,
-  type SessionRevisionV2Dto,
-} from '@invimport/contracts'
+import type { BatchMatchDto, SealedMatchDto, SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { triggerExamine } from './examine-trigger.service.ts'
 import { deliverablePayload } from '#/agents/tools/inbox.service.ts'
-import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { pinnedIdentityCurrent, stableIdentityOf } from './stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
-import { currentBinding } from '#/processing/match/state.service.ts'
+import { replaceSession } from './sessions/session-replacement.service.ts'
+import { currentBinding } from './match/state.service.ts'
 import type { PoolClient } from 'pg'
 import {
   citations,
@@ -35,7 +29,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-stale-edits', () => {
+// Edits to observations in Capture and Review, and what they make stale.
+describe('what an edit makes stale', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt } = batch

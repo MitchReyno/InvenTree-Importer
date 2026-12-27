@@ -1,11 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Identity, lot and Part changes, and what relied on the earlier ones.
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
@@ -23,7 +22,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-stale-identities', () => {
+// Identity, lot and Part changes, and what relied on the earlier ones.
+describe('what a changed identity makes stale', () => {
   test('a /7 identity can’t rely on one it retires, and what relied on the retired one is told', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt, leadJob } = batch

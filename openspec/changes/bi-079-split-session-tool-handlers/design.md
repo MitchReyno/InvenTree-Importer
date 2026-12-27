@@ -19,7 +19,7 @@ This is nontrivial because the helpers call each other across those groups (trac
 
 The first plan moved the proposal currentness checks into a Processing service returning `{ code, message, path? }`. Review round 1 showed that this does not earn its cost:
 
-- **Lost issue data.** The checks throw `ToolRefusal` with structured issues (`handlers.service.ts:1435`, `relianceRefusal` at `:1803`). `refusalOutput` returns these after rollback, and `examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts` assert them. A returned value either loses those issues or rebuilds `ToolRefusal` in Processing's terms.
+- **Lost issue data.** The checks throw `ToolRefusal` with structured issues (`handlers.service.ts:1435`, `relianceRefusal` at `:1803`). `refusalOutput` returns these after rollback, and `handlers.service.facts.integration.test.ts` and `currentness.service.stale-identities.integration.test.ts` assert them. A returned value either loses those issues or rebuilds `ToolRefusal` in Processing's terms.
 - **Callers outside publication.** `refuseRemovedVersions` is called from evidence fetching (`:390`), the final image checks (`:668`, `:2631`) and question evidence (`:2149`). Turning it into a returned value would need a mandatory adapter at each of those sites, and a missed site would let removed evidence through.
 - **Import direction.** Processing cannot throw the tool layer's `ToolRefusal` without importing `agents/tools/refusal.ts`.
 
@@ -93,7 +93,7 @@ The suites that reach each moved file run unchanged; each PR's derivation lists 
 
 - `session-photo-views.integration.test.ts`, for uncertain commits and the budget;
 - `src/agents/tools/handlers.service.figure-previews.integration.test.ts`, for preview outcomes;
-- `src/processing/examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts`, for refusal issue lists;
+- `src/agents/tools/handlers.service.facts.integration.test.ts` and `currentness.service.stale-identities.integration.test.ts`, for refusal issue lists;
 - `image-tools.service.functional.test.ts`, for the image tool counter.
 
 Each new module with pure logic gets colocated unit tests, with expected values written out by hand and each refusal beside an accepted control asserting its full issue list. The derivation names which modules have pure logic and what each test covers. A module that only wraps transactions is covered by the suites above.

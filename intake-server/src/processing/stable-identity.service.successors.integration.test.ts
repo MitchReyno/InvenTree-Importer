@@ -1,14 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Successor sessions queued on an identity that has since changed.
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
@@ -23,7 +20,8 @@ import {
 
 useSystemClock()
 
-describe('stage-outputs-successors', () => {
+// Successor sessions queued on an identity that has since changed.
+describe('successors of an identity that no longer stands', () => {
   test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt } = batch
@@ -89,91 +87,6 @@ describe('stage-outputs-successors', () => {
       }),
     )
     assert.strictEqual(refused.error, 'stale', JSON.stringify(refused))
-  })
-
-  test('a /7 successor that has run waits, rather than resumes, once its identity no longer matches Capture', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture } = batch
-    const crystal = await batch.lot('16 mhz crystal')
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    assert.strictEqual(
-      await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-      // The synthetic Research asks about the count and waits for the answer.
-      'waiting_input',
-    )
-    await fixture.db.pool.query(
-      `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
-      [crystal.evidence_observation_ids![0]],
-    )
-    // Match also holds this member. The wake sweep must still dispatch its one repair,
-    // without granting a provider turn or giving that repair a place ahead of runnable work.
-    await fixture.db.pool.query("UPDATE processing_match SET state='held' WHERE lot_id=$1", [
-      crystal.id,
-    ])
-    // Operator chat wakes it.
-    await submitSessionInbox(fixture.api.pool, {
-      binding: fixture.config,
-      lineageId: research.jobId,
-      actorId: fixture.config.actorId,
-      idempotencyKey: 'chat-after-correction',
-      kind: 'chat',
-      payload: { text: 'Read it again.' },
-    })
-    const dispatched: string[] = []
-    const sweep = () =>
-      wakePendingSessions(fixture.runner.pool, fixture.config, {
-        getWorkflow: async () => null,
-        enqueue: async (_options: unknown, attemptId: string) => {
-          dispatched.push(attemptId)
-        },
-      } as never)
-    await sweep()
-    assert.ok(dispatched.includes(research.attemptId))
-
-    const turns = async () =>
-      (
-        await fixture.db.pool.query<{ turns: string }>(
-          'SELECT turn_count::text AS turns FROM agent_session WHERE attempt_id=$1',
-          [research.attemptId],
-        )
-      ).rows[0].turns
-    const before = await turns()
-    const events = async () =>
-      (
-        await fixture.db.pool.query<{ count: string }>(
-          `SELECT count(*)::text FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
-         WHERE b.id=$1`,
-          [batch.batchId],
-        )
-      ).rows[0].count
-    const repairDeps = {
-      ...batch.deps,
-      turnCapacity: () => assert.fail('a parked repair requested a slot'),
-    }
-    const eventsBefore = Number(await events())
-    // It stays queued, without a turn, until the lead's next identity releases it; the repair is
-    // published once, and refusing again publishes nothing.
-    assert.strictEqual(
-      await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
-      'queued',
-    )
-    assert.strictEqual(await turns(), before)
-    const eventsAfter = Number(await events())
-    assert.ok(eventsAfter > eventsBefore)
-    assert.strictEqual(
-      await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
-      'queued',
-    )
-    assert.strictEqual(Number(await events()), eventsAfter)
-    dispatched.length = 0
-    await sweep()
-    assert.strictEqual(dispatched.includes(research.attemptId), false)
-    const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
-    const stale = await fixture.db.pool.query(
-      'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
-      [identityId],
-    )
-    assert.strictEqual(stale.rowCount, 1)
   })
 
   test('an identity built on one that isn’t stable still rests on that lot as it was', async (t) => {

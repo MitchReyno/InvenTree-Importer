@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// A lot's facts record beside its identity: supersession, reliance rules and its readers.
 import { assert, test, describe } from 'vitest'
 import type { SessionHistoryDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -98,7 +97,8 @@ async function lotFacts(batch: Batch, lotId: string) {
   )
 }
 
-describe('examine-facts', () => {
+// A lot's facts record beside its identity: supersession, reliance rules and its readers.
+describe('publishing Examine’s facts', () => {
   test('new facts supersede the lot’s earlier record and keep the estimate when the count holds', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const session = tools(batch)
