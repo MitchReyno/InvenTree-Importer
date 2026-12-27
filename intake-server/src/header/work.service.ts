@@ -4,6 +4,7 @@ import { MAX_HEADER_PAUSED_BATCHES, validate, type HeaderWorkDto } from '@invimp
 import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
+import type { FieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { processingActivity } from '#/processing/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { requireHeaderContext } from './binding.service.ts'
@@ -18,6 +19,7 @@ export async function headerWork(
   pool: Pool,
   config: HeaderReadConfig,
   batchId?: string,
+  fieldQuestions?: FieldQuestionMemory,
 ): Promise<HeaderWorkDto> {
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -32,6 +34,7 @@ export async function headerWork(
       activity,
       batchId,
       paused.batches.map((entry) => entry.batch_id),
+      fieldQuestions,
     )
     const imports = await importHeaderWork(client, config, batchId)
     const work = [...processing.work, ...imports.work]

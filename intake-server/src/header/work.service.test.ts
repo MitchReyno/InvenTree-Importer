@@ -24,6 +24,8 @@ async function world(paused: string[] = []) {
       { match: /^select "manual_run"\."id"/, reply: () => [] },
       // `selectWaitingBatches`: only the batch at work has a lot waiting
       { match: 'bool_or(w.asks) AS asks', reply: () => [] },
+      // `selectDoubtfulBatches`: nothing Examine read is in doubt
+      { match: 'WITH record AS MATERIALIZED', reply: () => [] },
     ],
   })
   const header = (batchId?: string) =>

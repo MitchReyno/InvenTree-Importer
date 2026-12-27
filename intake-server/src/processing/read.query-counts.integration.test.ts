@@ -109,6 +109,9 @@ describe('server-read-optimizations', () => {
           steps: countStageWork(fullActive, liveLotIds(cap)),
         })
 
+        // The header searches the other batches for a doubtful value once, however many there are.
+        const search = spy.statements.filter((sql) => sql.includes('WITH record AS MATERIALIZED'))
+        assert.lengthOf(search, 1)
         // Zero proposal, answer, or figure queries on the summary paths.
         const forbidden = statements.filter(
           (sql) =>
