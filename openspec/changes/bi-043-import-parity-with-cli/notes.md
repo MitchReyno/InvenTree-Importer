@@ -3788,3 +3788,16 @@ The same holds for every kind for an existing Part that stops there: a changed v
 Added says it only while a lot of the round can be prepared, by the same facts as the other ways on. It doesn't read InvenTree, so it still says so once the value is gone there. Clearing it is still safe then, and Records shows what InvenTree has. Nor does it know that the operator has cleared it already, as with "Correct it in Records": both stay until the lot is in another round.
 
 **Tests on PostgreSQL.** The next round stops on a kept company part and on another value kept for a changed one, and goes on once each is cleared, or the value confirmed over. The filled value and the datasheet had theirs. The fixture of a round for an existing Part now has its lot claimed when the stock was added, as the server does.
+
+### Coordinator's pass before the pages' fourth review (2026-12-28)
+
+On `f46451a38`. The merges were compared with what git makes of them alone, so only the choices made by hand were read:
+
+- **The faster `deletedNeed`.** One pass over the steps gives the earliest deleted create in the chain, as the search from each create did. It relies on a step coming after the ones it needs, which `followedSteps` keeps. A location is not among the steps of a plan that follows only locations, and still answers.
+- **A refused note.** Its stock was made, so its lot isn't open, and Added says to add it in InvenTree. A note whose stock was refused says that preparing again sends it too.
+- **A note refused without a field** doesn't say InvenTree may have the same record, as two items can have the same note.
+- **Kept as found.** The advice needs a lot that can still be prepared, so a lot that was added, excluded or retired shows none, and neither does an archived batch.
+- **Read level 15.** A page at level 14 loses the whole `ruled_out_by` when it holds a deleted record. It then gives the general reason, which is still true.
+- **Files in `needsSomebody`.** A file isn't an operation, effect or attachment of the run, so its state is never counted there.
+
+Nothing was found to change.
