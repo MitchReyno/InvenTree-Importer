@@ -1,9 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import type { CaptureObservationDto } from '@invimport/contracts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { batchReaders, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import {
   DIODE_3104,
   REEL,
@@ -15,11 +16,14 @@ import {
   readyToPrepare,
   preparedLots,
   publishBatchCode,
+  approve,
+  leadlessLot,
+  records,
 } from '#test/support/records-proposed.ts'
 
 useSystemClock()
 
-describe('preparing a lot whose Research went stale', () => {
+describe('the plan prepared from proposed records', () => {
   test('a noted research/1 made stale by a quantity edit leaves the lot to prepare, without the values it gave', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({
       ...DIODE_3104,
@@ -120,5 +124,46 @@ describe('preparing a lot whose Research went stale', () => {
     assert.deepEqual(stale.rows, [{ reason: 'operator_correction' }])
     assert.deepEqual(revisionOf(await matchOf(fixture, batchId), reel.id).identity.notes, [noted])
     assert.deepEqual(await planned(), { fills: [], named: false })
+  })
+
+  test('in a batch with no Examine lead, the plan creates the Part with the values Records shows as accepted', async (t) => {
+    const { manual, fixture, batchId, lotId } = await leadlessLot()
+    testCleanup(t).after(() => manual.dispose())
+    const description = '10k resistor, 0603, 1%'
+    // A draft Part two lots share takes no value until the operator confirms it.
+    const shared = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id !== lotId)!
+    await edit(fixture, batchId, {
+      kind: 'lot_exclusion',
+      lot_id: shared.id,
+      reason: 'Another day',
+    })
+    await publishBatchCode({ fixture, ...batchReaders(fixture, batchId) }, lotId, {
+      values: (source) => ({
+        match_notes: undefined,
+        description: { text: description, sources: [source], confidence: 'high' },
+      }),
+    })
+
+    const shown = (await records(fixture, batchId)).records
+      .find((record) => record.type === 'part')
+      ?.fields.find((field) => field.name === 'description')
+    assert.ok(shown?.origin.kind === 'step', JSON.stringify(shown))
+    assert.deepEqual([shown.value, shown.origin.used], [description, 'accepted'])
+    const preview = await preparedLots(fixture, batchId, [lotId])
+    const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
+      'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
+      [preview.id],
+    )
+    const { effects } = JSON.parse(stored.rows[0].plan_bytes.toString('utf8')) as {
+      effects: { kind: string; input: { description?: string } }[]
+    }
+    const created = effects.filter((effect) => effect.kind === 'create_part')
+    assert.deepEqual(
+      created.map((effect) => effect.input.description),
+      [description],
+    )
+    // Approval works the plan out again, so it reads the values too.
+    const approved = await approve(fixture, preview)
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 })

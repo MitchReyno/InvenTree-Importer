@@ -1,13 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import type { CaptureObservationDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { transaction } from '#/db/database.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
-import { confirmImages, crops } from '#test/support/stage-images.ts'
 import type { Batch } from '#test/support/field-figures.ts'
 import { problem, resolve, sessionIssues, shownFlags, suggestion } from '#test/support/lot-flags.ts'
 import { tools as batchTools } from '#test/support/stage-outputs.ts'
@@ -25,6 +24,7 @@ import {
   prepareLots,
   preparedLots,
   approve,
+  leadlessLot,
 } from '#test/support/records-proposed.ts'
 
 useSystemClock()
@@ -217,32 +217,6 @@ describe('what holds approval of proposed records', () => {
     const approved = await approve(fixture, preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
-
-  /** A batch with no photos, so no Examine lead: Match cleared a lot the operator identified. */
-  async function leadlessLot() {
-    const { manual, fixture } = await pipelineFixture({})
-    const capture = await manual.seedCapture()
-    const batchId = capture.batch.id
-    const observe = async <M extends 'category' | 'company'>(model: M, pk: string) => {
-      const observed = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-      assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-      const { id, target_context_id } = observed.value as CaptureObservationDto
-      return { observation_id: id, target_context_id, model, pk }
-    }
-    const spec = {
-      name: 'RC0603FR-0710KL',
-      category: await observe('category', '81'),
-      parameters: [],
-      manufacturer: { company: await observe('company', '61'), mpn: 'RC0603FR-0710KL' },
-      supplier: null,
-      tags: [],
-    }
-    await capture.edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
-    await settleMatch(fixture, manual.matchReader)
-    const [partImage, stockImage] = await crops(manual, batchId, capture.a.id, 2)
-    await confirmImages(manual, batchId, capture.a.id, partImage, [stockImage])
-    return { manual, fixture, batchId, lotId: capture.a.id }
-  }
 
   test('in a batch with no Examine lead, a problem and a blocking question hold approval until settled', async (t) => {
     const { manual, fixture, batchId, lotId } = await leadlessLot()

@@ -14,7 +14,7 @@ import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { running } from './stage-sessions.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { formedBatch, type Fixture } from './lot-pipeline.ts'
+import { formedBatch, settleMatch, type Fixture } from './lot-pipeline.ts'
 import { manualFixture } from './manual.ts'
 import { confirmImages, crops } from './stage-images.ts'
 
@@ -165,7 +165,7 @@ export function approve(fixture: Fixture, preview: ManualPreviewDto) {
 
 /** Publish a weak identifier through the lot's active Research session and its normal note writer. */
 export async function publishBatchCode(
-  batch: Awaited<ReturnType<typeof formedBatch>>,
+  batch: Pick<Awaited<ReturnType<typeof formedBatch>>, 'fixture' | 'successors'>,
   lotId: string,
   {
     fields = ['identity'],
@@ -227,4 +227,30 @@ export async function publishBatchCode(
   })) as { result: { ok: boolean; id: string } }
   assert.strictEqual(proposed.result.ok, true, JSON.stringify(proposed.result))
   return proposed.result.id
+}
+
+/** A batch with no photos, so no Examine lead: Match cleared a lot the operator identified. */
+export async function leadlessLot() {
+  const { manual, fixture } = await pipelineFixture({})
+  const capture = await manual.seedCapture()
+  const batchId = capture.batch.id
+  const observe = async <M extends 'category' | 'company'>(model: M, pk: string) => {
+    const observed = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
+    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+    const { id, target_context_id } = observed.value as CaptureObservationDto
+    return { observation_id: id, target_context_id, model, pk }
+  }
+  const spec = {
+    name: 'RC0603FR-0710KL',
+    category: await observe('category', '81'),
+    parameters: [],
+    manufacturer: { company: await observe('company', '61'), mpn: 'RC0603FR-0710KL' },
+    supplier: null,
+    tags: [],
+  }
+  await capture.edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
+  await settleMatch(fixture, manual.matchReader)
+  const [partImage, stockImage] = await crops(manual, batchId, capture.a.id, 2)
+  await confirmImages(manual, batchId, capture.a.id, partImage, [stockImage])
+  return { manual, fixture, batchId, lotId: capture.a.id }
 }
