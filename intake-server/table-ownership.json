@@ -5,6 +5,7 @@
       "tables": [
         "agent_attempt_credential",
         "agent_batch_pause",
+        "agent_category_lookup",
         "agent_token_check",
         "agent_credential_check_list",
         "agent_credential_hold",
@@ -1999,7 +2000,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "41e04820b187267f",
+      "fingerprint": "ec5a13c929dc8453",
       "count": 1,
       "access": "read",
       "tables": {

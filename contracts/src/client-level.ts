@@ -30,9 +30,11 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 14 reads how many provenance files a preparation can attach, and what became of a round's;
  * level 15 reads which create of a round lost the record that a step of it needs;
  * level 16 reads where a category read into a batch sits, and whether it holds only subcategories;
- * level 17 reads the lot values a proposal used, and those a Research session's brief gave it.
+ * level 17 reads what Research's InvenTree searches established about a new category's name,
+ * and where a brief's categories sit;
+ * level 18 reads the lot values a proposal used, and those a Research session's brief gave it.
  */
-export const READ_LEVEL = 17
+export const READ_LEVEL = 18
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

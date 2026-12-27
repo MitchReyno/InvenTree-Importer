@@ -1288,7 +1288,7 @@ Nothing blocking. Waking: no findings. Rule and writers: two non-blocking, both 
 
 ### Rows to remove before running (PR-E)
 
-A sealed Research brief written before this change has no `values` entry, and its session's pack asks for one. An earlier `research/1` that names `quantity` has no `values`, so it goes stale by the coarse path as before. Existing batches are test data: remove them with `pnpm dev:wipe-batches` before starting the new version. Migration 0108 itself only replaces pack rows and runs on the existing database.
+A sealed Research brief written before this change has no `values` entry, and its session's pack asks for one. An earlier `research/1` that names `quantity` has no `values`, so it goes stale by the coarse path as before. Existing batches are test data: remove them with `pnpm dev:wipe-batches` before starting the new version. Migration 0110 itself only replaces pack rows and runs on the existing database.
 
 ### Impact check (PR-E)
 
@@ -1298,7 +1298,7 @@ A sealed Research brief written before this change has no `values` entry, and it
 - **Order.** The first call of a write stales by value before the coarse stale rows are written, so an output with both a changed value and another reason to be stale gets one stale row, by value, and the coarse path then finds it stale already. A same-item mark broke this until review round 1: it staled by observation inside the edit, before the call.
 - **State.** No new stored field but `relies_on.values`, which is immutable. The stale row is what stops a second notice.
 - **Lots that share a Part, merged lots and several makers:** the four values are per lot and never read from the Part. An override's identity fields have no references.
-- **Older browser builds** read neither `relies_on.values` nor the `values` brief entry (read level 17, as `main` has taken 16).
+- **Older browser builds** read neither `relies_on.values` nor the `values` brief entry (read level 18, as `main` has taken 17).
 
 ### The sequence test (task 11)
 
@@ -1323,7 +1323,7 @@ Two Opus 5.6 subagents on `4c33acdfa`. Both reproduced the two blocking findings
 1. **A same-item mark, for an output that also cites the observation** (blocking). The mark staled the output by its observation before the operator's quantity followed the count, so its session never heard the new quantity. The mark's notices, and the coarse quantity's, now wait (`tellLater`) until the edit's first `valueNotices` call. This was chosen over leaving such outputs out of `selectProposalsOnObservations`: an output that names the quantity and cites another output that saw the observation would still have been staled by the cascade. An output whose quantity didn't move still goes stale by its observation.
 2. **`used` read the operator's setting where the value was Examine's** (blocking). With a quantity "Not selected", or a stock detail merged lots disagree on, `briefValues` gave Examine's value as accepted. When Examine hadn't determined it, the schema refused the brief, so the lot was never claimed. It is now blank. A lot added by hand with nothing chosen inherits the unset default, and was already blank.
 3. **Evidence reached only through an observation set** still gave the values, facts and identity read from it. One helper now covers all three (`selectProposalsOnSetsHolding`). It reads the cited lot's observations as they are now, and for an identity those it kept. See the limit below.
-4. **No `values` entry.** Both refusals that point at it, and the pack, now say what to do without one. 0108 was edited in place and the digests moved.
+4. **No `values` entry.** Both refusals that point at it, and the pack, now say what to do without one. 0110 was edited in place and the digests moved.
 5. **The sequence test:**
    - Research's outputs sometimes cite the lot's first observation, and an opening script reaches finding 1. With the old order the test fails ("stale and untold").
    - An output that nothing touched must stay current. With `fieldsSuperseded`'s `changed` skip removed, it fails ("stale for nothing").
@@ -1363,7 +1363,7 @@ Nothing blocking, and four non-blocking.
 
 - Nothing tested that `publish` refuses an edit with a notice still to send. A case now does.
 - The sequence test would have counted a server's value item sent in parts as new at every step. It now goes by the whole item.
-- The pack told Research to use no value without a `values` entry, though an inbox item can give one with its reference. It now says so, in 0108, and the digests moved.
+- The pack told Research to use no value without a `values` entry, though an inbox item can give one with its reference. It now says so, in 0110, and the digests moved.
 - A stale amendment built on an identity that rests on a removed photo is still delivered. This was so before the change and is filed as [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526).
 
 ## Open items

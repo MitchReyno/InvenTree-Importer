@@ -102,6 +102,11 @@
       "test": "intake-server/src/access/routes.integration.test.ts"
     },
     {
+      "file": "intake-server/src/agents/category-lookup/lookups.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/category-lookup/serve.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/agents/session/lot-delivery.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/session-continuation-groups.integration.test.ts"
@@ -549,7 +554,10 @@
       "name": "Examine hands on to the later stages, which run in parallel on a stable identity",
       "specs": ["processing-stage-pipeline"],
       "process": true,
-      "server": ["intake-server/tests/processing/stage-briefs.functional.test.ts"],
+      "server": [
+        "intake-server/src/agents/category-lookup/serve.service.integration.test.ts",
+        "intake-server/tests/processing/stage-briefs.functional.test.ts"
+      ],
       "ui": []
     },
     {

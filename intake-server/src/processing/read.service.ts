@@ -4,6 +4,7 @@ import { canonicalRecord } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
+  type CategoryCheckDto,
   type ProcessingJobDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
@@ -82,6 +83,7 @@ type RetainedProposalRow = {
   messageId: string
   valueBytes: Buffer
   valueDigest: Buffer
+  categoryCheck: CategoryCheckDto | null
   jobId: string
   commandId: string
   manifestDigest: Buffer
@@ -130,6 +132,7 @@ async function proposalsByJob(
         messageId: row.message_id,
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
+        categoryCheck: row.category_check,
         jobId: row.job_id,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
@@ -206,7 +209,12 @@ async function projectProposalsForJob(
       batchLots,
       batchVersions,
     )
-    projected.push({ id: proposal.id, message_id: proposal.messageId, value })
+    projected.push({
+      id: proposal.id,
+      message_id: proposal.messageId,
+      value,
+      ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+    })
   }
   return projected
 }

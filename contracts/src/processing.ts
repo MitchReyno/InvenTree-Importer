@@ -2,6 +2,7 @@ import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typ
 import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
+import { CategoryCheck } from './category-check.ts'
 import { captureTags } from './capture-primitives.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { mappedReference } from './effects.ts'
@@ -1137,6 +1138,8 @@ export const ProcessingJob = object({
       id: Id,
       message_id: Id,
       value: ProcessingProposal,
+      /** Research's new category only; absent on one published before this was recorded. */
+      category_check: Type.Optional(CategoryCheck),
       /**
        * Session proposals only. Stale when a source it relies on changed; provisional while a
        * question about one of its fields is open.

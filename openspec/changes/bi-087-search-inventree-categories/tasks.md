@@ -35,7 +35,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the operator finds a category by name, path or ID from any picker, in a new batch too.
 
-- Scope and approach: design D1 to D3. `contracts/src/catalogue.ts` and `capture.ts`; `inventory/transport.ts`; `capture/catalogue.ts`, `read.ts`, `routes.ts`, `observations.repository.ts` and a migration for the path and `structural`; the category list in the InvenTree fakes; a `CategoryPicker` used in the six places design D2 names. Remove `ReadCategory` and the two frontend `TODO(#1407)`.
+- Scope and approach: design D1 to D3. `contracts/src/catalogue.ts` and `capture.ts`; `inventory/transport.ts`; `capture/catalogue.ts`, `read.ts`, `routes.ts`, `observations.repository.ts` and a migration for the path and `structural`; the category list in the InvenTree fakes; a `CategoryPicker` used in the six places design D2 names. Remove `ReadCategory` and the frontend's two TODOs for #1407.
 
 - Prerequisites: this plan merged.
 
@@ -63,31 +63,31 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Research finds and cites existing categories in a new batch, carries on when InvenTree is unreachable, and Review says when a new category wasn't checked.
 
-- Scope and approach: design D4 to D7. `read_vocabulary`'s arguments and result; the lookup's repository, worker side and web loop under `agents/`, with grants and table ownership; the covering rule; the mark on `processing_proposal`, the Processing read, Records' projection and both pages; the pack and guide migration with its digests and the host text parity. Remove the last `TODO(#1407)`.
+- Scope and approach: design D4 to D7. `read_vocabulary`'s arguments and result; the lookup's repository, worker side and web loop under `agents/`, with grants and table ownership; the covering rule; the mark on `processing_proposal`, the Processing read, Records' projection and both pages; the pack and guide migration with its digests and the host text parity. Remove the last TODO for #1407.
 
 - Prerequisites: task 1 merged.
 
 - Acceptance: the deltas for `processing-agent-sessions` and `review-records`.
 
-- TDD approach: RED cases for a new batch whose Research session finds, reads and cites an existing category; one with InvenTree unreachable, one with no web process, and one answered late; the lookup limit and the operator's room; no lock held during a wait; the covering rule's table; each mark reaching the four places D6 names, a held parent-only category absent from Research's brief and vocabulary and looked up again by ID, and an older row showing none; the pack text and digests. They fail because `read_vocabulary` reads only the batch and nothing records a check. Then the seeded sequence test in the design.
+- TDD approach: RED cases for a new batch whose Research session finds, reads and cites an existing category; one with InvenTree unreachable, one with no web process, and one answered late; the lookup limit and the operator's room; no lock held during a wait; the covering rule's table; each mark reaching the three places D6 names, a held parent-only category absent from Research's brief and vocabulary and looked up again by ID, and an older row showing none; the pack text and digests. They fail because `read_vocabulary` reads only the batch and nothing records a check. Then the seeded sequence test in the design.
 
 - Verification: as task 1, with the exchange, grants, stage tool, stage policy and Processing read files, and the sequence test at `TEST_PROFILE=deep`. Flow test: `processing-stages` gains the exchange test in `tooling/test-obligations/register.json`.
 
 - Risks and decisions: BI-072 also edits the packs, so work the digests out again after merging `main`.
 
-- [ ] 2.1 Confirm the callers of `readVocabulary` and `addProposal`, what a pack change requires, and which tests pin the digests.
+- [x] 2.1 Confirm the callers of `readVocabulary` and `addProposal`, what a pack change requires, and which tests pin the digests.
 
-- [ ] 2.2 RED: add the cases above and see them fail.
+- [x] 2.2 RED: add the cases above and see them fail.
 
-- [ ] 2.3 GREEN: add the contract, the table and grants, the worker's side and the web loop.
+- [x] 2.3 GREEN: add the contract, the table and grants, the worker's side and the web loop.
 
-- [ ] 2.4 GREEN: record the mark and show it in Review and Processing.
+- [x] 2.4 GREEN: record the mark and show it in Review and Processing.
 
-- [ ] 2.5 GREEN: change Research's pack, guide and tool description for both profiles.
+- [x] 2.5 GREEN: change Research's pack, guide and tool description for both profiles.
 
-- [ ] 2.6 Add the sequence test and run it at `TEST_PROFILE=deep`.
+- [x] 2.6 Add the sequence test and run it at `TEST_PROFILE=deep`.
 
-- [ ] 2.7 Update the tool, stage and architecture documents, record the demo, and run the checks above.
+- [x] 2.7 Update the tool, stage and architecture documents, record the demo, and run the checks above.
 
 ## 3. Check the instructions on the real agents
 

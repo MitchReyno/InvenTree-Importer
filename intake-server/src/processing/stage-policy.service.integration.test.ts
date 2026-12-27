@@ -116,6 +116,13 @@ describe('the VM stage profile', () => {
       assert.notMatch(pack, /agreement|examine-identity\/1/)
     }
     assert.match(researchPack, /A value may cite a page listed there/)
+    // A new category is proposed only after a search of InvenTree, which may be unavailable.
+    assert.match(researchPack, /search InvenTree before proposing a new one/)
+    assert.match(researchPack, /If InvenTree can't be searched, carry on/)
+    assert.match(
+      researchPack,
+      /For templates and companies the vocabulary is only what the batch has looked up/,
+    )
     // Research is offered every source kind, and each pack writes a whole reference with every field.
     for (const kind of SourceKind.anyOf.map((item) => item.const)) {
       assert.include(researchPack, kind)

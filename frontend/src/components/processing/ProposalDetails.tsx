@@ -7,7 +7,7 @@ import type {
   RecordSourceEntryDto,
 } from '@invimport/contracts'
 import { VALUE_FIELD_WORDS } from '@invimport/contracts'
-import { KeyValue, UndeterminedValue, ValueChip, type KeyValueRow } from '#/components/ui'
+import { KeyValue, Small, UndeterminedValue, ValueChip, type KeyValueRow } from '#/components/ui'
 import { ObservationSource } from '#/components/operator/ObservationSource'
 import { knownObservation, sourcesCount } from '#/operator/value-evidence'
 import { examineFields, type ExamineField } from '#/processing/examine-fields'
@@ -120,6 +120,16 @@ function typedRow(field: ExamineField, naming: Naming): KeyValueRow {
     key: field.key,
     label: field.label,
     value: field.value,
+    ...(field.note
+      ? {
+          content: (
+            <>
+              {field.value}
+              <Small>{field.note}</Small>
+            </>
+          ),
+        }
+      : {}),
     state: 'plain',
     source: (
       <ValueChip
@@ -179,7 +189,7 @@ export function ProposalDetails({
   const media: MediaKinds = new Map()
   const fields =
     examineFields(proposal, details.proposal_id, media) ??
-    researchFields(proposal, details.proposal_id, media) ??
+    researchFields(proposal, details.proposal_id, media, details.category_check) ??
     []
   const rows = fields.map((field) => typedRow(field, naming))
   const { values } = proposal.relies_on

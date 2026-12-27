@@ -188,7 +188,7 @@ Rejected: a periodic sweep over all live sessions. It costs a model build for ev
 Examine's and Research's pack and guide rows for `shared-vm-agent/4` are replaced in place by a migration, as BI-070 and BI-071 did, and the pinned digests in `stage-policy.service.ts` move with them:
 
 - **Examine** (migration 0103; its guide rows needed no change): an `override` means the operator's value stands; do not publish the field again unless new evidence conflicts; check related lots and other fields that rested on your value.
-- **Research** (migration 0108, for `shared-vm-agent/4` and `native-agent/3`; its guide rows needed no change): read the lot's `values` entry, and with none leave out what rests on it; name in `relies_on.values` each value you used with its `ref`; a `value` item means your outputs that used it are stale, so publish them again from the new value.
+- **Research** (migration 0110, for `shared-vm-agent/4` and `native-agent/3`; its guide rows needed no change): read the lot's `values` entry, and with none leave out what rests on it; name in `relies_on.values` each value you used with its `ref`; a `value` item means your outputs that used it are stale, so publish them again from the new value.
 - **Both, and Images:** how to respond to a notice (D12): `ask` with `blocks_approval` when the operator must decide before approving the lot, `flag` with `suggestion` for another change worth making, `flag` with `problem` for something the change breaks elsewhere in the lot, and `flag` with `withdraw` once a problem no longer holds. Images' pack gains only this paragraph, since an Images session gets the release notices of D6 and may need to flag a crop that no longer fits.
 
 ### D11. Delivery reuses steering (NS-8)
