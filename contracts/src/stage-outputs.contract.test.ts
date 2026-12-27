@@ -125,16 +125,12 @@ const images = {
 test('each stage has its own typed output, and readers accept every kind', () => {
   for (const proposal of [examine, facts, researchIdentity, research, images]) {
     validate('StageProposal', proposal)
-    validate('RetainedSessionProposal', proposal)
   }
   // `propose` publishes Examine's and Research's kinds; images go through their own tool.
   validate('SessionStageProposeArgs', { proposal: examine })
   validate('SessionStageProposeArgs', { proposal: facts })
   validate('SessionStageProposeArgs', { proposal: research })
   assert.throws(() => validate('SessionStageProposeArgs', { proposal: images }))
-  // A `/6` session's propose still takes only `/5` and `/6`.
-  assert.throws(() => validate('SessionProposeArgs', { proposal: examine }))
-  assert.throws(() => validate('SessionProposeArgs', { proposal: research }))
 })
 
 test('a typed output refuses fields of another kind, and web pages stay Research’s', () => {
@@ -252,12 +248,10 @@ test('a lot input seals its Match outcome and mode; an outcome carries its revis
   )
 })
 
-test('a revision names each change, who made it and the brief revision; the earlier shape stays', () => {
+test('a revision names each change, who made it and the brief revision', () => {
   const base = { id: id(20), seq: '7', created_at: '2026-11-25T01:02:03.000Z', kind: 'revision' }
-  validate('SessionInboxItem', {
-    ...base,
-    payload: { fields: ['identity'], reason: 'The lot’s identity was revised.' },
-  })
+  const unnamed = { fields: ['identity'], reason: 'The lot’s identity was revised.' }
+  assert.throws(() => validate('SessionInboxItem', { ...base, payload: unnamed }))
   validate('SessionInboxItem', {
     ...base,
     payload: {
@@ -302,7 +296,7 @@ test('a revision names each change, who made it and the brief revision; the earl
   )
 })
 
-test('a `/7` ask may name new evidence or a conflict; a `/6` ask may not', () => {
+test('an ask may name new evidence or a conflict, which the stored question leaves out', () => {
   const ask = {
     schema_version: 'bench-intake-question/2',
     subject_id: id(10),

@@ -195,7 +195,6 @@ describe('workSummary inside a batch', () => {
         examine: { ...step, jobs: 1, ready: 1 },
         research: step,
         images: step,
-        inventory: step,
         ...steps,
       },
       ...(work ? { match: work } : {}),

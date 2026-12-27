@@ -180,7 +180,7 @@ describe('provider-status', () => {
 
   test('the signed status channel preserves version IDs and host presence, and adds nothing', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'native-agent/3', autoStart: false })
     own(() => fixture.dispose())
     const version = 'a'.repeat(32)
     // session-worker-main reports only presence on the host. The VM coordinator names the requested version.

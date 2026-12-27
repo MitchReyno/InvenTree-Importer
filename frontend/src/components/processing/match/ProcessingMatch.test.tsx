@@ -80,7 +80,6 @@ async function show({
       const read: BatchMatchDto = {
         batch_id: H.batch,
         capture_revision: '7',
-        pipeline: 'match',
         lots: server.lots,
         questions: server.questions,
       }

@@ -20,7 +20,7 @@ const DISTRIBUTOR = { kind: 'web_page', url: 'https://parts.example/hc49-12mhz' 
 
 describe('research-value-sources', () => {
   test('a value may cite a web page the proposal lists, and is refused citing one it does not', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -102,7 +102,7 @@ describe('research-value-sources', () => {
   })
 
   test('a value’s source kind must be one its own sources can be, and is refused otherwise', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -150,7 +150,7 @@ describe('research-value-sources', () => {
   })
 
   test('an identity amendment’s alias may cite a listed web page, and not an unlisted one', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')

@@ -4,7 +4,7 @@ import {
   type ProcessingInputV7Dto,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
@@ -246,7 +246,7 @@ function world({ lead = false, batch = {} as object } = {}) {
         attemptId: GROUP.attempt,
         manifest: { ...manifest, ...change } as ProcessingInputV7Dto,
       },
-      value as RetainedSessionProposalDto,
+      value as StageProposalDto,
       id,
     )
   }

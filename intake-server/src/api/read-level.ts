@@ -19,7 +19,6 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
   continuation: 1,
   match_work: 2,
-  match_batches: 2,
   parked: 2,
   resume_unavailable: 2,
   archived_batch: 2,

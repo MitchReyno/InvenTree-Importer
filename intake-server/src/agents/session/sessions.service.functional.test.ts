@@ -7,12 +7,10 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { validate, type SessionFailureDto, type SessionHistoryDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { sealed } from '#/processing/model.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import {
   interruptRunningSessions,
   queueSessionResume,
@@ -52,10 +50,12 @@ describe('sessions', () => {
     await mkdir(stateRoot, { mode: 0o700 })
     const logFile = join(root, 'session.log')
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, {
+    const batchId = capture.batch.id
+    // A lead, which waits for no Match outcome.
+    const session = await leadSession(fixture, capture, {
       state: 'queued',
       profile: {
-        id: 'native-agent/2',
+        id: 'native-agent/3',
         agent: { provider, authentication: 'api_key', model: `fake-${provider}-model` },
         settingsRevision: '1',
       },
@@ -84,7 +84,8 @@ describe('sessions', () => {
     ) => {
       writeFileSync(
         join(sessionDirectory, 'fake-session.json'),
-        JSON.stringify({ ...settings, mode, log: logFile }),
+        // A lead's opening names no lot, so its questions are told which one to ask about.
+        JSON.stringify({ subjectId: capture.packetA.id, ...settings, mode, log: logFile }),
       )
       return {
         pool: fixture.runner.pool,
@@ -122,7 +123,7 @@ describe('sessions', () => {
         [session.job],
       )
       const cancelled = await fixture.http(
-        `/batches/${session.manifest.batch_id}/processing/${session.job}/cancellation`,
+        `/batches/${batchId}/processing/${session.job}/cancellation`,
         { expected_revision: job.rows[0].revision, attempt_id: session.attempt },
       )
       assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
@@ -139,6 +140,8 @@ describe('sessions', () => {
       }).then((response) => response.status)
     return {
       fixture,
+      batchId,
+      lotId: capture.packetA.id,
       session,
       stateRoot,
       logFile,
@@ -389,22 +392,21 @@ describe('sessions', () => {
           await runSessionTurn(h.deps('ask-steps'), h.session.attempt, new AbortController().signal)
           const asked = (await h.events()).find((event) => event.event === 'asked')
           assert.strictEqual(asked?.ok, true, JSON.stringify(await h.events()))
-          // The opening this provider's CLI received carries the one-question guidance.
-          const opening = (await h.events()).find((event) => event.event === 'opening')
-          const instructions = (JSON.parse(String(opening?.text)) as { instructions: string })
-            .instructions
-          assert.ok(instructions.includes(ASK_GUIDANCE), instructions)
-          const batch = (await h.fixture.http(`/batches/${h.session.manifest.batch_id}`)).value as {
+          const batch = (await h.fixture.http(`/batches/${h.batchId}`)).value as {
             revision: string
           }
+          const input = await h.fixture.db.pool.query<{ sha256: string }>(
+            "SELECT encode(manifest_digest,'hex') AS sha256 FROM processing_input WHERE id=$1",
+            [h.session.input],
+          )
           const answered = await h.fixture.http(
-            `/batches/${h.session.manifest.batch_id}/questions/${String(asked?.id)}/answers`,
+            `/batches/${h.batchId}/questions/${String(asked?.id)}/answers`,
             {
               schema_version: 'bench-intake-answer/2',
               expected_question_revision: '1',
               expected_capture_revision: batch.revision,
               attempt_id: h.session.attempt,
-              input_sha256: sealed(h.session.manifest).digest.toString('hex'),
+              input_sha256: input.rows[0].sha256,
               steps: [
                 { step_id: 'same_part', value: { kind: 'choice', option_id: 'same' } },
                 { step_id: 'left', value: { kind: 'number', value: '380', basis: 'estimated' } },
@@ -435,7 +437,7 @@ describe('sessions', () => {
           })
           // The fake session's history: its question, the operator's answer, read by the session.
           const read = await h.fixture.http(
-            `/batches/${h.session.manifest.batch_id}/processing/${h.session.job}/history`,
+            `/batches/${h.batchId}/processing/${h.session.job}/history`,
           )
           assert.strictEqual(read.status, 200, JSON.stringify(read.value))
           validate('SessionHistory', read.value)
@@ -448,7 +450,7 @@ describe('sessions', () => {
             'You answered: Yes, same Part · 380 estimated · Drawer R4',
           )
           assert.ok(answer?.who === 'operator' && answer.read)
-          const lotId = h.session.manifest.subject_id!
+          const { lotId } = h
           assert.deepEqual(answer.details.kind === 'answer' && answer.details.effects, [
             { kind: 'quantity', lot_id: lotId, value: '380', basis: 'estimated' },
             { kind: 'note', subject_id: lotId },
@@ -893,7 +895,7 @@ describe('sessions', () => {
       },
     )
     test(
-      `${provider}: a legacy conversation preserves pending input without starting resume`,
+      `${provider}: a conversation with no admission record preserves pending input without starting resume`,
       { timeout: 90000 },
       async () => {
         const h = await sessionHarness(provider)
@@ -906,7 +908,7 @@ describe('sessions', () => {
           for (const name of await readdir(directory)) {
             if (name.startsWith('admission-')) await unlink(join(directory, name))
           }
-          const receipt = await h.chat('legacy-chat', 'Please keep this pending.')
+          const receipt = await h.chat('unadmitted-chat', 'Please keep this pending.')
           await transaction(h.fixture.runner.pool, (client) =>
             queueSessionResume(client, h.session.job),
           )
@@ -1058,7 +1060,7 @@ describe('sessions', () => {
           await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
           'finished',
         )
-        const batchId = h.session.manifest.batch_id
+        const batchId = h.batchId
         await setBatchPause(h.fixture.api.pool, h.fixture.config, batchId, true)
         await h.chat('chat-1', 'Please check the back label.')
         await transaction(h.fixture.runner.pool, (client) =>
@@ -1141,7 +1143,7 @@ describe('sessions', () => {
           )
         }
         const outcome = await runSessionTurn(
-          { ...deps, drivers: { 'native-agent/2': driver } },
+          { ...deps, drivers: { 'native-agent/3': driver } },
           h.session.attempt,
           new AbortController().signal,
         )
@@ -1235,7 +1237,7 @@ describe('sessions', () => {
       )
     }
     const outcome = await runSessionTurn(
-      { ...deps, drivers: { 'native-agent/2': driver } },
+      { ...deps, drivers: { 'native-agent/3': driver } },
       h.session.attempt,
       new AbortController().signal,
     )

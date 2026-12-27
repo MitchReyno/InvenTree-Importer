@@ -64,7 +64,7 @@ function relied(reference: ValueSourceReferenceDto, sources: readonly Reliance[]
 }
 
 /**
- * Why the intake server would refuse this Examine record from a `/7` session of this batch; empty
+ * Why the intake server would refuse this Examine record from a session of this batch; empty
  * when it takes it. Media versions are not checked: the batch carries no media.
  */
 export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {

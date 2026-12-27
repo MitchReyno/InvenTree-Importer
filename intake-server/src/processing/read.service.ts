@@ -42,7 +42,6 @@ import { canCancelProcessingAttempt } from './state.service.ts'
 import { readStageHolds } from './field-questions.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
-import { batchInputVersion } from './stage-policy.service.ts'
 import { answeredQuestionFacts } from './questions/answered-questions.service.ts'
 import { budgetAnswers } from './questions/answer-summary.ts'
 import {
@@ -454,9 +453,6 @@ export async function processingSnapshot(
     jobs,
     cursor: capture.cursor,
     ...((await pausedAmong(client, [capture.id])).size ? { paused: true as const } : {}),
-    ...((await batchInputVersion(client, config, capture.id)) === 'bench-intake-input/7'
-      ? { pipeline: 'match' as const }
-      : {}),
   }
   // Answer members are budgeted into the room the snapshot leaves without them, newest first.
   const answers = sessions ? await answeredQuestionFacts(client, config, capture.id, jobs) : []
@@ -733,7 +729,7 @@ export async function proposalCurrentnessFacts(
   )
   // An identity whose basis no longer holds reads as stale, whether or not a stale row says so.
   const broken = await onBrokenBasis(client, { batchId, proposalIds })
-  // A /7 output published under a Match outcome, identity or binding the lot has moved on from,
+  // An output published under a Match outcome, identity or binding the lot has moved on from,
   // and anything relying on one, at any depth, reads as stale too.
   const moved = await movedOnMatch(client, batchId)
   return new Map<string, ProposalCurrentnessFacts>(

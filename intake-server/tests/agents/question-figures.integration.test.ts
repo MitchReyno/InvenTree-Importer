@@ -12,7 +12,7 @@ import pg, { type Pool, type PoolClient } from 'pg'
 import { validate, type ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import {
   fakeRenderer,
@@ -35,7 +35,7 @@ import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { FIGURE_PREVIEW_MAX_BYTES, sessionTools } from '#/agents/tools/handlers.service.ts'
-import { recordMediaDelivery } from '#/agents/tools/image-delivery.service.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import type { SessionToolContext, SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
@@ -110,7 +110,6 @@ describe('question-figures', () => {
       evidenceDelivery: 'inline',
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       cropCacheDir: join(root, 'crops'),
     }
     const media = await mediaRole(fixture)
@@ -188,26 +187,28 @@ describe('question-figures', () => {
     return output.result
   }
 
+  /** A page fetched and handed to the provider, as a turn's driver records its release. */
   async function fetched(setup: Setup, evidence: { evidence: string; version: string }, page = 1) {
-    return accepted(
+    const reply = accepted(
       await setup.tools.fetch_evidence(setup.token, {
         evidence_id: evidence.evidence,
         version_id: evidence.version,
         page,
       }),
     )
+    await recordPhotoRelease(setup.context.pool, setup.session.attempt, String(reply.view_seq))
+    return reply
   }
 
   /** A proposal about the lot citing one media version. */
   function citing(lot: string, source: Record<string, string>) {
     return {
       proposal: {
-        schema_version: 'bench-intake-proposal/5',
+        schema_version: 'research/1',
         subject_id: lot,
-        summary: 'Quantity from the datasheet page',
+        summary: 'A resistor from the datasheet page',
         sources: [source],
-        quantity: { value: '20', status: 'estimated' },
-        relies_on: { fields: ['quantity'], sources: [source] },
+        relies_on: { fields: ['identity'], sources: [source] },
       },
     }
   }
@@ -405,19 +406,38 @@ describe('question-figures', () => {
 
   test('a page an earlier attempt of the job was given is not this conversation’s to show', async () => {
     await withFigureSession(async (setup) => {
-      const { tools, token, lot, pageTwoFigure, context } = setup
-      // Start fresh keeps the job and starts a new attempt; the old conversation saw page 2.
-      recordMediaDelivery(context.deliveredMedia, setup.session.job, setup.document.version, {
-        attemptId: randomUUID(),
-        page: 2,
-      })
+      const { fixture, capture, tools, lot, pageTwoFigure } = setup
+      // The job's next attempt is a new conversation; the old one saw page 2.
+      await fetched(setup, setup.document, 2)
+      await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
+        setup.session.attempt,
+      ])
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+        [setup.session.attempt],
+      )
+      const profile = { id: 'synthetic-session/1' } as const
+      const next = await nextSessionAttempt(
+        fixture,
+        capture,
+        setup.session,
+        capture.packetA,
+        2,
+        profile,
+      )
+      const token = await transaction(fixture.runner.pool, (client) =>
+        issueSessionCapability(client, next.attempt),
+      )
 
+      // Page 1 of the document is this attempt's own; page 2 is still only the earlier one's.
+      const current = { ...setup, token, session: { ...setup.session, attempt: next.attempt } }
+      await fetched(current, setup.document, 1)
       const unseen = refusal(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
       assert.strictEqual(unseen.error, 'source_not_delivered')
       assert.strictEqual(unseen.issues?.[0]?.path, '/figures/0/source/page')
 
       // This attempt fetching the page itself, in this turn or a resumed one, lets it show it.
-      await fetched(setup, setup.document, 2)
+      await fetched(current, setup.document, 2)
       accepted(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
     })
   })
@@ -1093,6 +1113,8 @@ describe('question-figures', () => {
           version_id: setup.photo.version,
         })
         assert.strictEqual(fetch.status, 200)
+        const { view_seq: view } = JSON.parse(fetch.body).result.structuredContent
+        await recordPhotoRelease(setup.context.pool, setup.session.attempt, view)
         const five = Array.from({ length: 5 }, (_, n) => photoFigure({ label: `Lead ${n + 1}` }))
         const call = await rawToolCall(server.url, token, 2, 'ask', figureQuestion(lot, five, true))
         assert.strictEqual(call.status, 200)

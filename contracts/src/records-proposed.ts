@@ -59,8 +59,8 @@ export interface StepProposal {
 }
 
 /**
- * Research's Part values in the catalogue shape BI-006's rule assesses, so a `/7` value is
- * attributed, and found unsupported, exactly as a `/5` catalogue value is.
+ * Research's Part values in the catalogue shape BI-006's rule assesses, which attributes them and
+ * finds what a Part spec can't take.
  */
 export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
   const parameters = (value.parameters ?? []).map(({ pages: _pages, ...parameter }) => parameter)
@@ -76,7 +76,7 @@ export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
 type Step = Extract<RecordOriginDto, { kind: 'step' }>['step']
 
 export function stepOf(stage: string): Step {
-  return stage === 'research' || stage === 'images' || stage === 'inventory' ? stage : 'examine'
+  return stage === 'research' || stage === 'images' ? stage : 'examine'
 }
 
 /** Every retained proposal about each subject, with the step that made it. */
@@ -94,7 +94,7 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
               value: {
                 ...retained.value,
                 catalogue: researchCatalogue(retained.value as ResearchV1Dto),
-              } as Proposal['value'],
+              } as unknown as Proposal['value'],
             }
           : retained
       bySubject.set(subject, [
@@ -297,7 +297,7 @@ export interface PartInput {
   matchLots: readonly MatchLotDto[]
   capture: CaptureSnapshotDto
   label: (observationId: string, fallback: string) => string
-  /** A `/7` value Confirm all leaves out: held for an answer, or already filling its field. */
+  /** A value Confirm all leaves out: held for an answer, or already filling its field. */
   leftOut?: (candidate: Candidate) => boolean
 }
 
@@ -414,7 +414,7 @@ export function usableParameters(catalogue: CatalogueProposalDto, capture: Obser
   }
 }
 
-/** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
+/** Every value a current output proposes for the Part, each from the stage owning it. */
 export function candidatesOf(input: PartInput): Candidate[] {
   const research = currentOutput<ResearchV1Dto>(input, 'research/1')
   const catalogue = research ? researchCatalogue(research.value) : undefined
@@ -978,7 +978,7 @@ export const inheritsEstimate = (lot: Pick<Lot, 'origin' | 'quantity'>) =>
   lot.origin === 'agent' && lot.quantity.mode === 'inherit'
 
 /**
- * Under `/7` an estimate is the lot's facts record's, so it stands only while the current record
+ * An estimate is the lot's facts record's, so it stands only while the current record
  * gives the same value. When the current record says the quantity could not be determined, the
  * withdrawn estimate carries why.
  */
@@ -1330,7 +1330,7 @@ export function existingPartUnsupported(
   return out
 }
 
-/** The stock locations Review proposes for `/7` lots adding stock to an existing Part. */
+/** The stock locations Review proposes for lots adding stock to an existing Part. */
 export function proposedLocations(
   capture: CaptureSnapshotDto,
   lots: readonly Lot[],

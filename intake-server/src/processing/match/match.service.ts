@@ -14,7 +14,6 @@ import { lockCaptureForInputs } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import {
   choiceChanged,
@@ -180,9 +179,6 @@ export async function checkMatches(
   return transaction(pool, (client) =>
     idempotent(client, commandScope(config, 'match_check', batchId, key), body, async () => {
       const capture = await lockCaptureForInputs(client, config, batchId)
-      if ((await batchInputVersion(client, config, batchId)) !== 'bench-intake-input/7') {
-        fail('unsupported_processing_profile', 422)
-      }
       const lots: { lot_id: string; generation: string }[] = []
       const several = body.lot_ids.length > 1
       for (const lotId of [...body.lot_ids].sort()) {
@@ -429,7 +425,7 @@ async function undecidedChoices(
  * whose draft now confirms identifiers its merged identity contradicts records an operator
  * identity correction (`recordIdentityCorrections`), which follows the draft and lapses once it
  * confirms nothing (`followCorrections`). Runs in the edit's transaction, before it
- * publishes, for batches whose pipeline is `/7`'s; it reads nothing remote.
+ * publishes; it reads nothing remote.
  */
 export function matchCaptureHooks(config: ProcessingConfig) {
   return {
@@ -439,9 +435,6 @@ export function matchCaptureHooks(config: ProcessingConfig) {
       change: CaptureEditDto['change'],
     ) {
       if (!(await readsMatch(client))) {
-        return
-      }
-      if ((await batchInputVersion(client, config, after.id)) !== 'bench-intake-input/7') {
         return
       }
       const choices = await undecidedChoices(client, config, after, change)

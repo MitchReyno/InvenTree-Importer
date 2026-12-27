@@ -27,7 +27,7 @@ describe('the flag tool', () => {
   }
 
   test('a lot session flags its own lot once, and a repeat returns that flag', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const other = await batch.lot('led 0603 red')
     const token = await running(batch.fixture, research.attemptId)
@@ -68,7 +68,7 @@ describe('the flag tool', () => {
   })
 
   test('the lead flags any live lot, and nothing that isn’t one', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
     const lots = snapshot.lots.filter((lot) => !lot.retired)
@@ -91,16 +91,8 @@ describe('the flag tool', () => {
     )
   })
 
-  test('only a /7 session may flag', async (t) => {
-    const batch = await formedBatch(t)
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const lot = await batch.lot('led 0603 red')
-    const refused = await result(session(batch).flag(lead, problem(lot.id)))
-    assert.strictEqual(refused.error, 'tool_not_allowed', JSON.stringify(refused))
-  })
-
   test('the lineage that raised a flag withdraws it, in a later session too, and no other does', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -149,7 +141,7 @@ describe('the flag tool', () => {
   })
 
   test('a resolved problem raised again stays resolved, and new text is a new flag', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
     const flag = await raised(batch, lead, problem(lot.id))
@@ -167,7 +159,7 @@ describe('the flag tool', () => {
   })
 
   test('a lot holds eight open flags of a kind from all its sessions together', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const other = await batch.lot('led 0603 red')
     const lead = await running(batch.fixture, batch.leadAttempt)
@@ -192,7 +184,6 @@ describe('the flag tool', () => {
 
   test('a lot group’s session flags each lot it serves, for that lot’s own lineage', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       lotsPerSession: { research: 2, images: 2 },
     })
     const jobs = [
@@ -232,7 +223,7 @@ describe('the flag tool', () => {
     }
 
     test('a successor withdraws an earlier session’s problem from what its brief shows', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
       const images = await stageJob(batch, '16 mhz crystal', 'images')
       const lotId = research.lot.id
@@ -268,7 +259,7 @@ describe('the flag tool', () => {
     })
 
     test('the lead is shown its own flags, on live lots only', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const lead = await running(batch.fixture, batch.leadAttempt)
       const led = await batch.lot('led 0603 red')
       const crystal = await batch.lot('16 mhz crystal')
@@ -283,7 +274,6 @@ describe('the flag tool', () => {
 
     test('a group’s session is shown each lot’s flags with that lot’s brief', async (t) => {
       const batch = await formedBatch(t, {
-        stageInputs: true,
         lotsPerSession: { research: 2, images: 2 },
       })
       const jobs = [

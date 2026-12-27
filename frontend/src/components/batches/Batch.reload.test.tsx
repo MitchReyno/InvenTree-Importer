@@ -574,7 +574,6 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
           examine: emptyStep,
           research: emptyStep,
           images: emptyStep,
-          inventory: emptyStep,
         },
       },
       review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },

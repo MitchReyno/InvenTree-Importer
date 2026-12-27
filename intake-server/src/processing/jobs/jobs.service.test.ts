@@ -100,7 +100,6 @@ describe('jobs.service', () => {
         await refusal({}, { batch: { retiredLots: [FIRST.lot] } }),
         'subject_retired',
       )
-      assert.strictEqual(await refusal({ stages: ['inventory'] }), 'unsupported_processing_stage')
       assert.strictEqual(await refusal({}, { awaiting: true }), 'match_waiting')
     })
   })

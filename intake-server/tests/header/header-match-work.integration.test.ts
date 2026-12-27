@@ -277,18 +277,7 @@ describe('header-match-work', () => {
     )
   })
 
-  test('an earlier batch has no Match work in either read', async (t) => {
-    const fixture = await manualFixture({ processing: true })
-    testCleanup(t).after(() => fixture.dispose())
-    const capture = await fixture.seedCapture()
-    assert.strictEqual((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
-    assert.strictEqual(
-      (await attentionOf(fixture, capture.batch.id)).processing.match_work,
-      undefined,
-    )
-  })
-
-  test('a paused, archived batch of an earlier pipeline says it is archived in both reads', async (t) => {
+  test('a paused, archived batch says it is archived in both reads', async (t) => {
     const fixture = await manualFixture({ processing: true })
     testCleanup(t).after(() => fixture.dispose())
     const batchId = (await fixture.seedCapture()).batch.id
@@ -315,7 +304,7 @@ describe('header-match-work', () => {
     assert.notDeepEqual(olderBuildIssues('HeaderWork', header, 6), [], 'it needs level 7')
   })
 
-  test('outside its batch, a paused Match batch is counted and listed as going through Match', async (t) => {
+  test('outside its batch, a paused batch whose lots wait on Match is counted and listed', async (t) => {
     const fixture = await matchFixture(t)
     const capture = await operatorLots(fixture)
     const batchId = capture.batch.id
@@ -324,7 +313,6 @@ describe('header-match-work', () => {
 
     const header = await headerWork(fixture.api.pool, fixture.config as unknown as HeaderReadConfig)
     assert.ok(header.paused_batches.some((entry) => entry.batch_id === batchId))
-    assert.deepEqual(header.match_batches, [batchId])
     const entry = header.batch_steps?.find((candidate) => candidate.batch_id === batchId)
     assert.ok(entry, 'a paused batch the popover lists is counted')
     assert.strictEqual(entry.paused, true)
@@ -343,7 +331,6 @@ describe('header-match-work', () => {
       searching.batch_steps?.map((entry) => [entry.batch_id, entry.match_work?.examine.searching]),
       [[batchId, 2]],
     )
-    assert.deepEqual(searching.match_batches, [batchId])
 
     await settle(fixture)
     const asked = await outside(fixture)
@@ -441,7 +428,7 @@ describe('header-match-work', () => {
     const batchId = capture.batch.id
     await settle(fixture)
     const levelOne = { ...clientLevel, [READ_LEVEL_HEADER]: '1' }
-    const added = new Set(['match_work', 'match_batches', 'parked'])
+    const added = new Set(['match_work', 'parked'])
     const without = (value: unknown) =>
       JSON.parse(JSON.stringify(value, (field, item) => (added.has(field) ? undefined : item)))
 

@@ -62,10 +62,9 @@ const origin: CaptureOrigin = {
 /**
  * Every batch here: created with its note, then the defaults set. The server's stock target is an
  * owned fake: without its binding, marking a lot reviewed is refused (`checkedSelection` in
- * `review/selection.service.ts`). Its agent profile seals `/6` session inputs
- * (`configuredInputVersion` in `processing/stage-policy.service.ts`), so its reads carry no Match work,
- * and no batch has a photo, so none gets an Examine lead (`selectExamineCandidates` in
- * `processing/attempts/attempt-state.repository.ts`).
+ * `review/selection.service.ts`). No batch has a photo, so none gets an Examine lead
+ * (`selectExamineCandidates` in `processing/attempts/attempt-state.repository.ts`) and each lot is
+ * the operator's own to Match (`operatorLot` in `processing/match/keys.ts`).
  */
 const created: CaptureStep[] = [
   { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
@@ -86,7 +85,7 @@ const INPUT = {
 type Job = ProcessingSnapshotDto['jobs'][number]
 
 /**
- * What the batch's read gives every job of a first Research session (`processingSnapshot` in
+ * What the batch's read gives every job of a first lot session (`processingSnapshot` in
  * `processing/read.service.ts`): a native agent's profile reads `native_unverified`
  * (`jobManifestQualification`), no earlier session took the job (`earlierSessions`), and only a
  * stopped session can start fresh (`startFreshEligibility` in
@@ -105,15 +104,19 @@ const jobBase = {
   questions: [],
 } satisfies Partial<Job>
 
-// The Overview: a reviewed lot with an existing Part and 40 pieces, then a Research session's
+// The Overview: a reviewed lot with an existing Part and 40 pieces, then an Images session's
 // question answered 37.
 
 /**
+ * Choosing the existing Part is Match's add stock decision, which skips Research
+ * (`recordOperatorChoice` in `processing/match/choice.service.ts`); Match reading that Part queues
+ * Images, in one event (`settleInTransaction` in `processing/match/settle.service.ts`).
+ *
  * Reel A's note is the evidence review needs, or an unresolved warning would block marking it
  * reviewed (`hasSupportingEvidence` in `review/model.ts`, `warningIssues` and `checkedSelection` in
  * `review/selection.service.ts`). Review commits one event (`markReviewed` in
- * `review/mark-reviewed.service.ts`). Then Research is queued (`startProcessing` in
- * `processing/jobs/jobs.service.ts`) and its session's first turn runs: the claim, the provider
+ * `review/mark-reviewed.service.ts`). Then a session is made for the waiting lot (`claimGroup` in
+ * `processing/lot-claim.service.ts`) and its first turn runs: the claim, the provider
  * starting (`runSessionTurn` in `agents/session/session-runner.service.ts`, `recordSessionProgress`
  * in `agents/session/sessions.service.ts`), the question (the `ask` tool in `sessionTools`,
  * `agents/tools/handlers.service.ts`) and the turn's settlement, one event each.
@@ -145,8 +148,9 @@ const reviewedHistory: CaptureStep[] = [
       },
     },
   },
+  ...events('part_read'),
   { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '40' } },
-  ...events('review', 'queue', 'claim', 'started', 'question', 'settle'),
+  ...events('review', 'group_claim', 'claim', 'started', 'question', 'settle'),
 ]
 const reviewedBatch = captureFrom(origin, reviewedHistory)
 
@@ -187,10 +191,12 @@ const asking: ProcessingSnapshotDto = {
   jobs: [
     {
       ...jobBase,
+      stage: 'images',
       input_sha256: INPUT.asking,
-      // Inserted at 1 (`processingJobs` in `processing/schema.ts`), +1 running at the claim, +1 when the
-      // turn settled (`transitionAttempt` in `processing/state.service.ts`).
-      revision: '3',
+      // Inserted at 1 (`processingJobs` in `processing/schema.ts`), +1 when a session is made for it
+      // (`updateJobClaimed` in `processing/jobs/lot-jobs.repository.ts`), +1 running at the claim, +1
+      // when the turn settled (`transitionAttempt` in `processing/state.service.ts`).
+      revision: '4',
       // A turn that ends with its question open leaves the session waiting for input
       // (`attemptStateFor` in `agents/session/session-transition.service.ts`).
       state: 'waiting_for_user',
@@ -294,7 +300,9 @@ const idleStep = {
 
 // Counted as `projectAttention` in `attention/projection.ts` and `countStageWork` in
 // `processing/steps.ts` count them: the question item carries its prompt and first assumption
-// (`questionItems`), a changed lot's its label (`changedLotItems`).
+// (`questionItems`), a changed lot's its label (`changedLotItems`). Match has settled the lot, so
+// `matchWork` in `processing/match/work.service.ts` counts nothing.
+const noMatch = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
 /** Before the answer: the open question, on a lot reviewed and ready to add. */
 const attentionBefore: BatchAttentionDto = {
   batch_id: batchId,
@@ -307,9 +315,15 @@ const attentionBefore: BatchAttentionDto = {
     paused: false,
     steps: {
       examine: idleStep,
-      research: { ...idleStep, jobs: 1, waiting: 1, questions: 1 },
-      images: idleStep,
-      inventory: idleStep,
+      research: idleStep,
+      images: { ...idleStep, jobs: 1, waiting: 1, questions: 1 },
+    },
+    match: { questions: 0, searching: 0 },
+    match_work: {
+      examine: noMatch,
+      research: noMatch,
+      open_questions: 0,
+      held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 1, to_decide: 0, records: 2 },
@@ -322,7 +336,7 @@ const attentionBefore: BatchAttentionDto = {
       title: PROMPT,
       detail: ASSUMPTION,
       question: { steps: [{ kind: 'number', assumption: ASSUMPTION }] },
-      route: `${batchId}/processing/research/${questionId}`,
+      route: `${batchId}/processing/images/${questionId}`,
     },
   ],
   items_truncated: false,
@@ -338,7 +352,7 @@ const attentionAfter: BatchAttentionDto = {
   processing: {
     ...attentionBefore.processing,
     questions: 0,
-    steps: { ...attentionBefore.processing.steps, research: { ...idleStep, jobs: 1, waiting: 1 } },
+    steps: { ...attentionBefore.processing.steps, images: { ...idleStep, jobs: 1, waiting: 1 } },
   },
   review: { to_check: 1, changed_after_review: 1, needs_answer: 0, to_decide: 0, records: 2 },
   changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
@@ -357,24 +371,32 @@ const attentionAfter: BatchAttentionDto = {
 // The `?lot=` focus: two reels, each with a finished Research session.
 
 /**
- * One start queues both lots (`startProcessing`), then each session's one turn: the claim, the
- * provider starting and the settlement (`runSessionTurn`).
+ * Neither lot has an identifier, so Check again asks about each (`checkMatches` in
+ * `processing/match/match.service.ts`, `nextStep` in `processing/match/outcome.ts`), and answering
+ * new Part queues its Research (`applyAnswers` in `processing/match/answers.service.ts`). Images'
+ * own provider is off, so it queues nothing (`queuePlannedStages` in
+ * `processing/match/queue.service.ts`). Research takes one lot a session, so each lot gets its own
+ * (`claimGroup`), which runs one turn: the claim, the provider starting and the settlement
+ * (`runSessionTurn`).
  */
 const twoReelsHistory: CaptureStep[] = [
   ...created,
-  { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: 'Reel A: 10 kΩ 0603.' },
-  { kind: 'add_lot', id: reelBId, label: 'Reel B', partId: null, note: 'Reel B: 10 kΩ 0603.' },
-  ...events('queue', 'claim', 'started', 'settle', 'claim', 'started', 'settle'),
+  { kind: 'add_part', id: partId, label: '10 kΩ resistors' },
+  { kind: 'add_lot', id: lotId, label: 'Reel A', partId, note: 'Reel A: 10 kΩ 0603.' },
+  { kind: 'add_lot', id: reelBId, label: 'Reel B', partId, note: 'Reel B: 10 kΩ 0603.' },
+  ...events('check', 'asked', 'new_part', 'check', 'asked', 'new_part'),
+  ...events('group_claim', 'group_claim'),
+  ...events('claim', 'started', 'settle', 'claim', 'started', 'settle'),
 ]
 const twoReels = captureFrom(origin, twoReelsHistory)
 
 /**
  * A turn that ends with nothing open or pending leaves its session finished and its attempt ready
- * (`runSessionTurn`, `attemptStateFor`), at revision 3 as above; a ready attempt can't be cancelled
+ * (`runSessionTurn`, `attemptStateFor`), at revision 4 as above; a ready attempt can't be cancelled
  * (`canCancelProcessingAttempt`).
  */
 const finished = {
-  revision: '3',
+  revision: '4',
   state: 'ready',
   session_state: 'finished',
   can_cancel: false,
@@ -428,7 +450,7 @@ const researchedAfterWake: ProcessingSnapshotDto = {
     researched.jobs[0],
     {
       ...researched.jobs[1],
-      revision: '4',
+      revision: '5',
       state: 'queued',
       session_state: 'queued',
       can_cancel: true,
@@ -638,7 +660,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   const asked = await within(needsYou).findByRole('region', { name: 'Questions · Processing' })
   expect(within(asked).getByText(PROMPT)).toBeInTheDocument()
 
-  view.rerender(ui(`${batchId}/processing/research/${questionId}`))
+  view.rerender(ui(`${batchId}/processing/images/${questionId}`))
   await user.type(await screen.findByLabelText('Quantity'), ANSWER.value)
   await user.click(screen.getByRole('button', { name: 'Send answer' }))
   // The fake takes the answer only as the server would, and moves to the state it makes.

@@ -91,7 +91,7 @@ export interface SessionBridgeOptions {
   evidenceImage?: 'original' | 'preview'
   /** Hosts each turn's egress proxy refuses; see `bridgeProtectedHosts`. */
   protectedHosts: readonly string[]
-  /** How long a turn's next tool request waits for a `/7` photo release to commit. */
+  /** How long a turn's next tool request waits for a photo release to commit. */
   releaseHoldMs?: number
 }
 
@@ -688,7 +688,7 @@ export async function startSessionBridge(
     context.signal.addEventListener('abort', stop, { once: true })
     const deliveredItems = new Set<string>()
     const releases = new TurnEvidenceReleases()
-    // A `/7` release recording in the background, which the turn's next tool request waits for.
+    // A release recording in the background, which the turn's next tool request waits for.
     let releaseCommit: Promise<void> | undefined
     const command = {
       protocol,

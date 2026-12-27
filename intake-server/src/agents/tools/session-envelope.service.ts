@@ -301,12 +301,6 @@ export async function refusalOutput(
   }
 }
 
-/** Whether a capability names a running `/7` session, which reads a brief. */
-export async function hasBrief(context: SessionToolContext, token: string) {
-  const found = await resolveSessionCapability(context.pool, token)
-  return found?.manifest.schema_version === 'bench-intake-input/7'
-}
-
 /**
  * A brief read in one repeatable-read snapshot, so a current view never mixes two revisions. It
  * takes no row locks, which a repeatable-read transaction could fail on, and writes nothing; it

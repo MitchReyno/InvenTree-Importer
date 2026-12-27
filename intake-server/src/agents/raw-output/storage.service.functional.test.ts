@@ -9,7 +9,7 @@ import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { ownedPgTools, testPostgresContainer } from '#test/support/pg-tools.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
@@ -58,7 +58,7 @@ describe('raw-output-storage', () => {
     const capture = await fixture.seedCapture()
     return {
       capture,
-      ...(await lotSession(fixture, capture, capture.packetA, { state: 'queued' })),
+      ...(await leadSession(fixture, capture, { state: 'queued' })),
     }
   }
 

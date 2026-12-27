@@ -101,9 +101,7 @@ describe('session-schema', () => {
           row.tool_profile_version,
         ]),
         [
-          ['native-agent/2', 'processing/5', 'native_unverified', 'native-session-tools/1'],
           ['native-agent/3', 'processing/5', 'native_unverified', 'native-session-stage-tools/1'],
-          ['shared-vm-agent/1', 'processing/5', 'native_unverified', 'native-session-tools/1'],
           [
             'shared-vm-agent/4',
             'processing/5',
@@ -113,21 +111,12 @@ describe('session-schema', () => {
           ['synthetic-session/1', 'processing/5', 'fixture_only', 'native-session-tools/1'],
         ],
       )
-      const byId = new Map(rows.rows.map((row) => [row.id, row]))
-      const instructions = (id: string) => byId.get(id)!.instruction_bytes.toString('utf8')
-      for (const word of ['web search', 'WebFetch', 'curl', 'bench-web']) {
-        assert.ok(!instructions('native-agent/2').includes(word), word)
-      }
       for (const row of rows.rows) {
         assert.deepEqual(
           createHash('sha256').update(row.instruction_bytes).digest(),
           row.instruction_digest,
         )
       }
-      assert.strictEqual(
-        rows.rows[0].instruction_digest.toString('hex'),
-        '75bd67342904a9578eaa04aceffd664d10dedf0d65743071aed95a36b644dc70',
-      )
       await expect(
         fixture.db.pool.query(
           "INSERT INTO processing_profile VALUES('native-agent/3','native_unverified','processing/5','\\x00',decode(repeat('00',32),'hex'),'native-session-tools/1')",
@@ -466,13 +455,7 @@ describe('session-schema', () => {
       )
       assert.deepEqual(
         after.rows.map((row) => row.id),
-        [
-          'native-agent/2',
-          'native-agent/3',
-          'shared-vm-agent/1',
-          'shared-vm-agent/4',
-          'synthetic-session/1',
-        ],
+        ['native-agent/3', 'shared-vm-agent/4', 'synthetic-session/1'],
       )
       const nullable = await db.pool.query<{ is_nullable: string }>(
         "SELECT is_nullable FROM information_schema.columns WHERE table_name='processing_job' AND column_name='subject_id'",

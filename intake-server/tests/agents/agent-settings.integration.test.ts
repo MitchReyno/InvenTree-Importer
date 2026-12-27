@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type {
   AgentSettingsDto,
   AgentSettingsUpdateDto,
-  SessionInputDto,
+  ProcessingInputV7Dto,
 } from '@invimport/contracts'
 import {
   dispatchVersion,
@@ -89,11 +89,9 @@ describe('agent-settings', () => {
     lotId: string,
     stage: 'research' | 'images',
     settings?: AgentSettingsDto,
-    profileId: 'native-agent/2' | 'shared-vm-agent/1' | 'shared-vm-agent/4' = 'native-agent/2',
+    profileId: 'native-agent/3' | 'shared-vm-agent/4' = 'native-agent/3',
   ) {
-    // The VM stage profile seals `/7`, and only under a configuration that runs it.
-    const stageProfile = profileId === 'shared-vm-agent/4'
-    const config = stageProfile ? { ...fixture.config, profileId } : fixture.config
+    const config = { ...fixture.config, profileId }
     return transaction(fixture.api.pool, async (client) => {
       const media = await reserveProcessingMedia(client, fixture.config, capture.batch, [lotId])
       const jobId = randomUUID()
@@ -106,7 +104,7 @@ describe('agent-settings', () => {
         '1',
         media.get(lotId)!,
         null,
-        { settings, ...(stageProfile ? { inputVersion: 'bench-intake-input/7' as const } : {}) },
+        { settings },
       )
       await client.query(
         `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)
@@ -117,7 +115,7 @@ describe('agent-settings', () => {
     })
   }
 
-  async function sealedInput(fixture: Fixture, inputId: string): Promise<SessionInputDto> {
+  async function sealedInput(fixture: Fixture, inputId: string): Promise<ProcessingInputV7Dto> {
     const row = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
       'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
       [inputId],
@@ -178,7 +176,7 @@ describe('agent-settings', () => {
   })
 
   test('host page saves use only key presence reported by the worker', async (t) => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'native-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const page = { ...bothProviders('0'), page_save: 1 as const }
     const save = (codex: boolean) =>
@@ -664,7 +662,7 @@ describe('agent-settings', () => {
   })
 
   test('the Examine lead session uses the examine step choice', async () => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('0'),
@@ -692,7 +690,7 @@ describe('agent-settings', () => {
   })
 
   test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async (t) => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
@@ -783,14 +781,25 @@ describe('agent-settings', () => {
     }
   })
 
+  /** Whether `text` is the bytes of the first digest followed by a blank line and the second's. */
+  function sealedPair(text: string, first: string, second: string) {
+    const digest = (part: string) => createHash('sha256').update(part, 'utf8').digest('hex')
+    for (let at = text.indexOf('\n\n'); at !== -1; at = text.indexOf('\n\n', at + 1)) {
+      if (digest(text.slice(0, at)) === first && digest(text.slice(at + 2)) === second) {
+        return true
+      }
+    }
+    return false
+  }
+
   test('the style sealed at queue time reaches the opening turn only, outside the instructions', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     const root = await mkdtemp(join(tmpdir(), 'description-style-'))
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, bothProviders('0'))
       const capture = await fixture.seedCapture()
-      // Images runs on the default provider, Claude.
-      const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'images')
+      // Examine runs on the default provider, Claude.
+      const [lead] = await triggeredLeads(fixture, [capture.batch.id])
       // Saved while the attempt waits for a slot: it keeps the style it was queued with.
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('1'),
@@ -803,13 +812,13 @@ describe('agent-settings', () => {
         host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
         toolUrl: 'http://127.0.0.1:1/unused',
         drivers: {
-          'native-agent/2': async (turn: { text: string; instructions: string }) => {
+          'native-agent/3': async (turn: { text: string; instructions: string }) => {
             turns.push({ text: turn.text, instructions: turn.instructions })
             throw new Error('stop after the opening turn')
           },
         },
       }
-      await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
+      await runSessionTurn(deps, lead.attempt, new AbortController().signal)
       assert.strictEqual(turns.length, 1)
       const opening = JSON.parse(turns[0].text) as {
         part_description_style?: string
@@ -819,12 +828,21 @@ describe('agent-settings', () => {
       assert.strictEqual(opening.part_description_style, style)
       assert.match(opening.instructions, /in the pattern part_description_style gives/)
       assert.strictEqual(turns[0].instructions.includes(style), false)
-      assert.strictEqual(
-        createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
-        sessionProfiles['native-agent/2'].instructionDigest,
+      assert.ok(
+        sealedPair(
+          turns[0].instructions,
+          sessionProfiles['native-agent/3'].instructionDigest,
+          stagePacks['native-agent/3']!.examine,
+        ),
       )
       // A resumed turn carries only its inbox count.
-      const resumed = openingText(await sealedInput(fixture, attempt.inputId), 1, true)
+      const input = await fixture.db.pool.query<{ input_id: string }>(
+        'SELECT input_id FROM processing_attempt WHERE id=$1',
+        [lead.attempt],
+      )
+      const manifest = await sealedInput(fixture, input.rows[0].input_id)
+      assert.strictEqual(manifest.part_description_style, style)
+      const resumed = openingText(manifest, 1, true, lead.attempt)
       assert.strictEqual(resumed.includes(style), false)
     } finally {
       await fixture.dispose()
@@ -971,7 +989,7 @@ describe('agent-settings', () => {
     }
   })
 
-  test('a VM web attempt seals the saved web research at queue time; other profiles seal it off', async () => {
+  test('a VM web attempt seals the saved web research at queue time; a host attempt seals it off', async () => {
     const fixture = await processingFixture()
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, {
@@ -988,15 +1006,6 @@ describe('agent-settings', () => {
         'shared-vm-agent/4',
       )
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
-      // The other VM profile has no web access, so it seals both off too.
-      const vmTools = await queueLotAttempt(
-        fixture,
-        capture,
-        capture.packetB.id,
-        'images',
-        undefined,
-        'shared-vm-agent/1',
-      )
       // Turned off while the attempt waits for a slot: it keeps what it was queued with.
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('1'),
@@ -1010,10 +1019,6 @@ describe('agent-settings', () => {
       const unsealed = sealed(withoutWeb)
       assert.throws(() => decodeSessionInput(unsealed.bytes, unsealed.digest), /^invalid_contract$/)
       assert.deepEqual((await sealedInput(fixture, host.inputId)).web, {
-        public_pages: false,
-        prefer_datasheets: false,
-      })
-      assert.deepEqual((await sealedInput(fixture, vmTools.inputId)).web, {
         public_pages: false,
         prefer_datasheets: false,
       })
@@ -1035,20 +1040,9 @@ describe('agent-settings', () => {
     }
   })
 
-  /** Whether `text` is the bytes of the first digest followed by a blank line and the second's. */
-  function sealedPair(text: string, first: string, second: string) {
-    const digest = (part: string) => createHash('sha256').update(part, 'utf8').digest('hex')
-    for (let at = text.indexOf('\n\n'); at !== -1; at = text.indexOf('\n\n', at + 1)) {
-      if (digest(text.slice(0, at)) === first && digest(text.slice(at + 2)) === second) {
-        return true
-      }
-    }
-    return false
-  }
-
   test('a VM web session opens with its sealed web research, outside the instructions', async (t) => {
-    // A `/4` batch whose lead formed lots and whose Match searches settled, so its lots can run.
-    const formed = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    // A batch whose lead formed lots and whose Match searches settled, so its lots can run.
+    const formed = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, batchId } = formed
     const turns: { text: string; instructions: string }[] = []
     const deps = {
@@ -1099,7 +1093,7 @@ describe('agent-settings', () => {
       const result = await runSessionTurn(deps, attempt, new AbortController().signal)
       assert.strictEqual(turns.length, opened + 1, `${stage} did not open: ${String(result)}`)
       const turn = turns.at(-1)!
-      // A `/7` turn's instructions are the profile's digest-verified bytes, then its stage
+      // A turn's instructions are the profile's digest-verified bytes, then its stage
       // pack's, for a lot group as for a lead (session-runner.service.ts, `runSessionTurn`).
       assert.ok(
         sealedPair(
@@ -1136,7 +1130,7 @@ describe('agent-settings', () => {
       })
       const capture = await fixture.seedCapture()
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
-      const text = openingText(await sealedInput(fixture, host.inputId), 0, false)
+      const text = openingText(await sealedInput(fixture, host.inputId), 0, false, host.attemptId)
       assert.notMatch(text, /Public web pages|manufacturer datasheets/)
     } finally {
       await fixture.dispose()

@@ -51,7 +51,7 @@ async function seedPart(fixture: StageFixture) {
   })
 }
 
-/** Two lots of a `/7` batch, both decided as stock for Part 144, each with its stock photo. */
+/** Two lots of a batch, both decided as stock for Part 144, each with its stock photo. */
 export async function existingPartBatch(
   t: TestContext,
   { option = 'add_stock_1', version = 'fifth', reader }: Options = {},

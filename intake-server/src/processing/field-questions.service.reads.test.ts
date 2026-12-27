@@ -19,21 +19,21 @@ import {
 const CONFIG = { ...FAKE_BINDING, profileId: 'shared-vm-agent/4' as const, channelSecret: '' }
 const NO_FILLS = { fillConfirmations: [] }
 
-/** The lead's sealed input, which says which pipeline the batch runs. */
-function leadInput(version: string) {
+/** The lead's sealed input, which names the profile the batch runs on. */
+function leadInput() {
   const bytes = Buffer.from(
-    canonicalRecord({ schema_version: version, profile_id: 'shared-vm-agent/4' }),
+    canonicalRecord({ schema_version: 'bench-intake-input/7', profile_id: 'shared-vm-agent/4' }),
   )
   return { manifest_bytes: bytes, manifest_digest: sha256(bytes) }
 }
 
 /** A batch no agent has published to: `first` is answered before its empty Processing tables. */
-async function client(version = 'bench-intake-input/7', first: readonly Route[] = []) {
+async function client(first: readonly Route[] = []) {
   const fake = fakeMediaBatch({
     lots: [TEST_IDS.lot],
     routes: [
       ...first,
-      { match: 'SELECT i.manifest_bytes', reply: () => [leadInput(version)] },
+      { match: 'SELECT i.manifest_bytes', reply: () => [leadInput()] },
       {
         match: /^\s*(select|with)\b[^]*(processing_|agent_settings|agent_batch_pause)/i,
         reply: () => [],
@@ -121,25 +121,22 @@ describe('field questions service reads', () => {
     assert.match(settings[0].text, /for share/)
   })
 
-  test('a batch without Match’s pipeline, or with no lead input, has no agent outcomes but keeps its blocks', async () => {
+  test('a batch with no lead input has no agent outcomes but keeps its blocks', async () => {
     const lots = [TEST_IDS.lot]
     const options = { lock: false, ...NO_FILLS }
-    const flagged = [
+    const reader = await client([
       { match: /^select "id" from "processing_job"/, reply: () => [{ id: 'job' }] },
       { match: "kind='problem' AND state='open'", reply: () => [{ lot_id: TEST_IDS.lot }] },
-    ]
-    const noLead = await client('bench-intake-input/7', [
-      ...flagged,
       { match: 'SELECT i.manifest_bytes', reply: () => [] },
     ])
-    for (const reader of [await client('bench-intake-input/6', flagged), noLead]) {
-      const read = await lotAgentOutcomes(reader.client, FAKE_BINDING, counted(), lots, options)
-      assert.isEmpty(read.outcomes)
-      assert.isFalse(readsSettings(reader.queries))
-      assert.deepEqual(Object.fromEntries(read.blocks), {
-        [TEST_IDS.lot]: { question: false, problem: true },
-      })
-    }
+
+    const read = await lotAgentOutcomes(reader.client, FAKE_BINDING, counted(), lots, options)
+
+    assert.isEmpty(read.outcomes)
+    assert.isFalse(readsSettings(reader.queries))
+    assert.deepEqual(Object.fromEntries(read.blocks), {
+      [TEST_IDS.lot]: { question: false, problem: true },
+    })
   })
 
   test('the read names its batch and revision', async () => {
@@ -165,9 +162,7 @@ describe('field questions service reads', () => {
       page_height: 200,
     })
     const rows = [row(1, 'ready'), row(2, 'queued'), row(3, 'ready', true)]
-    const reader = await client(undefined, [
-      { match: 'processing_proposal_figure', reply: () => rows },
-    ])
+    const reader = await client([{ match: 'processing_proposal_figure', reply: () => rows }])
     const states = await proposalFigureStates(reader.client, FAKE_BATCH)
     assert.deepEqual(
       [...states].map(([key, { state }]) => [key.split(':').slice(1).join(':'), state]),
@@ -189,7 +184,7 @@ describe('field questions service reads', () => {
         target_id: FAKE_BINDING.targetId,
         target_context_id: FAKE_BINDING.targetContextId,
       }
-      const reader = await client(undefined, [
+      const reader = await client([
         { match: 'AS undetermined', reply: () => (doubt ? [row] : []) },
         { match: 'SELECT i.manifest_bytes', reply: () => [] },
       ])
@@ -223,7 +218,7 @@ describe('field questions service reads', () => {
       target_id: FAKE_BINDING.targetId,
       target_context_id: FAKE_BINDING.targetContextId,
     }
-    const reader = await client(undefined, [{ match: 'AS undetermined', reply: () => [row] }])
+    const reader = await client([{ match: 'AS undetermined', reply: () => [row] }])
     const holds = readStageHolds(reader.client)
     for (const lotId of [TEST_IDS.lot, testId('9', 9), TEST_IDS.lot]) {
       assert.isFalse(await holds(lotId))

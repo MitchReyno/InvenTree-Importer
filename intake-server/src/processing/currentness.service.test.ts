@@ -1,6 +1,6 @@
 import type { RevisionChangeDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, OWNER } from '#test/support/fake-lot-group.ts'
 import {
@@ -22,6 +22,7 @@ import {
   observationAdded,
   observationCorrected,
   observationRemoved,
+  staleChanges,
   type RevisionContext,
 } from './currentness.service.ts'
 
@@ -261,18 +262,6 @@ describe('currentness.service', () => {
       assert.deepEqual(notified, [RESEARCH, IMAGES])
     })
 
-    test('is not told to sessions of the earlier input', async () => {
-      const { client, state, told } = await world()
-      state.earlier = [RESEARCH]
-
-      await observationCorrected(client, {
-        ...corrected,
-        region: { before: region(0), after: region(5) },
-      })
-
-      assert.deepEqual(Object.keys(told()), [LEAD, IMAGES])
-    })
-
     test('made by the lead itself says so, and why its work is stale', async () => {
       const { client, items, staled } = await world()
 
@@ -374,6 +363,30 @@ describe('currentness.service', () => {
     assert.lengthOf(queries.slice(asked), 7, 'each asks only whether Processing is there')
   })
 
+  test('a stale proposal is told with its own kind, and one that is not stored is refused', async () => {
+    const { client } = await world()
+
+    assert.deepEqual(await staleChanges(client, [FOUND, IDENTITY], 'lot_regrouped'), [
+      {
+        kind: 'proposal',
+        proposal_id: IDENTITY,
+        proposal_kind: 'examine-identity/2',
+        state: 'stale',
+        reason: 'lot_regrouped',
+      },
+      {
+        kind: 'proposal',
+        proposal_id: FOUND,
+        proposal_kind: 'research/1',
+        state: 'stale',
+        reason: 'lot_regrouped',
+      },
+    ])
+    await expect(staleChanges(client, [testId('7', 9)], 'lot_regrouped')).rejects.toThrow(
+      'processing_proposal_missing',
+    )
+  })
+
   describe('a long revision', () => {
     const change = (n: number, value = 'x'): RevisionChangeDto => ({
       kind: 'proposal',
@@ -381,9 +394,8 @@ describe('currentness.service', () => {
       proposal_kind: value,
       state: 'published',
     })
-    const notify = async (changes: RevisionChangeDto[], earlier = false) => {
-      const { client, items, state } = await world()
-      state.earlier = earlier ? [RESEARCH] : []
+    const notify = async (changes: RevisionChangeDto[]) => {
+      const { client, items } = await world()
       await notifyRevision(
         client,
         RESEARCH,
@@ -431,12 +443,6 @@ describe('currentness.service', () => {
         { kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' },
         change(1),
       ] as RevisionChangeDto[])
-    })
-
-    test('tells a session of the earlier input its fields and reason alone', async () => {
-      assert.deepEqual(await notify([change(1)], true), [
-        { fields: ['identity'], reason: 'Changed.' },
-      ])
     })
   })
 })

@@ -11,7 +11,6 @@ import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { ProcessingError } from './model.ts'
 import { createSessionAttempt } from './sessions/session-attempts.service.ts'
-import { configuredInputVersion } from './stage-policy.service.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
 import { batchStream } from '#/capture/reads.service.ts'
@@ -138,8 +137,7 @@ export async function triggerExamine(
           '1',
           media,
           null,
-          // A new lead seals the configuration's version; its batch then follows the lead's.
-          { lockSettings: false, settings, inputVersion: configuredInputVersion(config) },
+          { lockSettings: false, settings },
         )
         await insertLeadJob(client, {
           id: jobId,

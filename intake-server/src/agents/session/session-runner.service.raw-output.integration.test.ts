@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import type { Pool } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import {
   runSessionTurn,
   type RawOutputTurn,
@@ -57,7 +57,7 @@ describe('raw-output-runner', () => {
     const root = await mkdtemp(join(tmpdir(), 'raw-output-runner-'))
     try {
       const capture = await fixture.seedCapture()
-      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const session = await leadSession(fixture, capture, { state: 'queued' })
       const deps = {
         pool: fixture.runner.pool,
         config: fixture.config,

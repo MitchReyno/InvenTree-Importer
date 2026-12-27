@@ -81,6 +81,8 @@ describe('server-read-optimizations', () => {
         const summary = await processingSummary(client, f.config, cap)
         const inbox = await inboxProcessing(client, f.config, cap)
         const activity = await processingActivity(client, f.config)
+        // The header's Match work reads proposals, so its reads aren't held to the rule below.
+        const statements = [...spy.statements]
         const header = await processingHeaderWork(client, f.config, activity, batchId)
 
         // Exact parity with full snapshot projections.
@@ -93,7 +95,9 @@ describe('server-read-optimizations', () => {
             .length,
           steps: countSteps(fullActive),
         })
-        assert.deepEqual(header.batchSteps[0], {
+        const { match_work: matchWork, ...counted } = header.batchSteps[0]
+        assert.ok(matchWork)
+        assert.deepEqual(counted, {
           batch_id: batchId,
           paused: full.paused === true,
           lots: liveLotIds(cap).size,
@@ -101,7 +105,7 @@ describe('server-read-optimizations', () => {
         })
 
         // Zero proposal, answer, or figure queries on the summary paths.
-        const forbidden = spy.statements.filter(
+        const forbidden = statements.filter(
           (sql) =>
             sql.includes('processing_proposal') ||
             sql.includes('processing_answer') ||
@@ -171,7 +175,7 @@ describe('server-read-optimizations', () => {
   })
 
   test('processingSnapshot skips unread continuation wake/idle queries and reuses group delivery lookups', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture: f, batchId } = batch
     const led = await batch.lot('led 0603 red')
     const crystal = await batch.lot('16 mhz crystal')

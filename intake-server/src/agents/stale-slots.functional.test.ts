@@ -199,7 +199,7 @@ describe('stale-slots', () => {
   }
 
   /**
-   * A fixture with one `/4` Claude subscription turn dispatched to a paired fake guest: its batch's
+   * A fixture with one Claude subscription turn dispatched to a paired fake guest: its batch's
    * Examine lead, or with `sibling`, the first of two lots' Research sessions of one formed batch.
    * The other lot's session stays queued behind the one slot the settings allow.
    */

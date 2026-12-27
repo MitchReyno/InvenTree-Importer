@@ -148,7 +148,7 @@ describe('examine-trigger', () => {
     } finally {
       await archived.dispose()
     }
-    const native = await processingFixture({ profileId: 'native-agent/2' })
+    const native = await processingFixture({ profileId: 'native-agent/3' })
     try {
       const capture = await native.seedCapture()
       await seedPhoto(native, capture.batch.id, { width: 768, height: 512 })

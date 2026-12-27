@@ -136,7 +136,6 @@ describe('identify', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     })
   }
@@ -238,7 +237,7 @@ describe('identify', () => {
 
   /** A batch whose one lot Match is identifying, with its Research session's first turn run. */
   async function identifying(t: TestContext, note: string) {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
+    const batch = await formedBatch(t, { identify: true, note })
     const { fixture, batchId } = batch
     const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     return { batch, fixture, batchId, lot }
@@ -803,7 +802,6 @@ describe('identify', () => {
 
   test('an amendment to one of two lots sharing a draft Part leaves the Part and the other lot as they were', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
     })
@@ -1621,7 +1619,6 @@ describe('identify', () => {
   test('a lot Match routed to identify stays Research’s through Check again, before Research is claimed', async (t) => {
     // Paused before Match settles, so the claim leaves Research unclaimed, as a paused batch does.
     const { fixture, batchId } = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       beforeMatch: (pausing, id) =>

@@ -11,7 +11,7 @@ useSystemClock()
 
 describe('attempt-currentness.repository', () => {
   test('a lot’s other facts are its current examine-facts/1 records, apart from the one named', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

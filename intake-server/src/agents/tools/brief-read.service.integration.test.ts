@@ -17,7 +17,6 @@ const LED = 'led 0603 red'
 /** A batch of the tray's photo and a bag's, with its lead running and Review able to change it. */
 async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: string) {
   const batch = await formedBatch(t, {
-    stageInputs: true,
     beforeExamine: async (fixture, batchId) => {
       await photoWithNote(fixture, batchId, 'Bag', bagNote)
     },

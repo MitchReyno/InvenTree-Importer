@@ -129,7 +129,7 @@ export async function approvePreparation(
             preparation_id: preview.id,
           }
         }
-        // A `/7` batch's lots need this preparation's successful pass 3, still current.
+        // A batch's lots need this preparation's successful pass 3, still current.
         const stageFacts = await requireMatchValidations(
           client,
           match,

@@ -49,7 +49,7 @@ export const DEFAULT_GRID_PREVIEW_WIDTH = 1200
 /** `match_logo` returns this many candidates when the agent doesn't say. */
 export const DEFAULT_LOGO_CANDIDATES = 10
 
-/** Which `/7` stages have each image tool, as "Stage tool sets" lists them. */
+/** Which stages have each image tool, as "Stage tool sets" lists them. */
 const IMAGE_TOOL_STAGES = {
   inspect_region: ['examine', 'images'],
   match_logo: ['examine', 'research'],
@@ -60,8 +60,7 @@ type ImageToolName = keyof typeof IMAGE_TOOL_STAGES
 
 function requireImageToolStage(principal: SessionPrincipal, tool: ImageToolName) {
   const stages: readonly string[] = IMAGE_TOOL_STAGES[tool]
-  const stageInput = principal.manifest.schema_version === 'bench-intake-input/7'
-  if (!stageInput || !stages.includes(principal.manifest.stage as string)) {
+  if (!stages.includes(principal.manifest.stage)) {
     refuse('tool_not_allowed', `This session has no ${tool} tool.`)
   }
 }

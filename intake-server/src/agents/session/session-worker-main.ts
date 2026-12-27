@@ -546,7 +546,7 @@ async function main() {
         // Research's amendments and match notes, recorded on the runner connection, are merged
         // here; a piece that fails stays pending for the next pass.
         await applyPendingIdentityWork(writer.pool, config, undefined, identityWork)
-        // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
+        // Unclaimed lots are grouped into sessions here, after Match has had its say.
         await claimLotGroups(writer.pool, config, claimRuns)
       }
       await dispatchProcessingCommands(db.pool, scheduler, config)

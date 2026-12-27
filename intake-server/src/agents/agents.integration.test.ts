@@ -18,7 +18,7 @@ describe('agents', () => {
   } as const
 
   test('a second native supervisor cannot acquire the actor lock even with no queued work', async () => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})
       try {
@@ -43,7 +43,7 @@ describe('agents', () => {
   }
 
   test('session history pages every retained attempt in queue order and refuses identity edits', async () => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       const capture = await fixture.seedCapture()
       await saveAgentSettings(

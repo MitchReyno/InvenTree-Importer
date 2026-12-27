@@ -93,16 +93,16 @@ Reads occur outside locks, with three concurrent requests and a thirty-second ov
 A second locked dependency/history check precedes immutable plan/preview/index publication. The sealed prepare-outcome response binds the complete canonical preview, including human-facing labels and excluded lot IDs; workspace and approval verify its digest, schema, encoding and exact preview/command/batch/preparation identity.
 Approval (`review/approve-preparation.service.ts`) rechecks current authority but executes the exact retained plan bytes; it never substitutes a freshly serialized draft.
 
-Before the first Examine lead in a fresh `/7` batch, Start waits while any present, ready original lacks an observation, including an unassigned original within the quiet period.
+Before the first Examine lead in a fresh batch, Start waits while any present, ready original lacks an observation, including an unassigned original within the quiet period.
 An evidence-free batch uses its operator-entered lots’ Match decisions. Creating the first Examine lead later preserves those decisions.
 
-For a `/7` batch (by `batchInputVersion`, the rule Start uses), preparation also runs Match's validation before approval (`review/match/match-gate.service.ts`, `processing/match/validation.service.ts`).
+Preparation also runs Match's validation before approval (`review/match/match-gate.service.ts`, `processing/match/validation.service.ts`).
 Its first locked step blocks a selected lot without searching while it has an open match question, a pending search or identity work, no outcome in force, or an executable target its outcome didn't decide; then pass 3 reruns Match's search outside the locks, within the same read budget, each read journalled as a list-read intent and result (migration `0052`, `manual_list_read_intent`/`manual_list_read_result`), and checks the import reference in the retained contribution history as a local result.
 Pass 3 keeps every Part and stock item the search finds, not the five a question shows, and any unavailable read, a follow-up read included, makes the validation unavailable.
 Every proof of absence, in Match's searches, pass 3 and the executor's re-read, goes through `proveCompleteList` (`inventory/complete-list.ts`): one response with a stable total, as many unique rows as it states, each the scoped Part's; anything else is unknown.
 The lot's target is compared with its outcome by `targetAgrees` (contracts) on `resolvedTarget` (`review/resolved-target.ts`, which includes an earlier run's output for the lot's draft), at preparation and again at approval.
 Pass 3's facts about the target are present, absent or unknown, and a plan depending on an unknown one is blocked. Publication records each lot's validation (`manual_match_validation`) with the search generation, identity and outcome revisions and key digest it pinned.
-Approval refuses a `/7` lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
+Approval refuses a lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
 Every issue about an earlier approval names its run only when the operator may read it (`review/run-access.service.ts`).
 Each validation binds its ordered read intents and results, and the preparation seals the full set of lot validations. Reopening the preparation or approving it verifies the seal.
 A lot with no remote reads binds an empty journal. A `/5` preparation journals its [catalogue draft checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new drafts need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.

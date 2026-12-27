@@ -37,7 +37,7 @@ useSystemClock()
 
 describe('stage-outputs-stale-edits', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -95,7 +95,7 @@ describe('stage-outputs-stale-edits', () => {
   })
 
   test('an operator moving a crop on its photo stales what relied on it, as a correction does', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -159,7 +159,7 @@ describe('stage-outputs-stale-edits', () => {
   })
 
   test('a count-only correction leaves the pinned identity current; Start fresh keeps a sealed mode', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -252,7 +252,7 @@ describe('stage-outputs-stale-edits', () => {
   })
 
   test('marking observations as the same item stales the facts that relied on them, not the identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -419,7 +419,7 @@ describe('stage-outputs-stale-edits', () => {
   })
 
   test('a /7 Examine output can’t rely on an observation in no lot, whose correction still reaches the lead', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const sample = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
@@ -489,7 +489,7 @@ describe('stage-outputs-stale-edits', () => {
   })
 
   test('an edit no stale write covers is caught when Review is read and when a successor is claimed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -554,7 +554,7 @@ describe('stage-outputs-stale-edits', () => {
   })
 
   test('a Review bulk edit of a lot’s quantity leaves the lead’s facts current, and its preview sets nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')

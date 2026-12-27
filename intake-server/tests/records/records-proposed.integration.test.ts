@@ -265,7 +265,6 @@ describe('records-proposed', () => {
   test('an Examine identity made stale by the operator’s correction of its observation blocks pass 3 and approval for the old Part', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture(DIODE_3104)
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -401,7 +400,6 @@ describe('records-proposed', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     })
     const inbox = (await tools.read_inbox(token, { after_seq: '0' })) as {
@@ -441,7 +439,6 @@ describe('records-proposed', () => {
   test('a problem or a blocking question raised after preparation refuses its approval until it is settled', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture(DIODE_3104)
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -632,7 +629,6 @@ describe('records-proposed', () => {
       categoryParameters: [{ pk: 311, category: 90, template: 201 }],
     })
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -731,7 +727,6 @@ describe('records-proposed', () => {
   test('an MPN with a drafted manufacturer is the operator’s correction, searched with the drafted name', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({})
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -783,7 +778,6 @@ describe('records-proposed', () => {
   test('removing the last identifier an operator correction rests on lapses it and holds preparation for a fresh search', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({})
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -896,7 +890,6 @@ describe('records-proposed', () => {
       stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
     })
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
       fixture: pipeline,
@@ -1021,7 +1014,6 @@ describe('records-proposed', () => {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const read = await records(fixture, batchId)
-    assert.strictEqual(read.pipeline, 'match')
     const location = read.records.find((record) => record.key === 'location:proposed:44')
     assert.deepEqual(location?.location_proposal?.reasons, [
       { lot_id: reel.id, reason: 'from 1N4148WS-7-F’s existing stock', part_pk: '3104' },
@@ -1067,7 +1059,7 @@ describe('records-proposed', () => {
   })
 
   test('confirming the merged identity’s own MPN records no correction', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+    const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
     const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
@@ -1105,7 +1097,7 @@ describe('records-proposed', () => {
   })
 
   test('confirming a proposed Part with an identifier Match didn’t search corrects the identity and searches again', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+    const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
     const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
@@ -1168,7 +1160,6 @@ describe('records-proposed', () => {
 
   test('confirming a lot’s own proposed Part keeps its Match binding; another MPN, another Part or someone else’s draft rebinds', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
     })

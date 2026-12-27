@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -172,7 +171,6 @@ describe('stage-briefs', () => {
       own(() => fixture.dispose())
       // The in-test API and the worker both select the local synthetic route, and the API runs Match's
       // sweep as `main.ts` does, so the lot's search settles and its successors queue.
-      fixture.config.syntheticRoute = 'local'
       await fixture.stop()
       failOnWarnings(t)
       await fixture.start({
@@ -251,66 +249,6 @@ describe('stage-briefs', () => {
       const lotCommands = formed.rows.filter((row) => row.command.tool === 'propose_lot')
       assert.strictEqual(lotCommands.length, 1)
       assert.ok(!('estimated_quantity' in lotCommands[0].command))
-    },
-  )
-
-  test(
-    'a retained /6 lead keeps queueing /6 successors after its local worker restarts',
-    { timeout: 240000 },
-    async (t) => {
-      const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      own(() => fixture.dispose())
-      const root = await workerRoot()
-      own(() => rm(root, { recursive: true, force: true }))
-      const capture = await fixture.seedCapture()
-      const batchId = capture.batch.id
-      await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
-      await triggerExamine(fixture.writer.pool, fixture.config, {
-        quietMs: 0,
-      })
-      const before = await startWorker(fixture, root)
-      own(() => before.stop())
-      await before.until(
-        () => successors(fixture, batchId, '16 mhz crystal'),
-        (found) => found.length === 2 && found.every((row) => row.sessionState === 'waiting_input'),
-        'the `/6` lead’s successors run and wait for their answers',
-      )
-      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/6')
-      // A `/6` lead and its lot sessions keep publishing `/5` proposals.
-      assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), [
-        'bench-intake-proposal/5',
-      ])
-      assert.deepEqual(await publishedKinds(fixture, batchId, 'research'), [
-        'bench-intake-proposal/5',
-      ])
-      await before.stop()
-
-      // The local worker restarts and new evidence reaches the retained lead.
-      fixture.config.syntheticRoute = 'local'
-      // Read from the label, since a note delivered after sealing is not citable (#389).
-      await seedPhoto(
-        fixture,
-        batchId,
-        { width: 768, height: 512 },
-        '10k resistor',
-        READY_SECONDS_AGO,
-      )
-      const after = await startWorker(fixture, root)
-      own(() => after.stop())
-      const queued = await after.until(
-        () => successors(fixture, batchId, '10k resistor'),
-        (found) => found.length === 2,
-        'the retained lead queues the new lot’s successors',
-      )
-      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/6')
-      assert.deepEqual(
-        queued.map((row) => [row.stage, row.version]),
-        [
-          ['images', 'bench-intake-input/6'],
-          ['research', 'bench-intake-input/6'],
-        ],
-      )
     },
   )
 

@@ -174,7 +174,7 @@ function mount(
 
 const conversationOf = () => screen.getByRole('list', { name: 'Session conversation' })
 
-test('a /7 session opens on the brief it started from, collapsed, with your correction marked', async () => {
+test('a session opens on the brief it started from, collapsed, with your correction marked', async () => {
   const user = userEvent.setup()
   const processing = client(history([status(1, 5, 'Reading the brief')], { briefs: [briefRef()] }))
   mount(processing)
@@ -1091,7 +1091,7 @@ test('a not-found read replaces history read earlier', async () => {
 
 test('after Start fresh, reopening the replaced session shows it as history with no way to continue it', async () => {
   const user = userEvent.setup()
-  const host = { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null }
+  const host = { profile_id: 'native-agent/3', runs_on: 'host' as const, web: null }
   const crashed = {
     id: H.failure,
     category: 'interrupted' as const,

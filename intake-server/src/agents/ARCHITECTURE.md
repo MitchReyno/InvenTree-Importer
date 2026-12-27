@@ -20,9 +20,9 @@ Default changes neither rewrite nor invalidate an existing attempt.
 Examine, Research and Images may each have their own instructions (`stage_instructions`, migration `0045`), up to 1,000 characters each, counted in code points on save.
 A provider attempt seals its own step's text, read from the same settings as its selection (see [lot groups](stages.md#lot-groups-bench-intake-input7)), as `stage_instructions` in its input; `synthetic-session/1` reads no settings and seals none.
 The text is operator guidance: it is never stored in `processing_stage_instructions` or counted in a profile's or stage pack's digest.
-The `/6` opening adds it as `stage_instructions` after the app's rules, with a line saying it is the operator's guidance for this step and that the rules win where they conflict; a `/7` brief carries it as the first entry of its `human` section (`step_guidance`), and its opening says so.
+The brief carries it as the first entry of its `human` section (`step_guidance`). The opening's last line names it as the operator's guidance for this step and says the app's rules and the stage's instructions win where they conflict.
 A later save reaches only work queued after it: no inbox item is sent for an edit, and a queued, running or resumed attempt keeps the text it was queued with.
-A `/7` Research or Images lot, whose input is sealed when a group claims it, keeps its text from when it was queued (`processing_job.step_instructions`, migration `0066`), while its selection and settings revision come from the settings at claim; a group takes only lots queued with the same text, so a group session's guidance is always its lots' queue-time text.
+A Research or Images lot, whose input is sealed when a group claims it, keeps its text from when it was queued (`processing_job.step_instructions`, migration `0066`), while its selection and settings revision come from the settings at claim; a group takes only lots queued with the same text, so a group session's guidance is always its lots' queue-time text.
 A lot queued before that column, or with none saved, is sealed with none and groups only with lots that have none; a failed group's automatic retry keeps the text the failed input sealed.
 
 The separate session table stores timestamps, the native session identifier, resolved model, the effort a turn passed to the CLI (`sent_effort`, migration `0042`, shown as the session history's `sent_effort`) and one bounded progress phase.
@@ -73,7 +73,7 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
   That check runs when a worker starts, and again while a worker stays up for slots whose turns it is no longer driving. A released session is marked `interrupted`, unless its attempt was already cancelled.
 - **Slots** (`session/slots.service.ts`): a configurable limit (1–8, default 3) from Agent settings, lowered for a worker with a VM bridge to the [VM's turn capacity](#shared-vm-session-driver).
   Claims are serialized per actor and [fenced](#fenced-writes) by the supervisor lock, and queued sessions start oldest first, with Examine lead sessions ahead of per-lot ones.
-  The resume sweep reads queued sessions oldest first. No session waits behind a queued Inventory, which may be held at its gate without a slot.
+  The resume sweep reads queued sessions oldest first.
   Waiting and finished sessions hold no slot. `sessionSlotsToSpare` reads, without taking the claim's lock, how many more sessions could take a slot if they were queued now: the limit from Agent settings (not lowered to the VM's turn capacity), less the held slots, less the queued sessions already waiting for a slot.
   The [lot claim](../processing/ARCHITECTURE.md#lot-groups-bench-intake-input7) seals a group only while that is above zero.
   A held slot also records its turn and what that turn started outside the worker (migration `0040`): `none` from the claim, then `host` before the native driver starts a provider process, or `vm` with the exact command just before the VM driver sends it (`recordChild` on the driver context).

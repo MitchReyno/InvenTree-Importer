@@ -167,7 +167,7 @@ interface PreparationContext {
   /** The catalogue drafts the Parts need, with any an earlier run created. */
   catalogue: CatalogueBinding[]
   partTransfers: PartTransfer[]
-  /** Each selected `/7` lot's settled Match outcome, which pass 3 measures against. */
+  /** Each selected lot's settled Match outcome, which pass 3 measures against. */
   matchStandings: ValidationStanding[]
 }
 
@@ -485,7 +485,7 @@ export async function prepareSelection(
             ],
           }
         }
-        // A `/7` lot with an open question, a pending search or identity work, no settled
+        // A lot with an open question, a pending search or identity work, no settled
         // outcome, or a target its outcome didn't decide is blocked without a validation search.
         const binding = selected.binding!
         const parts = effectsCapable(binding.capability)
@@ -505,7 +505,7 @@ export async function prepareSelection(
         if (unusable.length) {
           return blockedPreparation(client, batchId, unusable)
         }
-        const gate = await matchStandings(client, match, batchId, selected.material, parts)
+        const gate = await matchStandings(client, match, selected.material, parts)
         if (gate.issues.length) {
           return blockedPreparation(client, batchId, gate.issues)
         }
@@ -639,7 +639,7 @@ export async function prepareSelection(
         validations,
       )),
     )
-    // `/7` lots' confirmed images and gaps fills, from their outcomes and pass 3's reads.
+    // Lots' confirmed images and gaps fills, from their outcomes and pass 3's reads.
     const stage = binding
       ? await stageScope(
           client,

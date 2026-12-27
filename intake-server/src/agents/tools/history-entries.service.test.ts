@@ -237,8 +237,4 @@ describe('history entries', () => {
       )
     }
   })
-
-  test('a revision whose payload names no source leaves it out', async () => {
-    assert.deepEqual(await revisionDetails(notice), { kind: 'revision', ...notice })
-  })
 })

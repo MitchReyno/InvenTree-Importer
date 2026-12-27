@@ -204,30 +204,6 @@ export function insertCorrection(
   )
 }
 
-/** The batch's observations on evidence that is not removed, as the lead's view names them. */
-export function selectLeadObservations(client: PoolClient, batchId: string) {
-  return client.query<{
-    id: string
-    evidence_version_id: string
-    page: number
-    region: EvidenceRegionDto
-    readings: { markings: string[] }
-    visible_count: number | null
-    status: 'active' | 'suggested'
-    supersedes_observation_id: string | null
-    operator_edited: boolean
-    same_item_as: string | null
-  }>(
-    `SELECT o.id,o.evidence_version_id,o.page,o.region,o.readings,o.visible_count,o.status,
-       o.supersedes_observation_id,o.operator_edited,o.same_item_as
-     FROM public.capture_evidence_observation o
-     JOIN public.media_version v ON v.id=o.evidence_version_id
-     WHERE o.batch_id=$1 AND NOT ${versionRemovedSql('v')}
-     ORDER BY o.created_at,o.id`,
-    [batchId],
-  )
-}
-
 /** The observation, if it is in the batch. */
 export function selectBatchObservation(client: PoolClient, observationId: string, batchId: string) {
   return client.query(

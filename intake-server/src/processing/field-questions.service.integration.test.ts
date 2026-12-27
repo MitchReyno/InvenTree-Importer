@@ -72,7 +72,7 @@ describe('field questions', () => {
   }
 
   test('a field’s question opens, follows the settings, and ends with a newer record or the operator’s value', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -133,7 +133,7 @@ describe('field questions', () => {
   })
 
   test('question material takes no room from the batch’s results, and is served by its own read', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -177,7 +177,7 @@ describe('field questions', () => {
   })
 
   test('an answer shown with the current basis is the operator’s value; an old one is refused with the questions as they are', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -223,7 +223,7 @@ describe('field questions', () => {
   })
 
   test('an identity edit sent from its question applies only while the question is asked with that basis', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -293,7 +293,7 @@ describe('field questions', () => {
   })
 
   test('packaging, condition and date-code answers are the operator’s stock details, each ending its question', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -385,7 +385,7 @@ describe('field questions', () => {
       edit: (change: object) => Promise<{ status: number; value: unknown }>,
     ) => Promise<void>,
   ) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const lead = await running(fixture, batch.leadAttempt)
     const plainEdit = async (change: object) =>
@@ -595,7 +595,7 @@ describe('field questions', () => {
   })
 
   test('an ask about an asked field needs new evidence or a conflict, and one the operator gave needs a conflict', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -674,7 +674,7 @@ describe('field questions', () => {
   })
 
   test('an asked field with evidence its question does not show is asked again', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

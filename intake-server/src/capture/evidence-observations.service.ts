@@ -5,7 +5,6 @@ import type { PoolClient } from 'pg'
 import type {
   CaptureEditDto,
   EvidenceRegionDto,
-  LeadBatchViewDto,
   LotFormingConflictDto,
   ProposeLotArgsDto,
   RecordObservationArgsDto,
@@ -18,7 +17,6 @@ import { lotItemCount, validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { removedVersionIds, requirePresentVersion } from '#/media/removal/removal.service.ts'
-import { selectBatchRevision } from './batch.repository.ts'
 import {
   clearBrokenSameItems,
   countEvidenceObservations,
@@ -27,7 +25,6 @@ import {
   insertEvidenceObservation,
   lockEvidenceObservations,
   lockSuggestedObservation,
-  selectLeadObservations,
   selectLotCountFacts,
   selectSameItemFollowers,
   updateEvidenceObservation,
@@ -40,7 +37,6 @@ import {
   selectActiveLot,
   selectActiveMemberIds,
   selectActiveMemberships,
-  selectLeadMemberships,
   selectMembership,
   upsertMembership,
 } from './lot-evidence.repository.ts'
@@ -50,7 +46,6 @@ import {
   insertLot,
   lockLots as lockLotRows,
   replaceLotEstimate,
-  selectLeadSubjects,
   selectLotEstimate,
   setLotOperatorEdited,
   setLotReexamine,
@@ -64,7 +59,6 @@ import {
 } from './subjects.repository.ts'
 import { lockCaptureForAgentWrite } from './capture.service.ts'
 import { fail, type CaptureBinding } from './model.ts'
-import { sessionInputVersion } from '#/processing/reads.service.ts'
 
 /** The Examine lead session writing on its batch. */
 export interface LeadWriter {
@@ -321,22 +315,11 @@ async function bumpObservationSet(
     origin: { by: 'operator' } | { by: 'session'; attemptId: string }
   },
 ) {
-  const [lot] = await bumpLotObservationSet(client, lotId, revision)
+  await bumpLotObservationSet(client, lotId, revision)
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { observationAdded, observationCorrected, observationRemoved, lotRegroupedNotices } =
+  const { observationAdded, observationRemoved, lotRegroupedNotices } =
     await import('#/processing/currentness.service.ts')
   const context = { origin: change.origin, briefRevision: revision.toString() }
-  // An observation that belonged to no lot now says which it shows, so what relied on it
-  // unassigned is stale, whoever moved it; one leaving a lot is told through that lot.
-  if (change.added && change.other === null && lot) {
-    await observationCorrected(client, {
-      batchId: lot.batchId,
-      observationId: change.added,
-      joined: lotId,
-      revision: revision.toString(),
-      origin: change.origin,
-    })
-  }
   // Proposals citing a removed observation are stale for that reason, before the regroup.
   if (change.removed) {
     await observationRemoved(client, lotId, change.removed, change.other, context)
@@ -483,7 +466,7 @@ async function proposedPart(
 }
 
 /**
- * Examine's `/7` quantity estimate for a lot, from its `examine-facts/1`: the lot's estimated
+ * Examine's quantity estimate for a lot, from its `examine-facts/1`: the lot's estimated
  * quantity and basis, as a capture revision attributed to the session. A lot the operator owns or
  * edited keeps its values, and an unchanged estimate writes nothing. Returns whether it wrote.
  */
@@ -547,8 +530,6 @@ export async function recordLotLabel(
 }
 
 /** `propose_lot`: a new draft lot, or an extension of an AI lot. Edited targets get suggestions. */
-// TODO(#1165): a `/6` estimate can come from a note corrected, or an uncited photo removed, since
-// the agent read them.
 export async function proposeLot(
   client: PoolClient,
   writer: LeadWriter,
@@ -556,9 +537,6 @@ export async function proposeLot(
 ): Promise<LotFormingResult> {
   const locked = await lockCaptureForAgentWrite(client, writer.config, writer.batchId)
   const base = BigInt(args.base_revision)
-  if ((args.estimated_quantity === undefined) !== (args.quantity_basis === undefined)) {
-    fail('quantity_basis_required', 400)
-  }
   const observations = await lockObservations(client, writer.batchId, args.observation_ids)
   const currentLots = [...observations.values()].flatMap((row) => (row.lotId ? [row.lotId] : []))
   const lotIds = [...new Set([...(args.lot_id ? [args.lot_id] : []), ...currentLots])]
@@ -626,9 +604,6 @@ export async function proposeLot(
     const partSubjectId = args.part ? await partFor(args.part) : undefined
     await updateFormedLot(client, lotId, {
       ...(partSubjectId !== undefined ? { partSubjectId } : {}),
-      ...(args.estimated_quantity !== undefined
-        ? { estimatedQuantity: args.estimated_quantity, quantityBasis: args.quantity_basis }
-        : {}),
       changedRevision: next,
     })
     // Relinking an identified lot to another Part changes what it is.
@@ -664,13 +639,13 @@ export async function proposeLot(
       partSubjectId,
       origin: 'agent',
       agentSessionId: writer.sessionId,
-      estimatedQuantity: args.estimated_quantity ?? null,
-      quantityBasis: args.quantity_basis ?? null,
+      estimatedQuantity: null,
+      quantityBasis: null,
       changedRevision: next,
     })
   }
   // Whether this call changed the lot, apart from suggestions.
-  let changedLot = Boolean(args.label || args.part || args.estimated_quantity)
+  let changedLot = Boolean(args.label || args.part)
   // Whether it wrote a new suggestion; repeating one already there writes nothing.
   let wroteSuggestion = false
   for (const observationId of args.observation_ids) {
@@ -966,8 +941,8 @@ async function markSameItem(
 }
 
 /**
- * The lead session linked a `/7` lot to another Part: what relied on the lot's identity is stale
- * and told, the session named as the source. Earlier inputs keep today's behaviour.
+ * The lead session linked a lot to another Part: what relied on the lot's identity is stale and
+ * told, the session named as the source.
  */
 async function partRelinked(
   client: PoolClient,
@@ -977,10 +952,6 @@ async function partRelinked(
   to: string | null,
   revision: bigint,
 ) {
-  const input = await sessionInputVersion(client, writer)
-  if (input.rows[0]?.version !== 'bench-intake-input/7') {
-    return
-  }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
   await fieldsSuperseded(client, {
@@ -1292,64 +1263,4 @@ export async function moveObservationsByOperator(
   }
   // After every move, so a marked pair that moves together keeps its mark.
   await dropBrokenSameItems(client, batchId)
-}
-
-/** The lead session's view of its batch: what `read_batch` returns and its messages carry. */
-export async function leadBatchView(
-  client: PoolClient,
-  batchId: string,
-): Promise<LeadBatchViewDto> {
-  const batch = await selectBatchRevision(client, batchId)
-  const subjects = await selectLeadSubjects(client, batchId)
-  const observations = await selectLeadObservations(client, batchId)
-  const allMembers = await selectLeadMemberships(client, batchId)
-  // Observations on deleted evidence leave the view, membership included.
-  const visible = new Set(observations.rows.map((row) => row.id))
-  const members = { rows: allMembers.rows.filter((row) => visible.has(row.observation_id)) }
-  const activeLot = new Map(
-    members.rows.filter((m) => m.status === 'active').map((m) => [m.observation_id, m.lot_id]),
-  )
-  return {
-    revision: batch.rows[0].revision,
-    lots: subjects.rows
-      .filter((row) => row.kind === 'lot')
-      .map((row) => ({
-        id: row.id,
-        label: row.label,
-        origin: row.origin ?? 'operator',
-        operator_edited: row.operator_edited === true,
-        reexamine: row.reexamine === true,
-        retired: row.retired,
-        part_subject_id: row.part_subject_id,
-        estimated_quantity: row.estimated_quantity,
-        observation_set_version: row.observation_set_version ?? '0',
-        observation_ids: members.rows
-          .filter((m) => m.lot_id === row.id && m.status === 'active')
-          .map((m) => m.observation_id),
-        suggested_observation_ids: members.rows
-          .filter((m) => m.lot_id === row.id && m.status === 'suggested')
-          .map((m) => m.observation_id),
-      })),
-    parts: subjects.rows
-      .filter((row) => row.kind === 'part')
-      .map((row) => ({ id: row.id, label: row.label })),
-    observations: observations.rows.map((row) => ({
-      id: row.id,
-      evidence_version_id: row.evidence_version_id,
-      page: row.page,
-      region: row.region,
-      markings: row.readings.markings,
-      visible_count: row.visible_count,
-      status: row.status,
-      supersedes_observation_id: row.supersedes_observation_id,
-      lot_id: activeLot.get(row.id) ?? null,
-      operator_edited: row.operator_edited,
-      // Only a mark whose two observations are active in one lot holds.
-      ...(row.same_item_as &&
-      activeLot.get(row.id) &&
-      activeLot.get(row.id) === activeLot.get(row.same_item_as)
-        ? { same_item_as: row.same_item_as }
-        : {}),
-    })),
-  }
 }

@@ -143,7 +143,6 @@ function retainedApi(activityAvailable: boolean) {
               examine: { ...noJobs, jobs: 1 },
               research: noJobs,
               images: noJobs,
-              inventory: noJobs,
             },
           },
         ],

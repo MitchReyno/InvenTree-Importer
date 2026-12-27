@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import type { PoolClient } from 'pg'
 import {
   questionView,
@@ -112,7 +111,7 @@ async function requireInboxPayloadFits(client: PoolClient, payload: SessionAnswe
 }
 
 /**
- * What an answer changed, as a `/7` session is told (Mitch's decision): the answer itself, step by
+ * What an answer changed, as a session is told (Mitch's decision): the answer itself, step by
  * step as the operator gave it, and a field change only where it changed Capture: the lot's
  * quantity a number step set, from what Capture held before to what it holds now. A quantity
  * answered in words changes no quantity, so it is the answer alone.
@@ -230,11 +229,11 @@ export async function answerSessionQuestion(
     quantityUnset: !quantityIsSet(after.snapshot, subjectId),
     context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
   })
-  // Under `/7` an answer about a Part is about the lots linked to it, so what relied on their
+  // An answer about a Part is about the lots linked to it, so what relied on their
   // fields is stale and told as well.
   const aboutPart =
     subjectId !== null && before.snapshot.parts.some((part) => part.id === subjectId)
-  if (aboutPart && (await batchInputVersion(client, config, batchId)) === 'bench-intake-input/7') {
+  if (aboutPart) {
     for (const lot of before.snapshot.lots.filter((item) => item.part_subject_id === subjectId)) {
       await fieldsSuperseded(client, {
         batchId,

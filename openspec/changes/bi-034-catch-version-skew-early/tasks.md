@@ -277,6 +277,8 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 ## 8. `/6` proposals stored stale
 
+- **Not needed:** BI-011 PR-G removes `/6` inputs and proposals and closes #386. Drop this section and its spec requirement when this change is next revised.
+
 - PR delivery: PR-E.
 
 - Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` (a lead identity on a moved observation set keeps today's `lot_regrouped`) and sends the usual revision notice, but queues or revises no successors, all inside `publish`, the only `/6` publication path. Review does not show it as current (`lotProposals` in `processing/reads.service.ts`). The typed lead estimate (`leadEstimate`, `examine-identity/1` only) and `propose_images` renders are `/7`-only, so no `/6` request reaches them. The synthetic lead's `/6` estimate cites the lot's current identity proposal in `relies_on`, so an estimate on a stale identity is stored stale by check 1.
@@ -301,7 +303,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
 
-- [ ] 8.5 Close #386: remove `TODO(#386)` from `requireCurrentReliance` and mark the entry Fixed. #413, which would have blocked this, is already Fixed.
+- [ ] 8.5 Close #386: remove its marker from `requireCurrentReliance` and mark the entry Fixed. #413, which would have blocked this, is already Fixed.
 
 - [ ] 8.6 Run the checks above and record results.
 

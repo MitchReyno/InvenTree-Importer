@@ -665,6 +665,51 @@ New rows for the design's "Deferred spec deltas", for PR-Z:
 | `processing-agent-sessions` "Synthetic sessions run only on the host" (its refused `none none plain` offer still holds) | None   | Plain lanes    |
 | `shared-vm-execution` "The oldest plain guest" and "Cumulative fallback on the plain route" (scenarios)                 | BI-034 | Plain lanes    |
 
+## PR-G derivation (task 7.1)
+
+Searched the packages, guides, specs and open plans for the version, profile and proposal names, `inventory`, `pipeline`, `match_batches`, `bridge` and "earlier input", then followed the type errors.
+
+| Site                                                                                                                     | Outcome                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `bench-intake-input/6`, proposals without a version, `/5` and `/6`                                                       | Removed from the contracts and every reader. A proposal must name a typed version                                                     |
+| `native-agent/2`, `shared-vm-agent/1`                                                                                    | Removed. The app and worker refuse to start on them, as on any unknown profile                                                        |
+| The Inventory stage                                                                                                      | Removed. Start refuses it with 400 `invalid_request`                                                                                  |
+| `pipeline`, `match_batches`, `steps.inventory`, `inventory_waiting`                                                      | Removed from reads                                                                                                                    |
+| The `bridge` route                                                                                                       | Removed. `INTAKE_SYNTHETIC_ROUTE` accepts `local` only                                                                                |
+| `onLeadIdentity` queueing Research and Images itself                                                                     | Removed. Match queues them once it settles                                                                                            |
+| Observation correction sent when an observation joins a lot                                                              | Removed. Regrouping already tells the lot                                                                                             |
+| The synthetic lead's untyped estimate and its last-read checks                                                           | Removed. `examine-facts/1` carries the count                                                                                          |
+| Supplier, tags, `not_reused` and `required_missing` in `CatalogueProposal`                                               | Kept: Records still reads them, though nothing fills them now ([#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447)) |
+| Inventory in the Settings model picker                                                                                   | Kept until PR-O                                                                                                                       |
+| The synthetic lead's older checkpoint shapes (`readFrom` or `fromNote` unset, an identity key with the set version only) | Kept: the plan names them nowhere. Added to PR-O                                                                                      |
+
+- **Departure.** An Examine identity is now published even while another photo of its lot is still being prepared. It used to be refused, because an earlier input queued Research and Images in the same step. Match reserves the media when it settles; if a photo is still not ready then, the stages wait for Start, as they already did after any other Match result. Publishing therefore takes no media lock, so a decode settling meanwhile cannot delay it.
+
+- **RED.** Start with `inventory`, a proposal without a version, and each case the migration refuses.
+
+- **Migration `0099`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
+
+- **Client level.** Start's request no longer allows three stages, and the Match question's request lost Inventory, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
+
+- **Fixtures.** `formedBatch` now always runs Match, so tests that formed a batch and skipped Match settle it first.
+
+- **Known issues.** `/6` was the only way to reach [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412), [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043), [#1165](https://github.com/MitchReyno/InvenTree-Importer/issues/1165) and [#1091](https://github.com/MitchReyno/InvenTree-Importer/issues/1091). [#393](https://github.com/MitchReyno/InvenTree-Importer/issues/393) is gone as well: every notice names the proposal it makes stale, and 300 seeded runs pass without its exemption. [#394](https://github.com/MitchReyno/InvenTree-Importer/issues/394) and [#410](https://github.com/MitchReyno/InvenTree-Importer/issues/410) still happen on `/7`.
+
+- **Found: [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446)** (Pre-existing). The synthetic lead can leave a lot with no identity when Undo lands before it fetches the photo.
+
+- **Other plans.** BI-034's section 8 stored stale `/6` proposals, so it is marked not needed.
+
+- **Core flows: `processing-start`, `processing-examine`, `processing-stages`, `processing-match`.** Their tests now run the typed pipeline only.
+
+- **Before round 1.** Read each removed branch in the claim, Start, replacement, Start fresh, currentness and publication code against what `/7` did there: apart from the departure above, `/7` keeps its path. Searched for every reader of the media lock an identity used to take: photo removal locks the batch, as publishing does, so a removed photo is still refused. Compared the write contract before and after, which gave the client level. Searched for leftover versions, profiles and `inventory`: refusal tests and the exceptions in the table are left. The changed database tests found eight that relied on the old pipeline without naming it; each now tests the rule `/7` has.
+
+New row for the design's "Deferred spec deltas", for PR-Z:
+
+| Requirement                                                                  | Holder | Removed family   |
+| ---------------------------------------------------------------------------- | ------ | ---------------- |
+| `processing-agent-sessions` "Host sessions run under the host stage profile" | None   | `native-agent/2` |
+
 ## Open items
 
-- None. #1156, listed here before, is fixed.
+- [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
+- [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446) (Pre-existing): the synthetic lead can leave a lot with no identity after an Undo.

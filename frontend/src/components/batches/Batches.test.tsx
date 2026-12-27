@@ -52,7 +52,6 @@ test('rows and the Continue card say what stage the batch is at, its evidence an
         examine: { jobs: 1, ready: 0, running: 1 },
         research: idle,
         images: idle,
-        inventory: idle,
       },
       evidence: { photos: 4, documents: 1, other: 0 },
       possible_duplicates: 1,

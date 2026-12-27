@@ -81,7 +81,7 @@ export interface MaterialCompany {
 }
 
 /**
- * What a `/7` lot's plan takes from outside its Capture facts: its confirmed images (each role,
+ * What a lot's plan takes from outside its Capture facts: its confirmed images (each role,
  * place and crop) and its confirmed key-parameter fills. Bound into the lot's review facts, so
  * changing either needs that lot reviewed again.
  */
@@ -381,7 +381,7 @@ export function materialize(
   lotGroups: LotLocationGroups | null = null,
   /** Lots' confirmed images and fills; a lot with neither has no entry. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
-  /** What `/7` Parts take from their agent values (design D9); one with none has no entry. */
+  /** What Parts take from their agent values (design D9); one with none has no entry. */
   partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
   /** What sessions raised that blocks a lot. No review binds it: settling one changes no fact. */
   sessionBlocks: ReadonlyMap<string, SessionBlocks> = new Map(),

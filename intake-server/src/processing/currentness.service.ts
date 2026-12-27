@@ -29,14 +29,14 @@ import {
   insertStaleProposals,
   insertCorrectedStale,
 } from './proposal-staleness.repository.ts'
-import { StaleReason } from './model.ts'
+import { fail, type StaleReason } from './model.ts'
 import {
   correctionTold,
   leavesIdentity,
   type ObservationCorrection,
 } from './observation-correction.ts'
 
-/** Who made a change, and the brief revision a `/7` session sees it at. */
+/** Who made a change, and the brief revision a session sees it at. */
 export interface RevisionContext {
   /** `app` when the app found a mismatch without knowing who made the change. */
   origin:
@@ -45,8 +45,8 @@ export interface RevisionContext {
 }
 
 /**
- * A revision a session is told about. An earlier session gets its fields and reason; a `/7`
- * session also gets each change, who made it and the brief revision (`revision/2`).
+ * A revision a session is told about: its fields and reason, each change, who made it and the
+ * brief revision (`revision/2`).
  */
 export interface RevisionNotice {
   fields: readonly ProcessingFieldDto[]
@@ -60,8 +60,6 @@ const MAX_REVISION_CHANGES = 100
 interface LineageFacts {
   binding: CaptureBinding
   actorId: string
-  /** The input version of the lineage's current attempt, which decides the revision's shape. */
-  inputVersion: string | null
 }
 
 async function lineageFacts(client: PoolClient, lineageId: string): Promise<LineageFacts | null> {
@@ -77,7 +75,6 @@ async function lineageFacts(client: PoolClient, lineageId: string): Promise<Line
       targetContextId: row.target_context_id,
     } as CaptureBinding,
     actorId: row.actor_id,
-    inputVersion: row.input_version,
   }
 }
 
@@ -134,7 +131,7 @@ async function revisionSource(
   return { kind: 'session', stage: rows.rows[0].stage, attempt_id: origin.attemptId }
 }
 
-/** Tells one session about a revision, in the shape its current input reads. */
+/** Tells one session about a revision. */
 export async function notifyRevision(
   client: PoolClient,
   lineageId: string,
@@ -148,13 +145,6 @@ export async function notifyRevision(
   }
   // Cut by code point, as the contract counts, so no surrogate pair is split.
   const reason = [...notice.reason].slice(0, 2048).join('')
-  if (facts.inputVersion !== 'bench-intake-input/7') {
-    await append(client, facts, lineageId, idempotencyKey, 'revision', {
-      fields: [...notice.fields],
-      reason,
-    })
-    return
-  }
   const base = {
     schema_version: 'bench-intake-revision/2' as const,
     fields: [...notice.fields],
@@ -256,7 +246,7 @@ function inParts(head: object, changes: readonly RevisionChangeDto[]) {
   return parts
 }
 
-/** Each proposal's published kind; a runner proposal of `/1` names none. */
+/** Each proposal's published kind. */
 async function proposalKinds(client: PoolClient, ids: readonly string[]) {
   if (!ids.length) {
     return new Map<string, string>()
@@ -275,7 +265,7 @@ export async function staleChanges(
   return [...ids].sort().map((id) => ({
     kind: 'proposal',
     proposal_id: id,
-    proposal_kind: kinds.get(id) ?? 'bench-intake-proposal/1',
+    proposal_kind: kinds.get(id) ?? fail('processing_proposal_missing', 500),
     state: 'stale',
     reason,
   }))
@@ -342,7 +332,7 @@ export async function fieldsSuperseded(
     message: string
     key: string
     except?: string
-    /** The fields' previous and new values, as a `/7` session is told them. */
+    /** The fields' previous and new values, as a session is told them. */
     changes: readonly RevisionChangeDto[]
     context: RevisionContext
     /**
@@ -683,12 +673,11 @@ export async function evidenceRemoved(
 }
 
 /**
- * The operator corrected an observation at `revision`. For `/7` work, every current `/7` proposal
- * relying on it is stale (`operator_correction`), with what relies on it, and the batch's `/7`
- * lead, the observation's lot's sessions and those proposals' sessions are each told once, naming
+ * The operator corrected an observation at `revision`. Every current proposal relying on it is
+ * stale (`operator_correction`), with what relies on it, and the batch's lead, the observation's lot's sessions and those proposals' sessions are each told once, naming
  * what changed before and after. A count or same-item mark leaves the lot's identity current, and
- * is told only to the lead and the sessions whose work it staled. A `/7` lead is woken by it, as
- * by any unread item. Earlier inputs' proposals and sessions are left as they were.
+ * is told only to the lead and the sessions whose work it staled. The lead is woken by it, as by
+ * any unread item.
  */
 export async function observationCorrected(
   client: PoolClient,
@@ -717,11 +706,6 @@ export async function observationCorrected(
     identityStands,
   )
   const ids = relying.rows.map((row) => row.id)
-  // TODO(#1091): no test reaches this branch; only a `/6` proposal could rely on it unassigned.
-  // A join is news only to what relied on the observation unassigned; the lot's set tells the rest.
-  if (input.joined && !ids.length) {
-    return { stale: [] as string[], notified: [] as string[] }
-  }
   if (ids.length) {
     await insertCorrectedStale(client, ids, reason)
   }
@@ -768,16 +752,6 @@ export async function observationCorrected(
       same_as_from: mark.before,
       same_as_to: mark.after,
     })),
-    ...(input.joined
-      ? [
-          {
-            kind: 'observation' as const,
-            observation_id: input.observationId,
-            lot_from: null,
-            lot_to: input.joined,
-          },
-        ]
-      : []),
     ...(input.count
       ? [
           {
@@ -791,16 +765,10 @@ export async function observationCorrected(
   ]
   const notified: string[] = []
   for (const lineage of [...relied.keys()].sort()) {
-    // Only `/7` sessions are told of a corrected reading; earlier ones keep today's notices.
-    const facts = await lineageFacts(client, lineage)
-    if (facts?.inputVersion !== 'bench-intake-input/7') {
-      continue
-    }
     await notifyRevision(
       client,
       lineage,
-      // A join is told apart from a correction made in the same edit.
-      `${input.joined ? 'joined' : 'reading'}:${input.observationId}:${input.revision}:${lineage}`,
+      `reading:${input.observationId}:${input.revision}:${lineage}`,
       {
         ...correctionTold({
           bySession: origin.by === 'session',

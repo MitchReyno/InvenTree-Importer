@@ -67,11 +67,11 @@ export const estimate = (led: Led, value: string, confidence: string, alternativ
 })
 
 /**
- * A `/7` batch whose lead publishes LED facts, with a figure of the lot's photo to show in a
+ * A batch whose lead publishes LED facts, with a figure of the lot's photo to show in a
  * question. The lead was given the photo, so the figure is accepted as an ask's would be.
  */
 export async function fieldFigureBatch(t: TestHooks) {
-  const batch = await formedBatch(t, { stageInputs: true, images: true })
+  const batch = await formedBatch(t, { images: true })
   const { fixture, batchId } = batch
   const session = tools(batch)
   const lead = await running(fixture, batch.leadAttempt)

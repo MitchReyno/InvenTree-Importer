@@ -25,10 +25,9 @@ import {
   QuestionTextValue,
   QuestionFigures,
   STATUS_LINE_MAX_CHARACTERS,
-  SessionProposal,
+  StageProposal,
   StagePublishedProposal,
   ImagesV1,
-  RetainedSessionProposal,
   ProposalStaleReason,
   ProcessingReliance,
   WebPageSource,
@@ -62,7 +61,6 @@ import {
   CaptureEvidenceObservation,
   EvidenceReadings,
   EvidenceRegion,
-  LeadBatchView,
   LotFormingConflict,
   SeparationReason,
 } from './evidence-observations.ts'
@@ -97,7 +95,7 @@ export const SessionAskArgsV2 = object({
   preview: Type.Optional(Type.Literal(true)),
 })
 /**
- * The `ask` tool's question in a `/7` session. A publishing ask about a subject and fields an
+ * The `ask` tool's question. A publishing ask about a subject and fields an
  * open or answered question already covers returns that question, unless it names evidence or a
  * conflict the earlier one didn't, or the open question it replaces.
  */
@@ -130,7 +128,7 @@ const flagText = Type.String({
   pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]',
 })
 /**
- * `flag` in a `/7` session: raise a suggestion or a problem about a lot it works on (`kind`,
+ * `flag`: raise a suggestion or a problem about a lot it works on (`kind`,
  * `lot_id`, `fields` and `text` together), or `withdraw` a flag its lineage raised. One object,
  * since providers refuse a tool schema that is a union; the handler refuses any other mix.
  */
@@ -218,8 +216,7 @@ export const SessionFetchEvidenceArgs = object({
     }),
   ),
 })
-export const SessionProposeArgs = object({ proposal: SessionProposal })
-/** `propose` in a `/7` session: the stage's typed output. */
+/** `propose`: the stage's typed output. */
 export const SessionStageProposeArgs = object({ proposal: StagePublishedProposal })
 
 const pageRegion = object({ x: pixel, y: pixel, width: dimension, height: dimension })
@@ -396,7 +393,7 @@ export const SessionOutboxItem = Type.Union([
   object({ ...outboxBase, kind: Type.Literal('reply'), payload: SessionReplyArgs }),
   object({ ...outboxBase, kind: Type.Literal('photo_view'), payload: SessionPhotoView }),
   /**
-   * The image of one of this session's photo views was handed to the provider: what makes a `/7`
+   * The image of one of this session's photo views was handed to the provider: what makes a
    * citation of it admissible. Recorded by the component that handed it over.
    */
   object({
@@ -463,7 +460,7 @@ export const ValueChange = object({
   to: revisionValue,
   ref: Digest,
 })
-/** One change a `/7` revision names, with its previous and new value. */
+/** One change a revision names, with its previous and new value. */
 export const RevisionChange = Type.Union([
   /** A lot or Part field the operator or an answer changed. */
   object({
@@ -613,7 +610,7 @@ export const RevisionSource = Type.Union([
   /** The app found Capture no longer matches what an identity rested on, not who changed it. */
   object({ kind: Type.Literal('app') }),
 ])
-/** What a `/7` session is told when something it relies on changes. */
+/** What a session is told when something it relies on changes. */
 export const SessionRevisionV2 = object({
   schema_version: Type.Literal('bench-intake-revision/2'),
   fields: ProcessingFields,
@@ -657,13 +654,7 @@ export const SessionInboxItem = Type.Union([
   object({
     ...inboxBase,
     kind: Type.Literal('revision'),
-    payload: Type.Union([
-      object({
-        fields: ProcessingFields,
-        reason: Type.String({ minLength: 1, maxLength: 2048 }),
-      }),
-      SessionRevisionV2,
-    ]),
+    payload: SessionRevisionV2,
   }),
 ])
 const guideTitle = Type.String({ minLength: 1, maxLength: 200 })
@@ -743,14 +734,12 @@ export const SessionToolResult = Type.Union([
     suggested: Type.Optional(Type.Boolean()),
     /** propose_lot: the draft Part it created for `part: { label }`. */
     part_subject_id: Type.Optional(Id),
-    /** read_batch: the lead session's view of its batch. */
-    batch: Type.Optional(LeadBatchView),
-    /** read_lot, and read_batch for a `/7` session: one page of a brief. */
+    /** read_lot and read_batch: one page of a brief. */
     brief: Type.Optional(SessionBriefPage),
-    /** fetch_evidence in a `/7` session: the photo view this image was recorded as. */
+    /** fetch_evidence: the photo view this image was recorded as. */
     view_seq: Type.Optional(Revision),
     /**
-     * ask in a `/7` session: the open or answered question that already covers this one, which
+     * ask: the open or answered question that already covers this one, which
      * was returned instead of storing a new question.
      */
     existing_question: Type.Optional(
@@ -854,7 +843,7 @@ export const SessionToolResult = Type.Union([
       ),
     ),
     /**
-     * read_lot and a `/7` read_batch, on a brief's first page: the flags this session, or an earlier
+     * read_lot and read_batch, on a brief's first page: the flags this session, or an earlier
      * one of its stage, still has open, oldest first.
      */
     open_flags: Type.Optional(Type.Array(SessionOpenFlag, { maxItems: MAX_JOB_FLAGS })),
@@ -897,7 +886,7 @@ export const SessionInboxReceipt = object({ item_id: Id, seq: Revision })
 
 /**
  * The retained bytes of a session proposal or question in `processing_message`, bound to the
- * session's attempt, command and opening manifest as runner envelopes are for earlier profiles.
+ * session's attempt, command and opening manifest.
  */
 const sessionBinding = {
   schema_version: Type.Literal('bench-intake-session/1'),
@@ -908,7 +897,7 @@ const sessionBinding = {
   sequence: Revision,
 }
 export const SessionEnvelope = Type.Union([
-  object({ ...sessionBinding, kind: Type.Literal('proposal'), payload: RetainedSessionProposal }),
+  object({ ...sessionBinding, kind: Type.Literal('proposal'), payload: StageProposal }),
   object({ ...sessionBinding, kind: Type.Literal('question'), payload: SessionAskArgsV2 }),
 ])
 /** A session's latest status line, shown as its current activity. */
@@ -1064,7 +1053,7 @@ export const SessionHistoryDetails = Type.Union([
   object({
     kind: Type.Literal('proposal'),
     proposal_id: Id,
-    proposal: RetainedSessionProposal,
+    proposal: StageProposal,
     currentness: Type.Union([
       object({ state: Type.Literal('current') }),
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
@@ -1260,7 +1249,7 @@ export const SessionHistoryQuery = object({
   attempt_id: Type.Optional(Id),
 })
 /**
- * Where a `/7` attempt's brief sits in the history: at the attempt's queue time, before every row
+ * Where an attempt's brief sits in the history: at the attempt's queue time, before every row
  * at that time, with its stage and its sections' counts as sealed. Its entries are a read of their
  * own (`SessionHistoryBrief`).
  */
@@ -1285,7 +1274,7 @@ export const SessionHistoryBriefRef = object({
     }),
   ),
 })
-/** The brief a `/7` attempt's input sealed, every page of it, without evidence removed since. */
+/** The brief an attempt's input sealed, every page of it, without evidence removed since. */
 export const SessionHistoryBrief = object({
   attempt_id: Id,
   at: IsoTime,
@@ -1296,8 +1285,8 @@ export const SessionHistory = object({
   session: SessionHistoryMetadata,
   entries: Type.Array(SessionHistoryEntry, { maxItems: MAX_HISTORY_ENTRIES }),
   /**
-   * Where the briefs of the `/7` attempts queued within this page's span sit, newest first.
-   * Absent when there are none, as for every attempt from an earlier input, which had no brief.
+   * Where the briefs of the attempts queued within this page's span sit, newest first. Absent
+   * when there are none.
    */
   briefs: Type.Optional(Type.Array(SessionHistoryBriefRef, { minItems: 1 })),
   /** Present when older rows exist. */
@@ -1362,7 +1351,6 @@ export const sessionSchemas = {
   SessionReplyArgs,
   SessionReadInboxArgs,
   SessionFetchEvidenceArgs,
-  SessionProposeArgs,
   SessionStageProposeArgs,
   SessionInspectRegionArgs,
   SessionMatchLogoArgs,

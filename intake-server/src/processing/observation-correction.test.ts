@@ -25,7 +25,6 @@ describe('observation-correction', () => {
     ['a region', { region }, false],
     ['a reading and a count', { reading, count }, false],
     ['a region and a count', { region, count }, false],
-    ['a join', { joined: 'lot' }, false],
   ]
   for (const [what, correction, leaves] of CASES) {
     test(`${what} ${leaves ? 'leaves' : 'does not leave'} the identity`, () => {

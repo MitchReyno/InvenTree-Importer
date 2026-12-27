@@ -14,21 +14,15 @@ export interface ObservationCorrection {
   count?: { before: number | null; after: number | null }
   /** Same-item marks one edit set or cleared, this observation's first. */
   sameItem?: readonly { observationId: string; before: string | null; after: string | null }[]
-  /** The lot it joined, when it had none before. */
-  joined?: string
 }
 
 /**
  * Whether the correction leaves its lot's identity as it was: only a count or a same-item mark
  * changed. It must name the parts `observationContentSql` digests, so the stale write and the
- * basis check agree. A join changes the lot's observation set, which is a regroup's to stale.
+ * basis check agree.
  */
 export function leavesIdentity(correction: ObservationCorrection) {
-  return (
-    correction.reading === undefined &&
-    correction.region === undefined &&
-    correction.joined === undefined
-  )
+  return correction.reading === undefined && correction.region === undefined
 }
 
 /** The fields and reason one session is told of a correction with. */

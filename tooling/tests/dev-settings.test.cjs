@@ -303,7 +303,7 @@ test('retired names are refused with their replacements, the unused ones as unus
   try {
     resolveDevelopmentSettings({
       INTAKE_TARGET_PROFILE: 'local-inventree',
-      INTAKE_PROCESSING_PROFILE: 'native-agent/2',
+      INTAKE_PROCESSING_PROFILE: 'native-agent/3',
       INTAKE_READ_ORIGIN: 'https://inventory.example.invalid',
       INTAKE_DEV_API_KEY: 'synthetic-secret',
       INTAKE_PERSONAL_MANAGEMENT: '1',

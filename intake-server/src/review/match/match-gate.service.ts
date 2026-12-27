@@ -21,7 +21,6 @@ import {
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   pinnedValidationRefusal,
   validationFindings,
@@ -63,35 +62,19 @@ export interface MatchGateDeps {
 const LIST_READ_VERSION = 'bench-preparation-list-read/1'
 
 /**
- * Whether the batch follows the `/7` pipeline, by the rule Start uses: its lead's sealed input
- * version, or the configuration's for a batch with no lead. Without a Processing profile there is
- * no Match step, and the gate doesn't apply.
- */
-export async function matchPipelineActive(
-  client: PoolClient,
-  processing: ProcessingConfig | undefined,
-  batchId: string,
-) {
-  if (!processing?.profileId) {
-    return false
-  }
-  return (await batchInputVersion(client, processing, batchId)) === 'bench-intake-input/7'
-}
-
-/**
- * Preparation's first, locked step for a `/7` batch: each selected lot's settled Match outcome,
+ * Preparation's first, locked step for a batch: each selected lot's settled Match outcome,
  * taken under its Match lock in lot order, or the issue that blocks it without a validation
  * search. Unselected lots are never looked at.
  */
 export async function matchStandings(
   client: PoolClient,
   deps: MatchGateDeps,
-  batchId: string,
   material: ManualMaterial,
   /** The selected Parts with any earlier run's output (`knownPartBindings`). */
   parts: readonly PartBinding[],
 ): Promise<{ standings: ValidationStanding[]; issues: ManualIssueDto[] }> {
-  if (!(await matchPipelineActive(client, deps.processing, batchId))) {
+  // Without a Processing profile there is no Match step.
+  if (!deps.processing?.profileId) {
     return { standings: [], issues: [] }
   }
   const effects = [...material.effects].sort((a, b) => (a.lot_id < b.lot_id ? -1 : 1))
@@ -654,7 +637,7 @@ export async function publishValidations(
 }
 
 /**
- * Approval's check that each `/7` lot's stock still goes where its validation's outcome decided,
+ * Approval's check that each lot's stock still goes where its validation's outcome decided,
  * by the rule preparation applies (`targetAgrees` on `resolvedTarget`), now that earlier runs'
  * outputs are read again.
  */
@@ -672,10 +655,9 @@ export function requireTargetsAgree(
 }
 
 /**
- * Approval's Match check for a `/7` batch, by the pipeline rule Start uses now: each selected lot
- * needs this preparation's recorded successful validation, and the Match state it pinned must
- * still be the lot's, checked under the lot's Match lock. A preparation made before the batch
- * followed `/7` has none, and is refused.
+ * Approval's Match check: each selected lot needs this preparation's recorded successful
+ * validation, and the Match state it pinned must still be the lot's, checked under the lot's
+ * Match lock.
  */
 export async function requireMatchValidations(
   client: PoolClient,
@@ -685,7 +667,8 @@ export async function requireMatchValidations(
   lotIds: readonly string[],
 ): Promise<Map<string, StageFacts>> {
   const facts = new Map<string, StageFacts>()
-  if (!(await matchPipelineActive(client, deps.processing, batchId))) {
+  // Without a Processing profile there is no Match step.
+  if (!deps.processing?.profileId) {
     return facts
   }
   const rows = await selectMatchValidations(client, batchId, prepareCommandId)

@@ -228,7 +228,6 @@ describe('header-stage-counts', () => {
         research: { ...none, jobs: 3, ready: 2, running: 1, ready_lots: 1 },
         images: { ...none, jobs: 1, queued: 1 },
         // D is live with no job anywhere yet: the stage counts nothing, not done.
-        inventory: none,
       }
       const header = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', header)

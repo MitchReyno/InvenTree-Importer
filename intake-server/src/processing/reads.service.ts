@@ -1,6 +1,5 @@
 import { countAttemptProposals } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
-import { selectSessionInputVersion } from './inputs.repository.ts'
 import { selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { StageProfileId } from '@invimport/contracts'
@@ -108,7 +107,7 @@ export function attemptJobId(client: PoolClient, attemptId: string) {
 export function readStageInstructions(
   client: PoolClient,
   manifestProfileId: StageProfileId,
-  manifestStage: 'research' | 'images' | 'inventory' | 'examine',
+  manifestStage: 'research' | 'images' | 'examine',
 ) {
   return selectStageInstructions(client, manifestProfileId, manifestStage)
 }
@@ -220,7 +219,7 @@ export function questionEvidence(client: PoolClient, questionIds: readonly strin
 export function readStageGuide(
   client: PoolClient,
   manifestProfileId: StageProfileId,
-  manifestStage: 'research' | 'images' | 'inventory' | 'examine',
+  manifestStage: 'research' | 'images' | 'examine',
 ) {
   return selectStageGuide(client, manifestProfileId, manifestStage)
 }
@@ -263,10 +262,6 @@ export function memberSealedBinding(client: PoolClient, attemptId: string, jobId
 
 export function ownProposalsCount(client: PoolClient, added: string[], jobJobId: string) {
   return countOwnProposals(client, added, jobJobId)
-}
-
-export function sessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
-  return selectSessionInputVersion(client, writer)
 }
 
 export function lotProposals(

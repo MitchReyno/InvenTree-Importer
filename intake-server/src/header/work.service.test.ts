@@ -41,7 +41,6 @@ describe('work.service', () => {
     assert.deepInclude(seen, {
       actor_id: FAKE_BINDING.actorId,
       target_id: FAKE_BINDING.targetId,
-      match_batches: [BATCH],
       paused_batches: [],
       paused_truncated: false,
       work_truncated: false,
@@ -58,15 +57,6 @@ describe('work.service', () => {
     )
     assert.lengthOf(seen.batch_steps!, 1)
     assert.include(queries[from + 1]!.text, 'REPEATABLE READ READ ONLY')
-  })
-
-  test('a batch of an earlier version is not listed as Match’s', async () => {
-    const { config, pool } = await world()
-    const earlier = { ...config, profileId: 'shared-vm-agent/1' } as unknown as HeaderReadConfig
-
-    const { match_batches } = await headerWork(pool, earlier, BATCH)
-
-    assert.deepEqual(match_batches, [])
   })
 
   test('names the paused batches, and counts one that is open too only once', async () => {

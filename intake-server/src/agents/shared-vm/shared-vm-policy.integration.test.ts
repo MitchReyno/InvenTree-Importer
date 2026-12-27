@@ -46,12 +46,12 @@ describe('shared-vm-policy', () => {
 
   const SELECTION = { provider: 'claude', authentication: 'subscription', model: 'haiku' } as const
 
-  /** A tool server for the turn; `releaseView` takes a `/7` view's release in the runner's place. */
+  /** A tool server for the turn; `releaseView` takes a view's release in the runner's place. */
   type TurnToolServer = Awaited<ReturnType<typeof startSessionToolServer>> & {
     releaseView?: (viewSeq: string) => void
   }
 
-  /** A queued `/4` Examine lead, sealed by the Examine trigger from the saved selection. */
+  /** A queued Examine lead, sealed by the Examine trigger from the saved selection. */
   async function queuedLead(fixture: Fixture, capture: Capture) {
     await saveAgentSettings(
       fixture.api.pool,
@@ -67,7 +67,7 @@ describe('shared-vm-policy', () => {
   }
 
   /**
-   * One tool turn of a `/4` Examine lead, from a real coordinator to the real supervisor handler,
+   * One tool turn of an Examine lead, from a real coordinator to the real supervisor handler,
    * with a fake provider.
    */
   async function pairedToolTurn(
@@ -207,7 +207,7 @@ describe('shared-vm-policy', () => {
                   structuredContent: {
                     ok: true,
                     pending_inbox: 0,
-                    // A `/7` fetch names the view it recorded, a new one each time
+                    // A fetch names the view it recorded, a new one each time
                     // (image-delivery.service.ts, `finishEvidenceFetch`), which the coordinator
                     // releases by.
                     view_seq: String(++views),

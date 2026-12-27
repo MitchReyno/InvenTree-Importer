@@ -33,7 +33,6 @@ export function tools(batch: Batch) {
     store: batch.store,
     statusIntervalMs: 0,
     imageBudget: new Map(),
-    deliveredMedia: new Map(),
     figurePreviewWaitMs: 0,
   })
 }

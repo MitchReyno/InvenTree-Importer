@@ -129,7 +129,6 @@ export interface Successor {
 }
 
 interface FormedBatchOptions {
-  stageInputs?: boolean
   images?: boolean
   /**
    * Settles the lead's searches as Match would, so Examine's weak-key lots are identified
@@ -165,7 +164,6 @@ function formedBatchReuseKey(options: FormedBatchOptions): string | undefined {
   }
   const lots = options.lotsPerSession ?? { research: 1, images: 1 }
   return JSON.stringify({
-    stageInputs: options.stageInputs === true,
     identify: options.identify === true,
     note: options.note ?? '16 MHz crystal; LED 0603 red ×500',
     profileId: options.profileId ?? 'synthetic-session/1',
@@ -190,15 +188,13 @@ function sealedSource(fixture: Fixture, databaseName: string): FormedBatchSource
       profileId: fixture.config.profileId,
       credentialRef: fixture.config.credentialRef,
       apiKey: fixture.config.apiKey,
-      syntheticRoute: fixture.config.syntheticRoute,
     },
   }
 }
 
 /**
- * A batch whose lead session has formed lots, with the tool server and runner wired up. With
- * `stageInputs`, the test-only switch is on from the start, so the lead and its successors seal
- * `/7`. A provider profile's batch runs its sessions with the synthetic driver. With `images`,
+ * A batch whose lead session has formed lots, with the tool server and runner wired up. A
+ * provider profile's batch runs its sessions with the synthetic driver. With `images`,
  * the photo has real bytes in a blob store the tool server reads, so a fetch gives the session
  * its image.
  *
@@ -421,15 +417,11 @@ function deliveryOf(profileId: string) {
 }
 
 async function runLead(fixture: Fixture, options: FormedBatchOptions) {
-  const stageInputs = options.stageInputs === true
   const images = options.images === true
   const identify = options.identify === true
   const note = options.note ?? '16 MHz crystal; LED 0603 red ×500'
   const profileId = options.profileId ?? 'synthetic-session/1'
   const lotsPerSession = options.lotsPerSession ?? { research: 1, images: 1 }
-  if (stageInputs) {
-    fixture.config.syntheticRoute = 'local'
-  }
   const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
   let server: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   try {
@@ -485,14 +477,12 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
       )
       assert.fail(`lead turn ${leadTurn}: ${JSON.stringify(failures.rows)}`)
     }
-    // Under `/7` the lead's identities request Match searches, which the API settles.
-    if (stageInputs) {
-      await options.beforeMatch?.(fixture, batchId, store)
-      if (identify) {
-        await settleMatch(fixture)
-      } else {
-        await settleClear(fixture)
-      }
+    // The lead's identities request Match searches, which the API settles.
+    await options.beforeMatch?.(fixture, batchId, store)
+    if (identify) {
+      await settleMatch(fixture)
+    } else {
+      await settleClear(fixture)
     }
     return {
       stateRoot,

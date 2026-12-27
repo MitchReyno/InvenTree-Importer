@@ -10,7 +10,7 @@ useSystemClock()
 
 /** A lot Research works on in full, with an empty InvenTree. */
 async function researching(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const { fixture } = batch
   const { reader } = await fakeMatchReader(t, fixture)
   const lot = await batch.lot('led 0603 red')

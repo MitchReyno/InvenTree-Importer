@@ -103,7 +103,7 @@ async function readProcessing(fixture: Fixture, batchId: string) {
 }
 
 /**
- * A `/7` batch whose lots were each claimed once for Research. The two operator lots, `linked`,
+ * A batch whose lots were each claimed once for Research. The two operator lots, `linked`,
  * share a draft Part whose attachment the test chooses and clears as Review's picker does; `other`
  * is one of Examine's lots, with no Part.
  */
@@ -112,7 +112,6 @@ async function sharedPartBatch(t: TestContext, research: number) {
   const batch = await formedBatch(
     { after: own },
     {
-      stageInputs: true,
       note: '16 MHz crystal',
       lotsPerSession: { research, images: 8 },
     },
@@ -331,7 +330,6 @@ describe('lot claim inputs', () => {
    */
   async function photoOnlyBatch(t: TestContext, photos: number) {
     const { fixture } = await formedBatch(t, {
-      stageInputs: true,
       note: '16 MHz crystal',
       lotsPerSession: { research: 5, images: 8 },
     })

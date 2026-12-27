@@ -12,7 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
@@ -468,7 +468,7 @@ describe('shared-vm-turn-end', () => {
     await once(worker, 'listening')
     testCleanup(t).after(() => worker.close())
     const context = {
-      manifest: { agent: { provider } } as unknown as SessionInputDto,
+      manifest: { agent: { provider } } as unknown as ProcessingInputV7Dto,
       cwd: root,
       signal: AbortSignal.timeout(5000),
       identity: { attemptId: 'a', turn: '1', lineage: 'l' },

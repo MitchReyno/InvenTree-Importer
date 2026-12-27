@@ -19,7 +19,7 @@ useSystemClock()
 
 describe('header-work', () => {
   test('header retains physically occupied cancelled sessions and fences foreign scope', async () => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       const capture = await fixture.seedCapture()
@@ -251,7 +251,6 @@ describe('header-work', () => {
         examine: none,
         research: { ...none, jobs: 2, queued: 2 },
         images: none,
-        inventory: none,
       })
       assert.deepEqual(counted(open, first.batch.id)?.research, { ...none, jobs: 1, queued: 1 })
 

@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import type { SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
-import { configuredInputVersion, stageOnlyProfile } from '#/processing/stage-policy.service.ts'
 import {
   hostAgentProfile,
   sessionProfiles,
@@ -21,19 +20,17 @@ describe('stage-profile-admission', () => {
     INTAKE_CREDENTIAL_REF: 'owned-fake',
   })
 
-  test('the default local session and the stage profiles seal /7, while the test-only bridge and retired profiles seal /6', () => {
-    const local = processingConfig(development, {})
-    assert.strictEqual(local.profileId, 'synthetic-session/1')
-    assert.strictEqual(configuredInputVersion(local), 'bench-intake-input/7')
-    // Only a test's config object names the bridge or a retired profile; no process starts on one.
-    const bridge = { ...local, syntheticRoute: 'bridge' as const }
-    assert.strictEqual(configuredInputVersion(bridge), 'bench-intake-input/6')
-    const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
-    assert.strictEqual(configuredInputVersion(vm), 'bench-intake-input/7')
-    const host = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'native-agent/3' })
-    assert.strictEqual(configuredInputVersion(host), 'bench-intake-input/7')
-    for (const profileId of ['native-agent/2', 'shared-vm-agent/1'] as const) {
-      assert.strictEqual(configuredInputVersion({ ...local, profileId }), 'bench-intake-input/6')
+  test('the scripted session is the default, and each session profile can be chosen', () => {
+    assert.strictEqual(processingConfig(development, {}).profileId, 'synthetic-session/1')
+    for (const profile of Object.keys(sessionProfiles)) {
+      const chosen = processingConfig(development, { INTAKE_PROCESSING_PROFILE: profile })
+      assert.strictEqual(chosen.profileId, profile)
+    }
+    for (const profile of ['native-agent/2', 'shared-vm-agent/1']) {
+      assert.throws(
+        () => processingConfig(development, { INTAKE_PROCESSING_PROFILE: profile }),
+        /^unsupported_processing_profile$/,
+      )
     }
     for (const route of ['bridge', 'unknown']) {
       assert.throws(
@@ -45,7 +42,6 @@ describe('stage-profile-admission', () => {
 
   test('only shared-vm-agent/4 has web access: readiness, the egress policy and protected hosts', () => {
     assert.strictEqual(webAccess('shared-vm-agent/4'), 'available')
-    assert.strictEqual(webAccess('shared-vm-agent/1'), 'unavailable')
     assert.strictEqual(webAccess('native-agent/3'), 'unavailable')
     assert.strictEqual(webAccess('synthetic-session/1'), 'unavailable')
 
@@ -55,7 +51,7 @@ describe('stage-profile-admission', () => {
         profile_id: 'shared-vm-agent/4',
         agent: { provider: 'claude', authentication: 'subscription' },
         web: { public_pages: publicPages, prefer_datasheets: true },
-      }) as SessionInputDto
+      }) as ProcessingInputV7Dto
     assert.strictEqual(turnPolicy(sealed(true), hosts).public_pages, true)
     assert.strictEqual(turnPolicy(sealed(false), hosts).public_pages, false)
 
@@ -65,16 +61,11 @@ describe('stage-profile-admission', () => {
     assert.throws(() => bridgeProtectedHosts({}, 'shared-vm-agent/4'))
   })
 
-  test('the host profiles, and only they, run provider sessions on the host', () => {
+  test('the host profile, and only it, runs provider sessions on the host', () => {
     for (const profile of Object.keys(sessionProfiles)) {
-      const host = profile.startsWith('native-agent/')
+      const host = profile === 'native-agent/3'
       assert.strictEqual(hostAgentProfile(profile), host, profile)
       assert.strictEqual(catalogRoute(profile) === 'host', host, profile)
-      assert.strictEqual(
-        stageOnlyProfile(profile),
-        ['native-agent/3', 'shared-vm-agent/4'].includes(profile),
-        profile,
-      )
     }
     assert.strictEqual(hostAgentProfile(undefined), false)
   })

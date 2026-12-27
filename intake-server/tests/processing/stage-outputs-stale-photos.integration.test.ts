@@ -31,7 +31,7 @@ useSystemClock()
 
 describe('stage-outputs-stale-photos', () => {
   test('deleting the photo an identity’s markings were read from stales it and refuses it again', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const session = tools(batch)
@@ -73,7 +73,7 @@ describe('stage-outputs-stale-photos', () => {
   })
 
   test('removing a photo of a member no identity cites still stales the identity of its lot', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -145,7 +145,7 @@ describe('stage-outputs-stale-photos', () => {
   })
 
   test('removing a member’s photo stales an identity citing that lot’s set from another lot', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // The LED lot gets a second observation on a photo of its own.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -213,7 +213,6 @@ describe('stage-outputs-stale-photos', () => {
 
   test('each lot’s identity cites its own photo’s note, so replacing one stales only that lot', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       beforeExamine: async (fixture, batchId) => {
         await photoWithNote(fixture, batchId, 'Bag', '10k resistor')
       },
@@ -256,7 +255,7 @@ describe('stage-outputs-stale-photos', () => {
 
   /** The photo note the identity Research pins relies on, with its text replaced. */
   async function photoNoteCase(t: Parameters<typeof formedBatch>[0]): Promise<StaleCase> {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
@@ -294,7 +293,6 @@ describe('stage-outputs-stale-photos', () => {
     let instructionId = ''
     let groupId = ''
     const batch = await formedBatch(t, {
-      stageInputs: true,
       // The tray photo sits in a group with a note before the lead seals its brief.
       beforeExamine: async (fixture, batchId) => {
         await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -364,7 +362,7 @@ describe('stage-outputs-stale-photos', () => {
 
   /** An identity citing the photo note only in its sources, the note's text then replaced. */
   async function sourceNoteCase(t: Parameters<typeof formedBatch>[0]): Promise<StaleCase> {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const pinnedNote = await fixture.db.pool.query<{ note_id: string; evidence_id: string }>(

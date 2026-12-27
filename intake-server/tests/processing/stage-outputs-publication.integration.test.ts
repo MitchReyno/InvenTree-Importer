@@ -4,7 +4,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
+import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
@@ -18,8 +18,6 @@ import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
-import type { PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   Result,
   citations,
@@ -35,22 +33,6 @@ import {
 useSystemClock()
 
 describe('stage-outputs-publication', () => {
-  /** Waits until some other backend is blocked on a lock the holder's connection holds. */
-  async function waitForBlocked(fixture: Fixture, holder: PoolClient) {
-    const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
-    for (let tries = 0; tries < 200; tries += 1) {
-      const blocked = await fixture.db.pool.query(
-        'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
-        [pid],
-      )
-      if (blocked.rowCount) {
-        return
-      }
-      await delay(50)
-    }
-    assert.fail('the proposal never waited on the held media lock')
-  }
-
   const CATEGORY_AND_DESCRIPTION = (note: object) => ({
     category: {
       choice: 'proposed_new',
@@ -63,7 +45,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('a /7 stage publishes only its own kind, and Research only what its mode allows', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -202,8 +184,8 @@ describe('stage-outputs-publication', () => {
     assert.strictEqual(amendment.ok, true, JSON.stringify(amendment))
   })
 
-  test('a /7 lead forms a lot without a count, and its facts’ estimate reaches Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+  test('the lead forms a lot without a count, and its facts’ estimate reaches Review', async (t) => {
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     // The synthetic lead formed the LED lot with no count and gave its estimate in its facts.
     const led = await batch.lot('led 0603 red')
@@ -259,9 +241,10 @@ describe('stage-outputs-publication', () => {
     )
     assert.strictEqual(counted.ok, false)
     assert.strictEqual(counted.error, 'validation_failed')
+    // The contract has no count here: unknown fields are refused on the arguments as a whole.
     assert.deepEqual(
       (counted.issues ?? []).map((issue) => issue.path),
-      ['/estimated_quantity', '/quantity_basis'],
+      [''],
     )
     const formedLot = await result(
       session.propose_lot(lead, {
@@ -336,37 +319,22 @@ describe('stage-outputs-publication', () => {
       undefined,
     )
 
-    // A stable identity queues its successors, which takes the photo's media lock, before it
-    // publishes to the batch's stream: while another transaction holds that media lock, the
-    // waiting proposal holds no stream head, so a decode settling meanwhile can't deadlock it.
-    const photo = await fixture.db.pool.query<{ digest: string; stream_id: string }>(
-      `SELECT encode(v.blob_digest,'hex') AS digest, b.stream_id FROM media_version v
-     JOIN capture_batch b ON b.id=v.batch_id WHERE v.id=$1`,
+    // An identity only requests a Match search, so another transaction holding the photo's media
+    // lock, such as a decode settling, neither delays it nor can deadlock with it.
+    const photo = await fixture.db.pool.query<{ digest: string }>(
+      "SELECT encode(blob_digest,'hex') AS digest FROM media_version WHERE id=$1",
       [observation.evidence_version_id],
     )
     const holder = await fixture.db.pool.connect()
-    let pending: Promise<Result> | undefined
     try {
       await holder.query('BEGIN')
       await lockBlob(holder, photo.rows[0].digest)
-      pending = result(session.propose(lead, reelIdentity))
-      await waitForBlocked(fixture, holder)
-      const probe = await fixture.db.pool.connect()
-      try {
-        await probe.query('BEGIN')
-        await probe.query('SELECT 1 FROM ui_stream WHERE id=$1 FOR UPDATE NOWAIT', [
-          photo.rows[0].stream_id,
-        ])
-        await probe.query('ROLLBACK')
-      } finally {
-        probe.release()
-      }
+      const identified = await result(session.propose(lead, reelIdentity))
+      assert.strictEqual(identified.ok, true, JSON.stringify(identified))
     } finally {
       await holder.query('ROLLBACK')
       holder.release()
     }
-    const identified = await pending!
-    assert.strictEqual(identified.ok, true, JSON.stringify(identified))
     // The identity carries no count; the facts record gives the estimate.
     const published = await result(
       session.propose(lead, reelFacts('50', [reelSet(reelLot.observation_set_version!)])),
@@ -396,8 +364,8 @@ describe('stage-outputs-publication', () => {
     })
   })
 
-  test('a /7 citation needs a released view on the current attempt, which a restart keeps', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+  test('a citation needs a released view on the current attempt, which a restart keeps', async (t) => {
+    const batch = await formedBatch(t, { images: true })
     const { fixture, batchId, leadAttempt } = batch
     // Two more photos reach the lead as new evidence. It fetches both, and only the bag's image is
     // released; the lead's own turn already fetched and released the tray.
@@ -498,7 +466,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('the synthetic /7 drivers hand over, release and cite the photo, and publish typed outputs', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture, deps, batchId } = batch
     const kinds = async (attemptId: string) =>
       (
@@ -558,7 +526,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('typed outputs read back, refuse unstorable text, and keep removed readings out of delivery', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -648,7 +616,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('a /7 proposal can’t rely on a suggested observation, which may be dismissed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -719,7 +687,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('a worker without the writer can’t publish a stable /7 identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const research = await stageJob(batch, 'led 0603 red', 'research')
@@ -730,7 +698,6 @@ describe('stage-outputs-publication', () => {
       store: batch.store,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     })
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
@@ -792,7 +759,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('a /7 identity saying what the item is must cite its lot’s set, whatever fields it names', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -871,7 +838,7 @@ describe('stage-outputs-publication', () => {
   })
 
   test('a /7 lot session neither starts nor publishes for a lot retired in Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')

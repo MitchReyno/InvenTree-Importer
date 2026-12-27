@@ -8,9 +8,10 @@ import { join } from 'node:path'
 import {
   type AgentSettingsUpdateDto,
   type SessionHistoryDto,
-  type SessionInputDto,
+  type ProcessingInputV7Dto,
 } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
+import { triggeredLeads } from '#test/support/sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
@@ -78,7 +79,6 @@ describe('agent-effort', () => {
     capture: Awaited<ReturnType<Fixture['seedCapture']>>,
     lotId: string,
     stage: 'research' | 'images',
-    profileId: 'native-agent/2' | 'synthetic-session/1' = 'native-agent/2',
   ) {
     return transaction(fixture.api.pool, async (client) => {
       const media = await reserveProcessingMedia(client, fixture.config, capture.batch, [lotId])
@@ -86,7 +86,7 @@ describe('agent-effort', () => {
       const attempt = await createSessionAttempt(
         client,
         fixture.config,
-        profileId,
+        'native-agent/3',
         capture.batch,
         { id: jobId, subject_id: lotId, stage },
         '1',
@@ -102,7 +102,7 @@ describe('agent-effort', () => {
     })
   }
 
-  async function sealedInput(fixture: Fixture, inputId: string): Promise<SessionInputDto> {
+  async function sealedInput(fixture: Fixture, inputId: string): Promise<ProcessingInputV7Dto> {
     const row = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
       'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
       [inputId],
@@ -239,14 +239,12 @@ describe('agent-effort', () => {
     release(() => server.close())
     await saveAgentSettings(fixture.api.pool, fixture.config, withEfforts('0'))
     const capture = await fixture.seedCapture()
-    const attempt = await queueLotAttempt(
-      fixture,
-      capture,
-      capture.packetA.id,
-      'research',
-      'synthetic-session/1',
+    const [lead] = await triggeredLeads(fixture, [capture.batch.id])
+    const input = await fixture.db.pool.query<{ input_id: string }>(
+      'SELECT input_id FROM processing_attempt WHERE id=$1',
+      [lead.attempt],
     )
-    assert.strictEqual((await sealedInput(fixture, attempt.inputId)).agent, null)
+    assert.strictEqual((await sealedInput(fixture, input.rows[0].input_id)).agent, null)
     const outcome = await runSessionTurn(
       {
         pool: fixture.runner.pool,
@@ -255,23 +253,19 @@ describe('agent-effort', () => {
         toolUrl: server.url,
         drivers: { 'synthetic-session/1': syntheticSessionDriver },
       },
-      attempt.attemptId,
+      lead.attempt,
       AbortSignal.timeout(30_000),
     )
-    assert.notStrictEqual(outcome, 'failed')
+    assert.strictEqual(outcome, 'finished')
     const row = await fixture.db.pool.query<{ sent_effort: string | null; actual_model: string }>(
       'SELECT sent_effort,actual_model FROM agent_session WHERE attempt_id=$1',
-      [attempt.attemptId],
+      [lead.attempt],
     )
     assert.deepEqual(row.rows[0], { sent_effort: null, actual_model: 'synthetic' })
-    const job = await fixture.db.pool.query<{ job_id: string }>(
-      'SELECT job_id FROM processing_attempt WHERE id=$1',
-      [attempt.attemptId],
-    )
     const history = (
-      await fixture.http(`/batches/${capture.batch.id}/processing/${job.rows[0].job_id}/history`)
+      await fixture.http(`/batches/${capture.batch.id}/processing/${lead.job}/history`)
     ).value as SessionHistoryDto
-    const read = history.session.attempts.find((item) => item.id === attempt.attemptId)
+    const read = history.session.attempts.find((item) => item.id === lead.attempt)
     assert.strictEqual(read?.selection, null)
     assert.strictEqual(read && 'sent_effort' in read, false)
   })

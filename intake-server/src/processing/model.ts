@@ -88,7 +88,7 @@ export interface QueuedLot {
   waited_ms: number
 }
 
-/** The stages whose `/7` sessions serve a lot group. */
+/** The stages whose sessions serve a lot group. */
 export const LOT_GROUP_STAGES = ['research', 'images'] as const
 
 export type LotGroupStage = (typeof LOT_GROUP_STAGES)[number]
@@ -143,7 +143,7 @@ export interface CurrentJob {
   manifest_digest: Buffer | null
 }
 
-export const stageOrder = ['research', 'images', 'inventory'] as const
+export const stageOrder = ['research', 'images'] as const
 
 export type Stage = (typeof stageOrder)[number]
 

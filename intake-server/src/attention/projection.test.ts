@@ -227,7 +227,6 @@ describe('projection', () => {
         examine: { ...noWork, questions: 1, jobs: 1, waiting: 1 },
         research: { ...noWork, questions: 1, jobs: 1, waiting: 1 },
         images: noWork,
-        inventory: noWork,
       },
     })
     assert.deepEqual(attention.review, {
@@ -336,7 +335,6 @@ describe('projection', () => {
         // The interrupted Research job a message resumes waits for the operator.
         research: { ...noWork, questions: 1, jobs: 3, waiting: 2 },
         images: noWork,
-        inventory: noWork,
       },
     })
     assert.deepEqual(
@@ -745,7 +743,6 @@ describe('projection', () => {
       ready: 1,
       questions: 2,
     })
-    assert.deepEqual(attention.processing.steps.inventory, noWork)
 
     const running = projectAttention({ batchId: batch, processing, review, manual, records })
     assert.strictEqual(running.processing.paused, false)
@@ -757,7 +754,6 @@ describe('projection', () => {
       examine: { ...noWork, jobs: 1, ready: 1 },
       research: noWork,
       images: noWork,
-      inventory: noWork,
     }
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     const hold = { choice: 0, other: 0 }

@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
-import { validate, type ProcessingProposalDto } from '@invimport/contracts'
+import { validate, type StageProposalDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { setDebugMode } from '#/test/debug-mode'
 import { ProcessingSources } from './ProcessingSources'
@@ -11,7 +11,7 @@ const id = (n: number) => `a0000000-0000-4000-8000-${n.toString().padStart(12, '
 const noteSource = { kind: 'note' as const, note_id: id(1), text_sha256: 'c'.repeat(64) }
 const datasheet = 'https://www.yageo.com/upload/media/product/RC0603.pdf'
 
-const research: ProcessingProposalDto = {
+const research: StageProposalDto = {
   schema_version: 'research/1',
   subject_id: id(2),
   summary: 'A 0603 1k resistor reel from Yageo.',
@@ -32,7 +32,7 @@ afterEach(() => setDebugMode(false))
 test('a Research proposal shows its web page as a Web page chip marked agent-reported', async () => {
   const user = userEvent.setup()
   // The fixture is a proposal the Processing read would deliver.
-  validate('ProcessingProposal', research)
+  validate('StageProposal', research)
   render(<ProcessingSources proposal={research} />)
 
   const pages = screen.getByRole('list', { name: 'Web pages the agent reported' })
@@ -53,7 +53,7 @@ test('a Research proposal shows its web page as a Web page chip marked agent-rep
 })
 
 test('a page without a title shows its address, and one with no web page shows no chip', () => {
-  const untitled: ProcessingProposalDto = {
+  const untitled: StageProposalDto = {
     ...research,
     sources: [noteSource, { kind: 'web_page', url: datasheet }],
   }

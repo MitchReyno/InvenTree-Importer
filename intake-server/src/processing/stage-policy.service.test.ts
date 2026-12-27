@@ -3,20 +3,14 @@ import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import { sealed } from './model.ts'
-import {
-  batchInputVersion,
-  configuredInputVersion,
-  expectedToolProfile,
-  leadInputVersion,
-  STAGE_TOOL_PROFILE,
-  stageOnlyProfile,
-} from './stage-policy.service.ts'
+import { sessionProfiles } from './sessions/session-policy.ts'
+import { leadInputProfile, stageGuides, stagePacks } from './stage-policy.service.ts'
 
 const BATCH = testId('a', 1)
 
-/** A database whose batch has a lead sealed for `version`, or none. */
-function client(version?: string) {
-  const lead = version ? sealed({ schema_version: version }) : undefined
+/** A database whose batch has a lead sealed for `profile`, or none. */
+function client(profile?: string) {
+  const lead = profile === undefined ? undefined : sealed({ profile_id: profile })
   return fakePool([
     {
       match: 'processing_input',
@@ -29,49 +23,35 @@ function client(version?: string) {
 }
 
 describe('stage-policy.service', () => {
-  test('new batches use the stage pipeline on the VM stage profile and the local route', () => {
-    for (const [config, version] of [
-      [{ profileId: 'shared-vm-agent/4' }, 7],
-      [{ profileId: 'synthetic-session/1' }, 7],
-      [{ profileId: 'synthetic-session/1', syntheticRoute: 'local' }, 7],
-      [{ profileId: 'synthetic-session/1', syntheticRoute: 'bridge' }, 6],
-      [{ profileId: 'shared-vm-agent/1' }, 6],
-      [{ profileId: 'native-agent/2' }, 6],
-    ] as const) {
-      assert.strictEqual(configuredInputVersion(config), `bench-intake-input/${version}`)
-    }
-    assert.isTrue(stageOnlyProfile('shared-vm-agent/4'))
-    assert.isFalse(stageOnlyProfile('shared-vm-agent/1'))
-  })
-
-  test('the input version decides which tools a session may have', () => {
-    assert.strictEqual(
-      expectedToolProfile('shared-vm-agent/1', 'bench-intake-input/7'),
-      STAGE_TOOL_PROFILE,
-    )
-    assert.strictEqual(
-      expectedToolProfile('shared-vm-agent/1', 'bench-intake-input/6'),
-      'native-session-tools/1',
-    )
-  })
-
-  test("a batch follows its lead's version, whatever is configured now", async () => {
-    const vm = { profileId: 'shared-vm-agent/4' } as const
-    const native = { profileId: 'native-agent/2' } as const
-
-    assert.isNull(await leadInputVersion(client(), BATCH))
-    for (const version of ['bench-intake-input/6', 'bench-intake-input/7']) {
-      for (const config of [vm, native]) {
-        assert.strictEqual(await batchInputVersion(client(version), config, BATCH), version)
+  test('every session profile has a pack and a guide for each stage', () => {
+    for (const digests of [stagePacks, stageGuides]) {
+      assert.sameMembers(Object.keys(digests), Object.keys(sessionProfiles))
+      for (const stages of Object.values(digests)) {
+        assert.sameMembers(Object.keys(stages), ['examine', 'research', 'images'])
+        for (const digest of Object.values(stages)) {
+          assert.match(digest, /^[0-9a-f]{64}$/)
+        }
       }
     }
-    assert.strictEqual(await batchInputVersion(client(), vm, BATCH), 'bench-intake-input/7')
-    assert.strictEqual(await batchInputVersion(client(), native, BATCH), 'bench-intake-input/6')
+  })
+
+  test("a batch's profile is the one its lead was sealed for", async () => {
+    for (const profile of Object.keys(sessionProfiles)) {
+      assert.strictEqual(await leadInputProfile(client(profile), BATCH), profile)
+    }
+  })
+
+  test('a batch with no lead, or one sealed for a profile that is not listed, has none', async () => {
+    assert.isNull(await leadInputProfile(client(), BATCH))
+    assert.isNull(await leadInputProfile(client('native-agent/3'), testId('a', 2)))
+    for (const profile of ['native-agent/2', 'toString']) {
+      assert.isNull(await leadInputProfile(client(profile), BATCH), profile)
+    }
   })
 
   test('a lead whose bytes changed is refused', async () => {
-    const { bytes } = sealed({ schema_version: 'bench-intake-input/7' })
-    const { digest } = sealed({ schema_version: 'bench-intake-input/6' })
+    const { bytes } = sealed({ profile_id: 'native-agent/3' })
+    const { digest } = sealed({ profile_id: 'shared-vm-agent/4' })
     const corrupt = fakePool([
       {
         match: 'processing_input',
@@ -79,6 +59,6 @@ describe('stage-policy.service', () => {
       },
     ]).pool as unknown as PoolClient
 
-    await expect(leadInputVersion(corrupt, BATCH)).rejects.toThrow('retained_bytes_corrupt')
+    await expect(leadInputProfile(corrupt, BATCH)).rejects.toThrow('retained_bytes_corrupt')
   })
 })

@@ -25,7 +25,7 @@ useSystemClock()
 
 describe('stage-outputs-stale-identities', () => {
   test('a /7 identity can’t rely on one it retires, and what relied on the retired one is told', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -153,7 +153,7 @@ describe('stage-outputs-stale-identities', () => {
   })
 
   test('an identity citing the set of a lot split in Review isn’t current, and can’t be published again', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -214,7 +214,7 @@ describe('stage-outputs-stale-identities', () => {
   })
 
   test('an answer about a draft Part stales the identities of the lots linked to it, not others', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -294,7 +294,7 @@ describe('stage-outputs-stale-identities', () => {
 
   /** A lot linked to a draft Part, with an identity Research relies on; then another Part choice. */
   async function partChoiceCase(t: Parameters<typeof formedBatch>[0]): Promise<StaleCase> {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const withPart = await edit(fixture, batchId, { kind: 'add_part', label: 'Draft crystal' })
@@ -340,7 +340,7 @@ describe('stage-outputs-stale-identities', () => {
 
   /** An identified lot whose pinned identity Research relies on; then Examine links another Part. */
   async function relinkCase(t: Parameters<typeof formedBatch>[0]): Promise<StaleCase> {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const research = await stageJob(batch, 'led 0603 red', 'research')

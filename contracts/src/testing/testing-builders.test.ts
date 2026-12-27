@@ -1002,16 +1002,8 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
       lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
     }),
   )
-  assert.doesNotThrow(() =>
-    processingSnapshot(linked, { jobs: bothStages(blocked), pipeline: 'match' }),
-  )
-  assert.doesNotThrow(() =>
-    processingSnapshot(linked, { jobs: bothStages(bare), pipeline: 'match' }),
-  )
-  assert.throws(
-    () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
-    /is inventory but unclaimed/,
-  )
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: bothStages(blocked) }))
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: bothStages(bare) }))
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
     /is unclaimed but blocked by media_not_ready/,

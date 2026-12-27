@@ -23,7 +23,7 @@ import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { runs } from '@invimport/test-kit'
 
 /**
- * Shared by the continuation PG tests (`session-continuation.integration.test.ts` for one-lot sessions,
+ * Shared by the continuation PG tests (`session-continuation.integration.test.ts` for lead sessions,
  * `session-continuation-groups.integration.test.ts` for lot groups). Each case is a combination of facts from a
  * fixed seed, settled through the runner and the routes. Then, each on a copy of its own and without
  * looking at the continuation, the tests see what the sweep and a claim do with no message, what a

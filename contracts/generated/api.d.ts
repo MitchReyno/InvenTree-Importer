@@ -7938,11 +7938,6 @@ export interface components {
                     ready: number;
                     running: number;
                 };
-                inventory: {
-                    jobs: number;
-                    ready: number;
-                    running: number;
-                };
             };
             evidence?: {
                 photos: number;
@@ -9277,8 +9272,6 @@ export interface components {
                 decide: number;
             }[];
             records: components["schemas"]["BatchRecord"][];
-            /** @constant */
-            pipeline?: "match";
         };
         RecordMapped: {
             model: "part" | "company" | "category" | "parameter_template" | "location";
@@ -9515,16 +9508,6 @@ export interface components {
                         failed: number;
                         ready_lots: number;
                     };
-                    inventory: {
-                        jobs: number;
-                        ready: number;
-                        running: number;
-                        waiting: number;
-                        queued: number;
-                        questions: number;
-                        failed: number;
-                        ready_lots: number;
-                    };
                 };
                 match_work?: components["schemas"]["MatchWork"];
             }[];
@@ -9533,7 +9516,6 @@ export interface components {
                 title: string;
             }[];
             paused_truncated: boolean;
-            match_batches?: string[];
             /** @constant */
             waiting_truncated?: true;
             work_truncated: boolean;
@@ -9600,16 +9582,6 @@ export interface components {
                         ready_lots: number;
                     };
                     images: {
-                        questions: number;
-                        failed: number;
-                        jobs: number;
-                        ready: number;
-                        running: number;
-                        waiting: number;
-                        queued: number;
-                        ready_lots: number;
-                    };
-                    inventory: {
                         questions: number;
                         failed: number;
                         jobs: number;
@@ -10074,393 +10046,7 @@ export interface components {
             nodes: components["schemas"]["PreparationNode"][] | null;
             complete: boolean;
         };
-        ProcessingStageV2: "examine" | "research" | "images" | "inventory";
-        ProcessingInputV6: {
-            /** @constant */
-            schema_version: "bench-intake-input/6";
-            batch_id: string;
-            source_id: string;
-            /** Format: int64 */
-            capture_revision: string;
-            defaults: components["schemas"]["CaptureDefaults"];
-            notes: {
-                id: string;
-                subject_id: string | null;
-                text: string;
-                actor_id: string;
-                created_at: string;
-                /** @constant */
-                producer: "human";
-            }[];
-            observations: components["schemas"]["CaptureObservation"][];
-            instruction_sha256: string;
-            media: {
-                manifest: string;
-                sha256: string;
-            };
-            pinned_proposal_ids: string[];
-            web: {
-                public_pages: boolean;
-                prefer_datasheets: boolean;
-            };
-            part_description_style?: string;
-            stage_instructions?: string;
-            /** @constant */
-            profile_id: "native-agent/2";
-            /** @constant */
-            instruction_version: "native-agent/2";
-            /** @constant */
-            tool_profile_version: "native-session-tools/1";
-            agent: components["schemas"]["AgentSelection"];
-            /** Format: int64 */
-            settings_revision: string;
-            /** @constant */
-            stage: "examine";
-            subject_id: null;
-            subject: null;
-            linked_part: null;
-        } | {
-            /** @constant */
-            schema_version: "bench-intake-input/6";
-            batch_id: string;
-            source_id: string;
-            /** Format: int64 */
-            capture_revision: string;
-            defaults: components["schemas"]["CaptureDefaults"];
-            notes: {
-                id: string;
-                subject_id: string | null;
-                text: string;
-                actor_id: string;
-                created_at: string;
-                /** @constant */
-                producer: "human";
-            }[];
-            observations: components["schemas"]["CaptureObservation"][];
-            instruction_sha256: string;
-            media: {
-                manifest: string;
-                sha256: string;
-            };
-            pinned_proposal_ids: string[];
-            web: {
-                public_pages: boolean;
-                prefer_datasheets: boolean;
-            };
-            part_description_style?: string;
-            stage_instructions?: string;
-            /** @constant */
-            profile_id: "native-agent/2";
-            /** @constant */
-            instruction_version: "native-agent/2";
-            /** @constant */
-            tool_profile_version: "native-session-tools/1";
-            agent: components["schemas"]["AgentSelection"];
-            /** Format: int64 */
-            settings_revision: string;
-            stage: components["schemas"]["ProcessingStage"];
-            subject_id: string;
-            subject: {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                contribution_key: string;
-                part_subject_id: string | null;
-                quantity: components["schemas"]["CaptureQuantity"];
-                location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
-                excluded?: {
-                    reason: string;
-                    at: string;
-                };
-                formed_at?: string;
-                estimated_quantity?: string;
-                quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
-            } | {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                choice: components["schemas"]["CapturePartChoice"];
-                location?: components["schemas"]["CaptureAssignedLocation"];
-            };
-            linked_part: {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                choice: components["schemas"]["CapturePartChoice"];
-                location?: components["schemas"]["CaptureAssignedLocation"];
-            } | null;
-        } | {
-            /** @constant */
-            schema_version: "bench-intake-input/6";
-            batch_id: string;
-            source_id: string;
-            /** Format: int64 */
-            capture_revision: string;
-            defaults: components["schemas"]["CaptureDefaults"];
-            notes: {
-                id: string;
-                subject_id: string | null;
-                text: string;
-                actor_id: string;
-                created_at: string;
-                /** @constant */
-                producer: "human";
-            }[];
-            observations: components["schemas"]["CaptureObservation"][];
-            instruction_sha256: string;
-            media: {
-                manifest: string;
-                sha256: string;
-            };
-            pinned_proposal_ids: string[];
-            web: {
-                public_pages: boolean;
-                prefer_datasheets: boolean;
-            };
-            part_description_style?: string;
-            stage_instructions?: string;
-            /** @constant */
-            profile_id: "shared-vm-agent/1";
-            /** @constant */
-            instruction_version: "shared-vm-agent/1";
-            /** @constant */
-            tool_profile_version: "native-session-tools/1";
-            agent: components["schemas"]["AgentSelection"];
-            /** Format: int64 */
-            settings_revision: string;
-            /** @constant */
-            stage: "examine";
-            subject_id: null;
-            subject: null;
-            linked_part: null;
-        } | {
-            /** @constant */
-            schema_version: "bench-intake-input/6";
-            batch_id: string;
-            source_id: string;
-            /** Format: int64 */
-            capture_revision: string;
-            defaults: components["schemas"]["CaptureDefaults"];
-            notes: {
-                id: string;
-                subject_id: string | null;
-                text: string;
-                actor_id: string;
-                created_at: string;
-                /** @constant */
-                producer: "human";
-            }[];
-            observations: components["schemas"]["CaptureObservation"][];
-            instruction_sha256: string;
-            media: {
-                manifest: string;
-                sha256: string;
-            };
-            pinned_proposal_ids: string[];
-            web: {
-                public_pages: boolean;
-                prefer_datasheets: boolean;
-            };
-            part_description_style?: string;
-            stage_instructions?: string;
-            /** @constant */
-            profile_id: "shared-vm-agent/1";
-            /** @constant */
-            instruction_version: "shared-vm-agent/1";
-            /** @constant */
-            tool_profile_version: "native-session-tools/1";
-            agent: components["schemas"]["AgentSelection"];
-            /** Format: int64 */
-            settings_revision: string;
-            stage: components["schemas"]["ProcessingStage"];
-            subject_id: string;
-            subject: {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                contribution_key: string;
-                part_subject_id: string | null;
-                quantity: components["schemas"]["CaptureQuantity"];
-                location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
-                excluded?: {
-                    reason: string;
-                    at: string;
-                };
-                formed_at?: string;
-                estimated_quantity?: string;
-                quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
-            } | {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                choice: components["schemas"]["CapturePartChoice"];
-                location?: components["schemas"]["CaptureAssignedLocation"];
-            };
-            linked_part: {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                choice: components["schemas"]["CapturePartChoice"];
-                location?: components["schemas"]["CaptureAssignedLocation"];
-            } | null;
-        } | {
-            /** @constant */
-            schema_version: "bench-intake-input/6";
-            batch_id: string;
-            source_id: string;
-            /** Format: int64 */
-            capture_revision: string;
-            defaults: components["schemas"]["CaptureDefaults"];
-            notes: {
-                id: string;
-                subject_id: string | null;
-                text: string;
-                actor_id: string;
-                created_at: string;
-                /** @constant */
-                producer: "human";
-            }[];
-            observations: components["schemas"]["CaptureObservation"][];
-            instruction_sha256: string;
-            media: {
-                manifest: string;
-                sha256: string;
-            };
-            pinned_proposal_ids: string[];
-            web: {
-                public_pages: boolean;
-                prefer_datasheets: boolean;
-            };
-            part_description_style?: string;
-            stage_instructions?: string;
-            /** @constant */
-            profile_id: "synthetic-session/1";
-            /** @constant */
-            instruction_version: "synthetic-session/1";
-            /** @constant */
-            tool_profile_version: "native-session-tools/1";
-            agent: null;
-            settings_revision: null;
-            /** @constant */
-            stage: "examine";
-            subject_id: null;
-            subject: null;
-            linked_part: null;
-        } | {
-            /** @constant */
-            schema_version: "bench-intake-input/6";
-            batch_id: string;
-            source_id: string;
-            /** Format: int64 */
-            capture_revision: string;
-            defaults: components["schemas"]["CaptureDefaults"];
-            notes: {
-                id: string;
-                subject_id: string | null;
-                text: string;
-                actor_id: string;
-                created_at: string;
-                /** @constant */
-                producer: "human";
-            }[];
-            observations: components["schemas"]["CaptureObservation"][];
-            instruction_sha256: string;
-            media: {
-                manifest: string;
-                sha256: string;
-            };
-            pinned_proposal_ids: string[];
-            web: {
-                public_pages: boolean;
-                prefer_datasheets: boolean;
-            };
-            part_description_style?: string;
-            stage_instructions?: string;
-            /** @constant */
-            profile_id: "synthetic-session/1";
-            /** @constant */
-            instruction_version: "synthetic-session/1";
-            /** @constant */
-            tool_profile_version: "native-session-tools/1";
-            agent: null;
-            settings_revision: null;
-            stage: components["schemas"]["ProcessingStage"];
-            subject_id: string;
-            subject: {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                contribution_key: string;
-                part_subject_id: string | null;
-                quantity: components["schemas"]["CaptureQuantity"];
-                location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
-                excluded?: {
-                    reason: string;
-                    at: string;
-                };
-                formed_at?: string;
-                estimated_quantity?: string;
-                quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
-            } | {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                choice: components["schemas"]["CapturePartChoice"];
-                location?: components["schemas"]["CaptureAssignedLocation"];
-            };
-            linked_part: {
-                id: string;
-                label: string;
-                /** Format: int64 */
-                revision: string;
-                choice: components["schemas"]["CapturePartChoice"];
-                location?: components["schemas"]["CaptureAssignedLocation"];
-            } | null;
-        };
+        ProcessingStageV2: "examine" | "research" | "images";
         ProcessingCommandV5: {
             /** @constant */
             schema_version: "bench-intake-processing-command/5";
@@ -10468,7 +10054,7 @@ export interface components {
             attempt_id: string;
             input_id: string;
             input_sha256: string;
-            profile_id: "native-agent/2" | "native-agent/3" | "shared-vm-agent/1" | "shared-vm-agent/4" | "synthetic-session/1";
+            profile_id: "native-agent/3" | "shared-vm-agent/4" | "synthetic-session/1";
             /** @constant */
             handler_version: "processing/5";
             command_id: string;
@@ -10701,48 +10287,6 @@ export interface components {
                 source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
             } | null;
         };
-        ProcessingProposalV5: {
-            /** @constant */
-            schema_version: "bench-intake-proposal/5";
-            subject_id: string;
-            summary: string;
-            sources: components["schemas"]["ProcessingSource"][];
-            quantity?: {
-                value: string;
-                /** @constant */
-                status: "estimated";
-            };
-            tags?: string[];
-            relies_on: components["schemas"]["ProcessingReliance"];
-            catalogue?: components["schemas"]["CatalogueProposal"];
-        };
-        ProcessingProposalV6: {
-            /** @constant */
-            schema_version: "bench-intake-proposal/6";
-            subject_id: string;
-            summary: string;
-            sources: ({
-                /** @constant */
-                kind: "note";
-                note_id: string;
-                text_sha256: string;
-            } | {
-                /** @constant */
-                kind: "media_version";
-                evidence_id: string;
-                version_id: string;
-                sha256: string;
-            } | components["schemas"]["WebPageSource"])[];
-            quantity?: {
-                value: string;
-                /** @constant */
-                status: "estimated";
-            };
-            tags?: string[];
-            relies_on: components["schemas"]["ProcessingReliance"];
-            catalogue?: components["schemas"]["CatalogueProposal"];
-        };
-        SessionProposal: components["schemas"]["ProcessingProposalV5"] | components["schemas"]["ProcessingProposalV6"];
         ExamineIdentityV2: {
             /** @constant */
             schema_version: "examine-identity/2";
@@ -12300,7 +11844,6 @@ export interface components {
         };
         StageProposal: components["schemas"]["ExamineIdentityV2"] | components["schemas"]["ExamineFactsV1"] | components["schemas"]["ResearchIdentityV1"] | components["schemas"]["ResearchV1"] | components["schemas"]["ImagesV1"];
         StagePublishedProposal: components["schemas"]["ExamineIdentityV2"] | components["schemas"]["ExamineFactsV1"] | components["schemas"]["ResearchIdentityV1"] | components["schemas"]["ResearchV1"];
-        RetainedSessionProposal: components["schemas"]["ProcessingProposalV5"] | components["schemas"]["ProcessingProposalV6"] | components["schemas"]["ExamineIdentityV2"] | components["schemas"]["ExamineFactsV1"] | components["schemas"]["ResearchIdentityV1"] | components["schemas"]["ResearchV1"] | components["schemas"]["ImagesV1"];
         MatchNote: {
             kind: "alias" | "relation" | "negative";
             text: string;
@@ -12343,7 +11886,7 @@ export interface components {
             }[];
             truncated: boolean;
         };
-        ProcessingStage: "research" | "images" | "inventory";
+        ProcessingStage: "research" | "images";
         ProcessingState: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
         ProcessingStart: {
             /** @constant */
@@ -12412,7 +11955,6 @@ export interface components {
                 kind: "text";
             };
         };
-        ProcessingProposal: components["schemas"]["RetainedSessionProposal"];
         ProcessingQuestion: {
             id: string;
             job_id: string;
@@ -12545,9 +12087,9 @@ export interface components {
             continuation?: {
                 action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                 needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
+                waits_for?: ("match" | "identity" | "notices_settling")[];
                 stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
-                fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                fresh_refusal?: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 lot?: {
                     standing: "held" | "departed";
                     via: {
@@ -12564,7 +12106,7 @@ export interface components {
             } | {
                 /** @constant */
                 allowed: false;
-                reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                reason: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 settings_revision?: string | null;
             };
             earlier_sessions?: number;
@@ -12572,7 +12114,7 @@ export interface components {
             proposals: {
                 id: string;
                 message_id: string;
-                value: components["schemas"]["RetainedSessionProposal"];
+                value: components["schemas"]["StageProposal"];
                 currentness?: {
                     /** @constant */
                     state: "current";
@@ -12597,8 +12139,6 @@ export interface components {
             /** @constant */
             paused?: true;
             archived?: boolean;
-            /** @constant */
-            pipeline?: "match";
         };
         ProcessingReceipt: {
             batch_id: string;
@@ -13431,9 +12971,9 @@ export interface components {
                 continuation?: {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                     needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                    waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
+                    waits_for?: ("match" | "identity" | "notices_settling")[];
                     stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
-                    fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    fresh_refusal?: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     lot?: {
                         standing: "held" | "departed";
                         via: {
@@ -13458,7 +12998,7 @@ export interface components {
                 } | {
                     /** @constant */
                     allowed: false;
-                    reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    reason: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     settings_revision?: string | null;
                 };
                 earlier_attempts: {
@@ -13486,9 +13026,9 @@ export interface components {
                     continuation?: {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                        waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
+                        waits_for?: ("match" | "identity" | "notices_settling")[];
                         stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
-                        fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                        fresh_refusal?: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
                             standing: "held" | "departed";
                             via: {
@@ -13937,7 +13477,7 @@ export interface components {
                         /** @constant */
                         kind: "proposal";
                         proposal_id: string;
-                        proposal: components["schemas"]["RetainedSessionProposal"];
+                        proposal: components["schemas"]["StageProposal"];
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14029,7 +13569,7 @@ export interface components {
                         } | {
                             /** @constant */
                             kind: "session";
-                            stage: "examine" | "research" | "images";
+                            stage: components["schemas"]["ProcessingStageV2"];
                             attempt_id: string;
                         } | {
                             /** @constant */
@@ -14165,7 +13705,7 @@ export interface components {
                         /** @constant */
                         kind: "proposal";
                         proposal_id: string;
-                        proposal: components["schemas"]["RetainedSessionProposal"];
+                        proposal: components["schemas"]["StageProposal"];
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14257,7 +13797,7 @@ export interface components {
                         } | {
                             /** @constant */
                             kind: "session";
-                            stage: "examine" | "research" | "images";
+                            stage: components["schemas"]["ProcessingStageV2"];
                             attempt_id: string;
                         } | {
                             /** @constant */
@@ -14320,9 +13860,9 @@ export interface components {
                     continuation?: {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                        waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
+                        waits_for?: ("match" | "identity" | "notices_settling")[];
                         stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
-                        fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                        fresh_refusal?: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                         lot?: {
                             standing: "held" | "departed";
                             via: {
@@ -14341,9 +13881,9 @@ export interface components {
                         continuation?: {
                             action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                             needs: ("resume_agents" | "unarchive" | "sign_in")[];
-                            waits_for?: ("match" | "identity" | "inventory" | "notices_settling")[];
+                            waits_for?: ("match" | "identity" | "notices_settling")[];
                             stopped?: "cancelled" | "failed" | "resume_unavailable" | "waiting_for_login";
-                            fresh_refusal?: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                            fresh_refusal?: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                             lot?: {
                                 standing: "held" | "departed";
                                 via: {
@@ -14363,7 +13903,7 @@ export interface components {
                 } | {
                     /** @constant */
                     allowed: false;
-                    reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    reason: "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     settings_revision?: string | null;
                 };
             };
@@ -14490,7 +14030,7 @@ export interface components {
                     /** @constant */
                     kind: "proposal";
                     proposal_id: string;
-                    proposal: components["schemas"]["RetainedSessionProposal"];
+                    proposal: components["schemas"]["StageProposal"];
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -14582,7 +14122,7 @@ export interface components {
                     } | {
                         /** @constant */
                         kind: "session";
-                        stage: "examine" | "research" | "images";
+                        stage: components["schemas"]["ProcessingStageV2"];
                         attempt_id: string;
                     } | {
                         /** @constant */
@@ -14718,7 +14258,7 @@ export interface components {
                     /** @constant */
                     kind: "proposal";
                     proposal_id: string;
-                    proposal: components["schemas"]["RetainedSessionProposal"];
+                    proposal: components["schemas"]["StageProposal"];
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -14810,7 +14350,7 @@ export interface components {
                     } | {
                         /** @constant */
                         kind: "session";
-                        stage: "examine" | "research" | "images";
+                        stage: components["schemas"]["ProcessingStageV2"];
                         attempt_id: string;
                     } | {
                         /** @constant */
@@ -14836,7 +14376,7 @@ export interface components {
         SessionHistoryBriefRef: {
             attempt_id: string;
             at: string;
-            stage: "examine" | "research" | "images";
+            stage: components["schemas"]["ProcessingStageV2"];
             sections: {
                 name: "batch" | "human" | "asked" | "evidence" | "match" | "observations" | "lots" | "parts" | "identity" | "vocabulary" | "keep_out";
                 count: number;
@@ -14873,7 +14413,7 @@ export interface components {
             sequence: string;
             /** @constant */
             kind: "proposal";
-            payload: components["schemas"]["RetainedSessionProposal"];
+            payload: components["schemas"]["StageProposal"];
         } | {
             /** @constant */
             schema_version: "bench-intake-session/1";
@@ -15006,9 +14546,6 @@ export interface components {
                 source_width: number;
                 source_height: number;
             };
-        };
-        SessionProposeArgs: {
-            proposal: components["schemas"]["SessionProposal"];
         };
         SessionStageProposeArgs: {
             proposal: components["schemas"]["StagePublishedProposal"];
@@ -15214,7 +14751,7 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "session";
-                stage: "examine" | "research" | "images";
+                stage: components["schemas"]["ProcessingStageV2"];
                 attempt_id: string;
             } | {
                 /** @constant */
@@ -15396,7 +14933,6 @@ export interface components {
             evidence_note?: string;
             suggested?: boolean;
             part_subject_id?: string;
-            batch?: components["schemas"]["LeadBatchView"];
             brief?: components["schemas"]["SessionBriefPage"];
             /** Format: int64 */
             view_seq?: string;
@@ -15708,10 +15244,7 @@ export interface components {
             lot_id?: string;
             /** @constant */
             kind: "revision";
-            payload: {
-                fields: components["schemas"]["ProcessingField"][];
-                reason: string;
-            } | components["schemas"]["SessionRevisionV2"];
+            payload: components["schemas"]["SessionRevisionV2"];
         };
         SessionInboxSubmission: {
             idempotency_key: string;
@@ -15909,21 +15442,6 @@ export interface components {
             } | {
                 label: string;
             };
-            estimated_quantity?: string;
-            quantity_basis?: string;
-            separation_reason?: string;
-        };
-        ProposeLotStageArgs: {
-            /** Format: int64 */
-            base_revision: string;
-            lot_id?: string;
-            label?: string;
-            observation_ids: string[];
-            part?: {
-                part_subject_id: string;
-            } | {
-                label: string;
-            };
             separation_reason?: string;
         };
         RegroupArgs: {
@@ -15942,46 +15460,10 @@ export interface components {
             lot_id?: string | null;
             operator_edited?: boolean;
         };
-        LeadBatchView: {
-            /** Format: int64 */
-            revision: string;
-            lots: {
-                id: string;
-                label: string;
-                origin: "agent" | "operator";
-                operator_edited: boolean;
-                reexamine: boolean;
-                retired: boolean;
-                part_subject_id: string | null;
-                estimated_quantity: string | null;
-                /** Format: int64 */
-                observation_set_version: string;
-                observation_ids: string[];
-                suggested_observation_ids: string[];
-            }[];
-            parts: {
-                id: string;
-                label: string;
-            }[];
-            observations: {
-                id: string;
-                evidence_version_id: string;
-                page: number;
-                region: components["schemas"]["EvidenceRegion"];
-                markings: string[];
-                visible_count: number | null;
-                status: "active" | "suggested";
-                supersedes_observation_id: string | null;
-                lot_id: string | null;
-                operator_edited: boolean;
-                same_item_as?: string;
-            }[];
-        };
-        SessionReadBatchArgs: Record<string, never>;
         SessionBrief: {
             /** @constant */
             schema_version: "bench-intake-brief/1";
-            stage: "examine" | "research" | "images";
+            stage: components["schemas"]["ProcessingStageV2"];
             lot_id: string | null;
             /** Format: int64 */
             revision: string;
@@ -16035,7 +15517,7 @@ export interface components {
                 kind: "step_guidance";
                 /** @constant */
                 source: "human";
-                stage: "examine" | "research" | "images";
+                stage: components["schemas"]["ProcessingStageV2"];
                 text: string;
             } | {
                 /** @constant */
@@ -16417,7 +15899,7 @@ export interface components {
         SealedBrief: {
             /** @constant */
             schema_version: "bench-intake-brief/1";
-            stage: "examine" | "research" | "images";
+            stage: components["schemas"]["ProcessingStageV2"];
             lot_id: string | null;
             /** Format: int64 */
             revision: string;
@@ -16476,7 +15958,7 @@ export interface components {
                     kind: "step_guidance";
                     /** @constant */
                     source: "human";
-                    stage: "examine" | "research" | "images";
+                    stage: components["schemas"]["ProcessingStageV2"];
                     text: string;
                 } | {
                     /** @constant */
@@ -16906,7 +16388,7 @@ export interface components {
                 kind: "step_guidance";
                 /** @constant */
                 source: "human";
-                stage: "examine" | "research" | "images";
+                stage: components["schemas"]["ProcessingStageV2"];
                 text: string;
             } | {
                 /** @constant */
@@ -17287,7 +16769,7 @@ export interface components {
         };
         SessionBriefPage: {
             view: "sealed" | "current";
-            stage: "examine" | "research" | "images";
+            stage: components["schemas"]["ProcessingStageV2"];
             lot_id: string | null;
             /** Format: int64 */
             revision: string;
@@ -17344,7 +16826,7 @@ export interface components {
                 kind: "step_guidance";
                 /** @constant */
                 source: "human";
-                stage: "examine" | "research" | "images";
+                stage: components["schemas"]["ProcessingStageV2"];
                 text: string;
             } | {
                 /** @constant */
@@ -17836,7 +17318,7 @@ export interface components {
             tool_profile_version: "native-session-stage-tools/1";
             stage_instructions_sha256: string;
             brief: components["schemas"]["SealedBrief"];
-            stage: "research" | "images";
+            stage: components["schemas"]["ProcessingStage"];
             subject_id: string;
             subject: {
                 id: string;
@@ -17978,7 +17460,7 @@ export interface components {
             tool_profile_version: "native-session-stage-tools/1";
             stage_instructions_sha256: string;
             brief: components["schemas"]["SealedBrief"];
-            stage: "research" | "images";
+            stage: components["schemas"]["ProcessingStage"];
             subject_id: string;
             subject: {
                 id: string;
@@ -18120,7 +17602,7 @@ export interface components {
             tool_profile_version: "native-session-stage-tools/1";
             stage_instructions_sha256: string;
             brief: components["schemas"]["SealedBrief"];
-            stage: "research" | "images";
+            stage: components["schemas"]["ProcessingStage"];
             subject_id: string;
             subject: {
                 id: string;
@@ -18444,7 +17926,7 @@ export interface components {
                 part_pk: string;
                 name: string;
             };
-            waits: ("research" | "images")[];
+            waits: components["schemas"]["ProcessingStage"][];
             question_id?: string;
             label_suggestion?: {
                 label: string;
@@ -18495,7 +17977,6 @@ export interface components {
             batch_id: string;
             /** Format: int64 */
             capture_revision: string;
-            pipeline: "match" | "inventory";
             lots: components["schemas"]["MatchLot"][];
             questions: components["schemas"]["MatchQuestion"][];
         };
@@ -18553,7 +18034,7 @@ export interface components {
         MatchCheck: {
             lot_ids: string[];
         };
-        MatchReopen: components["schemas"]["SessionReadBatchArgs"];
+        MatchReopen: Record<string, never>;
         MatchCheckReceipt: {
             batch_id: string;
             lots: {
@@ -18773,14 +18254,10 @@ export type ManualActivity = components['schemas']['ManualActivity']
 export type PreparationNode = components['schemas']['PreparationNode']
 export type PreparationTree = components['schemas']['PreparationTree']
 export type ProcessingStageV2 = components['schemas']['ProcessingStageV2']
-export type ProcessingInputV6 = components['schemas']['ProcessingInputV6']
 export type ProcessingCommandV5 = components['schemas']['ProcessingCommandV5']
 export type ProcessingField = components['schemas']['ProcessingField']
 export type ProcessingReliance = components['schemas']['ProcessingReliance']
 export type CatalogueProposal = components['schemas']['CatalogueProposal']
-export type ProcessingProposalV5 = components['schemas']['ProcessingProposalV5']
-export type ProcessingProposalV6 = components['schemas']['ProcessingProposalV6']
-export type SessionProposal = components['schemas']['SessionProposal']
 export type ExamineIdentityV2 = components['schemas']['ExamineIdentityV2']
 export type ExamineFactsV1 = components['schemas']['ExamineFactsV1']
 export type ResearchIdentityV1 = components['schemas']['ResearchIdentityV1']
@@ -18788,7 +18265,6 @@ export type ResearchV1 = components['schemas']['ResearchV1']
 export type ImagesV1 = components['schemas']['ImagesV1']
 export type StageProposal = components['schemas']['StageProposal']
 export type StagePublishedProposal = components['schemas']['StagePublishedProposal']
-export type RetainedSessionProposal = components['schemas']['RetainedSessionProposal']
 export type MatchNote = components['schemas']['MatchNote']
 export type WebPageSource = components['schemas']['WebPageSource']
 export type ProcessingSource = components['schemas']['ProcessingSource']
@@ -18802,7 +18278,6 @@ export type ProcessingAnswer = components['schemas']['ProcessingAnswer']
 export type ProcessingAnswerV2 = components['schemas']['ProcessingAnswerV2']
 export type QuestionStepValue = components['schemas']['QuestionStepValue']
 export type QuestionStep = components['schemas']['QuestionStep']
-export type ProcessingProposal = components['schemas']['ProcessingProposal']
 export type ProcessingQuestion = components['schemas']['ProcessingQuestion']
 export type ProcessingQuestionV2 = components['schemas']['ProcessingQuestionV2']
 export type ProcessingAnswerSummary = components['schemas']['ProcessingAnswerSummary']
@@ -18904,7 +18379,6 @@ export type SessionAnswerPayload = components['schemas']['SessionAnswerPayload']
 export type SessionReplyArgs = components['schemas']['SessionReplyArgs']
 export type SessionReadInboxArgs = components['schemas']['SessionReadInboxArgs']
 export type SessionFetchEvidenceArgs = components['schemas']['SessionFetchEvidenceArgs']
-export type SessionProposeArgs = components['schemas']['SessionProposeArgs']
 export type SessionStageProposeArgs = components['schemas']['SessionStageProposeArgs']
 export type SessionInspectRegionArgs = components['schemas']['SessionInspectRegionArgs']
 export type SessionMatchLogoArgs = components['schemas']['SessionMatchLogoArgs']
@@ -18938,11 +18412,8 @@ export type AgentEvidenceReadings = components['schemas']['AgentEvidenceReadings
 export type CaptureEvidenceObservation = components['schemas']['CaptureEvidenceObservation']
 export type RecordObservationArgs = components['schemas']['RecordObservationArgs']
 export type ProposeLotArgs = components['schemas']['ProposeLotArgs']
-export type ProposeLotStageArgs = components['schemas']['ProposeLotStageArgs']
 export type RegroupArgs = components['schemas']['RegroupArgs']
 export type LotFormingConflict = components['schemas']['LotFormingConflict']
-export type LeadBatchView = components['schemas']['LeadBatchView']
-export type SessionReadBatchArgs = components['schemas']['SessionReadBatchArgs']
 export type SessionBrief = components['schemas']['SessionBrief']
 export type SealedBrief = components['schemas']['SealedBrief']
 export type BriefPage = components['schemas']['BriefPage']

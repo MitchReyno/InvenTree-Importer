@@ -23,12 +23,7 @@ import {
   storeInputPages,
   type SealedBriefPage,
 } from '#/processing/brief/brief-pages.service.ts'
-import {
-  configuredInputVersion,
-  stageOnlyProfile,
-  stagePacks,
-  type SessionInputVersion,
-} from '#/processing/stage-policy.service.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
 import {
   briefScope,
@@ -53,7 +48,7 @@ import { insertOutbox } from '#/db/outbox.repository.ts'
 import { insertAttemptLot } from '#/processing/attempts/attempt-lots.repository.ts'
 import { insertLotGroup, insertSessionLineage } from '#/processing/lot-groups.repository.ts'
 
-const LOT_STAGES: readonly Stage[] = ['research', 'images', 'inventory']
+const LOT_STAGES: readonly Stage[] = ['research', 'images']
 const WEB_OFF = { public_pages: false, prefer_datasheets: false }
 
 interface SessionAttemptOptions {
@@ -65,13 +60,11 @@ interface SessionAttemptOptions {
   pinnedProposalIds?: readonly string[]
   /** The input `prepareSessionAttempt` already sealed, so a caller can check before writing. */
   prepared?: SealedSessionInput
-  /** The version the batch's pipeline follows (`batchInputVersion`); `/6` when omitted. */
-  inputVersion?: SessionInputVersion
   /** The caller supersedes the job's attempts after sealing, so the brief shows that state. */
   superseding?: boolean
-  /** A `/7` lot's Match outcome and stage mode; the stage's full mode with no outcome if omitted. */
+  /** A lot's Match outcome and stage mode; the stage's full mode with no outcome if omitted. */
   match?: SealedMatchDto
-  /** The lot group a `/7` lot's input is sealed for at claim. */
+  /** The lot group a lot's input is sealed for at claim. */
   group?: SealedLotGroup
   /**
    * A claimed lot's step instructions as captured when it was queued (null for none), sealed
@@ -81,14 +74,13 @@ interface SessionAttemptOptions {
 }
 
 /**
- * A sealed session input: its canonical bytes and their digest, and for `/7` the brief pages
- * kept outside the manifest, which are written with it.
+ * A sealed session input: its canonical bytes and their digest, and the brief pages kept
+ * outside the manifest, which are written with it.
  */
 export interface SealedSessionInput {
   bytes: Buffer
   digest: Buffer
   pages: readonly SealedBriefPage[]
-  version: SessionInputVersion
 }
 
 type SessionJob = { id: string; subject_id: string | null; stage: Stage | 'examine' }
@@ -109,7 +101,6 @@ export async function prepareSessionAttempt(
     lockSettings = true,
     pinnedProposalIds = [],
     settings: given,
-    inputVersion = 'bench-intake-input/6',
     superseding = false,
     match,
     group,
@@ -120,13 +111,6 @@ export async function prepareSessionAttempt(
   // Reading and identifying are replaced by the batch-level Examine session.
   if (!lead && (job.subject_id === null || !LOT_STAGES.includes(job.stage as Stage))) {
     fail('unsupported_processing_stage', 422)
-  }
-  // Checked before provider settings: no saved setting makes an incompatible profile seal `/7`,
-  // and a stage-only profile seals nothing else.
-  if (inputVersion === 'bench-intake-input/7') {
-    requireStageInputs(config, profileId)
-  } else if (stageOnlyProfile(profileId)) {
-    fail('unsupported_processing_profile', 422)
   }
   const descriptor = { manifest: media.manifest, sha256: media.manifestDigest }
   let profile: SessionInputProfile = { id: 'synthetic-session/1', web: WEB_OFF }
@@ -158,14 +142,11 @@ export async function prepareSessionAttempt(
         profile,
         pinnedProposalIds,
       )
-  const manifest =
-    inputVersion === 'bench-intake-input/7'
-      ? await sealStageInput(client, config, snapshot, base, profileId, {
-          supersedingJobId: superseding ? job.id : undefined,
-          match: lead ? undefined : (match ?? sealedMatchFor(null, lotStageOf(job.stage))),
-          group: lead ? undefined : group,
-        })
-      : { ...sealed(base), pages: [], version: 'bench-intake-input/6' as const }
+  const manifest = await sealStageInput(client, config, snapshot, base, profileId, {
+    supersedingJobId: superseding ? job.id : undefined,
+    match: lead ? undefined : (match ?? sealedMatchFor(null, lotStageOf(job.stage))),
+    group: lead ? undefined : group,
+  })
   if (manifest.bytes.length > MAX_PROCESSING_INPUT_BYTES) {
     fail('processing_input_capacity', 422)
   }
@@ -177,20 +158,7 @@ export async function prepareSessionAttempt(
 }
 
 /**
- * The configured profile's stage packs. Only a configuration that seals `/7` may write one, even
- * for a batch whose lead is `/7`: without it, the configured route can't run that pipeline.
- */
-function requireStageInputs(config: ProcessingConfig, profileId: SessionProfileId) {
-  const packs = stagePacks[profileId]
-  if (!packs || configuredInputVersion(config) !== 'bench-intake-input/7') {
-    return fail('unsupported_processing_profile', 422)
-  }
-  return packs
-}
-
-/**
- * A `/7` input: the `/6` manifest with its stage pack's digest and the brief, assembled now from
- * retained state. As many brief pages as fit stay in the manifest under the retained-input cap;
+ * Seals the input with its stage pack's digest and the brief, assembled now from retained state. As many brief pages as fit stay in the manifest under the retained-input cap;
  * the rest go to the input's page store.
  */
 async function sealStageInput(
@@ -209,7 +177,7 @@ async function sealStageInput(
     group?: SealedLotGroup
   },
 ): Promise<SealedSessionInput> {
-  const packs = requireStageInputs(config, profileId)
+  const packs = stagePacks[profileId]
   const scope = { ...briefScope(base), supersedingJobId }
   const brief = await assembleBrief(client, config, snapshot, scope)
   const pages = briefPages(brief)
@@ -218,14 +186,14 @@ async function sealStageInput(
       stageInputManifest(base, packs[scope.stage], sealBrief(brief, pages, inline), match, group),
     )
     if (manifest.bytes.length <= MAX_PROCESSING_INPUT_BYTES) {
-      return { ...manifest, pages: pages.slice(inline), version: 'bench-intake-input/7' }
+      return { ...manifest, pages: pages.slice(inline) }
     }
   }
   return fail('processing_input_capacity', 422)
 }
 
 /**
- * A session attempt: `/6` input, `/5` command on the session queue, and its session. The batch's
+ * A session attempt: its sealed input, `/5` command on the session queue, and its session. The batch's
  * Examine lead job has no subject and batch-scoped media; every other stage is per lot.
  */
 export async function createSessionAttempt(
@@ -291,10 +259,8 @@ export async function createSessionAttempt(
   })
   await createQueuedSession(client, attemptId, job.id)
   await insertOutbox(client, { commandId })
-  // A `/7` attempt isn't given what an earlier attempt left pending for a group since retired.
-  if (manifest.version === 'bench-intake-input/7') {
-    await withdrawRetiredInstructions(client, job.id)
-  }
+  // An attempt isn't given what an earlier attempt left pending for a group since retired.
+  await withdrawRetiredInstructions(client, job.id)
   return { attemptId, inputId, commandId }
 }
 

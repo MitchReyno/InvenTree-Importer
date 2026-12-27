@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
@@ -37,8 +37,8 @@ describe('session slots to spare', () => {
       // Nothing queued and nothing held: the default limit of 3.
       assert.strictEqual(await spare(fixture), 3)
 
-      const first = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-      await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+      const first = await leadSession(fixture, capture, { state: 'queued' })
+      await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' })
       assert.strictEqual(await spare(fixture), 1)
 
       // A claim moves a session from the queue to a slot, which leaves the same room.

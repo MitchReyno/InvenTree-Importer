@@ -69,7 +69,7 @@ export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: st
 }
 
 /**
- * An Examine lead's `/7` input on a stage profile, the VM's by default, built in memory by the builders
+ * An Examine lead's input on a stage profile, the VM's by default, built in memory by the builders
  * `prepareSessionAttempt` uses (`src/processing/sessions/session-attempts.service.ts`): the lead's
  * manifest over batch-scoped media, its stage pack's digest and a brief with no entries.
  * `stageInputManifest` checks the result against `ProcessingInputV7`.

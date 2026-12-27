@@ -89,7 +89,7 @@ describe('host-stage-profile', () => {
   })
 
   test('each stage’s host guide is served, without the web-only section', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
+    const batch = await formedBatch(t, { profileId: HOST })
     const research = await stageJob(batch, 'led 0603 red', 'research')
     const images = await stageJob(batch, 'led 0603 red', 'images')
     await withClients(async (open) => {
@@ -103,7 +103,7 @@ describe('host-stage-profile', () => {
   })
 
   test('a host publication carrying a web address is refused, wherever it is', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
+    const batch = await formedBatch(t, { profileId: HOST })
     const { fixture } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const { manifest } = await inputOf(fixture, research.attemptId)
@@ -184,7 +184,6 @@ describe('host-stage-profile', () => {
   test('a host session may give a PDF of the batch as its datasheet', async (t) => {
     let pdf: Awaited<ReturnType<typeof seedPages>> | undefined
     const batch = await formedBatch(t, {
-      stageInputs: true,
       images: true,
       profileId: HOST,
       beforeMatch: async (formed, batchId, store) => {
@@ -218,7 +217,7 @@ describe('host-stage-profile', () => {
   })
 
   test('the scripted profile may still cite a listed web page', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const { manifest } = await inputOf(batch.fixture, research.attemptId)
     const { note } = citations(manifest)

@@ -20,7 +20,6 @@ import {
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.service.ts'
 
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
 
 import { BRIEF_OPENING_MAX_BYTES, pageToken } from '#/processing/brief/brief-pages.service.ts'
 import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
@@ -66,9 +65,8 @@ import {
 useSystemClock()
 
 describe('stage-briefs', () => {
-  test('read_batch gives a /7 lead its brief with full readings; earlier leads keep their view', async (t) => {
-    const stage = await formedBatch(t, { stageInputs: true })
-    const legacy = await formedBatch(t)
+  test('read_batch gives the lead its brief with full readings', async (t) => {
+    const stage = await formedBatch(t)
     await edit(stage.fixture, stage.batchId, { kind: 'add_part', label: 'Crystal Part' })
     await withClients(async (open) => {
       const lead = await open(stage.deps.toolUrl, await running(stage.fixture, stage.leadAttempt))
@@ -92,81 +90,26 @@ describe('stage-briefs', () => {
       const old = await call(lead, 'read_batch', { revision: sealed.brief.revision })
       assert.strictEqual(old.revision, sealed.brief.revision)
       assert.deepEqual(old.brief!.newer, { revision: read.revision })
-
-      const legacyLead = await open(
-        legacy.deps.toolUrl,
-        await running(legacy.fixture, legacy.leadAttempt),
-      )
-      const view = await call(legacyLead, 'read_batch', {})
-      assert.strictEqual(view.ok, true)
-      assert.strictEqual(view.brief, undefined)
-      assert.strictEqual(
-        view.batch!.revision,
-        (await snapshotOf(legacy.fixture, legacy.batchId)).revision,
-      )
-      // An earlier lead keeps its read_batch as it was: no arguments.
-      assert.strictEqual(await readBatchTakes(legacyLead, 'page_token'), false)
-      assert.strictEqual(
-        (await call(legacyLead, 'read_batch', { page_token: 'abc' })).error,
-        'validation_failed',
-      )
-      const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-      const legacyResearch = await open(
-        legacy.deps.toolUrl,
-        await running(legacy.fixture, row.attempt_id),
-      )
-      assert.strictEqual((await toolNames(legacyResearch)).includes('read_lot'), false)
     })
   })
 
-  test('the claim checks the sealed stage pack and tool profile; a retained /6 input keeps its binding', async (t) => {
-    const legacy = await formedBatch(t)
-    // The switch turns on after the batch's attempts were sealed as `/6`.
-    legacy.fixture.config.syntheticRoute = 'local'
+  test('the claim gives a session its sealed stage pack and tools, and refuses a pack that doesn’t match', async (t) => {
     const seen: { instructions: string; tools: string[] }[] = []
-    const deps = { ...legacy.deps, drivers: { 'synthetic-session/1': recording(seen) } }
-    const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-    assert.strictEqual(
-      (await sealedInput(legacy.fixture, row.attempt_id)).manifest.schema_version,
-      'bench-intake-input/6',
-    )
-    assert.strictEqual(
-      await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-      'waiting_input',
-    )
-    const profile = await legacy.fixture.db.pool.query<{ text: string }>(
-      "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id='synthetic-session/1'",
-    )
-    assert.strictEqual(seen[0].instructions, profile.rows[0].text)
-    assert.strictEqual(seen[0].tools.includes('read_lot'), false)
-
-    const stage = await formedBatch(t, { stageInputs: true })
+    const stage = await formedBatch(t)
     const stageDeps = { ...stage.deps, drivers: { 'synthetic-session/1': recording(seen) } }
     const { row: stageRow } = await successorOf(stage, 'led 0603 red', 'research')
-    // A paired synthetic worker must leave this local input and its capacity for the right worker.
-    const bridge = {
-      ...stageDeps,
-      config: { ...stageDeps.config, syntheticRoute: 'bridge' as const },
-    }
-    assert.strictEqual(
-      await runSessionTurn(bridge, stageRow.attempt_id, new AbortController().signal),
-      'queued',
-    )
-    assert.strictEqual(seen.length, 1)
-    const untouched = await stage.fixture.db.pool.query(
-      'SELECT turn_count::text, EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=$1) AS held FROM agent_session WHERE attempt_id=$1',
-      [stageRow.attempt_id],
-    )
-    assert.deepEqual(untouched.rows, [{ turn_count: '0', held: false }])
     assert.strictEqual(
       await runSessionTurn(stageDeps, stageRow.attempt_id, new AbortController().signal),
       'waiting_input',
     )
+    const profile = await stage.fixture.db.pool.query<{ text: string }>(
+      "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id='synthetic-session/1'",
+    )
     const pack = await stage.fixture.db.pool.query<{ text: string }>(
       "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_stage_instructions WHERE profile_id='synthetic-session/1' AND stage='research'",
     )
-    assert.strictEqual(seen[1].instructions, `${profile.rows[0].text}\n\n${pack.rows[0].text}`)
-    assert.ok(seen[1].tools.includes('read_lot'))
+    assert.strictEqual(seen[0].instructions, `${profile.rows[0].text}\n\n${pack.rows[0].text}`)
+    assert.ok(seen[0].tools.includes('read_lot'))
 
     // A sealed stage pack digest that doesn't match the stored pack is refused at claim.
     const { row: images } = await successorOf(stage, 'led 0603 red', 'images')
@@ -193,7 +136,7 @@ describe('stage-briefs', () => {
   })
 
   test('a large brief keeps the manifest under its cap, its opening within budget and its pages sealed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     await largeNotes(fixture, batchId)
@@ -263,7 +206,7 @@ describe('stage-briefs', () => {
   })
 
   test('human facts are marked human, and asked questions keep to the subject and the stage’s fields', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadAttempt } = batch
     const { lot: led, row: ledResearch } = await successorOf(batch, 'led 0603 red', 'research')
     const { lot: crystal, row: crystalResearch } = await successorOf(
@@ -361,47 +304,8 @@ describe('stage-briefs', () => {
     assert.notStrictEqual(led.id, crystal.id)
   })
 
-  test('a legacy regroup supersedes a successor queued for a resume, and its replacement stays /6', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, deps, batchId, leadJob, leadAttempt } = batch
-    fixture.config.syntheticRoute = 'local'
-    const { lot: led, row: research } = await successorOf(batch, 'led 0603 red', 'research')
-    assert.strictEqual(
-      await runSessionTurn(deps, research.attempt_id, new AbortController().signal),
-      'waiting_input',
-    )
-    await fixture.db.pool.query(
-      `INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key)
-     SELECT gen_random_uuid(),$1,COALESCE(max(seq),0)+1,'revision',$2::jsonb,'test-revision'
-     FROM agent_session_inbox WHERE session_lineage_id=$1`,
-      [research.job_id, JSON.stringify({ fields: ['identity'], reason: 'Revised.' })],
-    )
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, research.job_id))
-    // A later photo of the same reel joins the lot: the lead regroups it and republishes.
-    await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, {
-      quietMs: 0,
-    })
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.strictEqual(
-      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
-      'finished',
-    )
-    const prior = await fixture.db.pool.query<{ state: string }>(
-      'SELECT state FROM processing_attempt WHERE id=$1',
-      [research.attempt_id],
-    )
-    assert.strictEqual(prior.rows[0].state, 'superseded')
-    const replaced = (await batch.successors(led.id)).find((row) => row.stage === 'research')!
-    assert.notStrictEqual(replaced.attempt_id, research.attempt_id)
-    assert.strictEqual(
-      decodeSessionInput(replaced.input_bytes, replaced.input_digest).schema_version,
-      'bench-intake-input/6',
-    )
-  })
-
   test('a turn’s settlement waits for an ungroup holding the batch and doesn’t requeue for its withdrawal', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -481,7 +385,7 @@ describe('stage-briefs', () => {
   })
 
   test('a replacement seals its brief with the questions it supersedes as superseded', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
     // Research asks an identity question, then fails.
@@ -545,7 +449,7 @@ describe('stage-briefs', () => {
   })
 
   test('a current brief past the page bound is refused while earlier views still page', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
     const token = await running(fixture, row.attempt_id)
@@ -626,7 +530,7 @@ describe('stage-briefs', () => {
   })
 
   test('a same-item mark flags its lot with that reason and is not a reading correction', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -672,7 +576,7 @@ describe('stage-briefs', () => {
   })
 
   test('long group instructions are entries of their own, and all of them page', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
     // Eight instructions of 8,192 four-byte characters: together past one entry's 192 KiB.
@@ -706,7 +610,7 @@ describe('stage-briefs', () => {
   })
 
   test('an entry larger than a page has a page of its own', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     // The longest note capture allows, in four-byte characters: over 32 KiB as one entry.
@@ -729,83 +633,48 @@ describe('stage-briefs', () => {
     })
   })
 
-  test('Start before a lead follows the configuration on both synthetic routes', async (t) => {
+  test('Start before a lead waits for Match, which queues both stages once the operator decides', async (t) => {
     const { processingFixture } = await import('#test/support/processing.ts')
-    for (const route of ['local', 'bridge'] as const) {
-      const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      testCleanup(t).after(() => fixture.dispose())
-      // The bridge route never has the switch: its worker refuses it, so it keeps `/6`.
-      if (route === 'local') {
-        fixture.config.syntheticRoute = 'local'
-      }
-      const capture = await fixture.seedCapture()
-      const batchId = capture.batch.id
-      const started = await fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['research', 'images', 'inventory'],
-      })
-      if (route === 'local') {
-        // A `/7` batch has no Inventory session, and its lots start only through Match: a lot Match
-        // hasn't searched starts nothing until Check again asks about it.
-        assert.strictEqual(started.status, 409, JSON.stringify(started.value))
-        assert.strictEqual((started.value as { code?: string }).code, 'match_waiting')
-        await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [capture.packetA.id] })
-        await settleMatch(fixture)
-        const match = (await fixture.http(`/batches/${batchId}/match`)).value as {
-          questions: { id: string; revision: string; lot_id: string; kind: string }[]
-        }
-        const asked = match.questions.find((question) => question.lot_id === capture.packetA.id)!
-        assert.strictEqual(asked.kind, 'unresolved')
-        const decided = await fixture.http(
-          `/batches/${batchId}/match/questions/${asked.id}/answers`,
-          {
-            expected_question_revision: asked.revision,
-            steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
-          },
-        )
-        assert.strictEqual(decided.status, 200, JSON.stringify(decided.value))
-        const ids = (
-          await fixture.db.pool.query<{ id: string }>(
-            `SELECT a.id FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-           WHERE j.subject_id=$1 ORDER BY j.stage`,
-            [capture.packetA.id],
-          )
-        ).rows.map((row) => row.id)
-        assert.deepEqual(await stageInputsOf(fixture, ids), [
-          ['images', 'bench-intake-input/7'],
-          ['research', 'bench-intake-input/7'],
-        ])
-        const inventoryOnly = await fixture.http(`/batches/${batchId}/processing`, {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-          subject_ids: [capture.packetA.id],
-          stages: ['inventory'],
-        })
-        assert.strictEqual(inventoryOnly.status, 422)
-      } else {
-        // Today's Start: Inventory waits for current Research and Images.
-        assert.strictEqual(started.status, 409)
-        assert.strictEqual((started.value as { code?: string }).code, 'inventory_waiting')
-        const research = await fixture.http(`/batches/${batchId}/processing`, {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: capture.batch.revision,
-          subject_ids: [capture.packetA.id],
-          stages: ['research', 'images'],
-        })
-        assert.strictEqual(research.status, 202, JSON.stringify(research.value))
-        const ids = await receiptAttempts(fixture, research.value)
-        assert.deepEqual(await stageInputsOf(fixture, ids), [
-          ['images', 'bench-intake-input/6'],
-          ['research', 'bench-intake-input/6'],
-        ])
-      }
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    testCleanup(t).after(() => fixture.dispose())
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    const started = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: capture.batch.revision,
+      subject_ids: [capture.packetA.id],
+      stages: ['research', 'images'],
+    })
+    // A lot Match hasn't searched starts nothing until Check again asks about it.
+    assert.strictEqual(started.status, 409, JSON.stringify(started.value))
+    assert.strictEqual((started.value as { code?: string }).code, 'match_waiting')
+    await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [capture.packetA.id] })
+    await settleMatch(fixture)
+    const match = (await fixture.http(`/batches/${batchId}/match`)).value as {
+      questions: { id: string; revision: string; lot_id: string; kind: string }[]
     }
+    const asked = match.questions.find((question) => question.lot_id === capture.packetA.id)!
+    assert.strictEqual(asked.kind, 'unresolved')
+    const decided = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+      expected_question_revision: asked.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    })
+    assert.strictEqual(decided.status, 200, JSON.stringify(decided.value))
+    const ids = (
+      await fixture.db.pool.query<{ id: string }>(
+        `SELECT a.id FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
+           WHERE j.subject_id=$1 ORDER BY j.stage`,
+        [capture.packetA.id],
+      )
+    ).rows.map((row) => row.id)
+    assert.deepEqual(await stageInputsOf(fixture, ids), [
+      ['images', 'bench-intake-input/7'],
+      ['research', 'bench-intake-input/7'],
+    ])
   })
 
   test('ungrouping withdraws a group’s unread instruction from /7 sessions and replacements skip it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const { ungroup } = await groupedInstructions(batch.fixture, batch.batchId)
@@ -860,7 +729,7 @@ describe('stage-briefs', () => {
   })
 
   test('evidence removed after sealing reaches neither the opening, a sealed page nor a kept view', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId } = batch
     const { lot, row } = await successorOf(batch, 'led 0603 red', 'research')
     const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
@@ -938,7 +807,7 @@ describe('stage-briefs', () => {
   })
 
   test('an instruction given to a /7 session before the ungroup isn’t withdrawn, though not yet acknowledged', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const { ungroup } = await groupedInstructions(batch.fixture, batch.batchId)
@@ -966,7 +835,7 @@ describe('stage-briefs', () => {
   })
 
   test('an Examine brief served after a removal keeps the lot and its other observations, without links to the removed one', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     // The lead's brief as a current view would be kept now, with the lots it formed.
     const { entries } = await currentBrief(
@@ -1021,22 +890,8 @@ describe('stage-briefs', () => {
     assert.strictEqual(JSON.stringify(served).includes(gone.observation.id), false)
   })
 
-  test('a /6 session keeps a retired group’s instruction', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture } = batch
-    const { row } = await successorOf(batch, 'led 0603 red', 'research')
-    const { ungroup } = await groupedInstructions(batch.fixture, batch.batchId)
-    await ungroup()
-    assert.deepEqual(await pendingInstructions(fixture, row.job_id), [
-      'Count every reel',
-      'Keep the shelf together',
-    ])
-    const withdrawn = await fixture.db.pool.query('SELECT 1 FROM agent_session_inbox_withdrawal')
-    assert.strictEqual(withdrawn.rowCount, 0)
-  })
-
   test('a lot flagged many times lists its latest reasons and counts the rest; pages still read', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const observation = led.evidence_observation_ids![0]
@@ -1059,68 +914,5 @@ describe('stage-briefs', () => {
       const sealedPage = await call(lead, 'read_batch', { revision: sealed.brief.revision })
       assert.strictEqual(sealedPage.ok, true, JSON.stringify(sealedPage))
     })
-  })
-
-  test('replacement follows the lead’s sealed version, not the configuration', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId } = batch
-    fixture.config.syntheticRoute = 'local'
-    const { row } = await successorOf(batch, 'led 0603 red', 'images')
-    await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
-      row.attempt_id,
-    ])
-    await fixture.db.pool.query(
-      "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
-      [row.attempt_id],
-    )
-    const job = await fixture.db.pool.query<{ revision: string }>(
-      'SELECT revision::text FROM processing_job WHERE id=$1',
-      [row.job_id],
-    )
-    const receipt = await replaceSession(
-      fixture.api.pool,
-      fixture.config,
-      batchId,
-      row.job_id,
-      'r',
-      {
-        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-        expected_revision: job.rows[0].revision,
-        attempt_id: row.attempt_id,
-      },
-    )
-    const replaced = await sealedInput(fixture, (await receiptAttempts(fixture, receipt))[0])
-    assert.strictEqual(replaced.manifest.schema_version, 'bench-intake-input/6')
-  })
-
-  test('on the synthetic bridge, a /7 lead’s batch seals no new /7 input', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId } = batch
-    const led = await batch.lot('led 0603 red')
-    fixture.config.syntheticRoute = 'bridge'
-    const started = await fixture.http(`/batches/${batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      subject_ids: [led.id],
-      stages: ['research'],
-    })
-    assert.strictEqual(started.status, 422)
-    assert.strictEqual((started.value as { code: string }).code, 'unsupported_processing_profile')
-  })
-
-  test('a profile that can’t run a /7 lead’s pipeline is refused before its provider settings', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
-    const { fixture, batchId } = batch
-    const led = await batch.lot('led 0603 red')
-    fixture.config.syntheticRoute = 'bridge'
-    fixture.config.profileId = 'native-agent/2'
-    const started = await fixture.http(`/batches/${batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      subject_ids: [led.id],
-      stages: ['research'],
-    })
-    assert.strictEqual(started.status, 422)
-    assert.strictEqual((started.value as { code: string }).code, 'unsupported_processing_profile')
   })
 })

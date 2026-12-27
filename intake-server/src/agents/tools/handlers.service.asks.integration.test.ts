@@ -19,8 +19,8 @@ import {
 useSystemClock()
 
 describe('stage-outputs-asks', () => {
-  test('a publishing /7 ask returns a question already asked unless it brings something new', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+  test('an ask returns a question already asked unless it brings something new', async (t) => {
+    const batch = await formedBatch(t, { images: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -262,8 +262,8 @@ describe('stage-outputs-asks', () => {
     assert.notStrictEqual(second.id, first.id)
   })
 
-  test('a /7 ask may replace only its own open question, and its conflict must be storable', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+  test('an ask may replace only its own open question, and its conflict must be storable', async (t) => {
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')

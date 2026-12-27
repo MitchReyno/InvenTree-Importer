@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { randomUUID } from 'node:crypto'
 import {
   interruptSession,
@@ -88,7 +88,7 @@ describe('startup-timeouts', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
     const turns: string[] = []
 
     const timesOut: SessionDriver = async (_turn, context) => {
@@ -122,7 +122,7 @@ describe('startup-timeouts', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
 
     const timesOut: SessionDriver = async () => {
       throw guestAdmissionTimeout()
@@ -156,8 +156,8 @@ describe('startup-timeouts', () => {
       }),
     )
     const capture = await fixture.seedCapture()
-    const first = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-    const second = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+    const first = await leadSession(fixture, capture, { state: 'queued' })
+    const second = await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' })
 
     const claim = (attemptId: string, capacity: number) =>
       transaction(fixture.runner.pool, (client) =>
@@ -174,7 +174,7 @@ describe('startup-timeouts', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
 
     const timesOut: SessionDriver = async () => {
       throw guestAdmissionTimeout()
@@ -206,7 +206,7 @@ describe('startup-timeouts', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     let opened = 0
 
     assert.strictEqual(
@@ -246,8 +246,8 @@ describe('startup-timeouts', () => {
       }),
     )
     const capture = await fixture.seedCapture()
-    const first = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-    const second = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+    const first = await leadSession(fixture, capture, { state: 'queued' })
+    const second = await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' })
     let capacity = 3
     assert.strictEqual(
       await transaction(fixture.runner.pool, (client) =>
@@ -277,7 +277,7 @@ describe('startup-timeouts', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     let opened = 0
 
     assert.strictEqual(
@@ -320,7 +320,7 @@ describe('startup-timeouts', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
 
     const state = await runWith(fixture, session.attempt, async () => {
       // The cancellation commits after the guest reported the timeout, before settlement.

@@ -10,7 +10,7 @@ import { pinsOf } from './identity.service.ts'
 import { decodeIdentity, lockMatch } from './state.service.ts'
 
 /**
- * Start for a `/7` batch: each requested stage of each lot is queued only when Match allows it,
+ * Start for a batch: each requested stage of each lot is queued only when Match allows it,
  * in the mode its outcome sets and pinned to the identity Match searched. A lot Match hasn't
  * searched, or holds, starts nothing; Check again in the Match step searches it. Refused when
  * nothing at all could start. Caller holds the capture, media and lane locks.
@@ -72,10 +72,10 @@ export async function startMatchedStages(
       item.stage,
       reservedMediaFor(media, item.lotId),
       item.pins,
-      { inputVersion: 'bench-intake-input/7', match: item.match },
+      { match: item.match },
     )
     jobIds.push(attempt.jobId)
-    // A `/7` lot waits unclaimed for its group, so it has no attempt yet.
+    // A lot waits unclaimed for its group, so it has no attempt yet.
     if (attempt.attemptId) {
       attemptIds.push(attempt.attemptId)
     }

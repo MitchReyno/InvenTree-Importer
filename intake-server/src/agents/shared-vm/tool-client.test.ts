@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { INBOX_READ_FAILED } from './turns/turn-faults.ts'
@@ -51,7 +51,7 @@ describe('shared-vm-tool-client', () => {
     try {
       // The relay forwards the manifest unread apart from its provider, so this stand-in names only
       // that; a full sealed input would add nothing the relay checks.
-      const manifest = { agent: { provider: 'claude' } } as unknown as SessionInputDto
+      const manifest = { agent: { provider: 'claude' } } as unknown as ProcessingInputV7Dto
       const context: SessionDriverContext = {
         manifest,
         cwd: root,
@@ -94,7 +94,7 @@ describe('shared-vm-tool-client', () => {
     await once(worker, 'listening')
     try {
       const context = {
-        manifest: { agent: { provider: 'claude' } } as unknown as SessionInputDto,
+        manifest: { agent: { provider: 'claude' } } as unknown as ProcessingInputV7Dto,
         cwd: root,
         signal: AbortSignal.timeout(5000),
         identity: { attemptId: 'a', turn: '1', lineage: 'l' },

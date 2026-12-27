@@ -25,7 +25,7 @@ useSystemClock()
 
 describe('stage-outputs-successors', () => {
   test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -92,7 +92,7 @@ describe('stage-outputs-successors', () => {
   })
 
   test('a /7 successor that has run waits, rather than resumes, once its identity no longer matches Capture', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -177,7 +177,7 @@ describe('stage-outputs-successors', () => {
   })
 
   test('an identity built on one that isn’t stable still rests on that lot as it was', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -246,7 +246,7 @@ describe('stage-outputs-successors', () => {
   })
 
   test('a successor queued on an identity of a lot split in Review doesn’t start', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     const research = await stageJob(batch, 'led 0603 red', 'research')

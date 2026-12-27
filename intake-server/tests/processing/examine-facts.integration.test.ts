@@ -100,7 +100,7 @@ async function lotFacts(batch: Batch, lotId: string) {
 
 describe('examine-facts', () => {
   test('new facts supersede the lot’s earlier record and keep the estimate when the count holds', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -130,7 +130,7 @@ describe('examine-facts', () => {
   })
 
   test('a quantity no longer determined withdraws the estimate in Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -176,7 +176,7 @@ describe('examine-facts', () => {
   })
 
   test('moving an observation out of the lot stales its facts and tells the lead', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -203,7 +203,7 @@ describe('examine-facts', () => {
   })
 
   test('an observation moved into the lot stales its facts, and the lead is told to publish facts', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -231,7 +231,7 @@ describe('examine-facts', () => {
   })
 
   test('facts and identities refuse to rely on each other, or on another lot’s observation', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -314,7 +314,7 @@ describe('examine-facts', () => {
   })
 
   test('a doubtful field without question material, or a field both given and undetermined, stores nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -359,7 +359,7 @@ describe('examine-facts', () => {
   })
 
   test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -411,7 +411,7 @@ describe('examine-facts', () => {
   })
 
   test('facts published while Research runs reach its brief; a new identity leaves them current', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -469,7 +469,7 @@ describe('examine-facts', () => {
   })
 
   test('a quantity read from a label observation opens its crop from session history', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

@@ -715,7 +715,7 @@ describe('agent-session-rows', () => {
       const session = await sessionChain(f, capture, capture.packetA, [
         { path: ['running', 'interrupted'], session: 'resume_unavailable' },
       ])
-      const native = { ...f.config, profileId: 'native-agent/2' as const }
+      const native = { ...f.config, profileId: 'native-agent/3' as const }
       const selection = {
         provider: 'claude' as const,
         authentication: 'subscription' as const,

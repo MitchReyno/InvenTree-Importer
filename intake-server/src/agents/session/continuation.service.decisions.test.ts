@@ -314,10 +314,10 @@ describe('session-continuation', () => {
     assert.deepEqual(
       decideContinuation(
         facts('queued', {
-          gates: { lots: [], claim: ['match', 'inventory'], wakes: false, idles: false },
+          gates: { lots: [], claim: ['match', 'identity'], wakes: false, idles: false },
         }),
       ),
-      { action: 'queued', needs: [], waits_for: ['match', 'inventory'] },
+      { action: 'queued', needs: [], waits_for: ['match', 'identity'] },
     )
     assert.deepEqual(
       decideContinuation(

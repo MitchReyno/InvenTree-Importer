@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import {
   questionView,
   type CaptureSnapshotDto,
-  type SessionInputDto,
+  type ProcessingInputV7Dto,
   type SessionAnswerPayloadDto,
   type SessionAskArgsV2Dto,
   type SessionHistoryDetailsDto,
@@ -11,7 +11,7 @@ import {
   type SessionHistoryLinkDto,
   type SessionInboxItemDto,
   type SessionOutboxItemDto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
   type RegroupMoveDto,
 } from '@invimport/contracts'
 import { fail } from '#/processing/model.ts'
@@ -152,7 +152,7 @@ interface RetainedProposal {
   id: string
   attemptId: string
   entryId: string
-  value: RetainedSessionProposalDto
+  value: StageProposalDto
 }
 
 /**
@@ -176,7 +176,7 @@ async function proposalsOfAttempts(
   )
   const versions = await batchVersions(client, context.batchId)
   const lots = new Set(context.capture.lots.map((lot) => lot.id))
-  const manifests = new Map<string, SessionInputDto>()
+  const manifests = new Map<string, ProcessingInputV7Dto>()
   for (const row of rows.rows) {
     const manifest =
       manifests.get(row.input_id) ?? decodeSessionInput(row.manifest_bytes, row.manifest_digest)
@@ -548,7 +548,7 @@ function sourceKey(source: ProposalCitation) {
 }
 
 /** The proposal's top-level sources and its values' sources that link somewhere, each once. */
-function citedSources(proposal: RetainedSessionProposalDto) {
+function citedSources(proposal: StageProposalDto) {
   const seen = new Set<string>()
   return proposalCitations(proposal).filter((source) => {
     const key = sourceKey(source)
@@ -561,14 +561,14 @@ function citedSources(proposal: RetainedSessionProposalDto) {
 }
 
 /** The observations an Examine output's values name as their sources, each once. */
-function valueObservations(proposal: RetainedSessionProposalDto) {
+function valueObservations(proposal: StageProposalDto) {
   return valueSourceEntries(proposal).flatMap((entry) =>
     entry.kind === 'evidence_observation' ? [entry.evidence_observation_id] : [],
   )
 }
 
 /** The observations a proposal relies on that the batch still has, as it holds them now. */
-function citedObservations(resolved: Resolved, proposal: RetainedSessionProposalDto) {
+function citedObservations(resolved: Resolved, proposal: StageProposalDto) {
   const cited = new Set(
     proposal.relies_on.sources.flatMap((source) =>
       source.kind === 'evidence_observation' ? [source.evidence_observation_id] : [],
@@ -592,10 +592,7 @@ function observationLinks(resolved: Resolved, id: string): SessionHistoryLinkDto
 }
 
 /** The proposal's source links, each target once. */
-function sourceLinks(
-  resolved: Resolved,
-  proposal: RetainedSessionProposalDto,
-): SessionHistoryLinkDto[] {
+function sourceLinks(resolved: Resolved, proposal: StageProposalDto): SessionHistoryLinkDto[] {
   const seen = new Set<string>()
   return [
     ...valueObservations(proposal).flatMap((id) => observationLinks(resolved, id)),
@@ -610,10 +607,7 @@ function sourceLinks(
   })
 }
 
-function citedLinks(
-  resolved: Resolved,
-  proposal: RetainedSessionProposalDto,
-): SessionHistoryLinkDto[] {
+function citedLinks(resolved: Resolved, proposal: StageProposalDto): SessionHistoryLinkDto[] {
   return citedSources(proposal).flatMap((source): SessionHistoryLinkDto[] => {
     if (source.kind === 'media_version') {
       return [evidenceLink(resolved, source.version_id, 1)]
@@ -638,15 +632,9 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
   const proposal =
     resolved.proposals.get(item.payload.proposal_id) ?? fail('retained_proposal_binding_invalid')
   const currentness = proposalCurrentnessOf(resolved, proposal.id)
-  const lot = resolved.lots.get(proposal.value.subject_id)
   const questions =
     currentness.state === 'provisional'
       ? currentness.question_ids.map((id) => questionLink(resolved, id))
-      : []
-  // A Part to link only where the structured catalogue block was retained.
-  const record: SessionHistoryLinkDto[] =
-    'catalogue' in proposal.value && proposal.value.catalogue && lot?.part_subject_id
-      ? [partLink(resolved, lot.part_subject_id)]
       : []
   const suffix = currentness.state === 'current' ? '' : ` · ${currentness.state}`
   return {
@@ -655,7 +643,6 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       suffix,
     links: [
       ...lotLinks(resolved, proposal.value.subject_id),
-      ...record,
       ...sourceLinks(resolved, proposal.value),
       ...questions,
     ],
@@ -666,15 +653,6 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       currentness,
       cited_observations: citedObservations(resolved, proposal.value),
     },
-  }
-}
-
-function partLink(resolved: Resolved, partId: string): SessionHistoryLinkDto {
-  const part = resolved.parts.get(partId)
-  return {
-    kind: 'record',
-    part_subject_id: partId,
-    label: oneLine(part?.label ?? 'Part', LABEL_MAX_CHARACTERS),
   }
 }
 
@@ -821,18 +799,14 @@ function evidenceEntry(
   }
 }
 
-/** What a revision told the session. The earlier payload names no source and no changes. */
+/** What a revision told the session. */
 function revisionDetails(payload: InboxOf<'revision'>['payload']): SessionHistoryDetailsDto {
   return {
     kind: 'revision',
     fields: payload.fields,
     reason: payload.reason,
-    ...('source' in payload
-      ? {
-          revision_source: payload.source,
-          change_kinds: [...new Set(payload.changes.map((change) => change.kind))],
-        }
-      : {}),
+    revision_source: payload.source,
+    change_kinds: [...new Set(payload.changes.map((change) => change.kind))],
   }
 }
 

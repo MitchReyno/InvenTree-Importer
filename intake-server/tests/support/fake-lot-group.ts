@@ -220,10 +220,10 @@ export function fakeLotGroup(
       match: 'SELECT b.revision::text AS revision FROM public.agent_session_lineage l',
       reply: () => [batch()],
     },
-    // `selectLineageFacts`: every session here reads a `/7` input
+    // `selectLineageFacts`
     {
       match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
-      reply: () => [{ ...OWNER, input_version: 'bench-intake-input/7' }],
+      reply: () => [OWNER],
     },
     ...inboxRoutes({
       batch: () => ({

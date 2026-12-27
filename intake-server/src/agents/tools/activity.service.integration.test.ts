@@ -45,7 +45,6 @@ describe('batch-activity', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
     })
     return async (name: keyof typeof handlers, token: string, args: unknown) => {
       const output = await handlers[name](token, args)
@@ -115,8 +114,6 @@ describe('batch-activity', () => {
         base_revision: revision,
         label: 'GE S2CN1 diodes',
         observation_ids: [observed.id],
-        estimated_quantity: '25',
-        quantity_basis: 'About 25 in the bag',
       })
 
       // Research asks about Packet A; its status line is the note, not an entry.
@@ -251,7 +248,7 @@ describe('batch-activity', () => {
         const source = noteSource(session.manifest, lot.id)
         await call('propose', token, {
           proposal: {
-            schema_version: 'bench-intake-proposal/6',
+            schema_version: 'research/1',
             subject_id: lot.id,
             summary: `Identity of ${lot.label}`,
             sources: [source],

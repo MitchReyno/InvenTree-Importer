@@ -133,8 +133,7 @@ export function selectProposalsWithStale(client: PoolClient, proposalIds: readon
 
 export function selectProposalKinds(client: PoolClient, ids: readonly string[]) {
   return client.query<{ id: string; kind: string }>(
-    `SELECT p.id, COALESCE(convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version',
-       'bench-intake-proposal/1') AS kind
+    `SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' AS kind
      FROM public.processing_proposal p WHERE p.id = ANY($1::uuid[])`,
     [[...ids]],
   )

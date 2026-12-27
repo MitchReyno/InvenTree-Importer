@@ -6,7 +6,6 @@ import {
   READ_LEVEL_HEADER,
   type BriefEntryDto,
   type CaptureSnapshotDto,
-  type ProcessingInputV7Dto,
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
@@ -58,8 +57,7 @@ describe('session-history-brief', () => {
       [attemptId],
     )
     const manifest = decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
-    assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
-    const { brief } = manifest as ProcessingInputV7Dto
+    const { brief } = manifest
     return {
       brief,
       entries: brief.pages.flatMap((page) => {
@@ -158,7 +156,6 @@ describe('session-history-brief', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     }).propose(lead, {
       proposal: {
@@ -194,14 +191,11 @@ describe('session-history-brief', () => {
      JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
       [attemptId],
     )
-    return decodeSessionInput(
-      rows.rows[0].manifest_bytes,
-      rows.rows[0].manifest_digest,
-    ) as ProcessingInputV7Dto
+    return decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
   }
 
-  test('a /7 session’s history carries each attempt’s sealed brief at its queue time', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+  test('a session’s history carries each attempt’s sealed brief at its queue time', async (t) => {
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { lot, row } = await successorOf(batch, 'led 0603 red', 'research')
     await answerResearchQuestion(batch, row.attempt_id, row.job_id)
@@ -269,26 +263,8 @@ describe('session-history-brief', () => {
     )
   })
 
-  test('a history from an earlier input keeps its shape, with no briefs', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId } = batch
-    const { row } = await successorOf(batch, 'led 0603 red', 'research')
-    const input = decodeSessionInput(row.input_bytes, row.input_digest)
-    assert.strictEqual(input.schema_version, 'bench-intake-input/6')
-    for (const jobId of [row.job_id, batch.leadJob]) {
-      const page = await history(fixture, batchId, jobId)
-      assert.deepEqual(Object.keys(page).sort(), ['entries', 'session'])
-      // An earlier input had no brief to read.
-      const attemptId = page.session.attempts[0].id
-      const none = await fixture.http(
-        `/batches/${batchId}/processing/${jobId}/attempts/${attemptId}/brief`,
-      )
-      assert.strictEqual(none.status, 404)
-    }
-  })
-
   test('a brief is on the page that reaches its attempt’s queue time, and only there', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const queued = await fixture.db.pool.query<{ queued_at: Date }>(
@@ -340,7 +316,7 @@ describe('session-history-brief', () => {
   })
 
   test('a brief in the history leaves out evidence removed after it was sealed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const { entries } = await sealedEntries(fixture, row.attempt_id)
@@ -375,7 +351,7 @@ describe('session-history-brief', () => {
   })
 
   test('a brief sorts before a row at its queue time, so it goes to the older page at a tie', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const queued = await fixture.db.pool.query<{ queued_at: Date }>(
@@ -414,7 +390,7 @@ describe('session-history-brief', () => {
   })
 
   test('a brief whose pages are in the page store comes whole', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     for (let index = 0; index < 8; index += 1) {
@@ -444,10 +420,7 @@ describe('session-history-brief', () => {
      JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
       [attemptId],
     )
-    const { brief } = decodeSessionInput(
-      rows.rows[0].manifest_bytes,
-      rows.rows[0].manifest_digest,
-    ) as ProcessingInputV7Dto
+    const { brief } = decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
     assert.ok(
       brief.pages.some((page) => !page.entries),
       'some pages are only in the page store',
@@ -477,7 +450,7 @@ describe('session-history-brief', () => {
   })
 
   test('a brief read is scoped to its job, and a broken brief fails only its own read', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const { row: images } = await successorOf(batch, 'led 0603 red', 'images')

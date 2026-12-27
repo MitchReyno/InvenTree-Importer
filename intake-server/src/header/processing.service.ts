@@ -19,16 +19,13 @@ import { jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
-/** A `/7` batch's asked fields, worked out from a session-free Processing read. */
+/** A batch's asked fields, worked out from a session-free Processing read. */
 async function fieldQuestionCount(
   client: PoolClient,
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
   match: BatchMatchDto,
 ) {
-  if (match.pipeline !== 'match') {
-    return 0
-  }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
   return (await batchFieldQuestions(client, config, capture, processing, match)).length
 }
@@ -74,8 +71,7 @@ export async function processingHeaderWork(
       retiredLotIds(capture.snapshot),
     )
     const live = liveLotIds(capture.snapshot)
-    // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
-    const match = await batchMatchIn(client, config, capture.snapshot)
+    const match = await batchMatchIn(client, capture.snapshot)
     batchSteps.push({
       batch_id: id,
       paused: current.paused,
@@ -86,21 +82,12 @@ export async function processingHeaderWork(
         live,
         await fieldQuestionCount(client, config, capture.snapshot, match),
       ),
-      ...(match.pipeline === 'match'
-        ? {
-            match_work: await readMatchWork(
-              client,
-              id,
-              {
-                lots: match.lots,
-                questions: match.questions,
-                jobs: counted,
-                liveLotIds: live,
-              },
-              capture.snapshot.archived,
-            ),
-          }
-        : {}),
+      match_work: await readMatchWork(
+        client,
+        id,
+        { lots: match.lots, questions: match.questions, jobs: counted, liveLotIds: live },
+        capture.snapshot.archived,
+      ),
     })
     return current.jobs
   }

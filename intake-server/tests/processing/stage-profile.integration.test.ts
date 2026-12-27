@@ -4,23 +4,18 @@ import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { schemas, SourceKind, validate } from '@invimport/contracts'
-import type { BriefEntryDto, ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
+import type { BriefEntryDto, ProcessingInputV7Dto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { prepareSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
-import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
 import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
-import { expectedToolProfile, stagePacks } from '#/processing/stage-policy.service.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 import {
   closeWithin,
   openingText,
@@ -96,7 +91,7 @@ describe('stage-profile', () => {
     }
   }
 
-  function stageInput(manifest: SessionInputDto): ProcessingInputV7Dto {
+  function stageInput(manifest: ProcessingInputV7Dto): ProcessingInputV7Dto {
     assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
     return manifest as ProcessingInputV7Dto
   }
@@ -248,7 +243,6 @@ describe('stage-profile', () => {
     assert.strictEqual(row.qualification, 'native_unverified')
     const policy = sessionProfiles['shared-vm-agent/4']
     assert.strictEqual(policy.instructionVersion, 'shared-vm-agent/4')
-    assert.strictEqual(policy.toolProfileVersion, 'native-session-stage-tools/1')
     assert.strictEqual(row.instruction_digest.toString('hex'), policy.instructionDigest)
     assert.strictEqual(sha256Hex(row.instruction_bytes), policy.instructionDigest)
     const base = row.instruction_bytes.toString('utf8')
@@ -369,15 +363,12 @@ describe('stage-profile', () => {
     test(`a ${profileId} session seals its stage pack, and the claim checks it`, async (t) => {
       // Registered before the batch, so a stalled turn is joined before its database goes.
       const own = ownedResources(t)
-      const batch = await formedBatch(t, { stageInputs: true, profileId })
+      const batch = await formedBatch(t, { profileId })
       const { fixture, leadAttempt } = batch
       const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
       assert.strictEqual(lead.profile_id, profileId)
       assert.strictEqual(lead.instruction_version, profileId)
-      assert.strictEqual(
-        lead.tool_profile_version,
-        expectedToolProfile(profileId, lead.schema_version),
-      )
+      assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
       assert.strictEqual(lead.stage_instructions_sha256, stagePacks[profileId]!.examine)
       if (profileId === 'native-agent/3') {
         assert.strictEqual(lead.session_route, 'local')
@@ -423,52 +414,8 @@ describe('stage-profile', () => {
     })
   }
 
-  test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    testCleanup(t).after(() => fixture.dispose())
-    const settings = await fixture.http('/agent-settings')
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: (settings.value as { revision: string }).revision,
-        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-      }),
-    )
-    const capture = await fixture.seedCapture()
-    await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red')
-    const jobs = async () =>
-      (
-        await fixture.db.pool.query('SELECT 1 FROM processing_job WHERE batch_id=$1', [
-          capture.batch.id,
-        ])
-      ).rowCount
-    await expect(
-      transaction(fixture.writer.pool, async (client) => {
-        const snapshot = (await captureInTransaction(client, fixture.config, capture.batch.id))
-          .snapshot
-        const media = await lockBatchMediaInputs(client, fixture.config, capture.batch.id)
-        return prepareSessionAttempt(
-          client,
-          fixture.config,
-          'shared-vm-agent/4',
-          snapshot,
-          { id: randomUUID(), subject_id: null, stage: 'examine' },
-          media,
-        )
-      }),
-    ).rejects.toThrow(/unsupported_processing_profile/)
-    assert.strictEqual(fixture.config.syntheticRoute, 'bridge')
-    const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-      quietMs: 0,
-    })
-    assert.strictEqual(created.created.length, 1)
-    assert.strictEqual(await jobs(), 1)
-  })
-
-  test('a /4 opening leaves the sealed rules to its packs; synthetic /7 keeps them', async (t) => {
-    const stage = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
-    const synthetic = await formedBatch(t, { stageInputs: true })
+  test('an opening leaves the sealed rules to its stage pack', async (t) => {
+    const stage = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const sealedRules = [
       'You are this batch’s Examine lead session',
       'Ask the operator one question.',
@@ -491,16 +438,11 @@ describe('stage-profile', () => {
       assert.strictEqual(opening.includes('publish proposals with propose'), false, stageName)
       assert.ok(opening.includes('Your brief is in brief'), stageName)
     }
-    const syntheticLead = (await sealedInput(synthetic.fixture, synthetic.leadAttempt)).manifest
-    const syntheticOpening = openingText(syntheticLead, 0, false, synthetic.leadAttempt)
-    for (const rule of [...sealedRules, ...kept]) {
-      assert.ok(syntheticOpening.includes(rule), rule)
-    }
   })
 
   for (const profileId of STAGE_ONLY_PROFILES) {
     test(`read_guide serves ${profileId}’s sealed sections, the same for every session of the profile`, async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true, profileId })
+      const batch = await formedBatch(t, { profileId })
       const { fixture, deps, leadAttempt } = batch
       const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
       const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
@@ -562,7 +504,7 @@ describe('stage-profile', () => {
   }
 
   test('a stage session’s propose description writes out every source kind a proposal may rely on', async (t) => {
-    const { fixture, deps, leadAttempt } = await formedBatch(t, { stageInputs: true })
+    const { fixture, deps, leadAttempt } = await formedBatch(t)
     const token = await running(fixture, leadAttempt)
     await withClients(async (open) => {
       const { tools } = await (await open(deps.toolUrl, token)).listTools()
@@ -589,20 +531,8 @@ describe('stage-profile', () => {
     })
   })
 
-  test('a /6 session is offered none of read_guide, read_vocabulary and flag', async (t) => {
-    const legacy = await formedBatch(t)
-    const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-    const token = await running(legacy.fixture, row.attempt_id)
-    await withClients(async (open) => {
-      const names = await toolNames(await open(legacy.deps.toolUrl, token))
-      assert.strictEqual(names.includes('read_guide'), false)
-      assert.strictEqual(names.includes('read_vocabulary'), false)
-      assert.notInclude(names, 'flag')
-    })
-  })
-
   test('read_vocabulary lists the batch’s catalogue records by kind and name, in pages', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, deps, batchId, leadAttempt } = batch
     const { ids, contextId } = await observe(fixture, batchId, CATALOGUE)
     const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
@@ -711,7 +641,7 @@ describe('stage-profile', () => {
   }
 
   test('vocabulary tokens hold any search and only the offsets they were issued with', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, deps, batchId } = batch
     // The longest search, in four-byte characters, within the batch's 100 read observations.
     const search = '\u{1F50C}'.repeat(100)
@@ -778,7 +708,6 @@ describe('stage-profile', () => {
 
   test('a Research brief seals the vocabulary; Examine and Images briefs have no such section', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       beforeExamine: async (fixture, batchId) => {
         await observe(fixture, batchId, CATALOGUE)

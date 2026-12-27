@@ -459,7 +459,6 @@ describe('lot-groups', () => {
 
   test('grouped evidence fetch requires a lot when two active members share the photo', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       images: true,
       lotsPerSession: { research: 2, images: 2 },
     })

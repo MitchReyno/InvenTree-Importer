@@ -34,16 +34,14 @@ function guideDigest(rows: readonly GuideRow[]) {
 }
 
 /**
- * A `/7` stage's guide, in order. Each section must match its stored digest, and the whole guide
+ * A stage's guide, in order. Each section must match its stored digest, and the whole guide
  * the digest its profile was sealed with, so no section can be added, dropped or reordered later.
  */
 async function stageGuide(client: PoolClient, manifest: ProcessingInputV7Dto) {
   const rows = await readStageGuide(client, manifest.profile_id, manifest.stage)
-  // A `/7` input is never sealed for Inventory; its type is wider than its schema.
-  const stage = manifest.stage === 'inventory' ? undefined : manifest.stage
-  const sealed = stage && stageGuides[manifest.profile_id]?.[stage]
+  const sealed = stageGuides[manifest.profile_id][manifest.stage]
   const sectionsIntact = rows.rows.every((row) => sha256(row.text_bytes).equals(row.text_digest))
-  if (!sealed || !sectionsIntact || guideDigest(rows.rows) !== sealed) {
+  if (!sectionsIntact || guideDigest(rows.rows) !== sealed) {
     throw new Error('stage_guide_invalid')
   }
   return rows.rows

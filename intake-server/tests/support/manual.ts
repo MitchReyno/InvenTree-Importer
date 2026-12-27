@@ -108,17 +108,6 @@ function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): Fa
   return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
 }
 
-/**
- * The Processing profile a fixture's server runs, and its synthetic route: the bridge route,
- * which starts stage sessions without Match, unless the fixture serves Match.
- */
-function processingProfile(options: { match?: boolean }): {
-  profileId: 'synthetic-session/1'
-  syntheticRoute: 'local' | 'bridge'
-} {
-  return { profileId: 'synthetic-session/1', syntheticRoute: options.match ? 'local' : 'bridge' }
-}
-
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
   options: {
@@ -139,15 +128,14 @@ export async function manualFixture(
      */
     fifth?: boolean
     /**
-     * Also serves synthetic Processing on the same disposable database, for connected journeys:
-     * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
+     * Also serves synthetic Processing on the same disposable database, for connected journeys.
+     * Preparation has no Match step without `match`.
      */
     processing?: boolean
     /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
     signIn?: boolean
     /**
-     * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
-     * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
+     * Serves Match on the same database: Capture's Match hooks, and Match's reads over the fake for both
      * the sweep and preparation's validation. Implies `processing`. Without it, `/5`'s preparation
      * still reads the catalogue lists its new drafts could clash with, as `main.ts` lets it.
      */
@@ -345,7 +333,7 @@ export async function manualFixture(
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
-    ...processingProfile(options),
+    profileId: 'synthetic-session/1' as const,
   }
   const transport = inventoryTransport({
     ...profile,
@@ -404,7 +392,8 @@ export async function manualFixture(
             input,
           ),
       },
-      options.match ? (config as never) : { ...config, channelSecret: '' },
+      // Without a profile, preparation has no Match step.
+      (options.match ? config : { ...config, channelSecret: '', profileId: undefined }) as never,
       { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) },
       served?.gate.requireFreshAccess,
     )

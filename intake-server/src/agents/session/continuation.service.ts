@@ -443,7 +443,6 @@ async function readGates(
         turnCount: fact.turnCount,
         attemptId,
         jobId: fact.view.jobId,
-        batchId: fact.batchId,
       },
       lookAtPin,
       holds,

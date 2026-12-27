@@ -76,19 +76,16 @@ export function recordsReader(
           ? await readProcessing()
           : await optional(client, 'records_processing', readProcessing)
         : undefined
-      // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
       const match =
-        processingConfig && processing?.pipeline === 'match'
-          ? await optional(client, 'records_match', () =>
-              batchMatchIn(client, processingConfig, snapshot),
-            )
+        processingConfig && processing
+          ? await optional(client, 'records_match', () => batchMatchIn(client, snapshot))
           : undefined
       const lotIds = snapshot.lots.map((lot) => lot.id)
       const confirmed = match ? await parameterConfirmations(client, batchId, lotIds) : []
       const chosen = match
         ? await companyPartChoices(client, batchId, snapshotTargets(snapshot, lotIds))
         : []
-      // A `/7` lot's values are used by the settings as they are now; earlier batches have none.
+      // A lot's values are used by the settings as they are now.
       const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
       const stageEffects = (await options.stageEffects?.(client)) ?? false

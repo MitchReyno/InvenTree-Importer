@@ -1,7 +1,7 @@
 import {
   MEDIA_INPUT_MAX_VERSIONS,
   type SealedMatchDto,
-  type SessionInputDto,
+  type ProcessingInputV7Dto,
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -19,10 +19,10 @@ useSystemClock()
 
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
 const PART = testId('8', 1)
-const lots = (groups: SessionInputDto[][]) =>
+const lots = (groups: ProcessingInputV7Dto[][]) =>
   groups.map((group) => group.map((input) => input.subject_id))
 
-const modeOf = (input: SessionInputDto) =>
+const modeOf = (input: ProcessingInputV7Dto) =>
   'match' in input ? (input.match as SealedMatchDto).mode : undefined
 
 /** The claim's world, failing the test if a pass recorded a failure nobody expected. */
@@ -105,15 +105,6 @@ describe('lot-claim.service', () => {
       assert.strictEqual(await claim(), 0, JSON.stringify(change))
       assert.deepEqual(states(), ['unclaimed', 'unclaimed', 'unclaimed'])
     }
-  })
-
-  test('a profile that seals the earlier input claims nothing', async (t) => {
-    const { claim } = world(t)
-
-    assert.strictEqual(
-      await claim({ profileId: 'synthetic-session/1', syntheticRoute: 'bridge' }),
-      0,
-    )
   })
 
   describe('a lot that cannot start yet waits, and the others go', () => {

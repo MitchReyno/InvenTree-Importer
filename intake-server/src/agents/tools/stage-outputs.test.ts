@@ -55,13 +55,13 @@ describe('stage output refusal', () => {
     return sealBrief(brief, pages, pages.length)
   }
 
-  /** The Examine lead's `/7` input, which seals no Match state. */
+  /** The Examine lead's input, which seals no Match state. */
   function leadInput(): ProcessingInputV7Dto {
     const base = sessionLeadInputManifest(capture, media([]), SYNTHETIC)
     return stageInputManifest(base, '9'.repeat(64), emptyBrief('examine', null), undefined)
   }
 
-  /** A lot's Research `/7` input, sealed in full mode as a lot with no Match outcome is. */
+  /** A lot's Research input, sealed in full mode as a lot with no Match outcome is. */
   function researchInput(): ProcessingInputV7Dto {
     const scoped = media(processingSubjectScope(capture, lotId))
     const base = sessionLotInputManifest(capture, lotId, 'research', scoped, SYNTHETIC)

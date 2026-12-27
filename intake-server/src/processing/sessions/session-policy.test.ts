@@ -1,8 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import {
-  hostStageInput,
+  hostAgentProfile,
   isSessionProfile,
-  selectableProfile,
   sessionProfiles,
   vmAgentProfile,
   webAccess,
@@ -20,31 +19,17 @@ describe('session-policy', () => {
   })
 
   test('a profile is one of those listed, not a name every object has', () => {
-    assert.isTrue(isSessionProfile('native-agent/2'))
-    for (const name of ['shared-vm-agent/9', 'toString', '__proto__', '']) {
+    for (const profile of ['synthetic-session/1', 'native-agent/3', 'shared-vm-agent/4']) {
+      assert.isTrue(isSessionProfile(profile), profile)
+    }
+    for (const name of ['native-agent/2', 'shared-vm-agent/1', 'toString', '__proto__', '']) {
       assert.isFalse(isSessionProfile(name), name)
     }
   })
 
-  test('a retired profile still names stored sessions, but nothing can start on it', () => {
-    for (const profile of ['native-agent/2', 'shared-vm-agent/1']) {
-      assert.isTrue(isSessionProfile(profile), profile)
-      assert.isFalse(selectableProfile(profile), profile)
-    }
-    for (const profile of ['synthetic-session/1', 'native-agent/3', 'shared-vm-agent/4']) {
-      assert.isTrue(selectableProfile(profile), profile)
-    }
-    assert.isFalse(selectableProfile('toString'))
+  test('only the host profile runs its sessions on the worker’s host', () => {
+    assert.deepEqual(Object.keys(sessionProfiles).filter(hostAgentProfile), ['native-agent/3'])
+    assert.isFalse(hostAgentProfile('native-agent/2'))
+    assert.isFalse(hostAgentProfile(undefined))
   })
-
-  for (const [profile_id, schema_version, host] of [
-    ['native-agent/3', 'bench-intake-input/7', true],
-    ['native-agent/2', 'bench-intake-input/6', false],
-    ['shared-vm-agent/4', 'bench-intake-input/7', false],
-    ['synthetic-session/1', 'bench-intake-input/7', false],
-  ] as const) {
-    test(`${profile_id} on ${schema_version} is ${host ? '' : 'not '}a host stage session`, () => {
-      assert.strictEqual(hostStageInput({ profile_id, schema_version }), host)
-    })
-  }
 })

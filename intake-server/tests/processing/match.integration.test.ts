@@ -103,7 +103,6 @@ describe('match', () => {
     profileId: StageProfileId = 'synthetic-session/1',
   ) {
     const fixture = await processingFixture({ profileId })
-    fixture.config.syntheticRoute = 'local'
     testCleanup(t).after(() => fixture.dispose())
     const fake = await inventoryFake(fixture.db.pool)
     testCleanup(t).after(() => fake.close())
@@ -239,7 +238,6 @@ describe('match', () => {
     const { fixture, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, '1N4148W-7-F')
     const before = await readMatch(fixture, capture.batch.id)
-    assert.strictEqual(before.pipeline, 'match')
     const lot = before.lots.find((item) => item.lot_id === a.id)!
     assert.strictEqual(lot.state, 'searching')
     assert.deepEqual(lot.identity, { kind: 'operator', revision: '1' })
@@ -261,9 +259,6 @@ describe('match', () => {
         ['research', 'full', after.outcome!.revision],
       ],
     )
-    // The Processing read says the batch has the Match step in place of Inventory.
-    const processing = await fixture.http(`/batches/${capture.batch.id}/processing`)
-    assert.strictEqual((processing.value as { pipeline?: string }).pipeline, 'match')
   })
 
   test('an operator lot with a name but no manufacturer is asked about, not searched or researched', async (t) => {
@@ -866,7 +861,7 @@ describe('match', () => {
   })
 
   test('a queued stage waits at its claim, and Start refuses, while a newer search is pending', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, deps } = batch
     const lot = await batch.lot('16 mhz crystal')
     const [images, research] = await batch.successors(lot.id)
@@ -1146,7 +1141,7 @@ describe('match', () => {
   })
 
   test('a request the session worker committed settles through the API sweep after a restart', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const before = await batch.successors(crystal.id)
@@ -1274,7 +1269,7 @@ describe('match', () => {
   })
 
   test('a question asked of an Examine identity since made stale waits for the next identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const fake = await inventoryFake(fixture.db.pool)
     testCleanup(t).after(() => fake.close())
@@ -1445,7 +1440,6 @@ describe('match', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     })
     /** Research, as queued now, publishes a match note naming the part number. */
@@ -1632,7 +1626,7 @@ describe('match', () => {
   })
 
   test('a lot Match holds keeps no place in the slot queue ahead of runnable work', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const current = await fixture.http('/agent-settings')
     await saveAgentSettings(
@@ -1828,7 +1822,7 @@ describe('match', () => {
   })
 
   test('a lot relinked by a path that asks Match nothing keeps no place in the slot queue', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const current = await fixture.http('/agent-settings')
     await saveAgentSettings(
@@ -1942,7 +1936,7 @@ describe('match', () => {
   })
 
   test('a stage sealed under an earlier outcome, as when New Part could not queue, keeps no queue place', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const current = await fixture.http('/agent-settings')
     await saveAgentSettings(
@@ -2316,7 +2310,7 @@ describe('match', () => {
   })
 
   test('the wake sweep passes over sessions Match holds and wakes the runnable ones behind them', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const led = await batch.lot('led 0603 red')
@@ -2416,7 +2410,7 @@ describe('match', () => {
       matchGate(client, lot.id, 'research', sealed),
     )
     assert.deepEqual(gate, { allowed: false, reason: 'held' })
-    // A check that names no sealed Match state, as for a `/6` input's work, is allowed.
+    // A check that names no sealed Match state, as at Start, is allowed.
     const unsealed = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, lot.id, 'research'),
     )
@@ -2424,7 +2418,7 @@ describe('match', () => {
   })
 
   test('a worker never starts /7 work queued before Match, and the wake sweep passes over it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps } = batch
     // A batch with no lead: its lot was never searched, and its Research was queued without Match.
     const capture = await fixture.seedCapture()

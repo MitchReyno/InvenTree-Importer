@@ -199,15 +199,15 @@ export async function releaseInboxItems(client: PoolClient, itemIds: readonly st
 }
 
 /**
- * An item's payload as it is given now. A `/7` revision naming what an observation shows (its
+ * An item's payload as it is given now. A revision naming what an observation shows (its
  * reading, inline or left to the brief, crop, count or same-item mark) when the operator has since
  * removed its evidence names that evidence's removal instead, as the brief leaves it out; the stored item, and the history, keep what was recorded.
  */
 export async function deliverablePayload(client: PoolClient, kind: string, payload: unknown) {
-  const revision = payload as Partial<SessionRevisionV2Dto>
-  if (kind !== 'revision' || revision.schema_version !== 'bench-intake-revision/2') {
+  if (kind !== 'revision') {
     return payload
   }
+  const revision = payload as SessionRevisionV2Dto
 
   // Every change that says what an observation shows: its reading, its crop, its count or the
   // observation it shows the same item as.

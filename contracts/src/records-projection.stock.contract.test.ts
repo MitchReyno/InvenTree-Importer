@@ -161,7 +161,7 @@ const job = (n: number, stage: string, proposals: object[]) => ({
 })
 
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 function stockRecord(input: { capture: CaptureSnapshotDto; processing?: ProcessingSnapshotDto }) {
   const result: BatchRecordsDto = projectRecords({

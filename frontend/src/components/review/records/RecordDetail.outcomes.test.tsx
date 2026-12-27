@@ -98,7 +98,7 @@ function show(
 
 const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${name} as saved`) })
 
-describe('a /7 record’s values by their outcome', () => {
+describe('a record’s values by their outcome', () => {
   it('shows an accepted value as used, with no prompt to accept or confirm it', async () => {
     show(lot({ fields: [estimate('accepted')] } as Partial<BatchRecordDto>))
     expect(within(row('Quantity')).queryByText('Unconfirmed')).toBeNull()

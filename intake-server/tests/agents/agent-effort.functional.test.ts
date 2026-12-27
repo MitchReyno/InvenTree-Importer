@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type AgentSelectionDto, type SessionHistoryDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 
@@ -38,12 +38,12 @@ describe('agent-effort', () => {
   }
 
   /**
-   * Runs one turn of a queued `native-agent/2` session through the real driver and the fake CLI
+   * Runs one turn of a queued `native-agent/3` session through the real driver and the fake CLI
    * in `mode`, and returns the session row's recorded effort.
    */
   async function runSealedTurn(t: TestHooks, agent: AgentSelectionDto, mode = 'normal') {
     const release = teardown(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     release(() => fixture.dispose())
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
@@ -58,9 +58,9 @@ describe('agent-effort', () => {
     await writeFile(executable, '#!/usr/bin/env node\n' + source)
     await chmod(executable, 0o755)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, {
+    const session = await leadSession(fixture, capture, {
       state: 'queued',
-      profile: { id: 'native-agent/2', agent, settingsRevision: '1' },
+      profile: { id: 'native-agent/3', agent, settingsRevision: '1' },
     })
     const cwd = join(stateRoot, 'sessions', session.job)
     await mkdir(cwd, { recursive: true, mode: 0o700 })

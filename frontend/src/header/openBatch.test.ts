@@ -115,9 +115,6 @@ function countsOf(snapshot: Server) {
       snapshot.lots.map((lot) => lot.jobs.images),
       true,
     ),
-    // The reads still count it, always as nothing: no lot gets an Inventory job
-    // (`STAGE_INPUT_START_STAGES` in `intake-server/src/processing/jobs/jobs.service.ts`).
-    inventory: stage([], true),
   }
 
   const empty = () => ({
@@ -270,7 +267,6 @@ function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
     paused_batches: [],
     paused_truncated: false,
     batch_steps: [{ batch_id: batch, ...counts, match_work: counts.match }],
-    match_batches: [batch],
   } as HeaderWorkDto
 }
 

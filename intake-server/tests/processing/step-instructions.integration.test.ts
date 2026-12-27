@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, type TestContext, describe } from 'vitest'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,6 @@ import type {
   AgentSettingsUpdateDto,
   BriefEntryDto,
   ProcessingInputV7Dto,
-  SessionInputDto,
 } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -42,6 +41,7 @@ describe('step-instructions', () => {
   const RESEARCH_B = 'Record the datasheet revision and its date.'
   const IMAGES = 'Keep the anti-static bag in the stock photo.'
   const EXAMINE = 'Count reels by their labels, not by eye.'
+  const EXAMINE_LATER = 'Count loose parts twice.'
   const SELECTION = {
     provider: 'claude',
     authentication: 'api_key',
@@ -90,7 +90,7 @@ describe('step-instructions', () => {
       const attempt = await createSessionAttempt(
         client,
         fixture.config,
-        'native-agent/2',
+        'native-agent/3',
         capture.batch,
         { id: jobId, subject_id: lotId, stage },
         '1',
@@ -135,7 +135,7 @@ describe('step-instructions', () => {
     return entries.filter((entry) => entry.kind === 'step_guidance')
   }
 
-  function briefEntries(manifest: SessionInputDto) {
+  function briefEntries(manifest: ProcessingInputV7Dto) {
     assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
     return (manifest as ProcessingInputV7Dto).brief.pages.flatMap((page) => page.entries ?? [])
   }
@@ -185,7 +185,7 @@ describe('step-instructions', () => {
   })
 
   test('a step’s attempt seals its own text at queue time, and an edit reaches only later work', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       await saveInstructions(fixture, { research: RESEARCH_A })
       const capture = await fixture.seedCapture()
@@ -200,7 +200,7 @@ describe('step-instructions', () => {
       // The profile's instructions and their digest don't change with the operator's text.
       assert.strictEqual(
         before.manifest.instruction_sha256,
-        sessionProfiles['native-agent/2'].instructionDigest,
+        sessionProfiles['native-agent/3'].instructionDigest,
       )
       const inbox = await inboxCount(fixture)
 
@@ -210,7 +210,10 @@ describe('step-instructions', () => {
       assert.deepEqual([after.id, after.digest], [before.id, before.digest])
       assert.strictEqual(await inboxCount(fixture), inbox)
       // A resumed turn carries only its inbox count, never the text again.
-      assert.strictEqual(openingText(after.manifest, 1, true).includes(RESEARCH_A), false)
+      assert.strictEqual(
+        openingText(after.manifest, 1, true, research.attemptId).includes(RESEARCH_A),
+        false,
+      )
       // Work queued after the save, in another batch, gets the new text.
       const later = await fixture.seedCapture()
       const next = await queueLotAttempt(fixture, later, later.packetA.id, 'research')
@@ -231,11 +234,11 @@ describe('step-instructions', () => {
   test('the Examine lead seals only Examine’s own text; a synthetic lead seals none', async () => {
     const cases = [
       {
-        profileId: 'native-agent/2',
+        profileId: 'native-agent/3',
         saved: { examine: EXAMINE, research: RESEARCH_A },
         sealed: EXAMINE,
       },
-      { profileId: 'native-agent/2', saved: { research: RESEARCH_A }, sealed: undefined },
+      { profileId: 'native-agent/3', saved: { research: RESEARCH_A }, sealed: undefined },
       { profileId: 'synthetic-session/1', saved: { examine: EXAMINE }, sealed: undefined },
     ] as const
     for (const { profileId, saved, sealed } of cases) {
@@ -252,9 +255,10 @@ describe('step-instructions', () => {
           "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
           [capture.batch.id],
         )
-        const { manifest } = await inputOf(fixture, lead.rows[0].current_attempt_id)
+        const attemptId = lead.rows[0].current_attempt_id
+        const { manifest } = await inputOf(fixture, attemptId)
         assert.strictEqual(manifest.stage_instructions, sealed, label)
-        const opening = openingText(manifest, 0, false)
+        const opening = openingText(manifest, 0, false, attemptId)
         assert.strictEqual(opening.includes(RESEARCH_A), false, label)
         assert.strictEqual(
           opening.includes('Operator guidance for this step'),
@@ -268,14 +272,19 @@ describe('step-instructions', () => {
   })
 
   test('the opening gives the sealed text after the app’s rules, outside the profile instructions', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     const root = await mkdtemp(join(tmpdir(), 'step-instructions-'))
     try {
-      await saveInstructions(fixture, { research: RESEARCH_A })
+      await saveInstructions(fixture, { examine: EXAMINE })
       const capture = await fixture.seedCapture()
-      const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research')
+      await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
+      await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
+        "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
+        [capture.batch.id],
+      )
       const retained = await queueLotAttempt(fixture, capture, capture.packetB.id, 'images')
-      await saveInstructions(fixture, { research: RESEARCH_B })
+      await saveInstructions(fixture, { examine: EXAMINE_LATER })
       const turns: { text: string; instructions: string }[] = []
       const deps = {
         pool: fixture.runner.pool,
@@ -283,38 +292,37 @@ describe('step-instructions', () => {
         host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
         toolUrl: 'http://127.0.0.1:1/unused',
         drivers: {
-          'native-agent/2': async (turn: { text: string; instructions: string }) => {
+          'native-agent/3': async (turn: { text: string; instructions: string }) => {
             turns.push({ text: turn.text, instructions: turn.instructions })
             throw new Error('stop after the opening turn')
           },
         },
       }
-      await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
+      await runSessionTurn(deps, lead.rows[0].current_attempt_id, new AbortController().signal)
       assert.strictEqual(turns.length, 1)
-      const opening = JSON.parse(turns[0].text) as Record<string, unknown> & {
+      const opening = JSON.parse(turns[0].text) as {
+        brief: { entries: BriefEntryDto[] }
         instructions: string
       }
-      assert.strictEqual(opening.stage_instructions, RESEARCH_A)
-      // After the app's rules: the last key, and the instructions' last sentence names it.
-      assert.strictEqual(Object.keys(opening).at(-1), 'stage_instructions')
+      assert.deepEqual(guidanceOf(opening.brief.entries), [
+        { kind: 'step_guidance', source: 'human', stage: 'examine', text: EXAMINE },
+      ])
+      // Named last, after the app's rules, which win over it.
       assert.match(
         opening.instructions,
-        /Operator guidance for this step: stage_instructions holds the operator’s saved instructions for this step\. Follow them after the rules above; where they conflict, the rules above win\.$/,
+        /Operator guidance for this step: the step_guidance entry .* where they conflict, those win\.$/,
       )
-      assert.ok(
-        opening.instructions.indexOf('Put catalogue values') <
-          opening.instructions.indexOf('Operator guidance for this step'),
-      )
-      assert.strictEqual(turns[0].instructions.includes(RESEARCH_A), false)
-      assert.strictEqual(
-        createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
-        sessionProfiles['native-agent/2'].instructionDigest,
-      )
-      // An input with no step instructions renders as it did before.
+      assert.strictEqual(turns[0].instructions.includes(EXAMINE), false)
+      // An input with no step instructions names none.
       const plain = JSON.parse(
-        openingText((await inputOf(fixture, retained.attemptId)).manifest, 0, false),
+        openingText(
+          (await inputOf(fixture, retained.attemptId)).manifest,
+          0,
+          false,
+          retained.attemptId,
+        ),
       )
-      assert.strictEqual('stage_instructions' in plain, false)
+      assert.deepEqual(guidanceOf(plain.brief.entries), [])
       assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
     } finally {
       await fixture.dispose()
@@ -324,7 +332,6 @@ describe('step-instructions', () => {
 
   test('a /7 lead and its lots seal their step’s text in the input and the brief’s human facts', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       beforeExamine: async (fixture) => {
         await saveInstructions(
@@ -403,7 +410,7 @@ describe('step-instructions', () => {
   })
 
   test('a /7 attempt with no step instructions has no guidance entry or line', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const lead = (await inputOf(batch.fixture, batch.leadAttempt)).manifest
     assert.strictEqual('stage_instructions' in lead, false)
     assert.deepEqual(guidanceOf(briefEntries(lead)), [])
@@ -416,7 +423,6 @@ describe('step-instructions', () => {
   /** A `/4` batch whose three lots were queued and grouped for Research while it was A. */
   async function researchGroupBatch(t: TestContext) {
     return formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -621,7 +627,6 @@ describe('step-instructions', () => {
 
   test('a failed group queued with no text retries with none after a save', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -647,7 +652,6 @@ describe('step-instructions', () => {
 
   test('Start and Start fresh queue a lot with the text saved when they run, not at claim', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -706,7 +710,6 @@ describe('step-instructions', () => {
 
   test('lots Match queued before an edit open their group session with the text they were queued with', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },

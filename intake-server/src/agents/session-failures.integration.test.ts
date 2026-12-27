@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession, lotSession } from '#test/support/sessions.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -71,7 +71,7 @@ describe('session-failures', () => {
       const root = await mkdtemp(join(tmpdir(), 'session-diagnostics-'))
       try {
         const capture = await fixture.seedCapture()
-        const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+        const session = await leadSession(fixture, capture, { state: 'queued' })
         if (mode === 'storage_failure') {
           await fixture.db.pool.query(
             'ALTER TABLE agent_session_failure ADD CONSTRAINT reject_diagnostic CHECK(false)',
@@ -244,7 +244,7 @@ describe('session-failures', () => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     try {
       const capture = await fixture.seedCapture()
-      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const session = await leadSession(fixture, capture, { state: 'queued' })
       await fixture.db.pool.query(
         "UPDATE agent_session SET turn_count=1, session_state='failed' WHERE attempt_id=$1",
         [session.attempt],
@@ -286,7 +286,7 @@ describe('session-failures', () => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     try {
       const capture = await fixture.seedCapture()
-      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const session = await leadSession(fixture, capture, { state: 'queued' })
       await fixture.db.pool.query(
         "UPDATE agent_session SET turn_count=1, session_state='failed' WHERE attempt_id=$1",
         [session.attempt],
@@ -324,12 +324,12 @@ describe('session-failures', () => {
 
   for (const route of ['host', 'vm'] as const) {
     test(`a usage limit on a ${route} turn is stored and read as the account's limit`, async () => {
-      const profileId = route === 'host' ? 'native-agent/2' : 'shared-vm-agent/1'
+      const profileId = route === 'host' ? 'native-agent/3' : 'shared-vm-agent/4'
       const fixture = await processingFixture({ profileId })
       const root = await mkdtemp(join(tmpdir(), 'session-usage-limit-'))
       try {
         const capture = await fixture.seedCapture()
-        const session = await lotSession(fixture, capture, capture.packetA, {
+        const session = await leadSession(fixture, capture, {
           state: 'queued',
           profile: {
             id: profileId,
@@ -387,7 +387,7 @@ describe('session-failures', () => {
       const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
       try {
         const capture = await fixture.seedCapture()
-        const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+        const session = await leadSession(fixture, capture, { state: 'queued' })
         const crash = new NativeSessionError('agent_process_failed')
         const deps = {
           pool: fixture.runner.pool,
@@ -430,7 +430,7 @@ describe('session-failures', () => {
     root: string,
   ) {
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const deps = {
       pool: fixture.runner.pool,
       config: fixture.config,
@@ -612,7 +612,7 @@ describe('session-failures', () => {
     const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
     try {
       const capture = await fixture.seedCapture()
-      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const session = await leadSession(fixture, capture, { state: 'queued' })
       const deps: SessionRunnerDeps = {
         pool: fixture.runner.pool,
         config: fixture.config,

@@ -26,7 +26,7 @@ export type AttentionSources = {
   review: OperatorReviewDto
   manual: ManualWorkspaceDto
   records: BatchRecordsDto
-  /** The batch's Match step, for a batch whose pipeline has one. */
+  /** The batch's Match step, when the read could give it. */
   match?: BatchMatchDto
   /** The batch's Match work, counted in the same snapshot as `match`. */
   matchWork?: MatchWorkDto
@@ -38,7 +38,6 @@ const STEP_LABEL: Record<string, string> = {
   examine: 'An Examine',
   research: 'A Research',
   images: 'An Images',
-  inventory: 'An Inventory',
 }
 
 const FAILED_JOB_STATES = new Set(['failed', 'interrupted'])
@@ -248,7 +247,7 @@ function stepWork({ processing, fieldQuestions = [], review }: AttentionSources)
   )
 }
 
-/** A `/7` batch's Match work, counted as the header read counts it; undefined for an earlier one. */
+/** The batch's Match work, counted as the header read counts it; undefined when it wasn't read. */
 function withMatchWork(work: MatchWorkDto | undefined) {
   return work ? { match_work: work } : {}
 }
@@ -300,7 +299,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       paused: sources.processing?.paused === true,
       ...(sources.stageWork?.archived ? { batch_archived: true as const } : {}),
       steps: sources.stageWork?.steps ?? stepWork(sources),
-      ...(sources.match?.pipeline === 'match'
+      ...(sources.match
         ? {
             match: {
               questions: sources.match.questions.filter((question) => question.state === 'open')

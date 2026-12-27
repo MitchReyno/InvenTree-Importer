@@ -11,7 +11,7 @@ import {
   type ProcessingInputV7Dto,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
@@ -85,7 +85,7 @@ interface Publisher {
 }
 
 /** Whether a Research proposal is identity work: an amendment, or match notes adding keys. */
-function workKind(proposal: RetainedSessionProposalDto) {
+function workKind(proposal: StageProposalDto) {
   if (proposal.schema_version === 'research-identity/1') {
     return 'amendment' as const
   }
@@ -132,7 +132,7 @@ async function pendingWork(client: PoolClient, lotId: string) {
 export async function recordIdentityWork(
   client: PoolClient,
   publisher: Publisher,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
   proposalId: string,
 ) {
   const kind = workKind(proposal)

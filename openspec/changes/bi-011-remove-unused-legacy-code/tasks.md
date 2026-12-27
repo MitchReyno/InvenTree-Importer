@@ -179,11 +179,11 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Wipe: batches, the two profile rows.
 
-- [ ] 7.1 Derive.
+- [x] 7.1 Derive.
 
-- [ ] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
+- [x] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
 
-- [ ] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
+- [x] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
 
 - [ ] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
 
@@ -305,7 +305,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-O. Prerequisites: BI-032 and BI-040 synced; BI-077 PR-D merged. Wipe: none.
 
-- Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
+- Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The synthetic lead reads only its current checkpoint shape (`readFrom` and `fromNote` always set, identity keys with their sources). The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
 
 - Invariants: meaningful optional fields stay optional.
 

@@ -144,7 +144,6 @@ describe('figure-renders', () => {
           store,
           statusIntervalMs: 0,
           imageBudget: new Map(),
-          deliveredMedia: new Map(),
           cropCacheDir: join(root, 'crops'),
           figurePreviewWaitMs: 150000,
         })
@@ -433,7 +432,6 @@ describe('figure-renders', () => {
           store,
           statusIntervalMs: 0,
           imageBudget: new Map(),
-          deliveredMedia: new Map(),
           cropCacheDir: join(root, 'crops'),
           figurePreviewWaitMs: 120000,
         })

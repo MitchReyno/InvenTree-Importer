@@ -282,7 +282,7 @@ export async function markModesContinued(
 }
 
 /**
- * What a restarted `/7` lot attempt starts from: the lot's merged identity (Examine's identity and
+ * What a restarted lot attempt starts from: the lot's merged identity (Examine's identity and
  * the amendments merged since) and its identity revision, when it is still the identity the
  * attempt was sealed with plus amendments; otherwise the sealed pins as they were.
  */

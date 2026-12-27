@@ -114,14 +114,14 @@ async function syntheticFigures(
 }
 
 /**
- * A `/7` lot session reads its lot's current brief to the last page, and says what it read in
- * its first status line; earlier sessions have no brief.
+ * A lot session reads its lot's current brief to the last page, and says what it read in its
+ * first status line.
  */
 async function syntheticBriefRead(
   manifest: SessionDriverContext['manifest'],
   call: (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>,
 ) {
-  if (manifest.schema_version !== 'bench-intake-input/7' || !manifest.subject_id) {
+  if (!manifest.subject_id) {
     return undefined
   }
   let args: Record<string, unknown> = { lot_id: manifest.subject_id }
@@ -189,7 +189,7 @@ function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
 }
 
 /**
- * A `/7` Research session's typed output, in the mode it works in: in identify mode an identity
+ * A Research session's typed output, in the mode it works in: in identify mode an identity
  * amendment, resolved from what the delivered note scripts or else unresolved; otherwise
  * `research/1` from the delivered note, with only notes in gaps mode since the note names no
  * datasheet or parameter. Images publishes its recipes with its own tool, so it publishes nothing
@@ -203,7 +203,7 @@ async function publishStageOutput(
   /** A mode a `match` item gave the session, which it has acknowledged. */
   delivered?: string,
 ) {
-  if (manifest.schema_version !== 'bench-intake-input/7' || manifest.stage !== 'research') {
+  if (manifest.stage !== 'research') {
     return
   }
   const lot = manifest as LotInput
@@ -301,7 +301,7 @@ async function publishStageOutput(
 }
 
 /**
- * A `/7` Images session's output: the lot's first photo fetched, its first page previewed as a
+ * An Images session's output: the lot's first photo fetched, its first page previewed as a
  * whole-page stock image with no adjustments, and proposed through `propose_images`. A lot with no
  * delivered photo, or a worker without image tools, publishes nothing; a refused preview fails the turn.
  */
@@ -524,12 +524,30 @@ async function lotWork(
   call: Call,
   delivered?: string,
 ) {
+  await publishOutput(manifest, items, call, delivered)
+  await askFirstQuestion(turn, manifest, items, call)
+}
+
+async function publishOutput(
+  manifest: SessionDriverContext['manifest'],
+  items: NonNullable<SyntheticResult['items']>,
+  call: Call,
+  delivered?: string,
+) {
   const note = evidenceNotes(manifest.notes, manifest.batch_id)[0]
   if (manifest.stage === 'images') {
     await publishImages(manifest, items, call)
   } else if (note) {
     await publishStageOutput(manifest, note, items, call, delivered)
   }
+}
+
+async function askFirstQuestion(
+  turn: Pick<SessionTurn, 'resume'>,
+  manifest: SessionDriverContext['manifest'],
+  items: NonNullable<SyntheticResult['items']>,
+  call: Call,
+) {
   const answered = items.some((item) => item.kind === 'answer')
   if (!answered && !turn.resume && manifest.subject_id) {
     const figures = await syntheticFigures(manifest, call)
@@ -545,87 +563,22 @@ async function syntheticLotTurn(
   manifest: SessionDriverContext['manifest'],
   call: Call,
 ) {
-  const context = { manifest }
-  const brief = await syntheticBriefRead(context.manifest, call)
+  const brief = await syntheticBriefRead(manifest, call)
   await call('status', {
     text: brief ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),
   })
   const read = await call('read_inbox', { after_seq: '0' })
   const items = read.items ?? []
-  const note = evidenceNotes(context.manifest.notes, context.manifest.batch_id)[0]
-  const stageImages =
-    context.manifest.schema_version === 'bench-intake-input/7' &&
-    context.manifest.stage === 'images' &&
-    context.manifest.subject_id !== null
   // A `match` item's mode applies once acknowledged, so the session reads past it first.
   const delivered = deliveredMode(items)
   if (delivered) {
     await call('read_inbox', { after_seq: delivered.seq })
   }
-  if (stageImages) {
-    await publishImages(context.manifest, items, call)
-  } else if (
-    note &&
-    context.manifest.subject_id &&
-    context.manifest.schema_version === 'bench-intake-input/7'
-  ) {
-    await publishStageOutput(context.manifest, note, items, call, delivered?.mode)
-  } else if (note && context.manifest.subject_id) {
-    const source = {
-      kind: 'note',
-      note_id: note.id,
-      text_sha256: sha256(Buffer.from(note.text, 'utf8')).toString('hex'),
-    }
-    await call('propose', {
-      proposal: {
-        schema_version: 'bench-intake-proposal/5',
-        subject_id: context.manifest.subject_id,
-        summary: 'Synthetic proposal from the delivered note.',
-        sources: [source],
-        relies_on: {
-          fields: ['identity'],
-          sources: [
-            source,
-            // The lead session's identity this session started from.
-            ...context.manifest.pinned_proposal_ids.map((id) => ({
-              kind: 'proposal',
-              proposal_id: id,
-            })),
-            ...items.map((item) => ({ kind: 'inbox_item', inbox_item_id: item.id })),
-          ],
-        },
-        // Research publishes catalogue values; with no observed references they are proposals.
-        ...(context.manifest.stage === 'research'
-          ? {
-              catalogue: {
-                category: {
-                  choice: 'proposed_new',
-                  name: note.text.slice(0, 64).trim() || 'Uncategorised',
-                  reason: 'No observed category matches the note.',
-                  sources: [source],
-                  confidence: 'medium',
-                },
-                parameters: [],
-                manufacturer: null,
-                supplier: null,
-                description: null,
-              },
-            }
-          : {}),
-      },
-    })
-  }
+  await publishOutput(manifest, items, call, delivered?.mode)
   for (const item of items.filter((entry) => entry.kind === 'chat')) {
     await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })
   }
-  const answered = items.some((item) => item.kind === 'answer')
-  if (!answered && !turn.resume && context.manifest.subject_id) {
-    const figures = await syntheticFigures(context.manifest, call)
-    await call('ask', {
-      ...syntheticQuestion(context.manifest.subject_id),
-      ...(figures ? { figures } : {}),
-    })
-  }
+  await askFirstQuestion(turn, manifest, items, call)
   const last = items.at(-1)
   if (last) {
     await call('read_inbox', { after_seq: last.seq })

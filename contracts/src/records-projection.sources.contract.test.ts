@@ -157,14 +157,13 @@ const job = (n: number, stage: string, proposals: object[]) => ({
   questions: [],
 })
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 /** Match's lot, first merged from Examine's identity, with the fields merged now. */
 const match = (merged: object[]) =>
   ({
     batch_id: id(1),
     capture_revision: '9',
-    pipeline: 'match',
     lots: [
       {
         lot_id: lot,
