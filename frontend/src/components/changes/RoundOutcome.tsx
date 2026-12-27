@@ -95,7 +95,7 @@ function checksByImportReference(run: ManualRunDto) {
 function lostCreate(run: ManualRunDto, operation: StockLine, writesTo: ApprovalTarget | undefined) {
   const destination = approvalDestination(writesTo)
   if (run.dispatch_state === 'running') {
-    return `${operation.lot_label} may be being added to ${destination} now. Its result isn’t known yet.`
+    return `${operation.lot_label} may be being added to ${destination} now, or it is being checked. Its result isn’t known yet.`
   }
   return `It isn’t known whether ${operation.lot_label} was added to ${destination}. Look there for ${stockSought(operation)}. This round never creates it again.`
 }

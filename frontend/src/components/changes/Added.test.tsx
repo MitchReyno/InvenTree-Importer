@@ -761,8 +761,12 @@ describe('Added', () => {
   ])('the whole page never says more than is known about %s', (_, snapshot) => {
     const { container } = setup([snapshot], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Outcome' })).toBeVisible()
-    // Saying a result needs checking, or naming the writer check, is true; a check under way isn't.
-    const text = (container.textContent ?? '').replace(/needs checking|writer check/gi, '')
+    // Saying a result needs checking or may be being checked, or naming the writer check, is true;
+    // a check under way isn't.
+    const text = (container.textContent ?? '').replace(
+      /needs checking|writer check|now, or it is being checked/gi,
+      '',
+    )
     expect(text).not.toMatch(/being checked|Checking|Check queued/i)
     // A Part create or a barcode link is unknown as often as a stock create.
     expect(text).not.toMatch('Stock may have been created')
@@ -1550,7 +1554,9 @@ describe('Added for a round that creates catalogue records', () => {
       dispatch_state: 'running',
     })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
-    expect(maker).toHaveTextContent('InvenTree may be adding this now. Its result isn’t known yet.')
+    expect(maker).toHaveTextContent(
+      'InvenTree may be adding this now, or it is being checked. Its result isn’t known yet.',
+    )
     expect(maker).not.toHaveTextContent(/Look|because they need it/)
   })
 
@@ -1803,10 +1809,10 @@ describe('Added for a round that changes an existing Part', () => {
   const lost = 'This round never sends it again.'
   const check = { found: 'differs' as const, keepable: true }
 
-  it('a value kept as it is says what to do in Records, once its lot can be prepared again', () => {
+  it('a value kept as it is leads to Records, once its lot can be prepared again', () => {
     const row = show({ tolerance: kept('3001') }, {}, workspace)
     expect(reason(row(VALUE))).toBe(
-      'You kept #3001 as it is. This round writes nothing more to it. Confirm it again or clear it in Records, then prepare again.',
+      'You kept #3001 as it is. This round writes nothing more to it. Preparing checks InvenTree again.',
     )
     expect(row(VALUE).getByRole('link', { name: /^See in Records/ })).toHaveAttribute(
       'href',

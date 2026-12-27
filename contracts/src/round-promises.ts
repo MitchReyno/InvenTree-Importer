@@ -44,7 +44,9 @@ export const FILE_PROMISES = {
   image_left: 'an image isn’t sent to a Part that has one',
   image_set: 'an image is sent while the Part has none, whatever became of an earlier one',
   part_replaced: 'what was set for a deleted Part is sent once it is set again for another',
-  pdf_cleared: 'a datasheet that can’t go on its Part stops nothing once its PDF is cleared',
+  pdf_cleared: 'a datasheet kept as it was found stops a lot until its PDF is cleared',
+  pdf_cleared_if_there:
+    'a datasheet found on its Part stops a lot while it is there, or until the PDF is cleared',
   pdf_replaced: 'a datasheet deleted since is sent once another PDF is chosen, or left out',
   other_gone: 'a manufacturer part’s datasheet is sent once the other one is gone',
 } as const

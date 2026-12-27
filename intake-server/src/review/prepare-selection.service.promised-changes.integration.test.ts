@@ -9,7 +9,7 @@ import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
 
 useSystemClock()
 
-const { tolerance, power, maker, supplier } = PART_144
+const { tolerance, grade, power, maker, supplier } = PART_144
 const MOVED = '7%'
 
 type Batch = Awaited<ReturnType<typeof releasedBatch>>
@@ -114,12 +114,12 @@ async function keptRound(
   return remotePk
 }
 
-const keptSupplier = (batch: Batch) =>
+const keptSupplier = (batch: Batch, change = '{"SKU": "SKU-9"}') =>
   keptRound(batch, {
     kind: 'add_supplier_part',
     fault: 'supplier_part_create_lost',
     family: 'supplier',
-    change: '{"SKU": "SKU-9"}',
+    change,
   })
 
 const keptFill = (batch: Batch) =>
@@ -129,6 +129,34 @@ const keptFill = (batch: Batch) =>
     family: 'parameter',
     change: '{"data": "0.25 W"}',
   })
+
+/**
+ * A round that kept the value it was to write over, which holds `found` when it is checked: as it
+ * was, for a PATCH that never landed. The round was refused the stock.
+ */
+async function keptValue(
+  batch: Batch,
+  kind: 'parameter_change' | 'parameter_fill',
+  row: { pk: number },
+  found: string,
+) {
+  const { fake, fixture } = batch
+  await batch.price(REFUSED_PRICE)
+  const runId = await batch.approved(await batch.prepared())
+  await fake.fault('parameter_fill_drop')
+  await batch.apply(runId)
+  await fake.fault('none')
+  await batch.setValue(row, found)
+  const { operationKey } = (await batch.states(runId)).find((state) => state.kind === kind)!
+  const recoveryIds = [await batch.recover(runId, operationKey, 'verify_effect')]
+  await batch.apply(runId, { recoveryIds })
+  const answer = { kind: 'keep_as_found', remotePk: String(row.pk) } as const
+  await answerEffect(batch, runId, operationKey, answer)
+  await finishRound(fixture.db.pool, batch, runId)
+  const kept = (await batch.states(runId)).find((state) => state.kind === kind)!
+  assert.strictEqual(kept.conflict, 'record_kept_as_found')
+  await batch.price(TAKEN_PRICE)
+}
 
 /** The next round stops on another value there, until it is confirmed over or cleared. */
 async function assertMoved(batch: Batch) {
@@ -155,23 +183,7 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
     },
     async 'another value was kept as found'(t) {
       const batch = await valueBatch(t)
-      const { fake } = batch
-      await batch.price(REFUSED_PRICE)
-      const runId = await batch.approved(await batch.prepared())
-      await fake.fault('parameter_fill_drop')
-      await batch.apply(runId)
-      await fake.fault('none')
-      await batch.setValue(tolerance, MOVED)
-      const { operationKey } = (await batch.states(runId)).find(
-        ({ kind }) => kind === 'parameter_change',
-      )!
-      const recoveryIds = [await batch.recover(runId, operationKey, 'verify_effect')]
-      await batch.apply(runId, { recoveryIds })
-      const remotePk = String(tolerance.pk)
-      await answerEffect(batch, runId, operationKey, { kind: 'keep_as_found', remotePk })
-      await finishRound(batch.fixture.db.pool, batch, runId)
-      await batch.price(TAKEN_PRICE)
-
+      await keptValue(batch, 'parameter_change', tolerance, MOVED)
       await assertMoved(batch)
     },
   },
@@ -203,15 +215,6 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
 
       assert.notInclude(await batch.planned(), 'parameter_fill')
     },
-    async 'a company part was kept as found, and is there still'(t) {
-      const batch = await supplierBatch(t)
-      await keptSupplier(batch)
-      assert.deepEqual(await batch.codes(), ['company_part_present'])
-
-      await batch.clear()
-
-      assert.notInclude(await batch.planned(), 'add_supplier_part')
-    },
     async 'a filled value was kept as found, and is there still'(t) {
       const batch = await fillBatch(t)
       await keptFill(batch)
@@ -230,6 +233,15 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
       await accepted(companyPart('manufacturer', null, { base: choice }))
 
       assert.notInclude(await planned(), 'add_manufacturer_part')
+    },
+    async 'a company part was kept as found, and is there still'(t) {
+      const batch = await supplierBatch(t)
+      await keptSupplier(batch)
+      assert.deepEqual(await batch.codes(), ['company_part_present'])
+
+      await batch.clear()
+
+      assert.notInclude(await batch.planned(), 'add_supplier_part')
     },
     async 'a round made it, and its parameter is gone since'(t) {
       const batch = await valueBatch(t)
@@ -288,23 +300,56 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
     assert.include(await batch.planned(), 'add_supplier_part')
   },
 
-  async other_or_fixed(t) {
-    const batch = await supplierBatch(t)
-    const { accepted, companyPart, company, choice, fake } = batch
-    const isSupplier = (pk: number, is: boolean) =>
-      fake.setCompanyRoles(String(pk), { manufacturer: pk === maker.pk, supplier: is })
-    const step = await released(batch, () => isSupplier(supplier.pk, false))
-    assert.strictEqual(step('add_supplier_part').conflict, 'company_role_missing')
-    assert.isNotEmpty(await batch.codes())
+  other_or_fixed: {
+    async 'a company without its role'(t) {
+      const batch = await supplierBatch(t)
+      const { accepted, companyPart, company, choice, fake } = batch
+      const isSupplier = (pk: number, is: boolean) =>
+        fake.setCompanyRoles(String(pk), { manufacturer: pk === maker.pk, supplier: is })
+      const step = await released(batch, () => isSupplier(supplier.pk, false))
+      assert.strictEqual(step('add_supplier_part').conflict, 'company_role_missing')
+      assert.isNotEmpty(await batch.codes())
 
-    await isSupplier(supplier.pk, true)
-    assert.include(await batch.planned(), 'add_supplier_part')
+      await isSupplier(supplier.pk, true)
+      assert.include(await batch.planned(), 'add_supplier_part')
 
-    await isSupplier(supplier.pk, false)
-    await isSupplier(maker.pk, true)
-    const other = { company: await company(maker), number: 'SKU-2' }
-    await accepted(companyPart('supplier', other, { base: choice }))
-    assert.include(await batch.planned(), 'add_supplier_part')
+      await isSupplier(supplier.pk, false)
+      await isSupplier(maker.pk, true)
+      const other = { company: await company(maker), number: 'SKU-2' }
+      await accepted(companyPart('supplier', other, { base: choice }))
+      assert.include(await batch.planned(), 'add_supplier_part')
+    },
+    async 'a value InvenTree refused'(t) {
+      const batch = await valueBatch(t)
+      const step = await released(batch, () => batch.fake.fault('reject_parameter'))
+      assert.isTrue(step('parameter_change').rejected)
+
+      // It takes the value once whatever refused it there is fixed.
+      await batch.fake.fault('none')
+      assert.include(await batch.planned(), 'parameter_change')
+
+      await batch.accepted(batch.valueChange(tolerance, '2%', { base: '1%' }))
+      assert.include(await batch.planned(), 'parameter_change')
+    },
+    async 'a value its template no longer takes'(t) {
+      const batch = await releasedBatch(t)
+      const choices = (to: string) =>
+        batch.fixture.db.pool.query('UPDATE fake_template SET choices = $2 WHERE pk = $1', [
+          grade.template,
+          to,
+        ])
+      await batch.accepted(batch.valueChange(grade, 'Military'))
+      const step = await released(batch, () => choices('Commercial,Industrial'))
+      assert.strictEqual(step('parameter_change').conflict, 'parameter_value_refused')
+      assert.deepEqual(await batch.codes(), ['parameter_value_refused'])
+
+      await choices('Commercial,Industrial,Military')
+      assert.include(await batch.planned(), 'parameter_change')
+
+      await choices('Commercial,Industrial')
+      await batch.accepted(batch.valueChange(grade, 'Industrial', { base: 'Military' }))
+      assert.include(await batch.planned(), 'parameter_change')
+    },
   },
 
   checked_again: {
@@ -331,6 +376,33 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
   },
 
   kept_sent_again: {
+    async 'a changed value InvenTree never saved'(t) {
+      const batch = await valueBatch(t)
+      await keptValue(batch, 'parameter_change', tolerance, tolerance.data)
+
+      assert.include(await batch.planned(), 'parameter_change')
+
+      await batch.accepted(batch.valueChange(tolerance, null, { base: '1%' }))
+      assert.notInclude(await batch.planned(), 'parameter_change')
+    },
+    async 'a value over an empty one, which InvenTree never saved'(t) {
+      const batch = await fillBatch(t)
+      const empty = { pk: 3009, template: power, data: '' }
+      await batch.fake.seedMatch({ parameters: [{ ...empty, model_type: 'part', model_id: 144 }] })
+      await keptValue(batch, 'parameter_fill', empty, '')
+
+      assert.include(await batch.planned(), 'parameter_fill')
+
+      await batch.accepted(batch.fill(null, '0.1 W'))
+      assert.notInclude(await batch.planned(), 'parameter_fill')
+    },
+    async 'a company part that is another company’s'(t) {
+      const batch = await supplierBatch(t)
+      await batch.fake.setCompanyRoles(String(maker.pk), { manufacturer: true, supplier: true })
+      await keptSupplier(batch, `{"supplier": "${maker.pk}"}`)
+
+      assert.include(await batch.planned(), 'add_supplier_part')
+    },
     async 'a company part'(t) {
       const batch = await supplierBatch(t)
       const remotePk = await keptSupplier(batch)

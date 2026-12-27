@@ -10,7 +10,7 @@ import {
 } from '#/test/existing-part'
 import { testId } from '@invimport/contracts/testing'
 import { changeStanding, companyPartFound, parameterFound, type Found } from './change-standing'
-import { claimedText, fillRound, type ReadValue } from './round-standing'
+import { changeRound, claimedText, fillRound, type ReadValue } from './round-standing'
 
 const ROUND = { round_number: '2', run_id: testId('e', 2) }
 const ADDED: LotRoundDto = { ...ROUND, outcome: 'made', live: true, stock_item: '60' }
@@ -474,6 +474,20 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
     expect(value({ target_deleted: true }, has('5%')).shown[2]).toMatch(says)
   })
 
+  it('stopped with its manufacturer part, by a record that lost, says to clear that one', () => {
+    const facts = {
+      target_deleted: true,
+      ruled_out_by: { kind: 'add_manufacturer_part', target_deleted: true },
+    } as const
+    const { text } = changeRound(
+      { kind: 'supplier_part', last_planned: planned({ planned: 'SKU-1', ...facts }) },
+      { claim: undefined, value: 'SKU-1', found: { kind: 'as_confirmed' } },
+    )!
+    expect(text).toBe(
+      'Its manufacturer part wasn’t added: a record it needs was deleted in InvenTree. If the Part was deleted, choose another in Lots and set this again for it. If not, clear its manufacturer part. Then prepare again.',
+    )
+  })
+
   it('whose Part was deleted goes with another Part, whatever this one had', () => {
     const says =
       'The Part was deleted in InvenTree, with any change round 2 made to it. Choose another Part in Lots and set this again for it, then prepare again.'
@@ -514,7 +528,7 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       /gone from InvenTree\. Preparing checks InvenTree again\.$/,
     )
     expect(file('datasheet', { conflict: 'datasheet_present' })?.text).toBe(
-      'The Part already had a datasheet. Clear the PDF chosen for the Part in Lots, then prepare again.',
+      'The Part already had a datasheet. If it is still there, clear the PDF chosen for the Part in Lots. Then prepare again.',
     )
     expect(file('part_image', { conflict: 'image_present' })?.text).toMatch(
       /Preparing again leaves the Part’s image as it is\.$/,
@@ -544,7 +558,11 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
       'InvenTree refused the datasheet. Prepare again if you fixed it there.',
     )
     expect(file('part_image', { outcome: 'kept' })).toMatchObject({ tone: 'neutral' })
-    expect(file('datasheet', { outcome: 'kept' })).toMatchObject({ tone: 'warn', text: REPLACE })
+    // Another PDF would still stop on the kept one.
+    expect(file('datasheet', { outcome: 'kept' })).toMatchObject({
+      tone: 'warn',
+      text: 'Clear the PDF chosen for the Part in Lots, then prepare again.',
+    })
     expect(file('part_image', { rejected: true }, { claimed_by: ADDED })?.text).toBe(
       'InvenTree refused the image, and every lot it could go with is in a round already. Add it to the Part in InvenTree.',
     )

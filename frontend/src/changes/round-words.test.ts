@@ -3,6 +3,7 @@ import type { LotRoundDto } from '@invimport/contracts'
 import { alreadyAdded, schemas } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import {
+  onceNeeded,
   KINDS,
   REASONS,
   beforeAgain,
@@ -148,7 +149,7 @@ describe('what to do before preparing again', () => {
     ],
     [
       { kind: 'datasheet_fill', conflict: 'datasheet_present' },
-      'Clear the PDF chosen for the Part in Lots, then prepare again.',
+      'If it is still there, clear the PDF chosen for the Part in Lots. Then prepare again.',
       'Lots',
     ],
     [
@@ -254,6 +255,13 @@ describe('the page a stopped step is changed on', () => {
       text: 'If the Part was deleted, choose another in Lots and set this again for it. If not, check its manufacturer part in Records. Then prepare again.',
       place: 'Records',
     })
+    expect(onceNeeded({ kind: 'add_manufacturer_part', target_deleted: true })).toMatchObject({
+      text: 'If the Part was deleted, choose another in Lots and set this again for it. If not, clear its manufacturer part in Records. Then prepare again.',
+      place: 'Records',
+    })
+    for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) {
+      expect(onceNeeded({ kind, target_deleted: true }).text, kind).not.toMatch(/clear this/)
+    }
     expect(gone('datasheet_fill')?.text).toBe(
       'Choose another Part in Lots and set this again for it, then prepare again.',
     )

@@ -155,12 +155,43 @@ const CASES: Record<FilePromise, (t: TestContext) => Promise<void>> = {
     assert.include(await batch.planned(), 'datasheet_fill')
   },
 
+  // One kept as it was found.
   async pdf_cleared(t) {
+    const batch = await fileBatch(t)
+    const { pool } = batch.fixture.db
+    await batch.price(REFUSED_PRICE)
+    const runId = await batch.approved(await batch.next())
+    await batch.fake.fault('attachment_drop_part')
+    await batch.apply(runId)
+    await batch.fake.fault('none')
+    const lost = (await batch.states(runId)).find(({ kind }) => kind === 'datasheet_fill')!
+    assert.strictEqual(lost.certainty, 'unknown')
+    const { rows } = await pool.query(
+      "SELECT pk::text FROM fake_part_attachment WHERE model_type = 'part'",
+    )
+    const remotePk = rows[0].pk as string
+    await batch.fake.changeOwnRecord('attachment', remotePk)
+    await answerEffect(batch, runId, lost.operationKey, { kind: 'name_record', remotePk })
+    await answerEffect(batch, runId, lost.operationKey, { kind: 'keep_as_found', remotePk })
+    await finishRound(pool, batch, runId)
+    await batch.price(TAKEN_PRICE)
+    assert.isNotEmpty(await batch.codes())
+
+    await batch.clearPdf()
+
+    assert.notInclude(await batch.planned(), 'datasheet_fill')
+  },
+
+  async pdf_cleared_if_there(t) {
     const batch = await fileBatch(t)
     const step = await batch.released(once(() => batch.seedDatasheet('part', 144)))
     assert.strictEqual(step('datasheet_fill').conflict, 'datasheet_present')
     assert.deepEqual(await batch.codes(), ['datasheet_present'])
 
+    await batch.removeDatasheet()
+    assert.include(await batch.planned(), 'datasheet_fill')
+
+    await batch.seedDatasheet('part', 144)
     await batch.clearPdf()
 
     assert.notInclude(await batch.planned(), 'datasheet_fill')
@@ -222,31 +253,5 @@ describe('what the pages promise of a Part’s files', () => {
     await batch.confirmMaker()
 
     assert.include(await batch.planned(), 'manufacturer_datasheet')
-  })
-
-  test('a datasheet kept as it was found stops the next round until its PDF is cleared', async (t) => {
-    const batch = await fileBatch(t)
-    const { pool } = batch.fixture.db
-    await batch.price(REFUSED_PRICE)
-    const runId = await batch.approved(await batch.next())
-    await batch.fake.fault('attachment_drop_part')
-    await batch.apply(runId)
-    await batch.fake.fault('none')
-    const lost = (await batch.states(runId)).find(({ kind }) => kind === 'datasheet_fill')!
-    assert.strictEqual(lost.certainty, 'unknown')
-    const { rows } = await pool.query(
-      "SELECT pk::text FROM fake_part_attachment WHERE model_type = 'part'",
-    )
-    const remotePk = rows[0].pk as string
-    await batch.fake.changeOwnRecord('attachment', remotePk)
-    await answerEffect(batch, runId, lost.operationKey, { kind: 'name_record', remotePk })
-    await answerEffect(batch, runId, lost.operationKey, { kind: 'keep_as_found', remotePk })
-    await finishRound(pool, batch, runId)
-    await batch.price(TAKEN_PRICE)
-    assert.isNotEmpty(await batch.codes())
-
-    await batch.clearPdf()
-
-    assert.notInclude(await batch.planned(), 'datasheet_fill')
   })
 })

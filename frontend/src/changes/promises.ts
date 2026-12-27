@@ -72,6 +72,9 @@ export const PROMISES = {
     `Choose another Part${at(place)} and set this again for it, then prepare again.`,
   pdf_cleared: (place?: Place) =>
     `Clear the PDF chosen for the Part${at(place)}, then prepare again.`,
+  /** For a datasheet its round found there, which neither page reads again. */
+  pdf_cleared_if_there: (place?: Place) =>
+    `If it is still there, clear the PDF chosen for the Part${at(place)}. Then prepare again.`,
   pdf_replaced: () =>
     'Clear the PDF chosen for this Part, or choose another, before preparing again.',
   other_gone: () =>

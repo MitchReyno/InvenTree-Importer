@@ -83,7 +83,7 @@ const FILLS: Record<Fill['kind'], ItemWords> = {
     send: 'add',
     it: 'the datasheet',
     // The upload stays the lot's own, so preparing stops while InvenTree doesn't have it as sent.
-    keptNext: { tone: 'warn', text: PROMISES.pdf_replaced() },
+    keptNext: { tone: 'warn', text: PROMISES.pdf_cleared('Lots') },
     goneNext: PROMISES.pdf_replaced(),
   },
 }

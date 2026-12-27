@@ -241,8 +241,8 @@ function unknownStatus(
   }
   const update = isUpdate(effect)
   if (sending) {
-    // One with an ID may still be sent, or be waiting for the read that confirms it.
-    return `InvenTree may be ${update ? 'saving' : 'adding'} this now. Its result isn’t known yet.`
+    // The run doesn't say whether its runner sends or only checks.
+    return `InvenTree may be ${update ? 'saving' : 'adding'} this now, or it is being checked. Its result isn’t known yet.`
   }
   if (effect.kind === 'stock_tags') {
     return 'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'

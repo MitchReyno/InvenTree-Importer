@@ -257,7 +257,11 @@ test('a round waiting for an answer says so on its line alone, with nothing to c
   const lost = line({ certainty: 'unknown' })
   show(round({ ...sending, operations: [lost], effect_certainty: 'unknown' }))
   expect(screen.getByRole('heading')).toHaveTextContent('Working in InvenTree')
-  expect(screen.getByText(/may be being added to InvenTree now/)).toBeVisible()
+  expect(
+    screen.getByText(
+      /may be being added to InvenTree now, or it is being checked\. Its result isn’t known yet\./,
+    ),
+  ).toBeVisible()
   expect(screen.queryByText(/hasn’t confirmed/)).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
 })
@@ -694,8 +698,10 @@ test('each file of a Part says its name, its role and the record it is on, once'
   )
 })
 
-const ADDING = 'InvenTree may be adding this now. Its result isn’t known yet.'
-const SAVING = 'InvenTree may be saving this now. Its result isn’t known yet.'
+const ADDING =
+  'InvenTree may be adding this now, or it is being checked. Its result isn’t known yet.'
+const SAVING =
+  'InvenTree may be saving this now, or it is being checked. Its result isn’t known yet.'
 const KEPT = 'It isn’t known whether InvenTree kept this. This round never sends it again.'
 const SAVED = 'It isn’t known whether InvenTree saved this. This round never sends it again.'
 
@@ -808,7 +814,7 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
   expect(row.querySelector('p')!.textContent).toHaveLength(says.length)
 })
 
-test('a filled value kept as it is says to clear it, only while a lot of its round is open', () => {
+test('a filled value kept as it is leads to Records, only while a lot of its round is open', () => {
   const fill = effect({
     kind: 'parameter_fill',
     label: 'Power',
@@ -826,7 +832,8 @@ test('a filled value kept as it is says to clear it, only while a lot of its rou
   const keptWords = 'You kept #9101 as it is. This round writes nothing more to it.'
 
   show(run)
-  expect(row()).toBe(`${keptWords} Clear it in Records, then prepare again.`)
+  expect(row()).toBe(`${keptWords} Preparing checks InvenTree again.`)
+  expect(screen.getByRole('link', { name: /^See in Records/ })).toBeVisible()
   cleanup()
 
   show(run, { claimed: [LOT] })
