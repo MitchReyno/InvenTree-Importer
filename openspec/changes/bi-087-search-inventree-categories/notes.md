@@ -66,6 +66,10 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **CI at `a336998b1`** failed one integration test that this change doesn't touch, the known race #659: a late answer to an earlier status request was counted against a replayed one. The test now waits for the requests already sent and counts only its own request's answers, which fixes #659 and #426. Injecting a late answer failed the old test and passes the new one, and a worker that answers replays still fails it.
 
+**Code review, round 7**, at `f74c1eda0`, for that test fix: nothing blocks.
+
+**CI at `f74c1eda0`** passed except Test speed, which is not required. Four unit files this change doesn't touch went over the 2.6 s budget in its runs, and two of them did in main's. They are listed in `allow.json` under #1101.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
