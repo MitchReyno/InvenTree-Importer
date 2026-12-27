@@ -55,6 +55,7 @@ async function harness(options = {}) {
   const seen = []
   const queries = []
   const log = []
+  const warnings = []
   const containers = options.containers ?? []
   const volumes = options.volumes ?? [
     { Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' },
@@ -65,6 +66,7 @@ async function harness(options = {}) {
     home: join(root, 'home'),
     composeDir: COMPOSE_DIR,
     log: (line) => log.push(line),
+    warn: (line) => warnings.push(line),
     startServices: async () => calls.push(['start-services']),
     query: async (text) => {
       queries.push(text)
@@ -95,7 +97,7 @@ async function harness(options = {}) {
       return { status: 0, stdout: '' }
     },
   }
-  return { root, stateDir, ctx, calls, seen, queries, log }
+  return { root, stateDir, ctx, calls, seen, queries, log, warnings }
 }
 
 const composeCalls = (calls) =>
@@ -825,10 +827,15 @@ test('an instance made before 1.7 is left as it is, and up names the reset', asy
     assert.equal(await readFile(file, 'utf8'), earlier)
     assert.deepEqual(composeCalls(h.calls), [], 'nothing is stopped or migrated')
     assert.deepEqual(h.queries, [])
-    assert(h.log.some((line) => line.includes('pnpm inventree:dev reset --yes')))
+    assert(h.warnings.some((line) => line.includes('pnpm inventree:dev reset --yes')))
+
+    // The guide has a shell evaluate what `env` prints, so the reset it names must not be there.
+    await assert.rejects(lib.envCommand(h.ctx), /inventree_dev_reset_required/)
+    assert.deepEqual(h.log, [])
+    assert(!h.warnings.join('').includes('`'))
 
     await lib.status(h.ctx)
-    assert.match(h.log.at(-1), /made before InvenTree 1\.7/)
+    assert.match(h.log.at(-1), /needs a reset/)
     assert.match(h.log.at(-1), /inventree-server-1: Up 3 hours/)
 
     await lib.reset(h.ctx, { yes: true })

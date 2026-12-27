@@ -186,3 +186,7 @@ Adversarial pass: an old state with an old image, a wrong secret on a real ident
 - Two comments described the change to the proxy, which every stack that still runs has made.
 
 Impact of the fixes: `madeEarlier` is asked only in `readState`, which every command but `down` and `reset` goes through. A later 1.7 image with tokens still migrates in place, as its test shows. One whose init never finished needs a reset, which loses nothing.
+
+**Round 2 (PR-D, `667cdab75`, Opus).** One blocking finding, introduced here and missed by round 1 and by my own pass. The refusal named the reset command in backticks on stdout, and the guide has a shell evaluate what `env` prints. So on an earlier instance `eval "$(pnpm --silent inventree:dev env)"` would have wiped it. The message now goes to stderr and holds no backticks, and a test keeps both.
+
+Impact of the fix: `readState` is the only function `env` calls that prints anything. Its message is the only one moved. The two others that hold backticks come from `up`, whose output nothing evaluates.

@@ -201,8 +201,9 @@ async function readState(ctx) {
     throw refuse('invalid_inventree_dev_state')
   }
   if (madeEarlier(state)) {
-    ctx.log(
-      'This local InvenTree was made by an earlier image, and is not upgraded. To wipe it and start again, run `pnpm inventree:dev reset --yes`; add `--database-server` to wipe the intake databases too.',
+    // Never on stdout, and without backticks: a shell evaluates what `env` prints.
+    ctx.warn(
+      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. To wipe it and start again, run: pnpm inventree:dev reset --yes. Add --database-server to wipe the intake databases too.',
     )
     throw refuse('inventree_dev_reset_required')
   }
@@ -743,7 +744,7 @@ async function status(ctx) {
   // The containers are listed even when `readState` has just explained that a reset is needed.
   const condition = await ready().catch((error) => {
     if (error.message !== 'inventree_dev_reset_required') throw error
-    return 'made before InvenTree 1.7'
+    return 'needs a reset'
   })
   ctx.log(
     [
