@@ -285,28 +285,6 @@ A provenance basis SHALL credit a value to an agent's output only when the appro
 - **WHEN** the basis is made
 - **THEN** it holds the address without the query, and says the query was left out.
 
-### Requirement: Import archive in the plan
-
-Preparation SHALL list, from stored sizes and digests, the batch's present evidence files and notes for one archive on each supplier of the selected lots, and the plan SHALL name that list by digest. The list SHALL leave out files, largest originals first, until the archive fits InvenTree's upload limit, and name each one left out. The preview SHALL show what it holds, what was left out and which lots have no supplier, and the operator MAY leave the archive out.
-
-#### Scenario: Same evidence, same archive
-
-- **GIVEN** a batch prepared twice with no evidence change between
-- **WHEN** both lists are made
-- **THEN** they have the same digest.
-
-#### Scenario: Photos over the limit
-
-- **GIVEN** a batch of twelve 4 MiB photos and a limit of 10 MiB
-- **WHEN** it is prepared
-- **THEN** the preview says two photos go in the archive and names the ten left out.
-
-#### Scenario: No supplier
-
-- **GIVEN** a batch whose lots have no supplier
-- **WHEN** it is prepared
-- **THEN** the preview says the archive has nowhere to attach, and the other effects are planned.
-
 ### Requirement: Claims released by an earlier run
 
 A run SHALL claim each lot, Part, catalogue draft and upload it was approved for. The claim SHALL be released once that run can never make it: its create was refused or answered as not made, or its step was never sent and is ruled out. A claim SHALL be kept while its step can still be sent, once a record was made, even one deleted since, and for a record kept as found. At most one run SHALL hold a live claim.

@@ -489,16 +489,6 @@ A provenance file SHALL be confirmed only by its downloaded bytes. A failed or u
 - **WHEN** another round of the same source is approved
 - **THEN** it is accepted, and the first round still reads as complete.
 
-### Requirement: Apply the import archive
-
-When the plan names an archive list, apply SHALL build the zip from the stored files after the run settles and attach it once to each supplier of the lots it added. The same list SHALL always give the same bytes. A supplier that already has that archive SHALL NOT get another, and one with a stored file missing SHALL NOT be sent. It SHALL settle as a provenance file does.
-
-#### Scenario: Second approval of a batch
-
-- **GIVEN** a batch approved in two rounds with no evidence change between
-- **WHEN** the second round settles
-- **THEN** the supplier's page has one archive.
-
 ### Requirement: Apply resendable requests
 
 A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. A link SHALL be resent at most once.

@@ -39,7 +39,7 @@ Grounding, from the investigation of 2026-12-11:
   - `backend/src/invimport/inventree/stock.py` and `stockimport.py`: stock body, tags `PATCH`, status mapping, notes rendering.
   - `parts.py`: category, template and manufacturer creation.
   - `datasheets.py`: placement, page cut, "Datasheet (full document)".
-  - `archive.py`: deterministic zip.
+  - `archive.py`: deterministic zip, not carried over (D8).
 
 ## Goals and constraints
 
@@ -416,38 +416,25 @@ Each value lists at most eight sources and says how many it left out. A web page
 - **A file for the new Part, stock item and company only,** with the company parts described in the Part's. This is the smaller option: about half the files. Not chosen, because the company parts' own pages would then say nothing, unlike the CLI's.
 - **Storing the operator's source** when a value is confirmed. That would let the file say "from", and is a change to Capture and Review of its own.
 
-### D8. The import archive
+### D8. No import archive
 
-**Status.** Needs the maintainer's decision. **Recommended: don't build it in this change.** Leave it to BI-005, where the purchase order gives it its proper place. It has its own task (18) and PR, so dropping it removes that task and two requirements ("Import archive in the plan", "Apply the import archive") and touches nothing else.
+**Status.** Decided by the maintainer on 2026-12-27: the app doesn't build the CLI's zip of an import's evidence in this change. It is planned with purchase orders ([BI-005](../bi-005-purchase-order-support/)). This is a known departure from parity with the CLI.
 
-**Why not:**
+**Why:**
 
-- **It rarely fits.** InvenTree 1.5.0 takes 10 MiB. In the local development store, 13 JPEG photos have a median of 4.0 MiB, and 17 PNG photos a mean of 9.6 MiB with 8 over 10 MiB alone. Three photos are too many. The CLI checks no size: the upload fails and is reported.
-- **It uploads what the operator may not expect:** every note, every unused photo, and photos of other lots, onto a supplier's page that everyone with InvenTree access can read.
-- **It says little that is new.** The chosen photos and datasheets are already attached to their records, and each provenance file names the rest by sha256. The app keeps the originals.
-- **It lands in the wrong place.** The CLI puts it on the purchase order, and on the supplier only for lines without one. The app has no orders yet.
-- **Nothing reads it,** in the app, the CLI or InvenTree.
+- **It rarely fits.** InvenTree 1.5.0 takes 10 MiB. In the local development store, 13 JPEG photos have a median of 4.0 MiB, and 17 PNG photos a mean of 9.6 MiB with 8 over 10 MiB alone. Three photos are too many.
+- **It would put every note and unused photo on a supplier's page,** other lots' included, for everyone with InvenTree access to read.
+- **It belongs on an order.** The CLI attaches it to the purchase order, and to the supplier only for lines without one. The app has no orders yet.
 
-**The smaller alternative** is what D7 already gives: every file's name, size and sha256, in the records it was used for.
+**What is lost:** one file in InvenTree that holds the whole import.
 
-**If it is wanted,** this is what fits the code now, in place of a zip built at preparation:
-
-- **Preparation seals a list, not a zip.** It reads no file: the sizes and digests are in the database. The list is the batch's evidence files that aren't removed, and its notes. The plan holds the list's digest.
-- **What fits.** The notes and a manifest first, then crops, then originals from smallest to largest, while the zip stays within 10 MiB. The manifest names every file left out, with its size and sha256.
-- **The zip is made just before it is sent,** store-only, in a fixed order with 1980 timestamps. The stored files never change, so the same list gives the same bytes. At most 10 MiB is in memory. Making one of 256 MiB took 0.35 s and 257 MiB more memory, so preparation shouldn't.
-- **Where it goes.** Each supplier of the round's lots. Lots with no supplier are named as having nowhere to put it.
-- **Several approvals of one batch** make one archive: its name holds the list's digest, and a supplier that already has that name is skipped. New evidence makes another. Old ones stay.
-- **It settles as a provenance file does,** and holds nothing up.
-- **The operator can leave it out.** Ready to add lists what it holds and what was left out, with a checkbox.
-- **No proposals and no approval bytes.** Proposals change between approvals, and an archive made at preparation can't hold its own approval.
-
-**Rejected.** `yazl`: a store-only writer is short and fully pinned by its test. Splitting an archive into several files: nobody would put them together again.
+**What covers most of it:** the chosen photos and datasheets are attached to their records. Each provenance file (D7) lists the name, size and sha256 of the files behind its record, and the app keeps the originals. A note or photo used for no record is only in the app.
 
 ### D9. Plan size
 
 **Choice.**
 
-- **Per-version effect limit.** `/5` sets it to 300, because a lot can now carry up to a dozen effects: create, link, tags, image, and two datasheets times two records. Provenance files and the archive aren't effects (D7).
+- **Per-version effect limit.** `/5` sets it to 300, because a lot can now carry up to a dozen effects: create, link, tags, image, and two datasheets times two records. Provenance files aren't effects (D7).
 - **Plan bytes.** Stay at 262144, since the basis is referenced by digest.
 - **Earlier versions.** Keep 100.
 - **Selection guard.** The existing guard in `prepare-selection.service.ts` still refuses an oversized selection, so the operator approves fewer lots.
@@ -667,7 +654,7 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 - Every new confirmation read is a named semantic read in "Target semantic read allowlist": tagged stock, Part parameters, manufacturer and supplier parts, and the metadata, file and newest-first list of attachments on a Part, stock item, manufacturer part, supplier part or company.
 - Unknown outcomes block dependants.
 - Conflicts on expected-state changes are terminal for the step, with no send and no recovery offered. They don't fail the run.
-- A provenance file or archive that fails changes nothing else: not the run's state, its source, a lot, a claim or a later round (`apply-execution` "Apply provenance files beside the run").
+- A provenance file that fails changes nothing else: not the run's state, its source, a lot, a claim or a later round (`apply-execution` "Apply provenance files beside the run").
 - A crash while files are being sent leaves the round as it was settled, since its dispatch had ended. The files not sent are offered again.
 
 ### Compatibility
@@ -694,7 +681,6 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 | Ordering and recovery across steps                                                               | Seeded sequence test injecting crash, cancel, fake faults and Review edits between create, link, tags, attachments and provenance files, checking: no duplicate create, no tag or attachment on an unconfirmed record, every file sent true of the journal at that time, its bytes the same on every send, and the run's state, source and claims the same as with no files | Executor              |
 | Provenance says only what is known                                                               | Unit tests of the renderer: an operator's value that matches a proposal, a stale one or none; each outcome; no secret, for a basis with a designated deployment and signed URLs                                                                                                                                                                                             | Renderer              |
 | A provenance file never holds anything up                                                        | PG tests: each reply to an upload, a crash at each step, then a later round of the same source                                                                                                                                                                                                                                                                              | Executor              |
-| Archive bytes, if task 18 is built                                                               | Golden-bytes unit test                                                                                                                                                                                                                                                                                                                                                      | Builder               |
 | Page extract correctness and safety                                                              | Decoder tests with a multi-page, an encrypted and a malformed PDF                                                                                                                                                                                                                                                                                                           | Media decoder         |
 | Fetch policy                                                                                     | Tests of the restored research policy (protected origin, redirect, HTML reply, size, time)                                                                                                                                                                                                                                                                                  | Fetch command         |
 | Real server behaviour                                                                            | BI-042's local qualification script extended with the `/5` kinds                                                                                                                                                                                                                                                                                                            | Local InvenTree 1.5.0 |
@@ -726,7 +712,7 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
 
 - **IPN numbering (deferred limit).** The app sets an IPN only when given. Automatic numbering needs category prefixes the app doesn't hold. Owned by a follow-up backlog item to be captured when this change's plan PR merges; listed in the plan PR body.
 - **Cross-tool duplicates (inherited from BI-042).** A Part or stock item imported by the CLI is not found by the app's own-key scan. Unchanged by this change.
-- **Purchase orders (BI-005).** The CLI's archive goes on the order. The app has none yet, so BI-005 owns it, unless the maintainer wants task 18's on the supplier until then (D8).
+- **No import archive (departure from the CLI, D8).** InvenTree gets no single file with the whole import. BI-005 owns it, attached to the order.
 - **What a value was confirmed from (deferred limit, D7).** The app stores that the operator confirmed a value, not the proposal it was confirmed from, so a provenance file can say only which proposals agree. Storing it changes Capture and Review. No owner yet.
 - **A second copy of a provenance file (accepted limit, D7).** An upload that lands after **Try again** has listed the attachments, or that is past the newest 100, leaves two identical files.
 - **Provenance files pile up (accepted, as in the CLI).** Each round that writes to a record adds one, and a round resumed later adds another. Nothing removes them.

@@ -68,7 +68,7 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 
 - Case-only twins: open decision for task 10 (design "Risks and open decisions").
 - Media downloads on the local stack: open here until BI-042 PR-C merges, which adds the local media proxy to BI-042's plan (`bi-042-write-to-real-inventree` task 7, built in BI-042 PR-F; qualification through it in task 8, BI-042 PR-G). This change's task 8 waits for BI-042 PR-F.
-- Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
+- Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, no import archive until BI-005, and descriptions until BI-015.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** stock notes count against the 240 KiB snapshot cap like capture notes, so long notes on many lots can make an edit refuse with `capture_capacity`. Not new behaviour, but more text now lands in the snapshot.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** task 7's provenance basis needs the derived attribution recorded above, or stored attribution added then.
 
@@ -2270,7 +2270,7 @@ On `91f8793ba`, over the whole change since `48a23de73`.
 
 ## PR-G: provenance and the import archive, design (2026-12-27)
 
-Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten. D7 was approved the same day. The archive waits for the maintainer.
+Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten. D7 was approved the same day. The maintainer then left the archive out ("Import archive left out" below).
 
 ### What the old D7 and D8 got wrong
 
@@ -2327,7 +2327,7 @@ The last can't be reached in practice, so a file is capped at 256 KiB by leaving
 
 ### Open questions
 
-1. **The archive:** leave it to BI-005 (recommended), or build task 18? For the maintainer.
+1. **The archive:** leave it to BI-005 (recommended), or build it here? Left to BI-005.
 2. **Which records:** all five kinds, as the CLI (recommended), or only Parts, stock items and companies, at half the files? For the maintainer.
 3. **What a confirmed value came from** isn't stored. Is "the operator gave it, and these proposals agree" enough for now? Recommended, with the rest as its own change.
 4. **#1353** gets likelier, since a crash while files are sent is a wider window. Fix it in PR-G, or leave it? Recommended: fix it there if it stays small.
@@ -2352,9 +2352,17 @@ Readers of `snapshot` and `supportedStates` were listed by search in `intake-ser
 
 ### Answers, and what changed when building (2026-12-27)
 
-The coordinator approved D7 and D9. The archive (D8) is with the maintainer, and nothing in PR-G depends on it.
+The coordinator approved D7 and D9. The archive (D8) was with the maintainer, and nothing in PR-G depends on it.
 
 - **Questions 2 to 5:** all five kinds. "The operator gave it, and these agree" is enough, with the origin itself a deferred limit. #1353 is fixed here if it stays small. The health check is measured in 7.8.
 - **Files left the round's dispatch.** The first design sent them at its end. There is one worker, so the round approved next would have waited for about 160 requests. The runner now sends them between dispatches, and stops them for the next one (D7 "Files give way"). This also means a crash among them can't leave a round asking for a check, so #1353 gets no likelier.
 - **A web page's read time is left out.** Records doesn't carry it to a value's sources, and it was only the agent's word.
-- **Task numbers.** Task 15's change adds a task 16 and PR-O, so this one's pages are task 17 and PR-P, and the archive task 18 and PR-Q.
+- **Task numbers.** Task 15's change adds a task 16 and PR-O, so this one's pages are task 17 and PR-P, and the archive was task 18 and PR-Q until it was left out.
+
+### Import archive left out (2026-12-27)
+
+The maintainer left it out of this change and gave it to purchase orders (BI-005). D8 has the reasons.
+
+- **Removed:** task 18, PR-Q, "Import archive in the plan", "Apply the import archive", and the archive in "Target effect capability gating". That requirement's company scenario now uses a provenance upload, which `inventree-effects/1` doesn't admit either.
+- **Moved to BI-005's README:** how it would be built.
+- **Still named here:** the CLI's behaviour in the proposal and D8, and the measurements above.

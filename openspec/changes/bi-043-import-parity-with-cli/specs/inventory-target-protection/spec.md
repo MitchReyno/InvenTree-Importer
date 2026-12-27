@@ -13,7 +13,7 @@ Each effects send, and each stock attachment of the media plan, SHALL require a 
   - Part image and gaps fill effects: `owned-fake-effects/3` and later, and every `inventree-effects/` version;
   - the stock barcode link: `owned-fake-effects/4` and later, and every `inventree-effects/` version;
   - catalogue creation, stock tags and details, and existing-Part changes: `owned-fake-effects/5` and `inventree-effects/2`;
-  - attachments on manufacturer parts, supplier parts and companies (datasheets, provenance and the import archive), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
+  - attachments on manufacturer parts, supplier parts and companies (datasheets and provenance), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
 
 A missing capability, or a capability held by the wrong profile kind, MUST refuse the send before transport.
 
@@ -47,10 +47,10 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 - **WHEN** a category create or a stock tags update is attempted
 - **THEN** it is refused before transport.
 
-#### Scenario: Archive upload without the fifth version
+#### Scenario: Company attachment without the fifth version
 
 - **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
-- **WHEN** an attachment upload to a company is attempted
+- **WHEN** a provenance upload to a company is attempted
 - **THEN** it is refused before transport.
 
 ### Requirement: Target semantic read allowlist
