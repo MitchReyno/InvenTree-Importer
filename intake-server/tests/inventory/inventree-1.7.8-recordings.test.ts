@@ -9,8 +9,8 @@ import {
 } from '#test/support/inventree-recordings.ts'
 
 describe('inventree-1.7.8-recordings', () => {
-  // Every request recorded from 1.5.0 is recorded again from 1.7.8, beside what 1.7.8 adds. Each difference the app has to follow is pinned below, so a
-  // re-recording that changes one fails.
+  // Every request recorded from 1.5.0 is recorded again from 1.7.8, beside what 1.7.8 adds. Each
+  // difference the app has to follow is pinned below, so a re-recording that changes one fails.
 
   const { cases, sequences, caseNamed, sequenceNamed } = recordingsOf('1.7.8')
   const earlier = recordingsOf('1.5.0')

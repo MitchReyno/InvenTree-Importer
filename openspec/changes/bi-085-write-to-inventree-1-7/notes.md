@@ -73,6 +73,10 @@ A tag over 100 characters gets a 500 on both versions. A stock tags update has s
 
 Adversarial pass: sent 300 random texts through the V4 encoding, and separately carriage returns, control characters, direction marks, entities and the longest allowed notes. Only `expression(`, carriage returns, no-break spaces and NUL changed or were refused. Signed in as a deactivated superuser, who also holds no role. Upgraded a server under load.
 
-**Round 1 (PR-A, `d9808cf93`, Opus).** One blocking finding. The currency list was recorded empty, because the new server hadn't loaded its rates, and these notes said nothing else differed. Recorded again and pinned. Smaller findings, all fixed: InvenTree's `expression(` pattern also matches three letters outside ASCII, the design didn't say which upgrade was recorded, the guide described `minimal` and the resent requests loosely, and the "same outcome" test didn't compare the requests.
+**Round 1 (PR-A, `d9808cf93`, Opus).** One blocking finding. The currency list was recorded empty, because the new server hadn't loaded its rates, and these notes said nothing else differed. Recorded again and pinned. Smaller findings, fixed: InvenTree's `expression(` pattern also matches three letters outside ASCII, the design didn't say which upgrade was recorded, the guide described `minimal` and the resent requests loosely, and the "same outcome" test didn't compare the requests.
 
 Impact of the fixes: only fixtures, their test and prose changed. No other test reads the 1.7.8 currency recording. The comparison with 1.5.0 now covers methods, paths and query names for every shared recording.
+
+Left: BI-043's proposal still calls `docs/InvenTree API.yaml` version 530, which was true when it was written, and one fake identity server cites shapes the current schema still has.
+
+**Round 2 (PR-A, `135d93a85`, Opus).** Nothing blocking. Three wording points fixed after it, in prose and one comment. V4's pattern now leaves out U+FEFF, which JavaScript counts as whitespace and InvenTree doesn't.

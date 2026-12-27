@@ -54,7 +54,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.2 Record every existing 1.5.0 case again, and list each difference.
 
-- [x] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(`, repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
+- [x] 1.3 Record the new cases by a non-staff writer with the required roles, and the part category roles BI-043 adds to: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(`, repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
 
 - [x] 1.4 Record sign-in with `openid g:read`: the user and role reads, and a request outside those scopes.
 
