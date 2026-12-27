@@ -272,7 +272,11 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
   expect(
     screen.getByText('Its result isn’t known yet; this round never creates it again.'),
   ).toBeVisible()
-  expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
+  expect(
+    screen.getByText(
+      'It isn’t known whether InvenTree kept this. This round never sends it again.',
+    ),
+  ).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
   ).not.toBeInTheDocument()

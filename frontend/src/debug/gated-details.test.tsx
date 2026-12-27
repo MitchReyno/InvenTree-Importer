@@ -83,6 +83,7 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
       <RoundOutcome
         batch={{ id: 'batch-1' } as never}
         runs={[]}
+        claimed={new Set()}
         files={new Map()}
         run={
           {

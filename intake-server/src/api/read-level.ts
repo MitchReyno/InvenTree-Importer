@@ -19,7 +19,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * datasheet address a Part can fetch to the records read; level 13 added what the last round did with a
  * lot to the operator review and the records read, and what can be prepared again to the run reads;
  * level 14 added how many provenance files a preparation can attach, and what became of a round's, to
- * the preparation and run reads.
+ * the preparation and run reads; level 15 added which create lost the record a step needs to the run
+ * reads, and that a step it ruled out was for one to the operator review and the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -58,6 +59,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   prepared_again: 13,
   record_file_counts: 14,
   record_files: 14,
+  deleted_need: 15,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -94,10 +96,14 @@ const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 1
  */
 const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
+/** The read level that gave the step that ruled another out a deleted record as its reason. */
+const RULED_OUT_BY_DELETION = 15
+
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
   ...Object.values(RECIPE_LEVEL),
+  RULED_OUT_BY_DELETION,
   ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
     Object.values(fields).flatMap((values) => Object.values(values)),
   ),
@@ -107,6 +113,9 @@ const LATEST = Math.max(
 function levelOf(holder: object, key: string, value: unknown) {
   if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
     return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
+  if (key === 'ruled_out_by' && value && typeof value === 'object' && 'target_deleted' in value) {
+    return RULED_OUT_BY_DELETION
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

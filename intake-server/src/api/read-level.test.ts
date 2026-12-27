@@ -36,7 +36,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('14'), value), value)
+    assert.strictEqual(forReadLevel(at('15'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -136,6 +136,23 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before a create that lost its record gets what the step itself says of it', () => {
+    const deleted = { target_deleted: true }
+    const round = { round_number: '1', run_id: 'r', outcome: 'not_made' }
+    const value = {
+      lots: [
+        { last_round: { ...round, ...deleted, ruled_out_by: { kind: 'create_part', ...deleted } } },
+        { last_round: { ...round, ruled_out_by: { kind: 'create_part', rejected: true } } },
+      ],
+      effects: [{ certainty: 'none', ...deleted, deleted_need: 'create' }],
+    }
+    assert.strictEqual(forReadLevel(at('15'), value), value)
+    assert.deepEqual(forReadLevel(at('14'), value) as unknown, {
+      lots: [{ last_round: { ...round, ...deleted } }, value.lots[1]],
+      effects: [{ certainty: 'none', ...deleted }],
+    })
+  })
+
   test('an older level gets no item of a group it doesn’t know', () => {
     const value = {
       items: [
@@ -144,7 +161,7 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('14'), value), value)
+    assert.strictEqual(forReadLevel(at('15'), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
@@ -166,7 +183,7 @@ describe('read-level', () => {
     const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
     const value = { versions: [original, crop, extract], derivations: [extract] }
 
-    assert.strictEqual(forReadLevel(at('14'), value), value)
+    assert.strictEqual(forReadLevel(at('15'), value), value)
     assert.deepEqual(forReadLevel(at('12'), value), value)
     assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })

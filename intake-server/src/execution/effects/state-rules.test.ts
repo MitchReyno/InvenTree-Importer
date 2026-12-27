@@ -10,6 +10,7 @@ import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import {
   createdRecord,
+  deletedNeed,
   dependencyMet,
   neverMade,
   neverSent,
@@ -183,6 +184,12 @@ describe('state-rules', () => {
       barred.filter((state) => state.targetDeleted).map((state) => state.operationKey),
       [keys.existingStock],
     )
+  })
+
+  test('an earlier plan’s stock line names the new location that lost its parent', () => {
+    const states = withDeletedTargets(plan, run(), deleted({ model: 'StockLocation', pk: '12' }))
+    const needs = states.map((state) => deletedNeed(plan, states, state)?.operationKey)
+    assert.deepEqual([...new Set(needs)], [undefined, keys.createLocation])
   })
 
   test('nothing is marked while no record is proven deleted', () => {

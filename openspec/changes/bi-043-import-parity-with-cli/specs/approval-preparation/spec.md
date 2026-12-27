@@ -199,6 +199,12 @@ A change to an existing Part's populated parameter, and a new manufacturer part 
 - **WHEN** the lot is prepared
 - **THEN** preparation reports `existing_value_changed` for that parameter, and the lot needs review again.
 
+#### Scenario: Value deleted before preparation
+
+- **GIVEN** the operator confirmed `1%` for RES-0144's Tolerance, and InvenTree no longer has that parameter
+- **WHEN** the lot is prepared
+- **THEN** preparation reports `existing_value_gone` for it, and says to clear the confirmation, since there is no value left to confirm over.
+
 #### Scenario: Supplier part list too long to prove absence
 
 - **GIVEN** an existing Part with more supplier parts than one response returns

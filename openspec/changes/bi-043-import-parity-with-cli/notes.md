@@ -5,7 +5,9 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 ## Changes to the plan
 
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** A tags `PATCH` replaces the whole set, a read lists tags in the server's order, and a tag the server already holds in another case keeps the server's spelling. Confirming by an exact match would settle a planned `NOS` as `tags_conflict` on a server holding `nos`. D3 and the `apply-execution` delta now compare the read with the plan as a set, ignoring order and case, with a new scenario "Tag already held in another case".
+
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** A stock create stores every detail but tags, so D2 now says the create carries them. InvenTree accepts an unknown status and replies with 10, rounds a price to six decimal places and replies with it as a JSON number, refuses a currency it doesn't offer, and refuses over-long packaging and batch. D2 records each. The `capture-records` delta now refuses a unit price with more than six decimal places (`price_too_precise`), so the stored price equals the confirmed one. Task 2's validation and tests include it.
+
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** Each catalogue kind has its own uniqueness rule:
 
   - categories: exact name under one parent;
@@ -14,10 +16,15 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
   - manufacturers: exact name with the same email, whatever the company's roles.
 
   The plan assumed one rule, "name under the same parent", for every kind. D4 now has a table of the rules, refusal wordings and the read preparation uses for each. The `approval-preparation` delta now blocks any draft InvenTree would refuse as a duplicate, with a scenario for a template name in another case. The `inventory-target-protection` delta and task 5 add the reads the plan lacked: the template search read (the `name` filter misses a case-only clash) and the company list read by name. Review round 1 removed that read's `is_manufacturer` filter (see "Review rounds").
+
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** InvenTree refuses units on a checkbox template. D4 and the `capture-records` delta now say a checkbox template draft has no units, and task 3's tests include it.
+
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** Task 1.3's checks matched the plan: the CLI's conditions use status codes 10, 50, 55 and 75. D4 now gives the duplicate-name wordings, and D10 lists the recorded behaviours the fake must model.
+
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** The design's risks gain two open decisions for task 5, case-only twins and offered currencies, and the media download limit below.
+
 - **2026-12-11T05:59+11:00, task 2 (PR-B):** D2 said batch defaults go "through `batch-defaults.ts`". That module holds the app-level values copied into a new batch, not a batch's defaults for its lots, so the stock defaults are `capture_selection` rows with no subject, as the quantity and location defaults are. The batch default set gains a currency, which the spec's "Price without currency" scenario names. Design D2 and its state table rows were updated.
+
 - **2026-12-11T05:59+11:00, task 2 (PR-B):** D2 said Confirm keeps "the proposal's source in the selection's provenance". A stored source would need the server to re-derive and check each claimed proposal value, as confirmed fills do, for every stock detail. Instead a value's source is derived at read time, as it already is for Part fields (`RecordOrigin`: the step whose current proposal it still matches), so a confirmed date code reads as Examine's while Examine still says it. Design D2 was updated. Task 7's provenance basis derives sources the same way, or adds stored attribution then.
 
 ## Unexpected challenges
@@ -2852,6 +2859,381 @@ On `4b0e7f2c9`. Three cases of the `/5` fake's own test failed. The branch had m
 
 **For the merge into provenance files.** That branch stores a repeated name with Django's random suffix, and this one counts (`_copy001`). Keep one.
 
+### Planning the pages (2026-12-27)
+
+The plan is in D12, [what the operator sees](design.md#what-the-operator-sees-task-16). It departs from D12's first page texts in these points:
+
+- **Match needs no visit** for the Part the lot's own round made, since preparation now accepts it.
+- **Conflicts, "nothing was made" and steps ruled out** get a way on in Added. The first text covered only refusals.
+- **A value a round made** reads "Undone in InvenTree" when InvenTree has something else, not only when it is gone. The old row would have named the value from before the round.
+- **Rows added in Records:** not known, waiting, kept as found, and fills a round already made.
+- **`earlier_stock_found`** never says to prepare again, since the next round would stop on the same item.
+
+**Readers of the reported run state,** searched as `manualRunSnapshot`, `reportedRunState` and `effect_certainty` over `intake-server/src`, `contracts/src` and `frontend/src`:
+
+- **Display:** the workspace and command replies, the header's imports, the batch list's latest round, and attention.
+- **Deciders:** `run-commands.service.ts` reads it for start and cancel, and neither changes for a running dispatch. The rest use the journal's state.
+
+### Building the pages (2026-12-27)
+
+On `4b0e7f2c9`. D12 has the final texts. These differ from the approved plan, each because the advice named a control that was off or a page that had none:
+
+- A lost, waiting or unfinished round says what is known and links to the round. It no longer says to settle or continue it there.
+- A change whose parameter is gone can only be cleared, so it no longer says to confirm it again.
+- A refusal says to confirm another value only while the field for it is on.
+- Excluded lots and archived batches get the reason without the advice. `may_prepare_again` doesn't count either.
+- A value InvenTree has already says so, even for an added lot, in place of "Can’t be sent from this lot".
+- The mark in Ready to add isn't a link, since the row is a checkbox's label.
+
+**Searches.**
+
+- "sent again", "never sent", "never will" and "never creates" over `frontend/src`: the sentences of a step that was never made leave the claim out or limit it to the round. Those of a record that was made, or may have been, stay, since no round makes it again. "This step is then never sent again" beside the answers for a lost create was untrue, and now speaks of the round.
+- "Confirm it again" over `frontend/src` and `intake-server/src`: each names a button that is on.
+- `approved` over `frontend/src`: the lot page's button and its stock item's mark said a lot was added while its round still had it. The Map joined the newest review with an older one, so it now takes the newest alone.
+
+**Adversarial pass.**
+
+| Tried                                             | Result                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------- |
+| A value cleared or changed after the round        | The round says nothing of it                                              |
+| A read that fails after one that worked           | "Confirmed; not checked here", and nothing can be confirmed               |
+| A Part locked since a value was refused           | It said to confirm another value with the field off. **Fixed**            |
+| A company that has another number by now          | Names it, and offers only Clear                                           |
+| A draft typed before a round took the lot         | Kept, and can only be discarded                                           |
+| An added lot with no confirmed change             | Its picker still took one. The page now has the round from the lot review |
+| A round the reader can't open                     | Named, not linked                                                         |
+| A cancellation older than the check now running   | Reads as running                                                          |
+| A dispatch that ended with a result still unknown | Still needs checking                                                      |
+
+**Closed by this.** [#1482](https://github.com/MitchReyno/InvenTree-Importer/issues/1482), [#1211](https://github.com/MitchReyno/InvenTree-Importer/issues/1211), and the Records half of [#1432](https://github.com/MitchReyno/InvenTree-Importer/issues/1432). Its count in Ready to add stays open, with its `TODO`.
+
+**A confirmation for an added lot** is Pre-existing on the server: `confirmFill` and `confirmCompanyPart` record it and nothing sends it. A lot whose round never makes it is freed later, when the confirmation counts, so refusing it would need the claim's state and not only that there is one. The page stops it.
+
+### Coordinator's pass before round 1 on the pages (2026-12-27)
+
+On `ac9b511b9`, by reading the whole change.
+
+| Tried                                                                  | Result                                                                                       |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| "Confirm it again" on a filled value InvenTree still has               | Nothing is sent. The server counts it as made, and only a missing one needs the confirmation |
+| A round number inside a longer one ("round 2" in "round 20")           | Can't happen. A sentence names only its own round                                            |
+| A confirmed step's row given a way on                                  | None. By hand needs a step never made, and the other two facts are absent                    |
+| Cancelling a running round while a result is outstanding               | Off, as before                                                                               |
+| A stock item that may be the lot's already, in a round that isn't over | Its advice waits until the round is over. The row still names the item                       |
+| A lot added by an older review and released in the newest              | The newest decides, so the Map unlocks it                                                    |
+| A stock item that wasn't added                                         | Its step and its line both give the way on, in the same words. To be judged on screen        |
+
+### Review round 1 of the pages (2026-12-27)
+
+On `095599eba`, Codex's findings on [#1500](https://github.com/MitchReyno/InvenTree-Importer/pull/1500).
+
+| Finding                                                                | Severity  | Origin       | Fix                                                                                                                                    |
+| ---------------------------------------------------------------------- | --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `attribution_key_taken` had no way on, or ran into one, on three pages | Important | Introduced   | Each reason's row says whether it stops the next round too, and the lot page and Ready to add read that. Added's line names the reason |
+| An added lot counted as open when the others were excluded             | Minor     | Introduced   | `wayOnNow` leaves out lots a round added or still has, and retired ones                                                                |
+| An image or datasheet sent the operator to InvenTree too soon          | Minor     | Introduced   | Said only once every lot is added. `claimed_by` was the newest round, not one that may give a lot back, so `withRounds` changed        |
+| A dispatch left `running` by #1352 reads as working                    | Minor     | Introduced   | In D12's limits. The fault itself is Pre-existing                                                                                      |
+| Records and Added differed for a record kept as found                  | Minor     | Introduced   | `onceNeeded` gives both                                                                                                                |
+| "Unlock the Part" after it was unlocked                                | Nitpick   | Introduced   | "Prepare again." once the page's read shows it                                                                                         |
+| A deleted datasheet had no way on                                      | Nitpick   | Introduced   | The next round adds it again. Wrong, see round 2                                                                                       |
+| "Not included" left out released lots                                  | Not given | Pre-existing | Uses the workspace's own issue for a claimed lot, from the same read as the rounds                                                     |
+
+**Checked, and right as they are.**
+
+- **Drafts.** A refused confirm-again leaves the value, the sentence and the button as they were, and the second press sends the same. A typed value survives a refusal and a new read of InvenTree. If the value there moved, the operator is asked which to keep. Tests cover all but the last, which had one.
+- **"Approved"** in the lot's chips and the table is the server's `approved`, a live claim. A lot whose round hasn't added it was approved, so the word is true. A released lot has no such mark.
+- **Split and Move** stay on for a lot released on the operator's word. The server takes a move. It refuses a split or merge with `lot_said_not_made`, in words that say why. The page can't tell every such lot, since `last_round` is only the last of its rounds.
+
+**Impact.**
+
+- **Readers.** `sameItemAdvice`, `earlier_stock_found` and `attribution_key_taken` over `frontend/src`: the words module, `EffectOutcome`'s own sentences, which name the item, and Added's line. `claimed_by` over `contracts/src`, `intake-server/src` and `frontend/src`: the server fills it for each lot, `withRounds` joins it, and Records reads it. Outside tests, only `RoundOutcome` calls `wayOnNow`, and only Added renders `RoundOutcome`.
+- **Siblings.** `ON_THE_PART` and "on the Part there" over `frontend/src/records`: a filled value for a lot its round may still give back also sent the operator to InvenTree, and now doesn't. `alreadyAdded` was about to be written twice, so it moved to the contracts.
+- **Order.** The claimed lots and the rounds come from one read of the workspace. The batch is another read, so where they differ for a moment the server's fact stands.
+
+**Adversarial pass.**
+
+| Tried                                                              | Result                                                      |
+| ------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Every conflict as a stock step's own, and as what ruled it out     | Advice on both lot pages exactly where the row says so      |
+| A new reason with no answer for the next round                     | Doesn't compile                                             |
+| Two lots of one Part: one added in round 3, one waiting in round 2 | Round 2 speaks for both, so InvenTree isn't named           |
+| An excluded lot of a Part whose other lots are added               | Records never counts excluded lots, so the added ones speak |
+| A Part whose lock the page couldn't read                           | Still says to unlock it                                     |
+| A deleted datasheet whose PDF was since cleared                    | Its choice is newer than the round, which then says nothing |
+| A step row without a stock line                                    | Keeps its own way on                                        |
+
+### Coordinator's pass before round 2 on the pages (2026-12-27)
+
+On `1549aa907`, then merged with main at `d5e044296`, which holds released claims and the change to refused answers. The merge had no conflict, and the branch differs from main in this change's files only.
+
+| Tried                                                                      | Result                                                                                   |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A lot ruled out by a step with a reason that stops the next round too      | The lot page and Ready to add give that reason's advice, not "Correct it if you need to" |
+| "Nothing was made" on a stock line                                         | One reason, then one way on, on the line only                                            |
+| A released lot added again by a later round                                | Left out of "Not included", since the later round claims it                              |
+| A Part-level image whose lots are in two rounds, one added and one waiting | The waiting one speaks, so nothing says to change it in InvenTree                        |
+| A filled value of a lot its round may still give back                      | The pill stands alone                                                                    |
+| A shared step whose lots are all added, retired or claimed                 | Keeps the server's way on. `may_prepare_again` is false there, so nothing is shown       |
+
+### Review round 2 of the pages, and the first browser pass (2026-12-27)
+
+On `0cece3ceb`. The browser pass is the coordinator's, over the states of D12.
+
+**Round 2.** All fixed.
+
+| Finding                                                              | Severity  | Origin                                  | Fix                                                                                                                                                    |
+| -------------------------------------------------------------------- | --------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A deleted datasheet said the next round adds it again                | Important | Introduced                              | Says to clear the PDF or choose another. The upload keeps its claim, so preparing stops. The test that passed because the block was outside it is gone |
+| An added lot whose inherited location was removed was "Not included" | Important | Pre-existing read, Introduced on a page | The workspace looks claims up for every lot. `round-outcomes.service.integration.test.ts` removes the batch's location after a round                   |
+| A datasheet kept as found said nothing, and blocks                   | Minor     | Introduced                              | The same sentence, with the warning tone                                                                                                               |
+
+**The browser.** All Introduced unless marked, and fixed.
+
+| Seen                                                                        | Fix                                                                                                                              |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| "Correct it in Review" led to a page without the control                    | `placeOf` names the page for each kind and field, and `placeHref` links to it. The stock item's record says the same             |
+| A batch whose second round added all still read as failed                   | `needsSomebody`, one rule for Added, attention and the header                                                                    |
+| "Import failed" led for the whole of a running round                        | An ordering change: a working import leads, and a failed one is its detail                                                       |
+| What InvenTree has was said two or three times                              | Said once, by `saysHeld`                                                                                                         |
+| A filled value lost its pill once confirmed again or taken by another round | A made value keeps it. The new sentence fits `stage-plan.service.ts`: made and still there is done, whatever was confirmed since |
+| An added lot warned on fields where nothing was confirmed                   | One neutral sentence for the lot                                                                                                 |
+| The claim's own issue counted as blocking (Pre-existing)                    | Left out where the round's sentence says it                                                                                      |
+| "It is never sent again" on a stock item whose reply was lost               | Limited to the round                                                                                                             |
+| "InvenTree refused its all ."                                               | `__all__` and `non_field_errors` name no field, and have their own words                                                         |
+| A fill already there said only that preparing checks again                  | Names the value and says to clear it. Its issue opens the Part's record                                                          |
+| An excluded lot's steps opened Records with nothing selected                | They link to the lot                                                                                                             |
+| An item that turned up: ticked, "Ready, not prepared yet", "sends this too" | `stopsAgain` decides all three                                                                                                   |
+| A Part unlocked since: the fill still said to unlock it                     | The fill reads the Part, as the changes do                                                                                       |
+| The step's row and the stock line both explained the reason                 | The row says only "Not added by this round."                                                                                     |
+| "Confirm it again" for a parameter that is gone                             | `existing_value_gone`, which says to clear it. The page and the server follow the same rule for a value                          |
+| Advice in an archived batch                                                 | Each sentence is kept with its facts apart from its advice, and an archived batch shows the facts                                |
+| "Change it on the Part" where nothing is there                              | "Add it" there, in both pages                                                                                                    |
+
+**Why the tests passed.** Each sentence was tested alone. The pages now have tests for pairs: heading and sentence, pill and list, note and issue panel, header and round.
+
+**The search that missed one.** "sent again" was searched to find the endings of steps never made. "It is never sent again" on a step whose result is unknown was listed as staying true, since the run never sends it again. A later round can, once the operator says nothing was made. Searched again as `never|again` over `frontend/src/changes` and `frontend/src/components/changes`:
+
+| Match                                                          | Result                                                      |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| `EffectOutcome.tsx`, an unknown stock item and an unknown file | Limited to the round                                        |
+| `existing-part-results.ts`, two unknown updates                | Limited to the round                                        |
+| `RoundOutcome.tsx`, the note over recovery                     | "Nothing is created again" now speaks of the round          |
+| Those of a record that was made, or that a rule never remakes  | Right. They moved to `never_again`, which has a server case |
+
+**The class: a page promising what the server doesn't do.** Every such sentence is now in `frontend/src/changes/promises.ts`, keyed by `ROUND_PROMISES` in the contracts. A key without words or without a server case doesn't compile, and `promises.policy.test.ts` finds sentences written elsewhere. The server's cases found these false or impossible to follow, all fixed:
+
+- A company part or value already there said "Check it in Review". Only clearing it lets the lot be prepared.
+- An existing Part's datasheet or image already there had the same advice. The PDF is cleared in Lots, and preparing leaves the image as it is.
+- A fill whose parameter is gone needs nothing done, since preparing checks InvenTree again.
+- A record kept as found that others need must be replaced by another, or preparing stops with `prior_record_unconfirmed`.
+- A deleted Part or location sent the operator to the record, not to where it is chosen.
+- A refused barcode linked to a page with no control for it.
+- "Correct it if you need to" after a refusal, which stops again unless corrected.
+- "Preparing again sends this too" for the steps of a stock item that stops the next round.
+- "One approval sets…" for a filled value InvenTree still has.
+
+**What was searched.**
+
+- `needsAttention`, `notMade(`, `settled_incomplete` and `effect_certainty` over all sources: Added, attention and the header use the rule. The batch list's round is the newest, which nothing takes up. Commands and claims read the journal and don't change.
+- `original_contribution_already_approved`: preparation and approval still refuse by it. On the pages, `review-model.ts` leaves it out where a round speaks for the lot, `ManualWorkspace` keeps its lots out of "Not included", and `ReviewQueue` and `model.ts` tell an added lot by it. All now get it for a claimed lot that can't be prepared.
+- `refused_fields` and `refusedFields`: both headings are dropped where the server reads the reply, so no page can meet them.
+- `existing_value_changed`: the preparation issue, the journal's conflict, which stays one reason, and the pages' lists. `existing_value_gone` is in each list that names the issue.
+- `last_planned` and `claimed_by` over `frontend/src`: the two standing modules, and the four components of Records that ask them.
+
+**Pass to break it.**
+
+| Tried                                                                        | Result                                                                                  |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| A clean second round, both lots in and nothing kept                          | Nothing left in attention or the header                                                 |
+| One step taken up and one not                                                | Still listed                                                                            |
+| An unknown step beside steps taken up                                        | Still listed                                                                            |
+| A second round still running over a failed first with something not taken up | The header leads with the running one                                                   |
+| A parameter emptied, or longer than the page can hold                        | `existing_value_gone` too. Before, the page had no Confirm and the blocker asked for it |
+| A value changed by a round, then its parameter deleted                       | Clearing it frees the lot                                                               |
+| A fill someone else made, then cleared                                       | Planned without it                                                                      |
+| A parameter gone and a value confirmed for another                           | Only the gone one is named                                                              |
+| An archived batch, for every standing                                        | A test fails on any fact that says what to do                                           |
+
+**Left open, all Pre-existing.** Each has a `TODO` where it lives.
+
+- [#1501](https://github.com/MitchReyno/InvenTree-Importer/issues/1501), from [#109](https://github.com/MitchReyno/InvenTree-Importer/pull/109): Added still says a stock item was added after it was deleted.
+- [#1502](https://github.com/MitchReyno/InvenTree-Importer/issues/1502), from [#309](https://github.com/MitchReyno/InvenTree-Importer/pull/309), repeated on main at `d5e044296`: one lookup for the revision before a save.
+- [#1503](https://github.com/MitchReyno/InvenTree-Importer/issues/1503), since [#58](https://github.com/MitchReyno/InvenTree-Importer/pull/58): a Part an earlier round made is still shown as new and editable.
+
+A round that only kept what InvenTree had also stays in attention. That is Pre-existing, no issue has it, and it isn't changed here.
+
+It has one now: [#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505). [#1504](https://github.com/MitchReyno/InvenTree-Importer/issues/1504) was filed from the same look: Records lists parameters a round already set as not supported yet, seen in an archived batch.
+
+**[#1401](https://github.com/MitchReyno/InvenTree-Importer/issues/1401) is fixed here.** Added counted any round with an optional check. `needsSomebody` goes by `recoverable`, which counts a check only once it found something missing or changed.
+
+### Coordinator's pass before round 3 on the pages (2026-12-27)
+
+On `c44d7e6bd`. The product code was read, except the rendering of Records' editors.
+
+| Tried                                                                      | Result                                                                                                       |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A confirmed effect found missing or changed, in a round otherwise finished | Still needs somebody, by `recoverable`                                                                       |
+| A round cut short with nothing listed as not made                          | Still needs somebody: `takenUp` is false with nothing to take up                                             |
+| Every step taken up, one of them only never sent                           | Nobody is needed. A later round's own state speaks for it                                                    |
+| A claimed lot with no complete effect, once claims are looked up for it    | Preparing and approving already refused it. Only the pages learn of it                                       |
+| A value of spaces where a change expects one                               | `gone`, as in Records, which has no Confirm for it                                                           |
+| The reason words of each conflict against the promises' server cases       | 50 PostgreSQL tests in the seven files on promises and released claims pass, with 2,203 frontend and 83 unit |
+
+### Review round 3 of the pages, and the second browser pass (2026-12-27)
+
+On `c1b00f116`. All Introduced by this PR except where it says otherwise.
+
+| Severity              | Finding                                                                                                                        | Fix                                                                                                                                                                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Important             | A round approved but not queued was in nobody's attention once it had taken up what the last round left                        | `neverStarted` in the contracts, which `needsSomebody` reads. Attention has its own title, doesn't count it as uncertain, and the header says it waits for you                                                                                                                                                                    |
+| Minor                 | "The next round sets one" for an image whose Part was deleted                                                                  | Says the Part was deleted, and to choose another in Lots                                                                                                                                                                                                                                                                          |
+| Minor                 | A fill kept as found was promised again while the Part has it, though preparing stops there                                    | Records reads the Part for `kept` too, and says to clear it                                                                                                                                                                                                                                                                       |
+| Minor                 | "Isn’t sent again" for a change, fill or company part whose record was deleted, though the next round sends it                 | Only "This round doesn’t send it again." for kinds no claim holds                                                                                                                                                                                                                                                                 |
+| Minor                 | `target_deleted` always sent a fill to Lots and a company part to Records                                                      | One sentence with both ways on, since the server doesn't say which record it was                                                                                                                                                                                                                                                  |
+| Minor, Pre-existing   | A fill's row in Added said the Part was deleted when its template was                                                          | Its own row in `DELETED_CATALOGUE_TARGETS`                                                                                                                                                                                                                                                                                        |
+| Minor                 | A Part image's link could open an added or excluded lot                                                                        | `openLots`, which `wayOnNow` uses too                                                                                                                                                                                                                                                                                             |
+| Minor                 | A manufacturer part's datasheet had no link in Records                                                                         | The Part's record, with a test over every place of every kind                                                                                                                                                                                                                                                                     |
+| Minor                 | The policy test let whole files by and read one line at a time                                                                 | Sentences are listed with a reason, over whole files, approval promises included                                                                                                                                                                                                                                                  |
+| Browser               | A new location whose parent was deleted: its lot said Lots, and its barcode and photo said they never would be sent            | `deletedNeed` names the create that lost its record. `preparedAgain` counts the steps of a stock line that was ruled out                                                                                                                                                                                                          |
+| Browser, Pre-existing | On every running round the barcode step said "Effect is unknown; no create retry is allowed", since it has its stock item's ID | One rule: any step still being sent says InvenTree may be adding it now, or saving it where its request names a record (`writeTarget`), with an ID or without. A changed value and an added company part had words of their own there too. A stopped round says what isn't known in place of the old words. Tested for every kind |
+| Browser               | Only Added said a refused new record may be there already                                                                      | The lot page and Ready to add say it too                                                                                                                                                                                                                                                                                          |
+
+**Every promise, by the states a page shows it in and those its case sets up.** "Same" means the case sets up each of them.
+
+| Promise                                            | Shown for                                                                                                                                                                                                                                                                                                  | Case                                                                                                                                                                                                                            |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `corrected`                                        | A refused step, or in Added a value InvenTree wouldn't keep                                                                                                                                                                                                                                                | A stock line refused its price. The value's cases are under `other_or_fixed`                                                                                                                                                    |
+| `correct_if_needed`                                | A lot said not made                                                                                                                                                                                                                                                                                        | Same                                                                                                                                                                                                                            |
+| `another_chosen`                                   | A stock line's Part or location deleted, a new record whose parent was, an image whose Part was, a company without its role                                                                                                                                                                                | The location of a lot, the parent of a new location, the category of a new Part, and a company without its role. The Part is under `deleted_replaced`, and the image under `part_replaced`                                      |
+| `deleted_replaced`                                 | A fill, change, company part or manufacturer datasheet with a deleted target, or a step that needs one of those                                                                                                                                                                                            | A fill's template, the Part of a company part, and a supplier part whose manufacturer part lost its company. The datasheet's manufacturer part has a test of its own beside the file promises. A change's template isn't set up |
+| `said_not_made`                                    | A create said not made                                                                                                                                                                                                                                                                                     | A supplier part. A stock line said not made is under `correct_if_needed`                                                                                                                                                        |
+| `barcode_freed`, `added_as_new`, `looked_for`      | The two reasons preparing misses, and the answer to "Nothing was made"                                                                                                                                                                                                                                     | Same                                                                                                                                                                                                                            |
+| `needed_decided`                                   | A step under a record kept as found                                                                                                                                                                                                                                                                        | A new category kept                                                                                                                                                                                                             |
+| `needed_made`                                      | A step under one that made nothing, or on a stock line that lost a record                                                                                                                                                                                                                                  | A Part said not made. The barcode under a deleted location is in `another_chosen`                                                                                                                                               |
+| `round_finished`, `lot_included`                   | A live round's lot, an excluded lot                                                                                                                                                                                                                                                                        | Same                                                                                                                                                                                                                            |
+| `never_again`                                      | A made record of a claimed kind, deleted since. A file, note, tags or barcode whose record was deleted, and tags other than those sent. A stock item or Part kept as found, a Part its last check didn't find as made, and a file an earlier round sent. A refused or stopped step no later round can send | A stock item deleted since. The others aren't set up here                                                                                                                                                                       |
+| `confirmed_or_cleared`                             | A change over a value that moved, before its round wrote it. In Records, also one whose moved value was kept                                                                                                                                                                                               | Same                                                                                                                                                                                                                            |
+| `cleared`                                          | A change whose parameter is gone or empty, a fill someone else made, a company part already there. In Records, also a fill kept and still there                                                                                                                                                            | The parameter gone, the fill made by someone else and the fill kept. An empty value has the same code, and a company part is under `cleared_first`                                                                              |
+| `cleared_first`                                    | A company part beside another number, or one kept with another number. A made change whose parameter is gone                                                                                                                                                                                               | A manufacturer part beside another number, a supplier part kept with another, and that change                                                                                                                                   |
+| `number_chosen`, `held_already`, `one_per_company` | A manufacturer part InvenTree has, under another number or the same                                                                                                                                                                                                                                        | Same                                                                                                                                                                                                                            |
+| `part_unlocked`, `part_purchaseable`               | Those two refusals                                                                                                                                                                                                                                                                                         | Same                                                                                                                                                                                                                            |
+| `other_or_fixed`                                   | In Records, a refused value or company part, a value InvenTree wouldn't keep, and a company without its role                                                                                                                                                                                               | A value refused, a value its template no longer takes, and a company without its role. A refused company part isn't set up                                                                                                      |
+| `checked_again`                                    | A change or fill to be looked at again, and a fill whose empty parameter was deleted. In Added, a value or company part kept as found                                                                                                                                                                      | A value that moved back, and that fill. A kept one is under `confirmed_or_cleared`, `cleared`, `cleared_first` and `kept_sent_again`, by what InvenTree has                                                                     |
+| `kept_sent_again`                                  | In Records, a company part, fill or changed value kept, which InvenTree lacks                                                                                                                                                                                                                              | A company part and a fill deleted since, a company part that is another company's, a change InvenTree never saved, and a fill over an empty value it never saved                                                                |
+| `undone_confirmed`                                 | A made change that InvenTree has otherwise, a made company part deleted                                                                                                                                                                                                                                    | Same                                                                                                                                                                                                                            |
+| `matched_again`, `sent_if_gone`                    | A made fill, before and after it was confirmed again                                                                                                                                                                                                                                                       | Same                                                                                                                                                                                                                            |
+| `image_left`                                       | An image the Part had already                                                                                                                                                                                                                                                                              | Same                                                                                                                                                                                                                            |
+| `image_set`                                        | A made image taken off its Part, or in Records an image kept as found                                                                                                                                                                                                                                      | The made one. A kept one isn't set up                                                                                                                                                                                           |
+| `part_replaced`                                    | A value, company part or file sent to a Part that was deleted                                                                                                                                                                                                                                              | A datasheet never sent. The image beside it goes as it is                                                                                                                                                                       |
+| `pdf_cleared`                                      | A datasheet kept as found                                                                                                                                                                                                                                                                                  | Same                                                                                                                                                                                                                            |
+| `pdf_cleared_if_there`                             | A datasheet its round found on the Part                                                                                                                                                                                                                                                                    | Same: while it is there, and once it was taken out                                                                                                                                                                              |
+| `pdf_replaced`                                     | In Records, a datasheet deleted since                                                                                                                                                                                                                                                                      | Same                                                                                                                                                                                                                            |
+| `other_gone`                                       | A manufacturer part's datasheet beside another                                                                                                                                                                                                                                                             | Same                                                                                                                                                                                                                            |
+
+**What the comparison found,** beyond the review. Each has a case now.
+
+- A Part's values, company parts and PDF don't go with another Part, since choosing one gives the lot a new Part record. Only the image is the lot's own. `part_replaced` says to set the rest again.
+- A kept fill, then deleted in InvenTree, is sent again. Before, only a company part was tried.
+- A made company part deleted since, and a fill whose empty parameter was deleted, had words and no case.
+
+**Searches.**
+
+- `target_deleted` and `targetDeleted` over the contracts, server and browser: `whyNotMade`, `beforeAgain`, `onceNeeded`, `placeOf`, `nextFor`, `wayOn`, `EffectOutcome` and `ruledOut` in the browser. On the server, `neverMade`, `rulingStep`, `supportedEffectResultState` and the claims. Only the display readers changed.
+- `neverMade(` over the server: claims read it, so it keeps its rule, and `onLineNeverMade` is asked only for the display.
+- `ruled_out_by`: `whyNotMade`, `stoppedBy` and `nextFor`. All three take a deleted record now.
+- `updatedPk` and `linkedPk` over the server: a Part's image, a value changed or filled over an empty one, tags and the barcode. No other request names its record.
+- "no create retry is allowed" over the browser: one place, and one test.
+- "It may already have the same record": one place, which shares `mayBeThere` with the lot's words.
+- `.find((lot) => !lot.retired` over `frontend/src`: the image's link was the only one.
+
+**Impact.** `deleted_need` and `target_deleted` under `ruled_out_by` are optional and only shown. No plan, claim, approval or write reads them. The order of steps and the journal don't change.
+
+**Pass to break it.**
+
+| Tried                                                                 | Result                                                                 |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A deleted category under two new ones                                 | The first of them is named, as its record is the one to change         |
+| A new location's own step                                             | Names no other, so it keeps its own way on                             |
+| A lot whose location and new Part both lost a record                  | The first in plan order is named. The next preparation names the other |
+| A barcode of an added lot, in a round where another lot was ruled out | Its own stock line decides, so nothing changes for it                  |
+| A stock line ruled out, with its barcode already in another conflict  | Left as it was                                                         |
+| An existing location deleted with no new one                          | Still Lots, now with a case                                            |
+| A refusal that names a field                                          | No word of a record that may be there                                  |
+| A supplier part or value refused without a field                      | None either. A value's refusal isn't a clash of names                  |
+
+**A test that failed by chance.** "each page says what a refused round did" read the round's steps by kind though it has two lots, so it depended on their random order. It reads only the first lot's now.
+
+**Left as they are.** A step the operator clears as told stays unanswered, so its round stays in attention: [#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505). The batch list says "Working in InvenTree" for a round approved but not queued, since it has only the round's state.
+
+### Before round 4 of the pages: what each step costs (2026-12-27)
+
+`deletedNeed`, Introduced, listed the plan's steps before it looked at whether the step had lost a record. A run's read asks it of every step, so a round cost its steps squared. It returns first now, and where a record was lost it follows the plan once. `rulingStep`, Pre-existing from [#1485](https://github.com/MitchReyno/InvenTree-Importer/pull/1485), did the same and returns first too.
+
+The other calls made for each step:
+
+- `onLineNeverMade` looked each unsent stock step up in the plan. `onLinesNeverMade` works the lines out once for the round.
+- `wayOn` searched the round for a `deleted_need` that wasn't there. It asks only when there is one.
+- `openLots` reads the batch's lots and the round's stock lines, at most ten. That grows with the lots and not with the steps, and only for a step with a way on.
+
+### Main merged into the pages: stock notes and session notices (2026-12-27)
+
+Main at `cc570dc5a`, which brings [#1495](https://github.com/MitchReyno/InvenTree-Importer/pull/1495) (a `stock_note` step), [#1469](https://github.com/MitchReyno/InvenTree-Importer/pull/1469) (sessions told of overrides) and [#1509](https://github.com/MitchReyno/InvenTree-Importer/pull/1509). This branch adds no migration.
+
+**Conflicts.**
+
+- `catalogue-results.ts`: main added a note to `FIELDS`, `IN_INVENTREE`, `WRITTEN_TO` and `refusalText`. The first three had moved here, so the note went to `round-words.ts` and `way-on.ts`. This branch's `refusalText` stays, with "stock note" among its nouns. `mayBeThere` already leaves out a kind that isn't a `create_` one, as main's special case did.
+- `RoundOutcome.tsx`: main added the note to `SET_IN`, which `placeOf` replaced here. Dropped.
+- Main's test of a refused note expected the way on inside the reason. The row shows it after the reason here, so a test of the row covers it.
+
+**Every place that names `stock_tags`,** from `git grep stock_tags` without recordings, generated files and archived changes:
+
+| Place                                                                                                                     | Does a note follow the tags' rule?                                           |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `round-words.ts` `KINDS`                                                                                                  | Yes: "its notes weren’t added", set in Records                               |
+| `fix-place.ts` `RECORDS`                                                                                                  | Yes: the stock item's record                                                 |
+| `way-on.ts` `WRITTEN_TO`                                                                                                  | No: "Add it to the stock item", as a photo, where tags are set on it         |
+| `way-on.ts` `UNCLAIMED`                                                                                                   | Yes: neither is there. Both stay with their lot's claim                      |
+| `catalogue-results.ts` `UNCHANGED`                                                                                        | No: a note is a create, so its refusal says nothing was created              |
+| `EffectOutcome.tsx` `UPDATE_KINDS`, and the words of a tags update that isn't known                                       | No: a note being sent is being added, and a lost one takes the three answers |
+| `EffectOutcome.tsx` `inspectionTarget`                                                                                    | Yes: its stock item                                                          |
+| `lost-records.ts` `MODELS`                                                                                                | No: tags are never lost, and a note can be                                   |
+| `effects.ts`, `effects-capability.ts`, `effects-preview.ts`, `record-models.ts`, `write-refusals.ts`, `transport.ts`      | Its own row or branch, from main. A refusal stores nothing for either        |
+| `stock-steps.ts` `isStockStepKind`, so `onLinesNeverMade`, `needing-lines.ts`, `followedSteps` and the run's `stock_item` | Yes: it goes again only with its stock line                                  |
+| `state-rules.ts` `writtenTo`                                                                                              | Yes: the item its line made                                                  |
+| `state-rules.ts` `dependencyMet`                                                                                          | No: a note needs the item still usable, as a photo does                      |
+| `effects-request.service.ts` `replyConfirms`, `effects-state.service.ts` (what its reply proves, and `tagsFacts`)         | No: a note is confirmed as a create                                          |
+| `effects-apply.service.ts`, `stock-tags.service.ts`, `tags-facts.service.ts`, `tags-recovery.ts`, `stock-line-details.ts` | No: how tags alone are sent, read and sent again                             |
+| `preparation-tree.ts`                                                                                                     | Yes: shown with the stock item's details                                     |
+| `capture/schema.ts`, `records.ts`, `records-stock.ts`, `stock-details.ts`                                                 | These name a lot's detail or an issue code, not a step. Notes have their own |
+| Fixtures and tests: `every-kind-batches.ts`, the released kinds, `RoundOutcome.test.tsx` `UNKNOWN`, `fix-place.test.ts`   | Yes: a row each                                                              |
+| `catalogue-round.ts` `CHANGES_ONLY`, `write-refusals.test.ts` `UPDATES`                                                   | No: a note makes a record                                                    |
+| `stock_handlers.py`, and the tags faults of the fake                                                                      | No: the CLI's own check, and tags' own replies. Main gave notes their faults |
+
+**Rounds tried on PostgreSQL,** in `round-outcomes.service.integration.test.ts`:
+
+| Round                                                       | What the pages are given                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| A note refused on stock that was made                       | No `may_prepare_again`. The lot stays added and claimed, and the row says to add the note to the stock item in InvenTree |
+| Its reply lost, then named, kept as found, or said not made | Settled by each answer and never sent again. The round stays listed for the last two, as for any other step              |
+| Its stock refused                                           | The note may go again, goes in round 2 with the stock, and round 1 names round 2                                         |
+| Its item deleted before it                                  | Ruled out as its target being deleted, with nothing promised and the lot still claimed                                   |
+| A new location that lost its parent, under stock with notes | The note may go again with its lot                                                                                       |
+
+A named note that differs leaves the run stopped before the lot's photo. Keeping it as found doesn't send the photo, which is then offered as any stopped step is.
+
+**What the two do together.**
+
+- **[#1469](https://github.com/MitchReyno/InvenTree-Importer/pull/1469) in a second round.** Review, preparation and approval each tell sessions of overrides. A lineage is told a pair once (`toldOverrides`), so preparing again repeats nothing. A price, currency or location isn't a value it compares, so correcting one tells nobody. A corrected date code, packaging, condition or quantity is told when it is edited. Read, not run: no fixture has both an agent's facts and an import round.
+- **Attention and the header.** Neither reads the notices. A session a notice wakes shows in the header as any working session does. The only new page text is that session's, "once the notices of the operator’s recent changes settle".
+- **New parameters on a designated server** are now blocked in preparation. No round there can hold a `create_template` step, so no page offers to send one again. The block names the draft and what to do.
+- **An approximate quantity** is written as a note, so a lot with that mark has a note step without any notes of its own. Its row and place are the same.
+
+**What looks different in an ordinary refused, corrected and added round.** Only a lot with stock notes or an approximate quantity: its round has one more row in Added, "Add the stock item’s notes". Ready to add still shows the notes among the stock item’s details, and drafted notes no longer carry Markdown headings and bullets.
+
+**Impact check.** Readers of a step's kind were found with `git grep` for `stock_tags`, `stock_attachment` and `isStockStepKind`. The tables typed over every kind don't compile without the note. `OTHER_NOUNS`, `UNCLAIMED`, `UPDATE_KINDS`, `STOCK_FIELDS_IN_LOTS` and the fixtures' sets do, so each was read. A note's fields aren't set in Lots, so `STOCK_FIELDS_IN_LOTS` needs none.
+
+**Pass over the merge.** Tried: a refused note with its item, without it and with it deleted since; each answer to a lost note with the lot's photo still unsent; the note's row in each state for a promise its lot can't keep; a second preparation after each. No fault was found in the pages. Each fault was in a new test, which had left the photo unresumed and expected a round with a kept record to be off the list.
+
 ## PR-G: provenance and the import archive, design (2026-12-27)
 
 Task 7, before any code, on `e7da4bca8`. D7 and D8 are rewritten. D7 was approved the same day. The maintainer then left the archive out ("Import archive left out" below).
@@ -3378,3 +3760,81 @@ On `fce3fb582`, before its review:
 - **`main`.** It holds all of `cc570dc5a`, and no two new migrations share a number. That is checked again just before merging, as CI doesn't rerun when `main` moves.
 
 Nothing was found to change.
+
+### Main merged into the pages: provenance files (2026-12-27)
+
+Main at `f08296051`, which brings [#1496](https://github.com/MitchReyno/InvenTree-Importer/pull/1496). Only this file conflicted: each side had added sections at its end. Both are kept, this branch's first.
+
+**Read level.** This branch added two things to reads that main's level 14 refuses, both Introduced and found by comparing the generated contract with main's:
+
+- `deleted_need` on a run's step.
+- `target_deleted` inside `ruled_out_by`, on a lot's last round and a planned change. The name is older elsewhere, so the level goes by the field that holds it, and `ruled_out_by` is left out whole. The step's own `target_deleted` stays, which is what main says of it.
+
+Both are level 15 now. No other field or value differs from main's contract, and the promises are words in the bundle, not in a read. No write changed, so the client level stays.
+
+**What needs somebody.** `needsSomebody` reads a round's lines, steps and uploads, and the files are none of these. Its parameter type doesn't have `record_files`, so it can't come to read them by accident. The header and attention ask it. A PostgreSQL test takes one round through files queued, stopping, stopped, sending and done, and finds it in neither. The runner now ends a settled round's dispatch as `finished` where it was `interrupted`. The rule treats both alike.
+
+A file refused, stopped or never sent shows nowhere until task 17, whose pages show it in Added. It still won't count as needing anybody, by 17.1.
+
+**Lots of a step.** Main's `lotsOfStep` names the lots in a file and this branch's `linesNeeding` those that can bring a step back. They work it out in different ways, for different sets of kinds. A test now holds them to the same answer for every step with a file.
+
+**A record kept as found** gets no file from its round, so "This round writes nothing more to it" stays true.
+
+**Pass over the merge.** Tried: each new field against a build at level 14; a deleted record as a reason of its own and through another step; a round's files in each state against the header and attention; a kept record's file; each kind's lots by both rules. The read levels were the only fault found.
+
+### What a record kept as found stops (2026-12-27)
+
+Found in the browser, Introduced. For a filled value kept as found, Added said only that its round writes nothing more to it. The next round stops while InvenTree has the value, as Records says.
+
+The same holds for every kind for an existing Part that stops there: a changed value, a company part and a datasheet. An image stops nothing.
+
+Added says it only while a lot of the round can be prepared, by the same facts as the other ways on. It doesn't read InvenTree. The words this section first chose took the record to be there still, which the [fourth review](#fourth-review-of-the-pages-on-7a0865277-2026-12-28) corrected.
+
+**Tests on PostgreSQL.** The next round stops on a kept company part and on another value kept for a changed one, and goes on once each is cleared, or the value confirmed over. The filled value and the datasheet had theirs. The fixture of a round for an existing Part now has its lot claimed when the stock was added, as the server does.
+
+### Coordinator's pass before the pages' fourth review (2026-12-28)
+
+On `f46451a38`. The merges were compared with what git makes of them alone, so only the choices made by hand were read:
+
+- **The faster `deletedNeed`.** One pass over the steps gives the earliest deleted create in the chain, as the search from each create did. It relies on a step coming after the ones it needs, which `followedSteps` keeps. A location is not among the steps of a plan that follows only locations, and still answers.
+- **A refused note.** Its stock was made, so its lot isn't open, and Added says to add it in InvenTree. A note whose stock was refused says that preparing again sends it too.
+- **A note refused without a field** doesn't say InvenTree may have the same record, as two items can have the same note.
+- **Kept as found.** The advice needs a lot that can still be prepared, so a lot that was added, excluded or retired shows none, and neither does an archived batch.
+- **Read level 15.** A page at level 14 loses the whole `ruled_out_by` when it holds a deleted record. It then gives the general reason, which is still true.
+- **Files in `needsSomebody`.** A file isn't an operation, effect or attachment of the run, so its state is never counted there.
+
+Nothing was found to change.
+
+### Fourth review of the pages, on `7a0865277` (2026-12-28)
+
+Nothing blocking. Four small faults, all Introduced, fixed in one commit.
+
+1. **Kept, and InvenTree still as it was.** A PATCH that never landed reads as `differs`, so it can be kept. InvenTree then has the value the change replaces, and the next round sends the change again. Added said to confirm it again or clear it, which would lose it. A fill over an empty value was the same.
+   - **Company parts too.** What is kept only has to be on the same Part. One from another company stops nothing, so the chosen one is sent, and one with the same number leaves nothing to send.
+   - **Not a datasheet.** Preparing reads the kept upload, and stops while it isn't there as it was sent (`known_attachment_changed`).
+   - **Fix:** Added says "Preparing checks InvenTree again.", with the link to Records, for values and company parts. A datasheet keeps its words.
+2. **A supplier part told to "clear this"** when its manufacturer part lost its company. It now says "clear its manufacturer part", in Added and Records. A manufacturer datasheet that waits for one says the same.
+3. **The promise table** above, corrected against the pages and the cases. A company part kept moved from `cleared` to `cleared_first`, whose words Records gives it.
+4. **A check read as a send.** A run gives its dispatch's state, not what it was asked for, so the page can't tell. A step being sent, and a stock line without an ID, say both. While another step is being checked, a step with no result says so too, though nothing reads it.
+
+**Every use of `beforeAgain` and `afterDeletion`.**
+
+| Used by                            | Shown on                                      | "It" or "this"                                                                                                                                                                     | Whether the page knows the state                                                         |
+| ---------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `wayOn`, for the step itself       | The step's own row or line in Added           | The step's own value, choice or record                                                                                                                                             | What its round found. InvenTree may have changed since (below)                           |
+| `wayOn`, for a datasheet beside it | The whole document's row                      | The pages' words. "This" is true of both files, and the PDF is named                                                                                                               | The same                                                                                 |
+| `wayOn`, through `onceNeeded`      | The row of a step that needs another          | The needed record is named, and the link goes to it. "Choose another" is for what that record lost. "Set this again" is the row's own step, which another Part needs set again too | Yes, from the round                                                                      |
+| `lotAdvice`                        | The lot's page, and its stock item in Records | What the sentence before it named: "its Part wasn’t made: InvenTree refused its name. Correct it"                                                                                  | Yes, from the round. Only new records and the stock item can stop a lot                  |
+| `notAddedReason`                   | Ready to add, and Added                       | "That item", named just before                                                                                                                                                     | The item may have changed since, and the words ask for it to be looked at                |
+| `nextFor`, for the item itself     | The value's or company part's row in Records  | That row's own                                                                                                                                                                     | Values and company parts are read there. A datasheet isn't, so its words are conditional |
+| `nextFor`, through `onceNeeded`    | The same                                      | The needed record, named since this fix                                                                                                                                            | Yes, from the round                                                                      |
+| `afterKeeping`                     | A kept datasheet's row in Added               | The PDF, named                                                                                                                                                                     | Yes. Nothing kept is there as it was sent                                                |
+
+**Two more, found while listing them and fixed by the coordinator.** Both Introduced:
+
+- A datasheet its round found on the Part said to clear the PDF, though someone may have taken that datasheet out since and neither page reads it. Clearing would then leave the Part without one. It now says to clear the PDF if the datasheet is still there. Records reads values and company parts, so its words for those are right.
+- Records said of a kept datasheet to clear the PDF "or choose another". Another PDF still stops where the kept one has a datasheet's comment, so it now says only to clear it, as Added does.
+
+**Searches.** `beforeAgain`, `afterDeletion`, `onceNeeded`, `afterKeeping` and `PROMISES.` over the browser's code. "this now" and "being added" over the repository: the two sentences, their tests and D12.
+
+**Pass before the commit.** Tried: a kept record of each kind against what InvenTree can have by then, on PostgreSQL for the value as it was, an empty value, another value and another company; every kind as the record another step needs, for "clear this"; a supplier part whose manufacturer part is cleared, through to a complete round; a refused value sent again as it is and as another; and a running apply and a running check over the whole page.

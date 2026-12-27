@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureObservationDto, CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
 import { SavingContext } from '#/context'
 import { deferred } from '#/test/deferred'
 import {
@@ -48,6 +48,7 @@ type View = {
   ready?: boolean
   report?: (dirty: boolean) => void
   filled?: boolean
+  claim?: LotRoundDto
 }
 
 const report = vi.fn()
@@ -67,6 +68,8 @@ function editor({
       partName="RES-0144"
       rows={rest.rows === undefined ? rows : rest.rows}
       blocked={null}
+      unread={null}
+      claim={rest.claim}
       save={save}
       disabled={false}
       ready={ready}
@@ -197,6 +200,120 @@ describe('ParameterChangeEditor', () => {
         expected: { row_pk: '3001', data: '2%' },
       }),
     )
+  })
+
+  const changed = (change: Partial<PartChange['last_planned'] & object> = {}) =>
+    confirmedTolerance('5%', {
+      last_planned: {
+        round_number: '2',
+        run_id: null,
+        outcome: 'made',
+        planned: '1%',
+        ...change,
+      },
+    })
+
+  it('confirms again, unchanged, a value a round set and someone put back', async () => {
+    const save = vi.fn(async () => true)
+    render(editor({ change: changed(), rows: held('5%'), save }))
+    expect(screen.getByText('Undone in InvenTree')).toBeVisible()
+    expect(
+      screen.getByText('Round 2 set 1%. InvenTree now has 5%. Confirm 1% again, or clear it.'),
+    ).toBeVisible()
+    const button = screen.getByRole('button', { name: 'Confirm Tolerance again' })
+    expect(button).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Clear Tolerance' })).toBeEnabled()
+    await userEvent.click(button)
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        value: '1%',
+        base: '1%',
+        expected: { row_pk: '3001', data: '5%' },
+      }),
+    )
+  })
+
+  it('can confirm again after a refusal, which changes nothing it shows', async () => {
+    const save = vi.fn<Save>(async () => false)
+    render(editor({ change: changed(), rows: held('5%'), save }))
+
+    const button = () => screen.getByRole('button', { name: 'Confirm Tolerance again' })
+
+    await userEvent.click(button())
+    expect(field()).toHaveValue('1%')
+    expect(screen.getByText('Undone in InvenTree')).toBeVisible()
+    save.mockResolvedValue(true)
+    await userEvent.click(button())
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0])
+  })
+
+  it('keeps a typed value through a refusal, and while InvenTree is read again', async () => {
+    const save = vi.fn<Save>(async () => false)
+    const props = { change: changed(), rows: held('5%'), save }
+    const { rerender } = render(editor(props))
+    await userEvent.clear(field())
+    await userEvent.type(field(), '2%')
+    await userEvent.click(confirm())
+    expect(field()).toHaveValue('2%')
+    // The rows go while they are read, then come back as they were.
+    rerender(editor({ ...props, rows: null, ready: false }))
+    expect(field()).toHaveValue('2%')
+    expect(confirm()).toBeDisabled()
+    rerender(editor(props))
+    expect(field()).toHaveValue('2%')
+    expect(screen.queryByRole('group', { name: /changed since you started/ })).toBeNull()
+    expect(confirm()).toBeEnabled()
+  })
+
+  it('offers another value for a refused one, and confirms nothing for an added lot', () => {
+    const refused = changed({ outcome: 'not_made', rejected: true })
+    const { unmount } = render(editor({ change: refused }))
+    expect(screen.getByText(/^InvenTree refused 1%\. Confirm another value/)).toBeVisible()
+    expect(field()).toBeEnabled()
+    unmount()
+
+    const claim = { round_number: '3', run_id: null, outcome: 'made', live: true } as const
+    render(editor({ change: refused, claim }))
+    expect(screen.getByText('InvenTree refused 1%.')).toBeVisible()
+    expect(field()).toBeDisabled()
+    expect(confirm()).toBeDisabled()
+  })
+
+  it.each([
+    ['undone since a round set it', changed({ outcome: 'made' }), '5%'],
+    ['moved since it was confirmed', confirmedTolerance(), '7%'],
+    [
+      'never set, and moved since',
+      changed({ outcome: 'not_made', conflict: 'existing_value_changed' }),
+      '7%',
+    ],
+  ])('says once what InvenTree has for a value %s', (_case, change, now) => {
+    const { container } = render(editor({ change, rows: held(now) }))
+    expect(container.textContent.match(/InvenTree (now )?has/g)).toHaveLength(1)
+    expect(container.textContent).toContain(`has ${now}`)
+  })
+
+  it('says once that the Part no longer has the parameter, and offers only to clear it', () => {
+    const { container } = render(editor({ change: changed({ outcome: 'made' }), rows: [] }))
+    expect(
+      screen.getByText(/InvenTree no longer has it\. Clear it before approving\.$/),
+    ).toBeVisible()
+    expect(container).not.toHaveTextContent('no such parameter')
+    expect(confirm()).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Clear Tolerance' })).toBeEnabled()
+  })
+
+  it('keeps a draft for a lot a round then took, which can only be discarded', async () => {
+    const view = render(editor({}))
+    await userEvent.type(field(), '2%')
+    const claim = { round_number: '3', run_id: null, outcome: 'waiting', live: true } as const
+    view.rerender(editor({ claim }))
+    expect(field()).toHaveValue('2%')
+    expect(field()).toBeDisabled()
+    expect(confirm()).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard Tolerance' }))
+    expect(field()).toHaveValue('')
   })
 
   it('says when InvenTree already has a confirmed value, with nothing to confirm', () => {

@@ -114,8 +114,10 @@ describe('response', () => {
     const refused = (name: string) => refusedFields(bytes(caseNamed(name).response.body))
     assert.deepEqual(refused('template_create_units_invalid'), ['units'])
     assert.deepEqual(refused('template_create_duplicate_name'), ['name'])
-    // A rule over several fields names none of them.
+    // A rule over several fields names none of them, whichever of its headings InvenTree uses.
     assert.deepEqual(refused('category_create_duplicate_under_parent'), [])
+    const taken = { __all__: ['Part with this Name, IPN and Revision already exists.'] }
+    assert.deepEqual(refusedFields(bytes(taken)), [])
     const many = Object.fromEntries([...'abcdefghij'].map((name) => [name, ['Invalid']]))
     assert.lengthOf(refusedFields(bytes(many)), 8)
     assert.deepEqual(refusedFields(bytes({ 'not a field': ['x'], units: ['x'] })), ['units'])
