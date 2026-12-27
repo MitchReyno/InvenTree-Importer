@@ -1134,7 +1134,7 @@ The deep profile ran 40 sequences from seed 387126717 and found no defect in the
 
 ### The packs
 
-Migration `0099_override_pack.sql` adds one line to Examine's pack for `shared-vm-agent/4` and `native-agent/3`, from 0096's text. **Existing batches must be removed first** (`pnpm dev:wipe-batches`): every `/7` batch whose Examine session is sealed under either profile's earlier pack digest is refused at claim.
+Migration `0100_override_pack.sql` adds one line to Examine's pack for `shared-vm-agent/4` and `native-agent/3`, from 0096's text. **Existing batches must be removed first** (`pnpm dev:wipe-batches`): every `/7` batch whose Examine session is sealed under either profile's earlier pack digest is refused at claim.
 
 ### Coordinator's adversarial pass before review (PR-D)
 
@@ -1151,6 +1151,23 @@ Held up:
 - **Steady edits:** each notice wakes the session once it is 5 minutes old, however many follow.
 - **The read level of `notices_settling`:** the word reached the contracts while the read level was 3, so every build from level 4 has it.
 - **Write keys:** every writer runs in `transaction()`, and a call outside one fails rather than reusing a key.
+
+### Review round 1 (two Opus 5.6 subagents on `da2764cad`)
+
+**Rule and writers:** 4 blocking, 4 non-blocking. In each blocking one, reproduced, a session was told something false:
+
+- **B1:** a found Part with several manufacturer Parts, matched by name, SKU, IPN or NSN, gave its first one.
+- **B2:** merging lots whose stock details differ leaves them `unknown`, told as the operator marking them so.
+- **B3:** lots sharing a Part: a session was told its value was replaced on a lot it gave no value for.
+- **B4:** an agent's manufacturer was reported as another observed company whose name starts the same.
+- Non-blocking: the sequence test never checks that what was told is true (N2), a respelled MPN is told as a replacement (N3), and a wrong reason in reading 13 (N4). N1 is the migration number, below.
+
+**Waking:** 1 blocking, 3 non-blocking.
+
+- **B1:** `main` took migration 0099. This one is now 0100.
+- Non-blocking: a group settles each lot separately, so edits across its lots wake it more often than the spec says (N1); the quiet period runs from the writing transaction's start (N2); an interrupted session loses Start fresh in the chat panel while notices settle (N3).
+
+**The rule the four share:** what a session is told must be what it published for that lot, and what the operator sent. The lot's field model answers another question, what stands for the lot, and falls back to other lots and to resolved or derived values.
 
 ## Open items
 

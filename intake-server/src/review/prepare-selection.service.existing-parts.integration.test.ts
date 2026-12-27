@@ -244,6 +244,24 @@ describe('changes to an existing Part through review, preparation and apply', ()
     assert.strictEqual(rows[0].made, 1)
   })
 
+  test('a lot with no location is added where its Part keeps stock, and the run says where', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { fixture, fake, accepted, valueChange, prepared, approve, a } = batch
+    await accepted({ kind: 'lot', id: a, location: { mode: 'clear' } })
+    await accepted(valueChange(tolerance, '1%'))
+    await fake.setDefaultLocation('144', '55')
+    const approved = await approve(await prepared())
+    const run = async () => (await fixture.http(`/runs/${approved.value.run_id}`)).value
+    assert.deepEqual((await run()).operations[0].unplaced, { location_pk: null })
+
+    await applyInProcess(fixture, approved.value.run_id)
+
+    assert.deepInclude((await run()).operations[0], {
+      certainty: 'confirmed',
+      unplaced: { location_pk: '55' },
+    })
+  })
+
   test('a fill and a change share one lot, and a locked Part refuses both', async (t) => {
     const batch = await existingPartBatch(t, { option: 'fill_gaps_1' })
     const { fake, accepted, valueChange, codes, prepared, plan } = batch

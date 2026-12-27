@@ -234,6 +234,58 @@ describe('stock-attribution.service', () => {
     assert.deepInclude(await run.link(), { conflict: 'attribution_conflict', keyOwner: '55' })
   })
 
+  describe('a link InvenTree refuses for no other owner', () => {
+    // `BarcodeAssignSerializer` (plugin/base/barcodes/serializers.py), read from its source.
+    const REFUSED = { status: 400, body: { barcode: ['This field may not be blank.'] } }
+
+    /** Refuses the link; `keyed` says whether someone labels the item themselves meanwhile. */
+    async function refused({ keyed }: { keyed: boolean }) {
+      const run = await start()
+      run.answer(([method]) => {
+        if (method !== 'sendStockLink') {
+          return undefined
+        }
+        run.inventory.records.get(`create_stock:${ITEM}`)!.barcode_hash = keyed ? keyHash(KEY) : ''
+        return run.links() === 1 ? REFUSED : undefined
+      })
+      await run.apply()
+      return run
+    }
+
+    test('is settled, not sent again, and the next line goes on', async () => {
+      const run = await refused({ keyed: false })
+
+      assert.deepInclude(await run.link(), { certainty: 'none', rejected: true, conflict: null })
+      assert.strictEqual((await run.state(keys.stock)).certainty, 'confirmed')
+      assert.strictEqual((await run.snapshot()).state, 'settled_incomplete')
+    })
+
+    test('is a conflict, not a refusal, once its key is found on another item', async () => {
+      const run = await start()
+      run.answer(([method]) => {
+        if (method !== 'sendStockLink') {
+          return undefined
+        }
+        run.inventory.records.get(`create_stock:${ITEM}`)!.barcode_hash = ''
+        run.inventory.records.set('other:55', { pk: '55', barcode_hash: keyHash(KEY) })
+        return REFUSED
+      })
+      await run.apply()
+
+      assert.deepInclude(await run.link(), {
+        conflict: 'attribution_conflict',
+        keyOwner: '55',
+        rejected: false,
+      })
+    })
+
+    test('is confirmed if the read-back finds its key on the item after all', async () => {
+      const run = await refused({ keyed: true })
+
+      assert.deepInclude(await run.link(), { certainty: 'confirmed', rejected: false })
+    })
+  })
+
   describe('a link with no answer', () => {
     test('that landed is confirmed by looking, and not sent again', async () => {
       const run = await linkLost({ landed: true })

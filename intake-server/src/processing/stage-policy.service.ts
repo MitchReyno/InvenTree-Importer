@@ -12,7 +12,7 @@ export type SessionInputVersion = 'bench-intake-input/6' | 'bench-intake-input/7
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096` and
- * `0099` store them. A `/7` input seals its stage's, and the claim checks the stored pack against it. Earlier profiles
+ * `0100` store them. A `/7` input seals its stage's, and the claim checks the stored pack against it. Earlier profiles
  * have none.
  */
 export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, string>>> = {

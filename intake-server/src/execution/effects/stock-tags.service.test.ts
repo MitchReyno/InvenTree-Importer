@@ -94,6 +94,49 @@ describe('stock-tags.service', () => {
     assert.strictEqual((await run.tags()).certainty, 'confirmed')
   })
 
+  describe('a refused update', () => {
+    // A validation plugin's error over the whole item (`InvenTreeModelSerializer.run_validation`).
+    const REFUSED = { status: 400, body: { non_field_errors: ['Not allowed'] } }
+
+    /** Refuses the update, leaving the item as it was or with someone else's tags. */
+    async function refused(held: string[]) {
+      const run = await start()
+      run.answer(([method]) => {
+        if (method !== 'sendStockTags') {
+          return undefined
+        }
+        run.item().tags = held
+        return REFUSED
+      })
+      await run.apply()
+      return run
+    }
+
+    for (const [name, held] of [
+      ['is settled without a look at the item', []],
+      ['is not blamed on tags someone else then adds', ['theirs']],
+    ] as const) {
+      test(name, async () => {
+        const run = await refused([...held])
+
+        assert.deepInclude(await run.tags(), {
+          certainty: 'none',
+          rejected: true,
+          conflict: null,
+          verification: null,
+        })
+        assert.deepEqual([run.updates(), run.reads()], [1, 1])
+      })
+    }
+
+    test('lets the next line go on', async () => {
+      const run = await refused([])
+
+      assert.strictEqual((await run.state(keys.stock)).certainty, 'confirmed')
+      assert.strictEqual((await run.snapshot()).state, 'settled_incomplete')
+    })
+  })
+
   describe('before the first update', () => {
     test('any tag already on the item is kept, the planned ones included', async () => {
       for (const held of [['Shelf 3'], PLANNED, ['NOS']]) {
@@ -184,6 +227,15 @@ describe('stock-tags.service', () => {
       await run.choose('verify_effect')
       assert.strictEqual((await run.tags()).certainty, 'confirmed')
       assert.strictEqual(run.updates(), 1)
+    })
+
+    test('offers a resend, not the tags as they are, while the read-back finds none', async () => {
+      const run = await tagsLost({ landed: false })
+      await run.choose('verify_effect')
+      assert.deepInclude(await run.tags(), {
+        verification: 'missing_or_changed',
+        answerFacts: null,
+      })
     })
 
     test('resends as often as a newer read-back finds no tags', async () => {

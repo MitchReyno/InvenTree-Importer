@@ -30,7 +30,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('10'), value), value)
+    assert.strictEqual(forReadLevel(at('11'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -79,6 +79,25 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before the answers of an unknown effect gets none, nor their conflicts', () => {
+    const sent = { certainty: 'none', remote_pks: ['42'] }
+    const effects = [
+      { ...sent, effect_answers: { lost: null, check: null } },
+      { ...sent, conflict: 'record_kept_as_found', effect_answered_at: '2026-01-01T00:00:00.000Z' },
+      { ...sent, not_sent_because: 'not_made' },
+      { ...sent, conflict: 'part_missing' },
+      { ...sent, unplaced: { location_pk: null } },
+    ]
+    assert.deepEqual(forReadLevel(at('11'), effects), effects)
+    assert.deepEqual(forReadLevel(at('10'), effects) as unknown, [
+      sent,
+      sent,
+      sent,
+      effects[3],
+      sent,
+    ])
+  })
+
   test('an older level gets no item of a group it doesn’t know', () => {
     const value = {
       items: [
@@ -87,7 +106,7 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('10'), value), value)
+    assert.strictEqual(forReadLevel(at('11'), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 

@@ -3,7 +3,7 @@ import type {
   ManualRunDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { madeForOthers, quoted } from './catalogue-results'
+import { madeForOthers, quoted, ruledOut } from './catalogue-results'
 
 type Effect = SupportedEffectResultDto
 
@@ -50,7 +50,7 @@ export function heldRecords(
     }
     const changed = new Set<Effect>()
     found.set(effect.operation_key, changed)
-    if (effect.certainty !== 'none' || effect.conflict || effect.target_deleted) {
+    if (effect.certainty !== 'none' || effect.conflict || effect.rejected || ruledOut(effect)) {
       return changed
     }
     const part = effect.kind === 'create_stock' ? partCreateOf(run, effect, batch) : undefined
@@ -64,7 +64,7 @@ export function heldRecords(
 
   return new Map(
     effects
-      .filter((effect) => !effect.target_deleted && !effect.recovery_action)
+      .filter((effect) => !ruledOut(effect) && !effect.recovery_action)
       .map((effect) => {
         const changed = behind(effect)
         const records = effects.filter((item) => changed.has(item))

@@ -6,6 +6,8 @@ import {
   partImageKey,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
+import { answerOffered } from '#/execution/effects/create-answers.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fifthEffectsFixture, fourthEffectsFixture } from './fourth-effects.ts'
 import { stageEffectsFixture } from './stage-effects.ts'
@@ -163,11 +165,60 @@ export async function stateOf(f: PartEffects, runId: string, key: string) {
 export async function offer(f: PartEffects, runId: string, key: string) {
   const states = await f.states(runId)
   const recoveryRequired = (await f.snapshot(runId)).state === 'recovery_required'
-  return supportedEffectResultState(
+  const { effect_answers: _answers, ...result } = supportedEffectResultState(
     states.find((state) => state.operationKey === key)!,
     { inactive: true, recoveryRequired },
     states,
   )
+  return result
+}
+
+/** The record the operator may keep as InvenTree has it, or null when none is offered. */
+export async function keepableRecord(f: PartEffects, runId: string, key: string) {
+  const state = await stateOf(f, runId, key)
+  return answerOffered(state, 'keep_as_found', new Date())
+    ? state.answerFacts!.check!.remotePk
+    : null
+}
+
+/** An upload's 400 can follow a kept file, so it settles nothing by itself. */
+const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment']
+
+/**
+ * A write InvenTree answered with nothing but 400s is over: never left unknown, and refused unless a
+ * later read showed something else. A refused one offers nothing. Returns the refused kinds.
+ */
+export async function assertRefusalsSettled(
+  f: Pick<PartEffects, 'fixture'>,
+  runId: string,
+  states: SupportedState[],
+) {
+  const { rows } = await f.fixture.db.pool.query<{ key: string }>(
+    `SELECT i.operation_key AS key FROM executor_supported_intent i
+     LEFT JOIN executor_supported_result r ON r.intent_id = i.id
+     WHERE i.run_id = $1 AND i.kind = 'create' AND r.outcome IS DISTINCT FROM 'proven_not_sent'
+     GROUP BY i.operation_key HAVING bool_and(COALESCE(r.status, 0) = 400)`,
+    [runId],
+  )
+  const answered = new Set(rows.map(({ key }) => key))
+  for (const state of states.filter(({ kind }) => !UPLOADS.includes(kind))) {
+    const over = state.rejected || state.conflict !== null || state.certainty === 'confirmed'
+    assert.ok(!answered.has(state.operationKey) || over, `a refused ${state.kind} is over`)
+    assert.ok(!state.rejected || answered.has(state.operationKey), 'only a 400 refuses')
+    if (state.rejected) {
+      const offer = supportedEffectResultState(
+        state,
+        { inactive: true, recoveryRequired: false },
+        states,
+      )
+      assert.deepEqual(
+        [state.certainty, state.conflict, offer.recovery_action, offer.effect_answers],
+        ['none', null, null, undefined],
+        `a refused ${state.kind} offers nothing`,
+      )
+    }
+  }
+  return states.filter((state) => state.rejected).map((state) => state.kind)
 }
 
 /**
