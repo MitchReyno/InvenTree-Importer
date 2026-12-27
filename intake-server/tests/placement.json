@@ -111,13 +111,13 @@
     "file": "tests/processing/stable-identity.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],
-    "why": "cases assert the successors onLeadIdentity queues, supersedes or keeps and the Inventory start gate, and also which attempts claimSessionSlot admits and in what order"
+    "why": "cases assert the successors a lead's identity stops or keeps and Match then queues, and also which attempts claimSessionSlot admits and in what order"
   },
   {
     "file": "tests/processing/stage-briefs.functional.test.ts",
     "reason": "cross-area",
     "areas": ["agents", "processing"],
-    "why": "cases start the session worker and assert the lead input version it or triggerExamine seals, the Match question, the Research brief read and the worker refusing the switch"
+    "why": "one case runs the lead and a lot's Research in a session worker process (agents) and asserts the brief Research reads and the Match question its amendment raises (processing); the other asserts a VM pairing refuses scripted agents"
   },
   {
     "file": "tests/agents/agent-effort.functional.test.ts",
@@ -135,7 +135,7 @@
     "file": "tests/agents/agent-session-rows.integration.test.ts",
     "reason": "cross-area",
     "areas": ["agents", "processing"],
-    "why": "cases assert listAgentSessions rows, counts, the route and failure summaries, and six assert startFreshEligibility against what replaceSession refuses"
+    "why": "cases assert listAgentSessions rows, counts, the route and failure summaries, and five assert startFreshEligibility against what replaceSession refuses"
   },
   {
     "file": "tests/agents/agent-settings.integration.test.ts",
@@ -276,7 +276,7 @@
     "file": "tests/agents/stage-profile-admission.test.ts",
     "reason": "cross-area",
     "areas": [".", "agents", "processing"],
-    "why": "cases build a profile's processingConfig and assert what configuredInputVersion, webAccess, turnPolicy, bridgeProtectedHosts, catalogRoute and configuredImageOperations each give for it"
+    "why": "cases build a profile's processingConfig and assert what webAccess, turnPolicy, bridgeProtectedHosts, catalogRoute and configuredImageOperations each give for it"
   },
   {
     "file": "tests/api/log-contract.integration.test.ts",
@@ -510,7 +510,7 @@
     "file": "tests/processing/drizzle-domain.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "execution", "capture"],
-    "why": "the first case starts a session job twice through the start route and asserts its revision and its replaced attempt; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split"
+    "why": "the first case starts a lot's Research again and asserts its revision; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split"
   },
   {
     "file": "tests/processing/identify.integration.test.ts",

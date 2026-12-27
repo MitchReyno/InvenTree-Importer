@@ -201,7 +201,7 @@ describe('session-history-brief', () => {
     await answerResearchQuestion(batch, row.attempt_id, row.job_id)
     const corrected = await correctReading(fixture, batchId, lot.evidence_observation_ids![0])
     // The correction stales Examine's identity, which read that observation, so Research can't
-    // start fresh from it: Examine publishes the identity again, which queues Research afresh.
+    // start fresh from it: Examine publishes the identity again, and Match queues Research afresh.
     const fresh = await republishIdentity(batch, lot.id, row.job_id, row.attempt_id)
 
     const page = await history(fixture, batchId, row.job_id)

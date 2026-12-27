@@ -206,8 +206,8 @@ export async function withSession(
   ) => Promise<SessionToolOutput['result'] | SessionToolOutput>,
 ): Promise<SessionToolOutput> {
   try {
-    // The Examine lead session's results can queue its lots' successors, which only the
-    // agent_writer role may create; every other session writes as the runner.
+    // The Examine lead session's results can stop its lots' sessions and request Match searches as
+    // the agent_writer role; every other session writes as the runner.
     let writer = false
     if (options.leadWriter && context.writerPool) {
       const found = await resolveSessionCapability(context.pool, token)

@@ -163,7 +163,7 @@ describe('stage-briefs', () => {
   }
 
   test(
-    'under the switch a worker’s fake Research session starts from its sealed brief and identifies the lot',
+    'a worker’s fake Research session starts from its sealed brief and identifies the lot',
     { timeout: 180000 },
     async (t) => {
       const own = ownedResources(t)

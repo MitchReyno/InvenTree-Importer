@@ -724,6 +724,15 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Before round 3.** Took out the comparison the new test covers: only that test failed. The simulated batch now makes earlier records of the same kind stale, as `retireEarlierIdentities` and `supersedeEarlierFacts` do; one expected state changed, and all 159 scripted-lead tests pass, the seeded sequences included. Read `settleOutcomeStages` for the guide's new sentence.
 
+- **Round 3** (`7f5cd69c2`, one fresh Opus 5.6 reviewer). No runtime fault. Two blocking findings, both valid and Introduced: the regrouping comment and guide still said an identity queues work, and two entries in `tests/placement.json` described removed code. One smaller finding, Pre-existing and fixed here: the simulated batch kept records current after their lot was regrouped.
+
+- **Descriptions left behind.** Rounds 1 to 3 each found sentences describing removed behaviour, so this was searched as a class instead of case by case:
+  - Every compound name this PR takes out of the code, looked for in guides, comments, JSON and open plans. Outside other changes' plans, one placement entry and one main spec (left for PR-Z) still had one. The plans of BI-034, BI-048, BI-072, BI-079 and `revalidate-stale-lots-in-session` name code as it was when they were written.
+  - Every sentence joining an identity or a successor to queueing or starting. Besides the reviewer's two, five comments and one line of `stages.md` said the identity queues work. They now say Match does.
+  - The placement entry of every test file this PR changes. Five, the reviewer's two included, were out of date. Two test titles named a switch that is gone.
+
+- **Before round 4.** The simulated batch now makes what relied on a regrouped set stale, with no notice, as `lotRegrouped` does: all 159 scripted-lead tests pass with no expected state changed. Checked the reason the lead writes as `agent_writer` against its grants: it needs them for Match's search.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

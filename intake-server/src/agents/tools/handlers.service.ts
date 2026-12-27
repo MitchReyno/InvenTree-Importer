@@ -451,7 +451,8 @@ async function storeProposalImages(
 
 /**
  * An identity retires the lot's earlier ones, so it can't rely on one of them, or on anything
- * built on one: it would be current, and queue successors, while resting on what it made stale.
+ * built on one: it would be current, and Match would queue work from it, while resting on what it
+ * made stale.
  */
 async function refuseRelyingOnRetired(
   client: PoolClient,
@@ -1483,8 +1484,8 @@ export function sessionTools(context: SessionToolContext) {
 
   /**
    * Checks and stores a proposal under the call's capture lock: its lot, its delivered and current
-   * sources, then the message, row and outbox item, and what a lead's identity queues. Returns its
-   * ID and the stream to publish the change on.
+   * sources, then the message, row and outbox item, and what a lead's identity stops and has Match
+   * search. Returns its ID and the stream to publish the change on.
    */
   const publish = async (
     client: PoolClient,

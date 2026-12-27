@@ -58,7 +58,7 @@ import {
 useSystemClock()
 
 describe('stage-briefs', () => {
-  test('under the switch the lead and its successors seal briefs with their stages’ sections', async (t) => {
+  test('the lead and its successors seal briefs with their stages’ sections', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, leadAttempt } = batch
     const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)

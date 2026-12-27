@@ -30,7 +30,8 @@ import { syntheticLeadTurn } from '#/agents/session/synthetic-lead/synthetic-lea
  *   `withLeadSession`). Otherwise the call takes the next revision. An observation the operator
  *   edited is only suggested for the lot (`editedObservation`, `suggestMembership`); any other
  *   leaves the lot it was in and joins this one, bumping both lots' observation sets and changed
- *   revisions (`setActiveLot`, `bumpObservationSet`). Moving one leaves its own revision.
+ *   revisions (`setActiveLot`, `bumpObservationSet`). Moving one leaves its own revision. What relied
+ *   on either set is stale, with no notice to the lead that did it (`lotRegrouped`).
  * - `read_batch` gives one brief page with the lots, the observations, the photos and each one's note
  *   (`agents/tools/brief-read.service.ts` `readBriefPage`). A removed photo's observations and note are
  *   not listed, nor counted as members (`processing/brief/brief-removal.service.ts` `withoutRemovedMedia`).
@@ -514,6 +515,7 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
     const target = lot
     let suggested = false
     const joined: string[] = []
+    const regrouped = new Set<string>()
     for (const id of cited.filter((each) => !target.members.includes(each))) {
       if (rowOf(id)!.operatorEdited) {
         suggested = true
@@ -527,12 +529,15 @@ export function leadBatch(sealed: readonly Photo[], options: BatchOptions = {}) 
         from.members = from.members.filter((member) => member !== id)
         from.version += 1
         from.changedRevision = next
+        regrouped.add(from.id)
       }
       target.members.push(id)
       target.version += 1
       target.changedRevision = next
       joined.push(id)
+      regrouped.add(target.id)
     }
+    staleChanges(relying([], [], [...regrouped]), 'lot_regrouped')
     const suggestion = suggested ? ' (suggested)' : ''
     writes.push(`lot ${target.name} +${joined.length}${suggestion}`)
     return ok({ revision: String(next), id: target.id, suggested })
