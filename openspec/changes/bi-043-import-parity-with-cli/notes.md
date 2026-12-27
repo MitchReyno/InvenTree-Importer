@@ -1900,6 +1900,6 @@ On `f3b0158e0` ([#1434](https://github.com/MitchReyno/InvenTree-Importer/pull/14
 
 ### Review round 2 (2026-12-27)
 
-On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted.
+On `62b6db58a`. Nothing blocking, and all four findings of round 1 are closed. One minor finding, Introduced by round 1's fix: Added could say where InvenTree has an item that the run's own link, tags or photo step had since found deleted. `placedStock` asked only the create's own check. It now also leaves out a record any step proved deleted. Confirming that fix found the sibling: an item whose Part was deleted, which takes its stock with it (`parentDeleted`). It is left out too.
 
-**Impact check.** `recordDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) all ask it already. `placedStock` was the one that didn't, and `runs.service.ts` is its only caller.
+**Impact check.** `recordDeleted` and `parentDeleted` over `intake-server/src`: the readers that use a made record (`recordUsable`, the link and tags recoveries, the effect rows, the Part's own row) ask `recordDeleted` already, and the effect rows say `parentDeleted`. `placedStock` was the one that asked neither, and `runs.service.ts` is its only caller.

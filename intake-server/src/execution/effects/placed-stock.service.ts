@@ -17,8 +17,8 @@ function unplacedLine(line: EffectsPlan['operations'][number]) {
 /**
  * Where InvenTree has the item of each line that gives no location, by operation key: from the
  * latest check that read it, else the create's own reply. Null until one of them matches what was
- * sent, once a check finds the item changed or any step finds it deleted, and for an item in no
- * location.
+ * sent, once a check finds the item changed or any step finds it or its Part deleted, and for
+ * an item in no location.
  */
 export async function placedStock(
   client: Pool | PoolClient,
@@ -30,8 +30,8 @@ export async function placedStock(
     plan.operations.filter(unplacedLine).map((line) => [line.operationKey, null]),
   )
   const items = states.filter(
-    ({ operationKey, remotePks, recordDeleted }) =>
-      placed.has(operationKey) && remotePks.length === 1 && !recordDeleted,
+    ({ operationKey, remotePks, recordDeleted, parentDeleted }) =>
+      placed.has(operationKey) && remotePks.length === 1 && !recordDeleted && !parentDeleted,
   )
   if (!items.length) {
     return placed
