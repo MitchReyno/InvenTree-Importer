@@ -582,8 +582,9 @@ class Reliances {
       }
       const source = (item.source as { kind: string }).kind
       assert.strictEqual(source, step?.kind === 'facts' ? 'session' : 'operator', what)
-      assert.lengthOf(
-        told.filter((other) => other.lineage === lineage),
+      const items = told.filter((other) => other.lineage === lineage)
+      assert.strictEqual(
+        new Set(items.map(({ key }) => wholeKey(key))).size,
         1,
         `told twice in one write: ${what}`,
       )
@@ -602,8 +603,8 @@ class Reliances {
        WHERE l.batch_id=$1 AND i.idempotency_key LIKE 'value:%' ORDER BY i.seq`,
       [batch.batchId],
     )
-    const fresh = rows.rows.filter(({ key }) => !this.#told.has(key.replace(/:part\d+$/, '')))
-    fresh.forEach(({ key }) => this.#told.add(key))
+    const fresh = rows.rows.filter(({ key }) => !this.#told.has(wholeKey(key)))
+    fresh.forEach(({ key }) => this.#told.add(wholeKey(key)))
     return fresh.map((row) => ({
       ...row,
       values: (row.item.changes ?? []).filter((change) => change.kind === 'value'),
@@ -613,6 +614,9 @@ class Reliances {
     }))
   }
 }
+
+/** The key of the item a part belongs to, or the item's own. */
+const wholeKey = (key: string) => key.replace(/:part\d+$/, '')
 
 interface Expected {
   key: string

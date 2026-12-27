@@ -1357,6 +1357,15 @@ Two Opus 5.6 subagents on `4c33acdfa`. Both reproduced the two blocking findings
 
 **Limit, filed as [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525).** A facts record doesn't keep which observations its set held. If an observation leaves the lot, its photo is then removed and the lead hasn't published the facts again, the values read from it are still delivered unless the record names it. Closing this needs the set's members kept with the facts, as `processing_identity_basis` keeps an identity's.
 
+### Review round 2 (PR-E, the same two on `b9d72c270`)
+
+Nothing blocking, and four non-blocking.
+
+- Nothing tested that `publish` refuses an edit with a notice still to send. A case now does.
+- The sequence test would have counted a server's value item sent in parts as new at every step. It now goes by the whole item.
+- The pack told Research to use no value without a `values` entry, though an inbox item can give one with its reference. It now says so, in 0108, and the digests moved.
+- A stale amendment built on an identity that rests on a removed photo is still delivered. This was so before the change and is filed as [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526).
+
 ## Open items
 
 - From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.
@@ -1388,3 +1397,5 @@ Two Opus 5.6 subagents on `4c33acdfa`. Both reproduced the two blocking findings
 - **Limit, from merging `main` into PR-D:** the operator can now confirm a manufacturer part to add to a lot's existing Part (`confirm_company_part`, BI-043). The field model doesn't count it as the lot's MPN or manufacturer, so an agent that gave another isn't told. If BI-043 or a later change makes it the lot's value, `operatorIdentityOf` must read it.
 
 - Known issue from PR-E: a lot's value read from a deleted photo still reaches Research when its observation had already left the lot ([#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525), Low).
+
+- Pre-existing, found in PR-E: [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526) (Low), above.

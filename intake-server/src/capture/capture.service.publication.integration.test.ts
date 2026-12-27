@@ -7,6 +7,8 @@ import { verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { edit as saveEdit, snapshotOf } from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 
@@ -98,6 +100,36 @@ describe('capture edit publication', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  test('an edit isn’t published with a same-item notice still to send', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
+    const [first, second] = lots.map((lot) => lot.evidence_observation_ids![0])
+    await saveEdit(fixture, batchId, {
+      kind: 'observation_move',
+      observation_id: second,
+      lot_id: lots[0].id,
+    })
+    const { revision } = await snapshotOf(fixture, batchId)
+    const mark = (told: boolean) =>
+      transaction(fixture.api.pool, async (client) => {
+        const locked = await lockCaptureForEdit(client, fixture.config, batchId, revision)
+        await locked.apply({
+          expected_revision: revision,
+          change: { kind: 'observation_same_item', observation_id: second, same_as: first },
+        })
+        if (told) {
+          await locked.tellLater()
+        }
+        await locked.publish()
+      })
+
+    await expect(mark(false)).rejects.toThrow(/capture_edit_publication_order/)
+    assert.strictEqual((await snapshotOf(fixture, batchId)).revision, revision)
+    await mark(true)
+    assert.notStrictEqual((await snapshotOf(fixture, batchId)).revision, revision)
   })
 
   test('an omitted title and an explicit false keep exact capture history and JSON selections', async () => {
