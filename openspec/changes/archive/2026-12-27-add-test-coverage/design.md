@@ -126,7 +126,7 @@ Rejected:
 
 No persisted application state changes. The only new files are reports under the ignored `coverage/` directory, which the runner clears per suite before each run.
 
-Failure behavior:
+Failure behavior as first delivered. The tolerance option and the Report job are gone; [the runner guide](../../../../docs/test-runners.md#coverage) describes the `Coverage` job that replaced them:
 
 - A suite that fails: the runner continues, reports it, and exits non-zero unless told to tolerate it.
 - A suite that writes no report, or one with no complete source record: the runner removes an empty report, its row says so and the command fails even when test failures are tolerated, so the coverage job fails. That job is not a required check. The other suites' uploads still run, the missing suite's upload finds no file and does not fail its step, and the flag is carried forward.
@@ -153,7 +153,7 @@ The runner's unit tests are written first. The workflow and script changes have 
 
 ## Migration, rollout and recovery
 
-No migration. Rollout was the merge of the first pull request, with uploads accepted by the workflow's own token. The repository has not been claimed at Coveralls, so pull requests get no status or comment. To withdraw coverage as it now stands: remove the `coverage` job from `ci.yml`; in `test.yml` and `intake-tests.yml`, remove the `TEST_COVERAGE_DIR` settings, the `coverage` argument the frontend step gives `vitest-projects.cjs`, and the `coverage-part-…` uploads; and update the workflow assertions in `tooling/tests/coverage.test.cjs` and `.github/scripts/test_ci_paths.py` that hold them. Nothing else depends on them. (`coverage-main.yml`, which the first design told a maintainer to delete, is already gone.)
+No migration. Rollout was the merge of the first pull request, with uploads accepted by the workflow's own token. The repository has not been claimed at Coveralls, so pull requests get no status or comment. To withdraw coverage as it now stands: remove the `coverage` job from `ci.yml` and from `draft-check`'s `needs` there, which also ends the written-lines check that job runs; in `test.yml` and `intake-tests.yml`, remove the `TEST_COVERAGE_DIR` settings, the `coverage` argument the frontend step gives `vitest-projects.cjs`, and the `coverage-part-…` uploads; and update the workflow assertions in `tooling/tests/coverage.test.cjs` and `.github/scripts/test_ci_paths.py` that hold them. Nothing else depends on them. (`coverage-main.yml`, which the first design told a maintainer to delete, is already gone.)
 
 ## Risks and open decisions
 

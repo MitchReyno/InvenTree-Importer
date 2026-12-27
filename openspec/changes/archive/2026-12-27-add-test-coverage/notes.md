@@ -100,6 +100,8 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 - **2026-12-27, archive review round 1 (GPT-6.2 Sol, `6cf1c5c86`):** three blocking and one Low, all pre-existing statements that this archive made final. Fixed: BI-066 and BI-067 still waited for task 4 to merge; the design said Node packages leave out unloaded files and that the owner had enabled Coveralls; the first run's 64.2% was called a line figure. The fixes change plan text only.
 
+- **2026-12-27, archive review round 2 (GPT-6.2 Sol, `037a9f1eb`):** five more pre-existing statements that no longer match the code, none introduced here. All fixed: this design's withdrawal and failure sections, and BI-066's coverage table, two open items and recommendation. Wording only, so there is no third round.
+
 ## Open items
 
 - **For the repository owner:** claim the repository in its Coveralls settings. Until then no pull request gets a status or comment from Coveralls. The figures are on the `Coverage` job's summary and on coveralls.io either way, and [the runner guide](../../../../docs/test-runners.md#coverage) states the condition.

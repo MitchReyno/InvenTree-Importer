@@ -63,15 +63,15 @@ Rejected: a test-file rule with no measurement. A test that never calls its subj
 
 Coverage is measured in runs that each hold one level's projects, one lcov file per suite and level, and each project still runs once. Task 2 made those runs in coverage jobs of their own; task 11 moved them into the test jobs ([Coverage in the test jobs](#coverage-in-the-test-jobs)):
 
-| Suite           | Unit level                      | Other level                                  | Not measured                                                     |
-| --------------- | ------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
-| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts`               | End-to-end journeys                                              |
-| `contracts`     | `unit`, `contract`              | `policy`, `integration` (loopback listeners) | `deep`                                                           |
-| `media-decoder` | `unit`                          | `policy`, `functional`                       | –                                                                |
-| `test-kit`      | `unit`                          | `integration`                                | `owned.test.ts`, on the built-in runner                          |
-| `intake-server` | `unit`                          | `policy`                                     | `integration` and `functional`, until `add-test-coverage` task 4 |
+| Suite           | Unit level                      | Other level                                  | Not measured                                           |
+| --------------- | ------------------------------- | -------------------------------------------- | ------------------------------------------------------ |
+| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts`               | End-to-end journeys                                    |
+| `contracts`     | `unit`, `contract`              | `policy`, `integration` (loopback listeners) | `deep`                                                 |
+| `media-decoder` | `unit`                          | `policy`, `functional`                       | –                                                      |
+| `test-kit`      | `unit`                          | `integration`                                | `owned.test.ts`, on the built-in runner                |
+| `intake-server` | `unit`                          | `policy`                                     | `functional`, unless `TEST_COVERAGE_KINDS` turns it on |
 
-The guide carries this table. `contracts`' `contract` project is a unit kind: its tests call the schemas in process. Policy audits are measured apart, so a line only an audit runs does not count as unit-tested.
+The intake server's `integration` tier is a level of its own, measured by default. The guide carries this table. `contracts`' `contract` project is a unit kind: its tests call the schemas in process. Policy audits are measured apart, so a line only an audit runs does not count as unit-tested.
 
 Coveralls still receives every level of every suite. The split by itself leaves each suite's totals as they are, which task 2 checks before anything else changes. The shared inventory then changes them once, in the four Node packages, because a source file no test loads starts to count. Task 2 records the totals on each side of that step, and the first upload from `main` after the merge is the new base. The test that holds the uploaded flags equal to the runner's suites is updated in the same task.
 
