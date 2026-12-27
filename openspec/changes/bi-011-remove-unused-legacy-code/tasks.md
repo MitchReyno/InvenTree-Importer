@@ -185,7 +185,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
 
-- [ ] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
+- [x] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
 
 ## 8. Review and media-input forks
 

@@ -552,43 +552,22 @@ Searched every package, the tooling, the guides, the main specs and the active d
 Counts and outcomes per round are on the PR.
 
 - **Wipe before `0088` (round 1).** The lane was first added to the kept tables, which blocked the very wipe `0088` can ask for. A test now plans at both schemas.
-
 - **Dispatch limit (round 1).** Each lot of a group returned its shared command, so a pass could send fewer than ten. The delta already promised the ten oldest. Older than this change.
-
 - **"+N more" (rounds 1 to 6).** It left out a slot held by another batch, then one held behind the batch's own import, and hid the badge when the headline had no bars. These were one class, so one rule replaces the cases: every open entry, less those the headline and bars show. Working out the headline's and the bars' entries apart dropped a second working batch and counted a named import twice, so one function now finds both. Away from a batch some headlines did not say what they were about; now each one does. A batch the read counts also counts when those counts have work; counting its rows instead made every paused batch look busy. Seeded tests cover the open batch and away from one. The first fault is older than this change.
-
 - **Truncated work list (round 1).** The delta repeated a main spec rule from before the header counted steps. It now separates counted and uncounted batches, in both requirements that say it; the code is unchanged.
-
 - **Fixtures (round 2).** The first test for a slot the headline names drew no badge, so it passed with the fault restored. It now shows other work beside it. The shell fixture was a state the server can't produce; it is now a cancelled lead whose session still runs.
-
 - **Upgrade steps (round 2).** They now name the agent writer role too.
-
 - **Rows with no session (round 2).** The Agents row test for one is gone, since the read joins the session. The contract and screen still allow for it: [#1296](https://github.com/MitchReyno/InvenTree-Importer/issues/1296).
-
 - **Before round 2.** Searched every reader of `processing_lane`, `lockLane` callers, `otherOpenJobs` callers and lot-group attempts. Tried a slot held by another batch with no job, with a job, and as the headline itself, which counted twice until fixed; a grouped attempt against the limit; both schemas for the wipe; and a retained runner role, which now loses its lane grants.
-
 - **Before round 3.** Put the slot double count back to see its test fail; read the row order in `session-list.repository.ts` against the guide; checked that each rewritten fixture is a state its cited read can return. Only tests, documents and one comment changed.
-
 - **Before round 4.** Listed what the chip can lead with (own bars, own import, another batch's job, a session alone, a held slot, nothing) against each kind of open entry. Dropped held slots, then the badge's own condition, and saw the tests fail each time.
-
 - **Before round 5.** The seeded test failed on round 4's code. Paired each headline (own Processing, an import, a held slot) with bars from the batch, an import and another batch, in both session orders. Checked the lock comment against every caller of `lockProcessingAttempt`.
-
-- **Round 5** (`d87cf91d7`, one fresh Opus 5.6 reviewer). Nothing blocking. Four small suggestions, all taken: the new test moved where the placement register sees it and checks which proposals the notices name, the older-set identity test also checks the stale row and that no search was requested, and three comments say a waiting session is superseded.
-
-- **Before round 6.** Merged `main`, which had taken migration `0099`, so this change's is now `0100`. The two touch different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only on `main`. Searched what `main` brought for names this change deleted.
-
 - **Before round 6.** Listed every headline `workSummary` returns: each names Processing, an import run, a held slot or no work. Ran the seeded test counted and uncounted, away from the batch and with only a cancelled session left. The new cases fail on round 5's code.
-
 - **Earlier-attempt limit (round 6).** The contract still allowed for a lane row beside the eight slots, so its limit drops by one, to 28.
-
 - **Before round 7.** Compared the count with `main` for every kind of batch the header can count: paused with nothing started, paused with queued lots, searching, all done, and past the cap. The seeded test now adds such batches, and fails on round 6's code.
-
 - **Merged with `main` (#1292).** It took `0087`, so this migration is now `0088`. The two touch different tables. The BI-033 plan lists grants this change removes, so it now says to derive them again.
-
 - **Seeded fixtures (round 7).** Its Match batches no longer have Inventory jobs, and the other batches it counts are all paused, as the server would send them.
-
 - **Before round 8.** Ran the seeded test on 60,000 seeds. One showed that a researched lot sent back to Match was not counted, as `main` counts it; now it is.
-
 - **Lot waiting for a choice (round 8).** A paused batch whose lot was answered "Something else" now counts too. The seeded neighbours are built from lots, so their counts are ones the server sends.
 
 ## PR-E derivation (task 5.1)
@@ -759,6 +738,12 @@ Searched the packages, guides, specs and open plans for the version, profile and
   - The simulated batch said a lead that moves an observation gets no notice. The server tells it once for each proposal that cited the observation (`observationRemoved`). The simulation now does so, with a test of its own.
 
 - **Before round 5.** Repeated the identity-and-queue search over test files, and read every other mention of Inventory in Processing, agents, guides and contracts: the rest are Settings, import runs, the InvenTree target or tests that Inventory is refused. Compared the simulated move with `bumpObservationSet` step by step: citing proposals first, then the set left, then the set joined. All 159 scripted-lead tests still pass.
+
+- **Round 5** (`d87cf91d7`, one fresh Opus 5.6 reviewer). Nothing blocking. Four small suggestions, all taken: the new test moved where the placement register sees it and checks which proposals the notices name, the older-set identity test also checks the stale row and that no search was requested, and three comments say a waiting session is superseded.
+
+- **Before round 6.** Merged `main`, which had taken migration `0099`, so this change's is now `0100`. The two touch different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only on `main`. Searched what `main` brought for names this change deleted.
+
+- **Round 6** (`9734b4fb0`, one fresh Opus 5.6 reviewer). No runtime fault and the merge is sound; it also ran four integration files where `main`'s new code meets this change (102 tests, all passed). Two false records, both fixed: these round 5 and 6 entries had gone into PR-B's list, and the PR text said nothing but tests, comments and guides had changed since an earlier CI run.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 
