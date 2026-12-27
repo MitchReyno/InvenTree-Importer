@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { manualApprovals, manualPreparations, manualPrepareCommands, manualRuns } from './schema.ts'
 
@@ -35,6 +35,20 @@ export function selectRunIdentity(client: PoolClient, config: Actor, runId: stri
         ),
       )
       .where(and(eq(manualRuns.id, runId), eq(manualApprovals.actorId, config.actorId))),
+  )
+}
+
+/** The number of each of these runs' rounds in its batch. */
+export function selectRoundNumbers(client: PoolClient, runIds: string[]) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        run_id: manualRuns.id,
+        round_number: sql<string>`${manualApprovals.roundNumber}::text`,
+      })
+      .from(manualRuns)
+      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
+      .where(inArray(manualRuns.id, runIds)),
   )
 }
 

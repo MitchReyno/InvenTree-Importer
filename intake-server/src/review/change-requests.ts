@@ -1,5 +1,6 @@
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ChangeReads } from './match/change-reads.service.ts'
+import { NOTHING_MADE, type MadeByLot } from './earlier-rounds.service.ts'
 import type { ManualMaterial } from './model.ts'
 
 interface Standing {
@@ -15,6 +16,7 @@ export function changeReads(
   { partChanges, partFills }: Pick<ManualMaterial, 'partChanges' | 'partFills'>,
   standings: readonly Standing[],
   catalogue: readonly CatalogueBinding[],
+  madeBefore: (lotId: string) => Pick<MadeByLot, 'parameter'> = () => NOTHING_MADE,
 ): Map<string, ChangeReads> {
   const reads = new Map<string, ChangeReads>()
   for (const { lotId, targetPartPk } of standings) {
@@ -30,7 +32,12 @@ export function changeReads(
         value,
         expected: { row: expected.row_pk, data: expected.data },
       })),
-      ...fills.map(({ template_pk: template, value }) => ({ template, value, expected: null })),
+      ...fills.map(({ template_pk: template, value }) => ({
+        template,
+        value,
+        expected: null,
+        ...(madeBefore(lotId).parameter(part, template, value) ? { made: true } : {}),
+      })),
     ]
     const companies = (changes?.companies ?? []).map(({ role, company, name, number }) => {
       if ('pk' in company) {

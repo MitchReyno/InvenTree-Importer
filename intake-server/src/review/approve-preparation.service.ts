@@ -36,6 +36,7 @@ import {
   requireTargetsAgree,
   type MatchGateDeps,
 } from './match/match-gate.service.ts'
+import { madeByEarlierRounds } from './earlier-rounds.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import {
   existingPartChangesAdmitted,
@@ -189,6 +190,12 @@ export async function approvePreparation(
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
             catalogue,
+            madeBefore: await madeByEarlierRounds(
+              client,
+              config.targetId,
+              preview.batch_id,
+              material,
+            ),
           },
         )
         const datasheets = datasheetSubjects(

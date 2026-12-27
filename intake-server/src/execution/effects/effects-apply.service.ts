@@ -21,6 +21,7 @@ import {
 import { acceptsNamedRecord, applyCreateAnswer } from './answer-apply.service.ts'
 import { checksRecord, isCreateAnswer, recordToCheck } from './create-answers.ts'
 import { companyPartAbsent, isCompanyPartStep } from './company-part-absence.service.ts'
+import { earlierStockAbsent } from './earlier-stock.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditions } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
@@ -213,6 +214,15 @@ export async function applySupportedEffects(
         break
       }
       if (scanned === 'skip') {
+        continue
+      }
+    }
+    if (!('kind' in step)) {
+      const next = await earlierStockAbsent(deps, context, transport, step, recovery)
+      if (next === 'stop') {
+        break
+      }
+      if (next === 'conflict') {
         continue
       }
     }

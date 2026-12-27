@@ -24,7 +24,7 @@ import type { ManualMaterial } from './model.ts'
 
 interface KnownCatalogue {
   catalogue: CatalogueBinding[]
-  /** The drafts an earlier run claimed whose record can't be used; `catalogue` counts each as new. */
+  /** The drafts an earlier run used that can't be used now; `catalogue` counts each as new. */
   refused: { binding: CatalogueBinding; code: PriorRefusal }[]
 }
 
@@ -62,6 +62,7 @@ export async function knownCatalogueBindings(
       draftId,
       operationKey: catalogueCreateKey(record),
       specDigest,
+      record,
     })
     const prior = typeof found === 'string' ? null : found
     const binding: CatalogueBinding = { ...record, specDigest, prior }
@@ -117,6 +118,8 @@ const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
     'was changed after an earlier round used it. Change it back, or draft a new one.',
   prior_record_unconfirmed:
     'was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added, or draft a new one.',
+  claim_name_changed:
+    'was renamed or moved since you said a round made nothing for it. If that was wrong, InvenTree would have both. Change it back, or draft a new one.',
 }
 
 export function priorDraftIssues(

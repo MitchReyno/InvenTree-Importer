@@ -109,6 +109,20 @@ describe('change-reads.service', () => {
     }
   })
 
+  test('a fill an earlier round made is held only while the Part has it', async () => {
+    const made = { ...fill, made: true }
+    const cases: [Held, ChangeReads['parameters'][number], string][] = [
+      [{ parameters: [{ ...row, data: '4.7 kΩ' }] }, made, 'held'],
+      [{ parameters: [row] }, made, 'expected'],
+      [{ parameters: [] }, made, 'expected'],
+      [{ refused: ['list_part_parameters'] }, made, 'unknown'],
+      [{ refused: ['list_part_parameters'] }, fill, 'expected'],
+    ]
+    for (const [held, parameter, state] of cases) {
+      assert.strictEqual(await parameterState(held, parameter), state, JSON.stringify(held))
+    }
+  })
+
   test('a value that moved is kept for the issue, only where one other value was read', async () => {
     const cases: [Held, string | undefined][] = [
       [{ parameters: [{ ...row, data: '1 kΩ' }] }, '1 kΩ'],

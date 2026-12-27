@@ -25,7 +25,13 @@ import type {
 export interface ChangeReads {
   part: string
   /** Each confirmed value, and the row it replaces; a fill of an empty parameter has none. */
-  parameters: { template: string; value: string; expected: { row: string; data: string } | null }[]
+  parameters: {
+    template: string
+    value: string
+    expected: { row: string; data: string } | null
+    /** A fill an earlier round of the lot made, so the Part may hold it already. */
+    made?: boolean
+  }[]
   companies: {
     role: CompanyChoice['role']
     /** Null for a manufacturer not made yet, which can have no parts. */
@@ -61,7 +67,7 @@ export async function readChangeFacts(
 
   const timeout = () => Math.max(1, Math.min(LIST_TIMEOUT_MS, Math.floor(deadline - clock.now())))
 
-  const listed = parameters.some(({ expected }) => expected !== null)
+  const listed = parameters.some(({ expected, made }) => expected !== null || made)
     ? await reader.list({ kind: 'list_part_parameters', part, ...PAGE }, timeout())
     : null
   const read = parameters.length || companies.length ? await reader.partFlags(part) : null
@@ -106,10 +112,10 @@ function movedValue(
 /** Whether the row a value replaces is as the confirmation expects, by the executor's own rule. */
 function heldState(
   part: string,
-  { template, value, expected }: ParameterRead,
+  { template, value, expected, made = false }: ParameterRead,
   listed: MatchListResult<MatchParameter> | null,
 ): ParameterState {
-  if (!expected) {
+  if (!expected && !made) {
     return 'expected'
   }
   if (listed?.kind !== 'found') {
@@ -117,6 +123,9 @@ function heldState(
   }
   if (listed.rows.some((row) => row.template === template && row.data === value)) {
     return 'held'
+  }
+  if (!expected) {
+    return 'expected'
   }
   const finding = parameterFinding({ part, template, expected }, listed)
   if (finding === 'held') {

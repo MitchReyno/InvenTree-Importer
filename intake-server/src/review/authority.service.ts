@@ -104,8 +104,8 @@ export async function lockedCapture(client: PoolClient, config: ManualConfig, ba
 }
 
 /**
- * Blockers from the source's cumulative history: an unsettled earlier run, or an approval of a
- * selected lot's original contribution. Each names its run only when the operator may read it.
+ * Blockers from the source's cumulative history: an unsettled earlier run, or a run that
+ * claims a selected lot. Each names its run only when the operator may read it.
  */
 export async function historyIssues(
   client: PoolClient,
@@ -133,16 +133,17 @@ export async function historyIssues(
       ),
     )
   }
-  for (const previous of history.contributions) {
-    const effect = material.effects.find(
-      (value) => value.contribution_key === previous.contribution_key,
-    )
+  for (const effect of material.effects) {
+    const live = history.lots.get(effect.contribution_key)?.live
+    if (!live) {
+      continue
+    }
     issues.push(
       issue(
         'original_contribution_already_approved',
         'This original contribution already has an approval. Inspect or recover that run; stock is never replenished.',
-        effect?.lot_id ?? null,
-        previous.run_id,
+        effect.lot_id,
+        live.runId,
       ),
     )
   }

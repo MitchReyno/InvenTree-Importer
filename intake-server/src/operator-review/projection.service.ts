@@ -13,6 +13,7 @@ import {
   loadReviewContext,
   type CaptureReviewContext,
 } from '#/capture/review-context.service.ts'
+import type { ClaimChain } from '#/execution/claims.service.ts'
 import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
@@ -21,11 +22,10 @@ import { batchDependencies, lotReviewState, retainedReviews } from './review-sta
 const MAX_PROJECTION_BYTES = 245760
 
 export interface SourceHistory {
-  approvedContributionKeys: ReadonlySet<string>
   /** An active or unsettled original run blocks further approval of this source. */
   blockingRunId: string | null
-  /** Contribution key → the original run that holds it. */
-  runByContribution: ReadonlyMap<string, string>
+  /** Every run's claim on each lot, by contribution key. */
+  claims: ReadonlyMap<string, ClaimChain>
 }
 
 export async function sourceHistory(
@@ -46,14 +46,9 @@ export async function sourceHistory(
   const blocking = history.runs.find(
     (run) => run.state === 'queued' || run.state === 'recovery_required',
   )
-  const runByContribution = new Map<string, string>()
-  for (const contribution of history.contributions) {
-    runByContribution.set(contribution.contribution_key, contribution.run_id)
-  }
   return {
-    approvedContributionKeys: new Set(runByContribution.keys()),
     blockingRunId: history.activeRunId ?? blocking?.runId ?? null,
-    runByContribution,
+    claims: history.lots,
   }
 }
 
@@ -72,7 +67,7 @@ function blockingIssues(
     dependency_digest: null,
     disposition: null,
   }))
-  const approvedRun = history.runByContribution.get(lot.contribution_key)
+  const approvedRun = history.claims.get(lot.contribution_key)?.live?.runId
   if (approvedRun) {
     issues.push({
       code: 'original_contribution_already_approved',
@@ -163,7 +158,7 @@ export async function operatorReview(
       part_subject_id: lot.part_subject_id,
       shared_lot_ids: shared,
       review_state: lotReviewState(reviews, material),
-      approved: history.approvedContributionKeys.has(lot.contribution_key),
+      approved: Boolean(history.claims.get(lot.contribution_key)?.live),
       issues: [...blockingIssues(material, lot, history), ...warningIssues(material)],
       predecessor_lot_ids: context.predecessors.get(lot.id) ?? [],
       ...(lot.excluded ? { excluded: lot.excluded } : {}),

@@ -10,6 +10,7 @@ import { mediaInputs, originalVersion, selected } from '#test/support/media-inpu
 import type { ManualConfig } from './authority.service.ts'
 import type { LotPartChanges, ParameterState } from './existing-part-choices.ts'
 import { evidenceVersion } from './media/media-plan.ts'
+import { NOTHING_MADE, type MadeByLot } from './earlier-rounds.service.ts'
 import type { ManualMaterial } from './model.ts'
 import {
   datasheetSubjects,
@@ -83,6 +84,7 @@ interface Options {
   changes?: Record<string, LotPartChanges>
   changesExistingParts?: boolean
   proposals?: unknown[]
+  madeBefore?: MadeByLot
 }
 
 /** Plans the lots with media off, so every existing Part's lot also lacks its stock photo. */
@@ -95,6 +97,7 @@ async function plan(
     changes = {},
     changesExistingParts = false,
     proposals = [],
+    madeBefore,
   }: Options = {},
 ) {
   const { pool } = fakePool([
@@ -127,6 +130,7 @@ async function plan(
       confirmedFills: async (_client, _batch, lotIds) =>
         new Map(Object.entries(confirmed).filter(([lot]) => lotIds.includes(lot))),
       changesExistingParts,
+      ...(madeBefore ? { madeBefore: () => madeBefore } : {}),
     },
   )
   const issues = scope.issues
@@ -306,6 +310,37 @@ describe('stage-plan.service', () => {
     )
     assert.include(scope.issues.at(-1)!.message, 'parameter 7 and 1 more')
     assert.deepEqual(scope.gapsFills, [])
+  })
+
+  describe('what an earlier round of the lot filled', () => {
+    const made = { runId: testId('d', 1), round: '1', confirmedSince: false }
+    const confirmed = { [LOTS[0]!]: [{ template: '5', value: '10k' }] }
+    const madeBefore: MadeByLot = { ...NOTHING_MADE, parameter: () => made, datasheet: () => made }
+    const holding = (state: ParameterState, target: Partial<Target> = {}) =>
+      ({
+        ...facts(target),
+        changes: { parameters: [{ template: '5', state }], companies: [] },
+      }) as StageFacts
+
+    test('is done while the Part has it', async () => {
+      const held = await plan([holding('held')], { confirmed, madeBefore })
+      assert.isEmpty(held.codes)
+      assert.isEmpty(held.gapsFills)
+      const changed = await plan([holding('expected')], { confirmed, madeBefore })
+      assert.deepEqual(changed.codes, [['parameter_fill_no_longer_missing', LOTS[0]]])
+      assert.isEmpty((await plan([facts()], { files: [pdf], madeBefore })).codes)
+    })
+
+    test('is asked about once it is gone, and sent again only when confirmed since', async () => {
+      const gone = [holding('expected', missing('5'))]
+      const undone = await plan(gone, { confirmed, madeBefore })
+      assert.deepEqual(undone.codes, [['made_change_undone', LOTS[0]]])
+      assert.isEmpty(undone.gapsFills)
+      const again = { ...madeBefore, parameter: () => ({ ...made, confirmedSince: true }) }
+      const sent = await plan(gone, { confirmed, madeBefore: again })
+      assert.isEmpty(sent.codes)
+      assert.lengthOf(sent.gapsFills, 1)
+    })
   })
 
   test('a deployment without the third effects version refuses fills, not empty scopes', async () => {

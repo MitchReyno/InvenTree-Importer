@@ -1,0 +1,177 @@
+import type { PoolClient } from 'pg'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
+import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
+import { confirmationTimes } from '#/capture/reads.service.ts'
+import type { CompanyChoice } from './existing-part-choices.ts'
+import type { ManualMaterial } from './model.ts'
+import { selectRoundNumbers } from './runs.repository.ts'
+
+/** What an earlier round of a lot changed on its existing Part, as the plan of that round named it. */
+type MadeKey =
+  | { kind: 'parameter'; part: string; template: string; value: string }
+  | { kind: 'company'; part: string; role: CompanyChoice['role']; company: string; number: string }
+  | { kind: 'datasheet'; part: string; digest: string }
+
+export interface Made {
+  runId: string
+  /** The round's number in its batch. */
+  round: string
+  /** The operator confirmed it again after the round made it, so it may be sent again. */
+  confirmedSince: boolean
+}
+
+type MadeStep = MadeKey & { intentId: string }
+
+/** What earlier rounds of one lot made of what it still confirms. */
+export interface MadeByLot {
+  parameter(part: string, template: string, value: string): Made | undefined
+  company(part: string, choice: CompanyChoice): Made | undefined
+  datasheet(part: string, digest: string): Made | undefined
+}
+
+export const NOTHING_MADE: MadeByLot = {
+  parameter: () => undefined,
+  company: () => undefined,
+  datasheet: () => undefined,
+}
+
+/** The changes a round's plan has for existing Parts, each with its step. */
+function plannedKeys(
+  plan: EffectsPlan,
+): { key: MadeKey; operationKey: string; draftId?: string }[] {
+  const fills = (plan.gapsFills ?? []).map((fill) => ({
+    operationKey: gapsFillKey(fill),
+    key:
+      fill.kind === 'datasheet'
+        ? ({ kind: 'datasheet', part: fill.part, digest: fill.version.blobDigest } as const)
+        : ({
+            kind: 'parameter',
+            part: fill.part,
+            template: fill.template,
+            value: fill.value,
+          } as const),
+  }))
+  const changes = (plan.existingPartChanges ?? []).map((change) => {
+    const operationKey = existingPartChangeKey(change)
+    const { part } = change
+    switch (change.kind) {
+      case 'parameter_change': {
+        const { template, value } = change
+        return { operationKey, key: { kind: 'parameter', part, template, value } as const }
+      }
+      case 'add_manufacturer_part': {
+        const company = 'pk' in change.company ? change.company.pk : change.company.draftId
+        const key = {
+          kind: 'company',
+          part,
+          role: 'manufacturer',
+          company,
+          number: change.mpn,
+        } as const
+        return { operationKey, key }
+      }
+      case 'add_supplier_part': {
+        const { supplier: company, sku: number } = change
+        return {
+          operationKey,
+          key: { kind: 'company', part, role: 'supplier', company, number } as const,
+        }
+      }
+    }
+  })
+  return [...fills, ...changes]
+}
+
+function madeSteps(plan: EffectsPlan, states: readonly SupportedState[]): MadeStep[] {
+  return plannedKeys(plan).flatMap(({ key, operationKey }) => {
+    const state = states.find((item) => item.operationKey === operationKey)
+    return state?.certainty === 'confirmed' && !state.conflict && state.createIntentId
+      ? [{ ...key, intentId: state.createIntentId }]
+      : []
+  })
+}
+
+/**
+ * What earlier rounds of each lot made of its confirmed changes to an existing Part, worked out
+ * from those rounds' own steps. Whether InvenTree still has it is for the reads of what it has now.
+ */
+export async function madeByEarlierRounds(
+  client: PoolClient,
+  targetId: string,
+  batchId: string,
+  { effects }: Pick<ManualMaterial, 'effects'>,
+): Promise<(lotId: string) => MadeByLot> {
+  const chains = await claimsReader(client).lots(
+    targetId,
+    effects.map((effect) => effect.contribution_key),
+  )
+  const made = new Map<string, (MadeStep & { runId: string })[]>()
+  for (const effect of effects) {
+    const claims = chains.get(effect.contribution_key)?.claims ?? []
+    const steps = claims.flatMap(({ plan, states, runId }) =>
+      isEffectsPlan(plan) ? madeSteps(plan, states).map((step) => ({ ...step, runId })) : [],
+    )
+    if (steps.length) {
+      made.set(effect.lot_id, steps)
+    }
+  }
+  const steps = [...made.values()].flat()
+  if (!steps.length) {
+    return () => NOTHING_MADE
+  }
+  const rounds = await selectRoundNumbers(client, [...new Set(steps.map(({ runId }) => runId))])
+  const sent = await sentTimes(
+    client,
+    steps.map(({ intentId }) => intentId),
+  )
+  const confirmed = await confirmationTimes(client, batchId, [...made.keys()])
+
+  return (lotId) => {
+    /** The last round that made it, against the lot's latest confirmation of the same field. */
+    const find = (matches: (step: MadeStep) => boolean, field: string): Made | undefined => {
+      const step = made.get(lotId)?.findLast(matches)
+      if (!step) {
+        return undefined
+      }
+      const [at, sentAt] = [confirmed.get(`${lotId}:${field}`), sent.get(step.intentId)]
+      return {
+        runId: step.runId,
+        round: rounds.find((row) => row.run_id === step.runId)?.round_number ?? '',
+        confirmedSince: at !== undefined && sentAt !== undefined && at > sentAt,
+      }
+    }
+
+    return {
+      parameter: (part, template, value) =>
+        find(
+          (step) =>
+            step.kind === 'parameter' &&
+            step.part === part &&
+            step.template === template &&
+            step.value === value,
+          `${part}:${template}`,
+        ),
+      company: (part, { role, company, number }) => {
+        const chosen = 'pk' in company ? company.pk : company.draft_id
+        return find(
+          (step) =>
+            step.kind === 'company' &&
+            step.part === part &&
+            step.role === role &&
+            step.company === chosen &&
+            step.number === number,
+          `${part}:${role}`,
+        )
+      },
+      datasheet: (part, digest) =>
+        find(
+          (step) => step.kind === 'datasheet' && step.part === part && step.digest === digest,
+          `${part}:datasheet`,
+        ),
+    }
+  }
+}

@@ -105,7 +105,9 @@ export const MAX_SUPPORTED_EFFECTS = 410
  * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
  * value, the Part already has a manufacturer or supplier part of that company, the company is no
  * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
- * answer for an unknown effect: it made nothing, or its record is kept as it is.
+ * answer for an unknown effect: it made nothing, or its record is kept as it is. Or an item
+ * InvenTree has may be the one an earlier round of a stock line made, though the operator said that
+ * round made nothing.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -133,6 +135,7 @@ export const SupportedEffectConflict = Type.Union(
       'part_not_purchaseable',
       'create_not_made',
       'record_kept_as_found',
+      'earlier_stock_found',
     ] as const
   ).map((value) => Type.Literal(value)),
 )

@@ -31,6 +31,18 @@ export function partAttachmentFilename(wire: PartAttachmentWire) {
   return `bench-${wire.artifactKey}.${extension}`
 }
 
+/**
+ * Whether a stored file has the name the wire gave it. When the record already has a file of that
+ * name, Django stores the new one under it with `_` and seven letters or digits before the
+ * extension (`Storage.get_alternative_name`, django/core/files/storage/base.py).
+ */
+function storedAs(wire: PartAttachmentWire, filename: unknown) {
+  if (typeof filename !== 'string') {
+    return false
+  }
+  return filename.replace(/_[A-Za-z0-9]{7}(?=\.[a-z]+$)/, '') === partAttachmentFilename(wire)
+}
+
 export function partAttachmentComment(wire: PartAttachmentWire) {
   return wire.comment ?? `Bench Intake artifact ${wire.artifactKey}`
 }
@@ -90,7 +102,7 @@ export function attachmentDifferences(row: Record<string, unknown>, wire: PartAt
     model_type: row.model_type === (wire.modelType ?? 'part'),
     model_id: sameId(row.model_id, wire.partPk),
     file_size: String(row.file_size) === wire.version.byteSize,
-    filename: row.filename === partAttachmentFilename(wire),
+    filename: storedAs(wire, row.filename),
     comment: row.comment === partAttachmentComment(wire),
   }
   return Object.keys(expected).filter((field) => !expected[field])
@@ -122,7 +134,7 @@ export function partAttachmentMetadata(
     pk: expectedPk,
     partPk: wire.partPk,
     path: row.attachment,
-    filename: partAttachmentFilename(wire),
+    filename: row.filename as string,
     comment: partAttachmentComment(wire),
     byteSize: wire.version.byteSize,
   }

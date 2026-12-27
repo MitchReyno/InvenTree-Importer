@@ -35,6 +35,18 @@ describe('change-requests', () => {
     ])
   })
 
+  test('a fill an earlier round made is read again, since the Part may hold it', () => {
+    const material = { partChanges: new Map(), partFills: new Map([[LOT, [fill]]]) }
+    const made = { runId: testId('b', 1), round: '1', confirmedSince: false }
+    const read = changeReads(material, standings, [], () => ({
+      parameter: (part, template, value) =>
+        part === '144' && template === '13' && value === '5 V' ? made : undefined,
+    }))
+    assert.deepEqual(read.get(LOT)?.parameters, [
+      { template: '13', value: '5 V', expected: null, made: true },
+    ])
+  })
+
   test('a drafted maker is read only once an earlier run made it, whatever its name is now', () => {
     const company = { draft_id: DRAFTS.acme.draftId }
     const changed = changes([

@@ -106,6 +106,7 @@ import {
 import type { ValidationStanding } from '#/processing/match/validation.service.ts'
 import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { changeReads } from './change-requests.ts'
+import { madeByEarlierRounds, type MadeByLot } from './earlier-rounds.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 import { log } from '#/events/log.ts'
 
@@ -169,6 +170,8 @@ interface PreparationContext {
   partTransfers: PartTransfer[]
   /** Each selected `/7` lot's settled Match outcome, which pass 3 measures against. */
   matchStandings: ValidationStanding[]
+  /** What earlier rounds of each lot made of its changes to an existing Part. */
+  madeBefore: (lotId: string) => MadeByLot
 }
 
 /** The observation a draft in this scope chose a record from. */
@@ -552,6 +555,12 @@ export async function prepareSelection(
           catalogue,
           partTransfers,
           matchStandings: gate.standings,
+          madeBefore: await madeByEarlierRounds(
+            client,
+            config.targetId,
+            batchId,
+            selected.material,
+          ),
         }
         await appendEvent(client, selected.capture.streamId, 'manual_preparation_started', {
           batch_id: batchId,
@@ -611,7 +620,12 @@ export async function prepareSelection(
     retained.matchStandings,
     deadline,
     existingPartChangesAdmitted(retained.binding.capability)
-      ? changeReads(retained.material, retained.matchStandings, retained.catalogue)
+      ? changeReads(
+          retained.material,
+          retained.matchStandings,
+          retained.catalogue,
+          retained.madeBefore,
+        )
       : undefined,
   )
   const notes = readIssues.length
@@ -657,6 +671,7 @@ export async function prepareSelection(
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
             catalogue: retained.catalogue,
+            madeBefore: retained.madeBefore,
           },
         )
       : EMPTY_STAGE_SCOPE

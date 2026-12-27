@@ -11,6 +11,7 @@ import type { SupportedState } from './effects-state.service.ts'
 import {
   createdRecord,
   dependencyMet,
+  neverMade,
   neverSent,
   recordUsable,
   resumable,
@@ -289,6 +290,32 @@ describe('state-rules', () => {
     assert.strictEqual(writtenTo(fifth.plan, tags, [link, tags]), null)
     const gone = withDeletedTargets(fifth.plan, [line, link, tags], deleted(ITEM))
     assert.ok(stateOf(gone, tags.operationKey).targetDeleted)
+  })
+
+  test('only a step that certainly made nothing and never will may be made by a later run', () => {
+    const sent = { createIntentId: 'sent' }
+    for (const state of [
+      { ...sent, rejected: true },
+      { ...sent, conflict: 'create_not_made' },
+      { conflict: 'part_missing' },
+      { conflict: 'earlier_stock_found' },
+      { ruledOutBy: 'not_made' },
+      { targetDeleted: true },
+    ] as const) {
+      assert.isTrue(neverMade(supportedState(state)), JSON.stringify(state))
+    }
+    for (const state of [
+      {},
+      { dependencyUnconfirmed: true },
+      sent,
+      { ...sent, certainty: 'unknown' },
+      { ...sent, certainty: 'confirmed', recordDeleted: true },
+      { ...sent, conflict: 'record_kept_as_found' },
+      { ...sent, conflict: 'part_missing' },
+      { ...sent, conflict: 'own_record_missing' },
+    ] as const) {
+      assert.isFalse(neverMade(supportedState(state)), JSON.stringify(state))
+    }
   })
 
   describe('a create that settled without a usable record', () => {

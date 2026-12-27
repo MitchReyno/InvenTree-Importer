@@ -2,20 +2,22 @@ import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical } from '@invimport/contracts/json'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
-import type { partTransfers } from '#/execution/schema.ts'
-import { decodeExecutablePlan } from '#/execution/media-plan.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
   insertPartTransfer,
-  selectPartTransfers,
   selectPriorOperationKind,
   selectRetainedPartTransfer,
 } from '#/execution/effects/identities.repository.ts'
-import { selectTransferRunPlan } from '#/execution/runs.repository.ts'
+import {
+  claimsReader,
+  uploadClaimKey,
+  type Claim,
+  type ClaimsReader,
+} from '#/execution/claims.service.ts'
+import type { UploadClaimRow } from '#/execution/claims.repository.ts'
 
 export class TransferRefusal extends IntakeError {
   constructor(
@@ -70,10 +72,16 @@ export async function priorPartTransfer(
   client: Pool | PoolClient,
   plan: Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>,
   transfer: PartTransfer,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<PartTransfer['prior']> {
-  const transferRows = await selectPartTransfers(client, plan, transfer)
+  const uploads = await claims.uploads(plan, transfer.version.blobDigest)
   let prior: PartTransfer['prior'] = null
-  for (const row of transferRows) {
+  for (const { live } of uploads.values()) {
+    // An upload that was never made can be sent again, so nothing of it is reused.
+    if (!live) {
+      continue
+    }
+    const { row } = live
     if (
       row.destinationKey !== transfer.destinationKey &&
       (!transfer.part ||
@@ -88,7 +96,7 @@ export async function priorPartTransfer(
     ) {
       continue
     }
-    const found = await confirmedTransfer(client, plan, transfer, row)
+    const found = confirmedTransfer(plan, transfer, live)
     if (found && prior) {
       throw new TransferRefusal(
         'part_transfer_history_ambiguous',
@@ -100,19 +108,18 @@ export async function priorPartTransfer(
   return prior
 }
 
+/** Why a file sent once isn't confirmed and never will be. */
+const NOT_SENT_AGAIN = {
+  gone: 'The earlier upload of this file was deleted in InvenTree',
+  kept: 'You kept the earlier upload of this file as InvenTree has it',
+}
+
 /** Resolve a created destination using the original approval and its confirmed create result. */
-async function confirmedTransfer(
-  client: Pool | PoolClient,
+function confirmedTransfer(
   plan: Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>,
   transfer: PartTransfer,
-  row: typeof partTransfers.$inferSelect,
-): Promise<PartTransfer['prior']> {
-  const approved = await selectTransferRunPlan(client, row)
-  const authority = approved[0]
-  if (!authority) {
-    throw new Error('part_transfer_history_missing')
-  }
-  const original = decodeExecutablePlan(authority.plan_bytes, authority.plan_digest)
+  { row, plan: original, states, state: output, outcome }: Claim<UploadClaimRow>,
+): PartTransfer['prior'] {
   if (
     !isEffectsPlan(original) ||
     original.targetId !== plan.targetId ||
@@ -134,7 +141,6 @@ async function confirmedTransfer(
   ) {
     throw new Error('part_transfer_history_invalid')
   }
-  const states = await supportedStates(client, row.runId, original)
   if (retained.destinationKey !== transfer.destinationKey) {
     const created = states.find((state) => state.operationKey === retained.partOperationKey)
     const destination =
@@ -146,22 +152,16 @@ async function confirmedTransfer(
       return null
     }
   }
-  const output = states.find((item) => item.operationKey === row.operationKey)
   if (
     output?.certainty !== 'confirmed' ||
     output.remotePks.length !== 1 ||
     !output.createIntentId
   ) {
-    if (output?.conflict === 'datasheet_present' && !output.createIntentId) {
-      throw new TransferRefusal(
-        'datasheet_transfer_conflict',
-        'The earlier upload was withheld because a datasheet was already present. Check the Part before preparing again.',
-      )
-    }
-    if (output?.conflict === 'own_record_missing') {
+    const ended = outcome === 'gone' || outcome === 'kept' ? NOT_SENT_AGAIN[outcome] : null
+    if (ended) {
       throw new TransferRefusal(
         'part_transfer_history_unconfirmed',
-        'The earlier upload of this file was deleted in InvenTree, and it isn’t sent there again. Remove the file from this Part, or choose another, before preparing again.',
+        `${ended}, and it isn’t sent there again. Remove the file from this Part, or choose another, before preparing again.`,
       )
     }
     throw new TransferRefusal(
@@ -179,17 +179,30 @@ async function confirmedTransfer(
   }
 }
 
-export async function retainPartTransfers(client: PoolClient, runId: string, plan: EffectsPlan) {
+export async function retainPartTransfers(
+  client: PoolClient,
+  runId: string,
+  plan: EffectsPlan,
+  claims: ClaimsReader = claimsReader(client),
+) {
   for (const { transfer, operationKey } of indexedTransfers(plan)) {
     if (transfer.prior) {
       await requirePriorPartTransfer(client, plan, transfer)
       continue
     }
     // Reservation holds the target row lock while checking and indexing this upload.
-    if (await priorPartTransfer(client, plan, transfer)) {
+    if (await priorPartTransfer(client, plan, transfer, claims)) {
       throw new Error('part_transfer_history_changed')
     }
-    await insertPartTransfer(client, plan, transfer, runId, operationKey)
+    const uploads = await claims.uploads(plan, transfer.version.blobDigest)
+    const follows = uploads.get(
+      uploadClaimKey({ ...transfer, versionId: transfer.version.versionId }),
+    )
+    if (follows?.live) {
+      throw new Error('claim_live')
+    }
+    const replaces = follows?.last.runId ?? null
+    await insertPartTransfer(client, plan, transfer, runId, operationKey, replaces)
   }
 }
 
