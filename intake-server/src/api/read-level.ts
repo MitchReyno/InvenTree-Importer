@@ -14,7 +14,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * message sent to one session, and each lot's brief in a group's, to the session history; level 10
  * added whether a question blocks approval to the Processing read, and flagged problems to the
  * attention read; level 11 added the answers an unknown effect takes, and what they and refusals
- * rule out, and where InvenTree put stock sent with no location, to the run reads.
+ * rule out, and where InvenTree put stock sent with no location, to the run reads; level 12 added
+ * what the last round did with a lot to the operator review and the records read, and what can be
+ * prepared again to the run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -43,6 +45,11 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   effect_answered_at: 11,
   not_sent_because: 11,
   unplaced: 11,
+  last_round: 12,
+  last_planned: 12,
+  claimed_by: 12,
+  may_prepare_again: 12,
+  prepared_again: 12,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -55,7 +62,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
 const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
-  conflict: { create_not_made: 11, record_kept_as_found: 11 },
+  conflict: { create_not_made: 11, record_kept_as_found: 11, earlier_stock_found: 12 },
 }
 
 /**

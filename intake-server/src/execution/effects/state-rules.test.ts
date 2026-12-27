@@ -15,6 +15,7 @@ import {
   neverSent,
   recordUsable,
   resumable,
+  rulingStep,
   withDeletedTargets,
   withUnconfirmedDependencies,
   withUnmadeNeeds,
@@ -356,6 +357,21 @@ describe('state-rules', () => {
         ])
       }
       assert.sameMembers(ruledOut({ [keys.createPart]: KEPT }, 'kept_as_found'), NEEDS_PART)
+    })
+
+    test('is named to each step it ruled out, and to no other', () => {
+      const sent = {
+        [keys.createPart]: { conflict: 'record_kept_as_found' as const, remotePks: ['900'] },
+        [keys.createLocation]: { rejected: true },
+      }
+      const states = withUnmadeNeeds(plan, run(sent))
+      const ruling = (key: string) => rulingStep(plan, states, stateOf(states, key))?.operationKey
+
+      assert.strictEqual(ruling(keys.parameter), keys.createPart)
+      // The line needs both, and a record never made comes first.
+      assert.strictEqual(ruling(keys.createdStock), keys.createLocation)
+      assert.isUndefined(ruling(keys.createLocation))
+      assert.isUndefined(ruling(keys.existingStock))
     })
 
     test('a stock line that stopped before its create rules out its own steps', () => {

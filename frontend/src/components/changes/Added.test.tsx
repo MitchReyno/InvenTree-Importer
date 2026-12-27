@@ -267,9 +267,11 @@ describe('Added', () => {
     setup([lostFourth(6)], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).toHaveTextContent(
-      'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+      'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. This round never creates it again.',
     )
-    expect(round).toHaveTextContent('Packet D’s result isn’t known yet. It is never created again.')
+    expect(round).toHaveTextContent(
+      'Packet D’s result isn’t known yet. This round never creates it again.',
+    )
     expect(round).toHaveTextContent(
       'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.',
     )
@@ -297,7 +299,7 @@ describe('Added', () => {
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).not.toHaveTextContent('import reference')
     expect(round).toHaveTextContent(
-      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. This round never creates it again.',
     )
   })
 
@@ -739,7 +741,7 @@ describe('Added', () => {
   it('an apply with a Part create outstanding says the Part’s result isn’t known yet', () => {
     setup([fourthRound(7, { ...PART_CREATE, dispatch: 'running' })], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Round 7' })).toHaveTextContent(
-      'Its result isn’t known yet; it is never created again.',
+      'Its result isn’t known yet; this round never creates it again.',
     )
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('1 uncertain')
   })
@@ -755,7 +757,7 @@ describe('Added', () => {
   })
 
   // Every Part output a `/4` round can report, each with its own line.
-  const LOST = 'Its result isn’t known yet; it is never created again.'
+  const LOST = 'Its result isn’t known yet; this round never creates it again.'
   it.each([
     [
       'unsent, before the round is queued',
@@ -968,7 +970,7 @@ describe('Added', () => {
     const { command, rerender } = setup([uncertain])
     const round = screen.getByRole('region', { name: 'Round 2' })
     expect(round).toHaveTextContent(
-      'Packet B’s result isn’t known yet; it is checked by its import reference. It is never created again.',
+      'Packet B’s result isn’t known yet; it is checked by its import reference. This round never creates it again.',
     )
     expect(within(round).queryByRole('button', { name: /Packet B/ })).not.toBeInTheDocument()
     expect(command).not.toHaveBeenCalled()
@@ -1087,7 +1089,7 @@ describe('Added', () => {
       within(round).getByRole('link', { name: /^See in Review: Create one shared Part/ }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
     expect(round).toHaveTextContent(
-      'Not created, and never will be: a record it needs was never made.',
+      'Not created, and this round never will: a record it needs was never made.',
     )
     expect(round).not.toHaveTextContent(/isn’t known yet|Not added yet|No effect confirmed/)
   })
@@ -1373,12 +1375,14 @@ describe('Added for a round that creates catalogue records', () => {
     expect(row(round, 'Create new manufacturer company: SEEQ')).not.toHaveTextContent(
       'because they need it',
     )
-    const never = 'never will be: a record it needs was never made.'
-    expect(row(round, '27C256 EPROM')).toHaveTextContent(`Not created, and ${never}`)
-    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
-      `Not sent, and ${never}`,
+    const why = 'a record it needs was never made.'
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(
+      `Not created, and this round never will: ${why}`,
     )
-    expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(never)
+    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
+      `Not sent, and never will be: ${why}`,
+    )
+    expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(why)
     expect(round.queryByText(/it waits for|Not created yet|Not added yet|No effect/)).toBeNull()
     expect(round.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument()
   })
@@ -1498,7 +1502,7 @@ describe('Added for a round that creates catalogue records', () => {
   it('a deleted category rules out its Part and what goes on it, and promises neither', () => {
     const round = show(categoryDeleted())
     expect(row(round, '27C256 EPROM')).toHaveTextContent(
-      'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.',
+      'Not created, and this round never will: its category, or another record it needs, was deleted in InvenTree.',
     )
     expect(
       round.getByText(
@@ -1562,7 +1566,7 @@ describe('Added for a round that creates catalogue records', () => {
       'You kept #640 as it is, though it isn’t what this round sent. It is never created again.',
     )
     expect(row(keeping, '27C256 EPROMs (tube) · 12')).toHaveTextContent(
-      'Not created, and never will be: a record it needs was kept as it is, not as this round planned it.',
+      'Not created, and this round never will: a record it needs was kept as it is, not as this round planned it.',
     )
   })
 })

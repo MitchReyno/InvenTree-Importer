@@ -22,9 +22,11 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 9 reads what became of a message sent to one session, and each lot's brief in a group's;
  * level 10 reads whether a question blocks approval, and a flagged problem that needs the operator;
  * level 11 reads what the operator can answer for an unknown effect, what they answered, and which
- * steps that answer or a refusal rules out.
+ * steps that answer or a refusal rules out;
+ * level 12 reads what the last round did with a lot and with each change to an existing Part, what
+ * can be prepared again, and that stock wasn't sent because it may be an earlier round's.
  */
-export const READ_LEVEL = 11
+export const READ_LEVEL = 12
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

@@ -5,7 +5,6 @@ import { refusedFields } from '#/execution/response.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { answerFacts } from './answer-facts.service.ts'
 import type { AnswerFacts } from './create-answers.ts'
-import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import { attributedCreatePks } from './catalogue-body.ts'
 import { deletedRecords } from './deleted-records.ts'
 import { existingRecord, type ExistingRecord } from './existing-record.ts'
@@ -33,7 +32,7 @@ import {
 import { tagsFactsFor } from './tags-facts.service.ts'
 import type { TagsFacts } from './tags-recovery.ts'
 import { writeRefused } from './write-refusals.ts'
-import { isUpdate, writeTarget } from './write-target.ts'
+import { writeTarget } from './write-target.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
@@ -48,7 +47,7 @@ export interface SupportedState {
    * `none` and it is never sent again. An update's `remotePks` still name the record it was sent to.
    */
   rejected: boolean
-  /** The fields that refusal names when a `/5` catalogue create or an update got it, else empty. */
+  /** The fields that refusal names, else empty. */
   refusedFields: string[]
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
@@ -210,8 +209,9 @@ export async function supportedStates(
     const scan = scans.get(operation.operationKey)
     return {
       rejected,
+      // A link's refusal names the reply's own headings, not sent fields.
       refusedFields:
-        rejected && (isCatalogueCreateKind(operation.kind) || sentUpdate(rows.at(-1)!))
+        rejected && operation.kind !== 'link_stock_barcode'
           ? refusedFields(rows.at(-1)!.responseBytes)
           : [],
       conflict: conflict?.reason ?? null,
@@ -268,12 +268,6 @@ export async function supportedStates(
 /** A link or tags step settles by its own reads (`stepRecovery`), never by an answer. */
 function takesAnswer({ kind }: SupportedState) {
   return kind !== 'link_stock_barcode' && kind !== 'stock_tags'
-}
-
-/** A link names a record too, but its refusal lists the reply's own headings, not sent fields. */
-function sentUpdate({ requestBytes, requestDigest }: CreateAttempt) {
-  verifyBytes(requestBytes, requestDigest)
-  return isUpdate(strictJson(requestBytes.toString('utf8')))
 }
 
 type CreateAttempt = Awaited<ReturnType<typeof selectSupportedCreateAttempts>>[number]

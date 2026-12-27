@@ -189,7 +189,7 @@ function effectNeeds({ operationKey, dependencies }: EffectsPlan['effects'][numb
 }
 
 /** Every step of a plan after the ones it needs: its effects, its stock lines, then their steps. */
-function everyStep(plan: EffectsPlan): StepNeeds[] {
+export function everyStep(plan: EffectsPlan): StepNeeds[] {
   return [
     ...plan.effects.filter((effect) => !isStockStepKind(effect.kind)).map(effectNeeds),
     ...plan.operations.map((line) => ({
@@ -305,6 +305,22 @@ export function withUnmadeNeeds(plan: EffectsPlan, states: SupportedState[]) {
     const by = ruledOut.find(({ keys }) => waiting(state) && keys.has(state.operationKey))
     return by ? { ...state, ruledOutBy: by.cause } : state
   })
+}
+
+/** The step whose settling ruled this one out (`ruledOutBy`), or undefined for any other step. */
+export function rulingStep(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, ruledOutBy }: Pick<SupportedState, 'operationKey' | 'ruledOutBy'>,
+) {
+  const steps = everyStep(plan)
+  return ruledOutBy === null
+    ? undefined
+    : states.find(
+        (state) =>
+          settledWithout(state) === ruledOutBy &&
+          withDependants(steps, states, [state]).has(operationKey),
+      )
 }
 
 /** Whether a step never sent will never be, whatever ruled it out. */

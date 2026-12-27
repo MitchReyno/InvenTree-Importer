@@ -1,0 +1,43 @@
+import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
+import { everyStep, fileExpectation } from './state-rules.ts'
+import { isStockStepKind } from './stock-steps.ts'
+
+/** The Part a step writes to, by its PK or the create of this plan that makes it. */
+function partOf(plan: EffectsPlan, effect: EffectOperation) {
+  const file = fileExpectation(plan, effect)
+  const create = plan.effects.find(
+    ({ kind, operationKey }) =>
+      kind === 'create_part' &&
+      [effect.operationKey, ...effect.dependencies].includes(operationKey),
+  )
+  return file?.part ?? file?.partOperationKey ?? (effect.input.part || create?.operationKey)
+}
+
+/**
+ * The stock lines a step was planned for: its own, those that need the record it makes, and those
+ * of the Part it, or a step that needs it, writes to. Only their lots can bring it into a later
+ * round.
+ */
+export function linesNeeding(plan: EffectsPlan, operationKey: string) {
+  const step = plan.effects.find((effect) => effect.operationKey === operationKey)
+  if (step && isStockStepKind(step.kind)) {
+    return plan.operations.filter((line) => step.dependencies.includes(line.operationKey))
+  }
+  const reached = new Set([operationKey])
+  // Steps come after the ones they need, so one pass follows a whole chain.
+  for (const { key, needs } of everyStep(plan)) {
+    if (needs.some((need) => need && reached.has(need))) {
+      reached.add(key)
+    }
+  }
+  const parts = new Set(
+    plan.effects.flatMap((effect) =>
+      reached.has(effect.operationKey) && !isStockStepKind(effect.kind)
+        ? (partOf(plan, effect) ?? [])
+        : [],
+    ),
+  )
+  return plan.operations.filter(
+    (line) => reached.has(line.operationKey) || parts.has(line.part ?? line.partOperationKey ?? ''),
+  )
+}

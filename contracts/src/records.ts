@@ -11,6 +11,7 @@ import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
 import { AskingFieldName } from './asking-fields.ts'
+import { LotRound, PlannedRound } from './round-steps.ts'
 import {
   CapturePartSpec,
   CatalogueDraft,
@@ -599,6 +600,13 @@ export const RecordFill = object({
   proposed: Type.Optional(object({ value: text, proposal_id: Id, ...valueSaid })),
   /** The operator's confirmed value. */
   confirmed: Type.Optional(object({ value: text, source: FillSource })),
+  /**
+   * The last round to plan this for the Part, from the fill's own lot, or for an image or datasheet
+   * from any lot that uses the Part, and what it did.
+   */
+  last_planned: Type.Optional(PlannedRound),
+  /** Set when no lot it could go with can be approved again: the round that has the lot. */
+  claimed_by: Type.Optional(LotRound),
 })
 
 /**
@@ -624,6 +632,10 @@ export const RecordPartChange = object({
   ),
   /** The company part the operator chose to add. */
   chosen: Type.Optional(CompanyPartChoice),
+  /** The last round of the lot to plan this for its Part, and what it did. */
+  last_planned: Type.Optional(PlannedRound),
+  /** Set when the lot can't be approved again: the round that has it. */
+  claimed_by: Type.Optional(LotRound),
 })
 
 /** Where the app proposes a `/7` lot's stock goes, and why, until the operator confirms it. */

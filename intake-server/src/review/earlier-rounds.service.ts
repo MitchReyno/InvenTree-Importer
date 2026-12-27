@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
+import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { confirmationTimes } from '#/capture/reads.service.ts'
@@ -10,11 +10,12 @@ import type { CompanyChoice } from './existing-part-choices.ts'
 import type { ManualMaterial } from './model.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
-/** What an earlier round of a lot changed on its existing Part, as the plan of that round named it. */
-type MadeKey =
+/** What a round of a lot was to change on its existing Part, as the plan of that round named it. */
+export type PlannedKey =
   | { kind: 'parameter'; part: string; template: string; value: string }
   | { kind: 'company'; part: string; role: CompanyChoice['role']; company: string; number: string }
-  | { kind: 'datasheet'; part: string; digest: string }
+  | { kind: 'datasheet'; part: string; digest: string; versionId: string }
+  | { kind: 'part_image'; part: string; versionId: string }
 
 export interface Made {
   runId: string
@@ -24,7 +25,7 @@ export interface Made {
   confirmedSince: boolean
 }
 
-type MadeStep = MadeKey & { intentId: string }
+type MadeStep = PlannedKey & { intentId: string }
 
 /** What earlier rounds of one lot made of what it still confirms. */
 export interface MadeByLot {
@@ -40,14 +41,31 @@ export const NOTHING_MADE: MadeByLot = {
 }
 
 /** The changes a round's plan has for existing Parts, each with its step. */
-function plannedKeys(
-  plan: EffectsPlan,
-): { key: MadeKey; operationKey: string; draftId?: string }[] {
+export function plannedKeys(plan: EffectsPlan): { key: PlannedKey; operationKey: string }[] {
+  const images = (plan.partImages ?? []).flatMap((image) =>
+    image.part === null
+      ? []
+      : [
+          {
+            operationKey: partImageKey(image),
+            key: {
+              kind: 'part_image',
+              part: image.part,
+              versionId: image.version.versionId,
+            } as const,
+          },
+        ],
+  )
   const fills = (plan.gapsFills ?? []).map((fill) => ({
     operationKey: gapsFillKey(fill),
     key:
       fill.kind === 'datasheet'
-        ? ({ kind: 'datasheet', part: fill.part, digest: fill.version.blobDigest } as const)
+        ? ({
+            kind: 'datasheet',
+            part: fill.part,
+            digest: fill.version.blobDigest,
+            versionId: fill.version.versionId,
+          } as const)
         : ({
             kind: 'parameter',
             part: fill.part,
@@ -83,7 +101,7 @@ function plannedKeys(
       }
     }
   })
-  return [...fills, ...changes]
+  return [...images, ...fills, ...changes]
 }
 
 function madeSteps(plan: EffectsPlan, states: readonly SupportedState[]): MadeStep[] {

@@ -57,7 +57,8 @@ interface ClaimedRun {
   held: boolean
 }
 
-function outcomeOf(state: SupportedState): ClaimOutcome {
+/** What became of one step of a run, claimed or not. */
+export function outcomeOf(state: SupportedState): ClaimOutcome {
   if (state.certainty === 'unknown') {
     return 'unknown'
   }

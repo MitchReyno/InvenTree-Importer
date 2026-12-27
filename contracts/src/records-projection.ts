@@ -22,6 +22,7 @@ import {
   type ChangeConfirmation,
   type CompanyPartConfirmation,
 } from './records-part-changes.ts'
+import { withRounds, type LotPartRounds } from './records-rounds.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
@@ -191,6 +192,8 @@ export interface RecordsInput {
   /** The operator's confirmed changes to, and chosen company parts for, lots' existing Parts. */
   changeConfirmations?: readonly ChangeConfirmation[]
   companyParts?: readonly CompanyPartConfirmation[]
+  /** What the batch's import rounds did with each lot, and planned for its existing Part. */
+  lotRounds?: readonly LotPartRounds[]
   /**
    * Whether the deployment can change an existing Part (`/5`). Without it a proposed value over one
    * the Part has is not supported yet, and a confirmed change waits.
@@ -870,6 +873,7 @@ export function projectRecords({
   catalogueCreation = false,
   changeConfirmations = [],
   companyParts = [],
+  lotRounds = [],
   existingPartChanges: changesDeployed = false,
   mediaKinds = new Map(),
   settings,
@@ -1080,8 +1084,8 @@ export function projectRecords({
         ...found.target,
         lot_ids: targets.map(({ lot }) => lot.lot_id),
       },
-      ...(fills.length ? { fills } : {}),
-      ...(changes.length ? { part_changes: changes } : {}),
+      ...(fills.length ? { fills: withRounds(fills, targets, lotRounds) } : {}),
+      ...(changes.length ? { part_changes: withRounds(changes, targets, lotRounds) } : {}),
       ...(changesDeployed ? {} : { part_changes_unapplied: true as const }),
       ...(unsupported.length ? { unsupported } : {}),
     }

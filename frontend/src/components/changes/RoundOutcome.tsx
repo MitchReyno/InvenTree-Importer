@@ -89,16 +89,16 @@ function lostCreate(run: ManualRunDto, operation: StockLine, writesTo: ApprovalT
   if (run.dispatch_state === 'running') {
     return `${operation.lot_label} may be being added to ${destination} now. Its result isn’t known yet.`
   }
-  return `It isn’t known whether ${operation.lot_label} was added to ${destination}. Look there for ${stockSought(operation)}. It is never created again.`
+  return `It isn’t known whether ${operation.lot_label} was added to ${destination}. Look there for ${stockSought(operation)}. This round never creates it again.`
 }
 
 /** What a stock line whose create may have landed says. */
 function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
   if (checksByImportReference(run)) {
-    return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. It is never created again.`
+    return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. This round never creates it again.`
   }
   if (operation.remote_pk) {
-    return `${operation.lot_label}’s result isn’t known yet. It is never created again.`
+    return `${operation.lot_label}’s result isn’t known yet. This round never creates it again.`
   }
   return lostCreate(run, operation, writesTo)
 }
@@ -246,13 +246,13 @@ function stockRuledOut(run: ManualRunDto) {
 /** Why a create that made nothing, or whose record was kept as it is, is over; null for another. */
 function overBecause(effect: SupportedEffectResultDto | undefined) {
   if (effect?.conflict === 'create_not_made') {
-    return 'Not created: you said nothing was made. It is never created again.'
+    return 'Not created: you said nothing was made. This round never creates it again.'
   }
   if (effect?.conflict === 'record_kept_as_found') {
     return `You kept #${effect.remote_pks[0]} as it is, though it isn’t what this round sent. It is never created again.`
   }
   if (effect?.not_sent_because) {
-    return `Not created, and never will be: ${neverSentBecause(effect)}`
+    return `Not created, and this round never will: ${neverSentBecause(effect)}`
   }
   return null
 }
@@ -265,6 +265,9 @@ function notAdded(run: ManualRunDto, operation: StockLine, held: readonly string
   }
   if (effect?.conflict === 'own_record_missing') {
     return `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
+  }
+  if (effect?.conflict === 'earlier_stock_found') {
+    return 'Not added: InvenTree has an item that may be this lot’s already.'
   }
   if (effect?.target_deleted) {
     return stockRuledOut(run)
@@ -356,7 +359,7 @@ function partStatus(
     )
   }
   if (partsRuledOut(run).includes(output.operation_key)) {
-    return 'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.'
+    return 'Not created, and this round never will: its category, or another record it needs, was deleted in InvenTree.'
   }
   const over = overBecause(effectOf(run, output.operation_key))
   if (over) {
@@ -369,7 +372,7 @@ function partStatus(
     return neverStarted(run) ? 'Will be created once this round is queued' : 'Not created yet'
   }
   if (output.certainty === 'unknown') {
-    return 'Its result isn’t known yet; it is never created again.'
+    return 'Its result isn’t known yet; this round never creates it again.'
   }
   // A confirmed Part that isn't usable failed its latest inspection (`recordUsable`).
   const inspection =

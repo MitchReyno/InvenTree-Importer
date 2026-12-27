@@ -29,9 +29,7 @@ test('a confirmed new record is named and an uncertain one stays unresolved', ()
   view.unmount()
   render(<EffectOutcome effect={result('unknown')} busy={false} recover={() => {}} />)
   expect(
-    screen.getByText(
-      'The new location may have been created; it is never created again for this draft',
-    ),
+    screen.getByText('The new location may have been created; this round never creates it again'),
   ).toBeVisible()
 })
 
@@ -108,6 +106,19 @@ test('a photo ruled out by a refused barcode link blames the link, not a missing
       'Not sent, and never will be: stock item #7104 was never linked to this line’s intake barcode.',
     ),
   ).toBeVisible()
+})
+
+test('stock that may be an earlier round’s names the item, and the way on for either answer', () => {
+  const stock = fill({
+    kind: 'create_stock',
+    inputs: {},
+    conflict: 'earlier_stock_found',
+    existing_record: { pk: '60', value: null },
+  })
+  render(<EffectOutcome effect={stock} busy={false} recover={() => {}} />)
+  const status = screen.getByText(/^Not added: InvenTree has a stock item that may be/)
+  expect(status).toHaveTextContent('It is stock item #60. If it is this lot’s, exclude the lot.')
+  expect(status).toHaveTextContent('If it isn’t, add the lot again as a new one.')
 })
 
 test('a manufacturer part ruled out blames its manufacturer', () => {

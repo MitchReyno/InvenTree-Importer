@@ -1,0 +1,67 @@
+import { Type, type Static } from '@sinclair/typebox'
+import { object } from './capture-primitives.ts'
+import {
+  PARAMETER_VALUE_MAX_CHARACTERS,
+  SupportedEffectConflict,
+  SupportedEffectKind,
+} from './effects.ts'
+import { RoundRef } from './round-ref.ts'
+import { PositivePk } from './scalars.ts'
+
+const choice = <T extends string>(values: readonly T[]) =>
+  Type.Union(values.map((value) => Type.Literal(value)))
+
+/** Why a step made nothing, in the fields of `SupportedEffectResult`. */
+const reason = {
+  rejected: Type.Optional(Type.Literal(true)),
+  refused_fields: Type.Optional(
+    Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
+  ),
+  conflict: Type.Optional(SupportedEffectConflict),
+}
+
+/** What a round did with one step it was approved for. */
+const roundStep = {
+  ...RoundRef.properties,
+  /**
+   * `gone`: made, or maybe made, and deleted in InvenTree since. `kept`: the operator kept what was
+   * found. `waiting`: never sent, and that round still can. `not_made`: never made, and that round
+   * never will.
+   */
+  outcome: choice(['made', 'gone', 'kept', 'unknown', 'waiting', 'not_made']),
+  ...reason,
+  /** Never sent, and a record it was for or names is deleted. */
+  target_deleted: Type.Optional(Type.Literal(true)),
+  /** Never sent, because this step of the same round made nothing or was kept as found. */
+  ruled_out_by: Type.Optional(object({ kind: SupportedEffectKind, ...reason })),
+  /** The record its conflict names, as in `SupportedEffectResult`. */
+  key_owner: Type.Optional(PositivePk),
+  existing_record: Type.Optional(
+    object({
+      pk: PositivePk,
+      value: Type.Union([Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }), Type.Null()]),
+    }),
+  ),
+}
+
+/** The last round that claimed a lot, and what became of its stock. */
+export const LotRound = object({
+  ...roundStep,
+  /** No other round may add the lot. When false, it can be prepared and approved again. */
+  live: Type.Boolean(),
+  /** The stock item the round made or kept. */
+  stock_item: Type.Optional(PositivePk),
+})
+
+/** What the last round to plan a change, fill or added part did with it. */
+export const PlannedRound = object({
+  ...roundStep,
+  /** The value or number that round was approved to write; absent for a file. */
+  planned: Type.Optional(Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS })),
+  /** The operator has since confirmed or cleared a value for it, or chosen another file or none. */
+  confirmed_since: Type.Optional(Type.Literal(true)),
+})
+
+export type LotRoundDto = Static<typeof LotRound>
+export type PlannedRoundDto = Static<typeof PlannedRound>
+export type RoundOutcomeDto = LotRoundDto['outcome']

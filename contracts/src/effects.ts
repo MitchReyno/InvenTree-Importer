@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, IsoTime, PositivePk, Digest } from './scalars.ts'
+import { RoundRef } from './round-ref.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -246,7 +247,7 @@ export const SupportedEffectResult = object({
    * update, link or tags step still names the record it was sent to in `remote_pks`.
    */
   rejected: Type.Optional(Type.Literal(true)),
-  /** The fields InvenTree's refusal of a `/5` catalogue create or an update names, such as `units`. */
+  /** The fields InvenTree's refusal names, such as `units`. */
   refused_fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
   ),
@@ -283,6 +284,10 @@ export const SupportedEffectResult = object({
   parent_deleted: Type.Optional(Type.Literal(true)),
   /** The confirmed stock item a link, tags step or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
+  /** This round never made it, and a lot that needs it can be prepared and approved again. */
+  may_prepare_again: Type.Optional(Type.Literal(true)),
+  /** This round never made it, and this later one was approved to. */
+  prepared_again: Type.Optional(RoundRef),
 })
 export const effectsSchemas = {
   InventoryModel,

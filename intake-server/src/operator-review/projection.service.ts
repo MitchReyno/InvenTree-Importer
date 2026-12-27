@@ -17,6 +17,7 @@ import type { ClaimChain } from '#/execution/claims.service.ts'
 import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
+import { lotRounds } from '#/review/round-outcomes.service.ts'
 import { batchDependencies, lotReviewState, retainedReviews } from './review-state.service.ts'
 
 const MAX_PROJECTION_BYTES = 245760
@@ -146,8 +147,10 @@ export async function operatorReview(
     capture,
     activeLots.map((lot) => lot.contribution_key),
   )
+  const rounds = await lotRounds(client, config, history.claims)
   const lots: OperatorReviewDto['lots'] = activeLots.map((lot) => {
     const { material } = dependencies.lots.get(lot.id)!
+    const round = rounds.get(lot.contribution_key)
     const shared = activeLots
       .filter((other) => other.id !== lot.id && lot.part_subject_id !== null)
       .filter((other) => other.part_subject_id === lot.part_subject_id)
@@ -159,6 +162,7 @@ export async function operatorReview(
       shared_lot_ids: shared,
       review_state: lotReviewState(reviews, material),
       approved: Boolean(history.claims.get(lot.contribution_key)?.live),
+      ...(round ? { last_round: round } : {}),
       issues: [...blockingIssues(material, lot, history), ...warningIssues(material)],
       predecessor_lot_ids: context.predecessors.get(lot.id) ?? [],
       ...(lot.excluded ? { excluded: lot.excluded } : {}),

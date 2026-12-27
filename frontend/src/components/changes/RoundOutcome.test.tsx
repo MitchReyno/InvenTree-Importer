@@ -282,7 +282,7 @@ test.each<[string, Partial<PartOutputDto>, string]>([
   [
     'of unknown result',
     { certainty: 'unknown' },
-    'Its result isn’t known yet; it is never created again.',
+    'Its result isn’t known yet; this round never creates it again.',
   ],
   [
     'deleted since',
@@ -315,7 +315,7 @@ test('a Part that is ready links to it', () => {
 
 test.each<[string, Partial<SupportedEffectResultDto>, RegExp]>([
   ['refused', { rejected: true }, /^InvenTree refused this Part/],
-  ['ruled out', { target_deleted: true }, /^Not created, and never will be/],
+  ['ruled out', { target_deleted: true }, /^Not created, and this round never will/],
 ])('a Part whose create was %s says so', (_case, step, words) => {
   show(round({ part_outputs: [output()], supported_effects: [effect(step)] }))
   expect(screen.getByText(words)).toBeVisible()
@@ -386,7 +386,7 @@ test.each<[string, Partial<ManualRunDto>, Partial<Operation>, RegExp]>([
     'keeps the item it matched',
     {},
     { remote_pk: '7' },
-    /^Packet A’s result isn’t known yet\. It is never/,
+    /^Packet A’s result isn’t known yet\. This round never/,
   ],
 ])('a stock line whose reply was lost %s', (_case, plan, place, words) => {
   show(round({ ...checking, ...plan, operations: [line({ ...lost, ...place })] }))
@@ -536,6 +536,15 @@ test('a stock item deleted before it was confirmed is never made again', () => {
   expect(
     screen.getByText('Stock item 7 was deleted in InvenTree. It is never created again.'),
   ).toBeVisible()
+})
+
+test('stock held back by an item an earlier round may have made isn’t waiting', () => {
+  const step = stockStep({ certainty: 'none', conflict: 'earlier_stock_found' })
+  show(round({ state: 'settled_incomplete', supported_effects: [step], operations: [line()] }))
+  expect(
+    screen.getByText('Not added: InvenTree has an item that may be this lot’s already.'),
+  ).toBeVisible()
+  expect(screen.queryByText('Not added yet')).not.toBeInTheDocument()
 })
 
 test('without an address for InvenTree its records are named, not linked', () => {

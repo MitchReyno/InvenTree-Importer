@@ -38,13 +38,14 @@ export function selectRunIdentity(client: PoolClient, config: Actor, runId: stri
   )
 }
 
-/** The number of each of these runs' rounds in its batch. */
+/** The number of each of these runs' rounds in its batch, and when it was approved. */
 export function selectRoundNumbers(client: PoolClient, runIds: string[]) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
         run_id: manualRuns.id,
         round_number: sql<string>`${manualApprovals.roundNumber}::text`,
+        approved_at: manualApprovals.createdAt,
       })
       .from(manualRuns)
       .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
