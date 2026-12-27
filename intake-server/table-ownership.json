@@ -734,12 +734,6 @@
       "consumers": [
         {
           "file": "src/execution/effects/identities.repository.ts",
-          "function": "selectPartTransfers",
-          "fingerprint": "37084ac51ad56e4b",
-          "count": 1
-        },
-        {
-          "file": "src/execution/effects/identities.repository.ts",
           "function": "selectRetainedPartTransfer",
           "fingerprint": "750897dc10423c12",
           "count": 1
@@ -2647,7 +2641,7 @@
     },
     {
       "file": "src/processing/match/local-reads.repository.ts",
-      "fingerprint": "6072401b09ecc048",
+      "fingerprint": "0a098080347fae2e",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2657,11 +2651,11 @@
         "executor_run": "execution",
         "manual_preparation": "review"
       },
-      "reason": "Reads the executor runs approved for the lot's contribution with their approvals' preparations, so Match finds Parts the lot already created."
+      "reason": "Reads the executor runs approved for the lot's contribution with their approvals' preparations and its contribution key, so Match can ask which of them still claims the lot."
     },
     {
       "file": "src/processing/match/local-reads.repository.ts",
-      "fingerprint": "995a73db3733bad2",
+      "fingerprint": "57f6d7712db3c76d",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2674,7 +2668,7 @@
         "processing_match_search": "processing/match",
         "processing_proposal_stale": "processing"
       },
-      "reason": "Reads other batches' live, unapplied lots with their current Match search, Capture labels and batch titles, skipping stale Examine identities, so a search can name lots competing for the same keys."
+      "reason": "Reads other batches' live lots, with whether any run was approved for them, and their current Match search, Capture labels and batch titles, skipping stale Examine identities, so a search can name lots competing for the same keys."
     },
     {
       "file": "src/processing/match/match.repository.ts",
@@ -2734,7 +2728,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "8f674f6feebd6c80",
+      "fingerprint": "853f36fd81e3d769",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2744,9 +2738,10 @@
         "capture_lot_retirement": "capture",
         "capture_selection": "capture",
         "processing_match": "processing/match",
-        "processing_match_own_part": "processing/match"
+        "processing_match_own_part": "processing/match",
+        "processing_match_question": "processing/match"
       },
-      "reason": "Compares Match's binding with Capture's current lots in one statement, so the drift page is consistent."
+      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval, so the drift page is consistent."
     },
     {
       "file": "src/processing/match/match.repository.ts",

@@ -280,11 +280,10 @@ describe('outcome', () => {
       null,
       null,
     ])
-    assert.deepEqual([added, fresh, clear].map(decidedTarget), [
-      { kind: 'existing', pk: '144' },
-      { kind: 'new_part' },
-      { kind: 'clear' },
-    ])
+    assert.deepEqual(
+      [added, fresh, clear].map((outcome) => decidedTarget(outcome, ['144'])),
+      [{ kind: 'existing', pk: '144' }, { kind: 'new_part', declined: ['144'] }, { kind: 'clear' }],
+    )
     // A lot left out may be bound to anything.
     assert.deepEqual(
       [added, left, clear].map((item) => checksTarget(item.outcome)),

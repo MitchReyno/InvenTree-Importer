@@ -39,9 +39,9 @@ const KIND_NAMES: Record<CatalogueDraftKind, string> = {
 }
 
 /** Text short enough for an issue's message. */
-export function shortened(text: string) {
+export function shortened(text: string, most = 60) {
   const letters = [...text]
-  return letters.length > 60 ? `${letters.slice(0, 59).join('')}…` : text
+  return letters.length > most ? `${letters.slice(0, most - 1).join('')}…` : text
 }
 
 /** `the new category “Memory”`. */

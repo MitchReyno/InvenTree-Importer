@@ -40,6 +40,7 @@ import {
   FIFTH_IMAGE_FILE,
   fifthUpload,
   fifthUploadRefusal,
+  storedFilename,
 } from './inventree-1.5.0-uploads.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
@@ -569,6 +570,7 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
  *   InvenTree's or its media proxy's answer: it stands for another proxy's own error page;
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
+ * - `stock_list_unavailable`: a Part's newest stock answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
  *   (`detailReadFault` answers the Part's, with the `part_read_*` faults);
  * - `malformed`: a stock create is stored and its reply names the item and nothing else.
@@ -662,6 +664,10 @@ export async function inventreeFakeRequest(
     path === '/api/stock/' &&
     url.searchParams.get('ordering') === '-creation_date'
   ) {
+    if (fault === 'stock_list_unavailable') {
+      reply(response, 503, {})
+      return true
+    }
     await newestStock(pool, request, response, url.searchParams, fifth)
     return true
   }
@@ -1259,7 +1265,9 @@ async function attachmentUpload(
     if (fifth && fault === `attachment_refused_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
     }
-    const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    const filename = fifth ? await storedFilename(client, value) : value.filename
+    const stored = await insertAttachment(client, { ...value, filename }, requestId)
+    const created = attachmentMetadata(stored)
     if (fifth && fault === `attachment_refused_kept_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
     }

@@ -194,8 +194,10 @@ export async function partDetail({ client, pk, query, fault }: Turn): Promise<An
 
 /**
  * A Part create: the app's fields, with `sequence_part_tag_writes.json`'s `component`. InvenTree
- * refuses a Part whose name, IPN and revision another has (`unique_part`, part/models.py) in
- * words nobody recorded. Its tags share the server's spellings: a Part and a stock item have one
+ * refuses a Part whose name, IPN and revision another has. The app sends neither of the last two,
+ * which `PartSerializer` (part/serializers.py:813) makes `''`, so a name alone is refused. Read from
+ * 1.5.0's source, not recorded: `Part.validate_unique` (part/models.py:1055), answered under the key
+ * `run_validation` (InvenTree/serializers.py:852) leaves it. Its tags share the server's spellings: a Part and a stock item have one
  * serializer for them (`InvenTreeTaggitSerializer`, InvenTree/serializers.py), recorded for the item.
  * The reply lists them in the order sent. `fail_parameter_after_part` then makes template reads
  * unavailable.
@@ -216,11 +218,17 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
   if (!(await categoryKnown(client, category))) {
     return { status: 400, body: { category: [missingPk(category)] } }
   }
-  const twin = await client.query(
-    "SELECT 1 FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
+  const twins = await client.query<{ name: string }>(
+    "SELECT name FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
     [name],
   )
-  if (twin.rowCount || UNSEEDED_PART.test(name)) {
+  if (twins.rows.some((twin) => twin.name === name)) {
+    return {
+      status: 400,
+      body: { __all__: ['Part with this Name, IPN and Revision already exists.'] },
+    }
+  }
+  if (twins.rowCount || UNSEEDED_PART.test(name)) {
     return unmodelledAnswer('part_repeated')
   }
   const spelled = await spelledTags(client, tags)

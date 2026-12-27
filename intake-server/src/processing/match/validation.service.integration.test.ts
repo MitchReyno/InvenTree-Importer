@@ -48,7 +48,7 @@ describe('what pass 3 reads and compares', () => {
       parts.map((candidate) => [candidate.part.pk, candidate.matched_by[0].reason]),
       [['300', 'nsn_stock_tag']],
     )
-    const clear: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> = {
+    const clear: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered' | 'madePartPk'> = {
       outcome: {
         schema_version: 'bench-intake-match-outcome/1',
         lot_id: capture.a.id,
@@ -59,6 +59,7 @@ describe('what pass 3 reads and compares', () => {
       },
       targetPartPk: null,
       covered: new Map(),
+      madePartPk: null,
     }
     assert.deepEqual(validationFindings(clear, found), [
       { kind: 'part_not_covered', part_pk: '300', name: 'Diode, military' },
@@ -80,18 +81,20 @@ describe('what pass 3 reads and compares', () => {
       targetPartPk: '144',
       request: requestFor(capture.batch.id, capture.a.id, keys),
     }
-    const decided: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> = {
-      outcome: {
-        schema_version: 'bench-intake-match-outcome/1',
-        lot_id: capture.a.id,
-        revision: '2',
-        basis: { kind: 'decision', decision: 'add_stock' },
-        research: { stage: 'research', mode: 'skipped' },
-        images: { stage: 'images', mode: 'stock', part_image: false },
-      },
-      targetPartPk: '144',
-      covered: new Map([['144', { stock: new Map([['900', '5']]) }]]),
-    }
+    const decided: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered' | 'madePartPk'> =
+      {
+        outcome: {
+          schema_version: 'bench-intake-match-outcome/1',
+          lot_id: capture.a.id,
+          revision: '2',
+          basis: { kind: 'decision', decision: 'add_stock' },
+          research: { stage: 'research', mode: 'skipped' },
+          images: { stage: 'images', mode: 'stock', part_image: false },
+        },
+        targetPartPk: '144',
+        covered: new Map([['144', { stock: new Map([['900', '5']]) }]]),
+        madePartPk: null,
+      }
     const search = () =>
       validationSearch(
         fixture.api.pool,
@@ -120,7 +123,7 @@ describe('what pass 3 reads and compares', () => {
     lotId: string,
     target: string,
     covered: [string, [string, string][]][],
-  ): Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> {
+  ): Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered' | 'madePartPk'> {
     return {
       outcome: {
         schema_version: 'bench-intake-match-outcome/1',
@@ -132,6 +135,7 @@ describe('what pass 3 reads and compares', () => {
       },
       targetPartPk: target,
       covered: new Map(covered.map(([pk, stock]) => [pk, { stock: new Map(stock) }])),
+      madePartPk: null,
     }
   }
 

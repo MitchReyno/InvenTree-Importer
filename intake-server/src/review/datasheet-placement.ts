@@ -6,6 +6,7 @@ import {
   type ManufacturerDatasheet,
 } from '#/execution/effects/manufacturer-datasheets.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
+import { NOTHING_MADE, type MadeByLot } from './earlier-rounds.service.ts'
 import { grouped, type LotMaker } from './existing-part-scope.ts'
 import { issue } from './issue.ts'
 import { evidenceVersion } from './media/media-plan.ts'
@@ -45,11 +46,13 @@ export function newPartMakers(
 /**
  * The datasheets the lots' manufacturer parts get, one each, with the whole document beside pages
  * cut from it unless InvenTree would refuse its size. One that has a datasheet already gets none,
- * and one that couldn't be read blocks.
+ * and one that couldn't be read blocks. Nor does one an earlier round of a lot gave this datasheet:
+ * if it is gone, someone took it out.
  */
 export function manufacturerDatasheetScope(
   makers: readonly PlacedMaker[],
   chosenFor: (partSubjectId: string) => ChosenDatasheet | undefined,
+  madeBefore: (lotId: string) => Pick<MadeByLot, 'makerDatasheet'> = () => NOTHING_MADE,
 ) {
   const issues: ManualIssueDto[] = []
   const versions: MediaInputVersion[] = []
@@ -59,7 +62,11 @@ export function manufacturerDatasheetScope(
     return chosen ? [{ ...maker, ...chosen }] : []
   })
   for (const group of grouped(wanted, (item) => canonical(item.manufacturerPart))) {
-    if (group.some(({ datasheet }) => datasheet === 'present')) {
+    const given = ({ lotId, manufacturerPart, version }: (typeof group)[number]) =>
+      'pk' in manufacturerPart &&
+      madeBefore(lotId).makerDatasheet(manufacturerPart.pk, version.digest)
+
+    if (group.some((maker) => maker.datasheet === 'present' || given(maker))) {
       continue
     }
     if (group.some(({ datasheet }) => datasheet === 'unknown')) {

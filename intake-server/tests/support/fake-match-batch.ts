@@ -213,11 +213,18 @@ export function fakeMatchBatch() {
             .processing_match!.filter(
               (row) =>
                 row.search_generation === row.settled_generation &&
-                JSON.stringify(row.binding) !== JSON.stringify(bindingOf(row.lot_id)),
+                (JSON.stringify(row.binding) !== JSON.stringify(bindingOf(row.lot_id)) ||
+                  claim.find('processing_match_question', {
+                    id: row.question_id,
+                    state: 'open',
+                    kind: 'contribution',
+                  }).length > 0),
             )
             .slice(0, Number(limit))
             .map(({ lot_id }) => ({ lot_id, batch_id: BATCH, stream_id: FAKE_STREAM })),
       },
+      // `selectContributionApprovals`: no round has added any of these lots
+      { match: 'JOIN public.executor_operation o', reply: () => [] },
       // `streamHeads`
       {
         match: 'SELECT id, head::text AS head, now()::text AS at',

@@ -220,6 +220,19 @@ describe('match.service', () => {
       assert.deepEqual((await requestDriftedSearches(pool, config)).searched, [])
     })
 
+    test('so is one asked about as already added, once no round claims it', async () => {
+      const { config, found, pool, question, reopen, searches } = world()
+      found(FIRST, [partCandidate()])
+      await reopen()
+      assert.deepEqual((await requestDriftedSearches(pool, config)).searched, [])
+
+      question()!.kind = 'contribution'
+
+      assert.deepEqual((await requestDriftedSearches(pool, config)).searched, [FIRST])
+      assert.strictEqual(searches(FIRST), 2)
+      assert.deepEqual((await requestDriftedSearches(pool, config)).searched, [])
+    })
+
     test('waits, looked at, where there is nothing to search it by', async () => {
       const { byExamine, config, events, pool, relink } = world()
       byExamine(FIRST, { stable: false })
