@@ -38,6 +38,7 @@ import {
 import {
   BATCH_ID as PART_BATCH,
   KEYS as PART_KEYS,
+  LOT as PART_LOT,
   DIFFERS,
   MADE,
   PART,
@@ -1682,11 +1683,21 @@ describe('Added for a round that creates catalogue records', () => {
 })
 
 describe('Added for a round that changes an existing Part', () => {
-  function show(results: Results, extras: Parameters<typeof partRun>[1] = {}) {
+  /** The round's lot is added, so it is claimed. */
+  const added = (runs: ManualRunDto[]): ManualWorkspaceDto => {
+    const [lot] = workspace([]).lots
+    return { ...workspace(runs), lots: [{ ...lot!, lot_id: PART_LOT }] }
+  }
+
+  function show(
+    results: Results,
+    extras: Parameters<typeof partRun>[1] = {},
+    workspaceOf: (runs: ManualRunDto[]) => ManualWorkspaceDto = added,
+  ) {
     render(
       <Added
         batch={partBatch}
-        workspace={workspace([partRun(results, extras)])}
+        workspace={workspaceOf([partRun(results, extras)])}
         busy={false}
         command={vi.fn()}
         targetUrl="https://inventree.example.test/"
@@ -1718,6 +1729,17 @@ describe('Added for a round that changes an existing Part', () => {
 
   const lost = 'This round never sends it again.'
   const check = { found: 'differs' as const, keepable: true }
+
+  it('a value kept as it is says what to do in Records, once its lot can be prepared again', () => {
+    const row = show({ tolerance: kept('3001') }, {}, workspace)
+    expect(reason(row(VALUE))).toBe(
+      'You kept #3001 as it is. This round writes nothing more to it. Confirm it again or clear it in Records, then prepare again.',
+    )
+    expect(row(VALUE).getByRole('link', { name: /^See in Records/ })).toHaveAttribute(
+      'href',
+      records,
+    )
+  })
 
   it.each<[string, Results, string, string]>([
     ['a value made', MADE, VALUE, 'Changed from “5%” to “1%”'],

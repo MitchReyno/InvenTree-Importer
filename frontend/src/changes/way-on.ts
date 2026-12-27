@@ -7,6 +7,7 @@ import type {
 import { partNeverMade, ruledOut, stockNeverAdded } from './catalogue-results'
 import { PROMISES, neverSent } from './promises'
 import {
+  afterKeeping,
   beforeAgain,
   canGoInByHand,
   isThere,
@@ -194,11 +195,14 @@ export function wayOnNow(
   if (batch.archived) {
     return null
   }
+  const open = openLots(effect, run, batch, claimed)
+  if (keptAsFound(effect)) {
+    return open.some((lot) => !lot.excluded) ? afterKeeping(effect) : null
+  }
   if (!effect.may_prepare_again) {
     return way
   }
   const lots = lotsOf(effect, run, batch)
-  const open = openLots(effect, run, batch, claimed)
   if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }

@@ -3778,3 +3778,13 @@ A file refused, stopped or never sent shows nowhere until task 17, whose pages s
 **A record kept as found** gets no file from its round, so "This round writes nothing more to it" stays true.
 
 **Pass over the merge.** Tried: each new field against a build at level 14; a deleted record as a reason of its own and through another step; a round's files in each state against the header and attention; a kept record's file; each kind's lots by both rules. The read levels were the only fault found.
+
+### What a record kept as found stops (2026-12-27)
+
+Found in the browser, Introduced. For a filled value kept as found, Added said only that its round writes nothing more to it. The next round stops while InvenTree has the value, as Records says.
+
+The same holds for every kind for an existing Part that stops there: a changed value, a company part and a datasheet. Each says what its own conflict says, from one table (`LEFT_THERE`), and links to the page. An image stops nothing.
+
+Added says it only while a lot of the round can be prepared, by the same facts as the other ways on. It doesn't read InvenTree, so it still says so once the value is gone there. Clearing it is still safe then, and Records shows what InvenTree has. Nor does it know that the operator has cleared it already, as with "Correct it in Records": both stay until the lot is in another round.
+
+**Tests on PostgreSQL.** The next round stops on a kept company part and on another value kept for a changed one, and goes on once each is cleared, or the value confirmed over. The filled value and the datasheet had theirs. The fixture of a round for an existing Part now has its lot claimed when the stock was added, as the server does.

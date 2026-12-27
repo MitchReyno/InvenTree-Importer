@@ -114,6 +114,14 @@ async function keptRound(
   return remotePk
 }
 
+const keptSupplier = (batch: Batch) =>
+  keptRound(batch, {
+    kind: 'add_supplier_part',
+    fault: 'supplier_part_create_lost',
+    family: 'supplier',
+    change: '{"SKU": "SKU-9"}',
+  })
+
 const keptFill = (batch: Batch) =>
   keptRound(batch, {
     kind: 'parameter_fill',
@@ -122,22 +130,50 @@ const keptFill = (batch: Batch) =>
     change: '{"data": "0.25 W"}',
   })
 
+/** The next round stops on another value there, until it is confirmed over or cleared. */
+async function assertMoved(batch: Batch) {
+  assert.deepEqual(await batch.codes(), ['existing_value_changed'])
+
+  const moved = { ...tolerance, data: MOVED }
+  await batch.accepted(batch.valueChange(moved, '1%', { base: '1%' }))
+  assert.include(await batch.planned(), 'parameter_change')
+
+  await batch.accepted(batch.valueChange(moved, null, { base: '1%' }))
+  assert.notInclude(await batch.planned(), 'parameter_change')
+}
+
 type Case = (t: TestContext) => Promise<void>
 
 /** A promise made in more than one state has a case for each. */
 const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
-  async confirmed_or_cleared(t) {
-    const batch = await valueBatch(t)
-    const step = await released(batch, () => batch.setValue(tolerance, MOVED))
-    assert.strictEqual(step('parameter_change').conflict, 'existing_value_changed')
-    assert.deepEqual(await batch.codes(), ['existing_value_changed'])
+  confirmed_or_cleared: {
+    async 'its value was changed first'(t) {
+      const batch = await valueBatch(t)
+      const step = await released(batch, () => batch.setValue(tolerance, MOVED))
+      assert.strictEqual(step('parameter_change').conflict, 'existing_value_changed')
+      await assertMoved(batch)
+    },
+    async 'another value was kept as found'(t) {
+      const batch = await valueBatch(t)
+      const { fake } = batch
+      await batch.price(REFUSED_PRICE)
+      const runId = await batch.approved(await batch.prepared())
+      await fake.fault('parameter_fill_drop')
+      await batch.apply(runId)
+      await fake.fault('none')
+      await batch.setValue(tolerance, MOVED)
+      const { operationKey } = (await batch.states(runId)).find(
+        ({ kind }) => kind === 'parameter_change',
+      )!
+      const recoveryIds = [await batch.recover(runId, operationKey, 'verify_effect')]
+      await batch.apply(runId, { recoveryIds })
+      const remotePk = String(tolerance.pk)
+      await answerEffect(batch, runId, operationKey, { kind: 'keep_as_found', remotePk })
+      await finishRound(batch.fixture.db.pool, batch, runId)
+      await batch.price(TAKEN_PRICE)
 
-    const moved = { ...tolerance, data: MOVED }
-    await batch.accepted(batch.valueChange(moved, '1%', { base: '1%' }))
-    assert.include(await batch.planned(), 'parameter_change')
-
-    await batch.accepted(batch.valueChange(moved, null, { base: '1%' }))
-    assert.notInclude(await batch.planned(), 'parameter_change')
+      await assertMoved(batch)
+    },
   },
 
   cleared: {
@@ -166,6 +202,15 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
       await batch.accepted(batch.fill(null, '0.1 W'))
 
       assert.notInclude(await batch.planned(), 'parameter_fill')
+    },
+    async 'a company part was kept as found, and is there still'(t) {
+      const batch = await supplierBatch(t)
+      await keptSupplier(batch)
+      assert.deepEqual(await batch.codes(), ['company_part_present'])
+
+      await batch.clear()
+
+      assert.notInclude(await batch.planned(), 'add_supplier_part')
     },
     async 'a filled value was kept as found, and is there still'(t) {
       const batch = await fillBatch(t)
@@ -288,12 +333,7 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
   kept_sent_again: {
     async 'a company part'(t) {
       const batch = await supplierBatch(t)
-      const remotePk = await keptRound(batch, {
-        kind: 'add_supplier_part',
-        fault: 'supplier_part_create_lost',
-        family: 'supplier',
-        change: '{"SKU": "SKU-9"}',
-      })
+      const remotePk = await keptSupplier(batch)
       await batch.fake.deleteOwnRecord('supplier', remotePk)
 
       assert.include(await batch.planned(), 'add_supplier_part')

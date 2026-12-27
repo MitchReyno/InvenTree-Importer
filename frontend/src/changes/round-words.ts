@@ -332,6 +332,21 @@ export function beforeAgain(step: Stopped): Advice | null {
   return step.target_deleted ? afterDeletion(step) : null
 }
 
+/** What the next round stops on where a record kept as found is still there, by what it was for. */
+const LEFT_THERE: Partial<Record<StepKind, Conflict>> = {
+  parameter_fill: 'parameter_present',
+  parameter_change: 'existing_value_changed',
+  add_manufacturer_part: 'manufacturer_part_present',
+  add_supplier_part: 'supplier_part_present',
+  datasheet_fill: 'datasheet_present',
+}
+
+/** What to do about a step whose record was kept as found, before its lot is prepared again. */
+export function afterKeeping({ kind }: Pick<Stopped, 'kind'>): Advice | null {
+  const conflict = LEFT_THERE[kind]
+  return conflict ? beforeAgain({ kind, conflict }) : null
+}
+
 /**
  * The way on for a step that waits on another its round didn't make: `needed`, when that was kept as
  * it was found, lost a record it needs, or stops the next round too.

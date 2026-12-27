@@ -807,3 +807,28 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
   expect(row.querySelector('p')).toHaveTextContent(says)
   expect(row.querySelector('p')!.textContent).toHaveLength(says.length)
 })
+
+test('a filled value kept as it is says to clear it, only while a lot of its round is open', () => {
+  const fill = effect({
+    kind: 'parameter_fill',
+    label: 'Power',
+    conflict: 'record_kept_as_found',
+    remote_pks: ['9101'],
+  })
+  const run = round({
+    state: 'settled_incomplete',
+    operations: [line()],
+    supported_effects: [fill],
+  })
+
+  const row = () => screen.getByText('Power').parentElement!.querySelector('p')!.textContent
+
+  const keptWords = 'You kept #9101 as it is. This round writes nothing more to it.'
+
+  show(run)
+  expect(row()).toBe(`${keptWords} Clear it in Records, then prepare again.`)
+  cleanup()
+
+  show(run, { claimed: [LOT] })
+  expect(row()).toBe(keptWords)
+})
