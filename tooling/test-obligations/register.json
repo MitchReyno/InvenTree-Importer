@@ -1,5 +1,11 @@
 {
-  "queryHelpers": ["appendEvent", "applyGrantPlan", "idempotent", "retainedResponse"],
+  "queryHelpers": [
+    "appendEvent",
+    "applyGrantPlan",
+    "idempotent",
+    "readTransaction",
+    "retainedResponse"
+  ],
   "transportFiles": ["contracts/src/client-policy.ts", "contracts/src/client-runtime.ts"],
   "entryPoints": [
     {

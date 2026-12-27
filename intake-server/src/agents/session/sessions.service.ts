@@ -13,6 +13,7 @@ import {
   type ProcessingStateDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -288,8 +289,7 @@ export async function listAgentSessions(
   const scope = listScope(binding, query)
   const includeDisplay = query.include_display === 'true'
   const cursor = query.before === undefined ? null : decodeSessionCursor(query.before)
-  return transaction(pool, async (client) => {
-    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  return readTransaction(pool, async (client) => {
     scope.held = await heldGroupLots(client, binding, scope.batchId)
     const rows = await pageRows(client, scope, cursor)
     const page = rows.slice(0, SESSION_PAGE_SIZE)
@@ -300,7 +300,6 @@ export async function listAgentSessions(
     const failures = await latestSessionFailures(client, binding, views)
     const statuses = await latestStatuses(client, attemptIds)
     const earlier = await earlierAttempts(client, scope, page)
-    // TODO(#1390): the failures and group lots read here each make their own.
     const holds = readStageHolds(client)
     const eligibility = await startFreshEligibility(
       client,
