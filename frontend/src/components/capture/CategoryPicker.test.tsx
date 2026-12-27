@@ -119,6 +119,29 @@ describe('CategoryPicker', () => {
     await waitFor(() => expect(listedOptions()).toEqual([own]))
   })
 
+  it('Enter takes the category typed in full, not a near spelling the batch holds', async () => {
+    const batch = { ...empty, observations: [observationOf('56', 'Passives/Resistors')] }
+    const found = [category('56', 'Passives/Resistors'), category('78', 'Discretes/Transistors')]
+    const { user, observe } = show({
+      batch,
+      catalogue: categoryCatalogue(found, fixtureScope.targetContextId),
+      read: async () => observationOf('78', 'Discretes/Transistors'),
+    })
+    await user.type(picker('Category'), 'Transistors')
+    await screen.findByRole('option', { name: /#78/ })
+    await user.keyboard('{Enter}')
+    expect(observe).toHaveBeenCalledExactlyOnceWith('category', '78')
+  })
+
+  it('keeps the earlier choice when the category read holds only subcategories by now', async () => {
+    const { user, onChange } = show({
+      read: async () => ({ ...observationOf('12', 'ICs/Memory'), structural: true }),
+    })
+    await pickOption(user, 'Category', /#12/)
+    expect(await screen.findByRole('alert')).toHaveTextContent('“Memory” now holds only')
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('says a pick is being read until it is, or the picker goes', async () => {
     const slow = deferred<CaptureObservationDto | null>()
     const { user, onReading, unmount } = show({ read: () => slow.promise })

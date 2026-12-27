@@ -48,8 +48,8 @@ describe('capture-read', () => {
       structural: false,
     })
     assert.deepEqual(await read({}), base)
+    assert.deepEqual(await read({ pathstring: '' }), base)
     for (const row of [
-      { pathstring: '' },
       { pathstring: 7 },
       { pathstring: 'x'.repeat(251) },
       { pathstring: 'ICs\u0000/Memory' },

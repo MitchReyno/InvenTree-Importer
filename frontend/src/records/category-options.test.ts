@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { identityBatch, identityId } from '#/test/identity-batch'
-import { categoryMatches, heldCategories, unreadCategories } from './category-options'
+import { heldCategories, matchingGroups, unreadCategories } from './category-options'
 
 const base = identityBatch()
 const DRAFT = identityId(950)
@@ -154,11 +154,73 @@ describe('unreadCategories', () => {
   })
 })
 
-it('typed text matches every word of the label, or the whole ID', () => {
-  const option = { label: 'Memory · ICs/Memory', pk: '81' }
-  expect(categoryMatches(option, 'mem ics')).toBe(true)
-  expect(categoryMatches(option, 'mem modules')).toBe(false)
-  expect(categoryMatches(option, ' 81 ')).toBe(true)
-  expect(categoryMatches(option, '8')).toBe(false)
-  expect(categoryMatches(option, '')).toBe(true)
+describe('matchingGroups', () => {
+  const NAMES = [
+    'Resistors',
+    'Transistors',
+    'Thyristors',
+    'Inductors',
+    'Connectors',
+    'Capacitors',
+    'Regulators',
+    'Diodes',
+  ]
+
+  const path = (name: string) => `Electronics/${name}`
+
+  const all = NAMES.map((name, index) => record(String(index + 100), path(name)))
+
+  /** What is listed for the typed text, with InvenTree answering `records`, near spellings too. */
+  function listed(typed: string, batch: CaptureSnapshotDto, records = all) {
+    return matchingGroups(
+      heldCategories(batch, { ...forPart, records }),
+      unreadCategories(batch, records, { forPart: true }),
+      records,
+      typed,
+    ).flatMap(({ options }) => options)
+  }
+
+  it('a typed name leads, whichever others the batch holds', () => {
+    for (const held of all) {
+      for (const wanted of all) {
+        const batch = holding(read(1, held.pk, held.name, { path: held.path }))
+        expect(listed(wanted.name, batch)[0].name, `${held.name}, ${wanted.name}`).toBe(wanted.name)
+      }
+    }
+  })
+
+  it('a name comes before a path that holds it, held or not', () => {
+    const leds = read(1, '81', 'LEDs', { path: 'Diodes/LEDs' })
+    const records = [record('82', 'Diodes'), record('81', 'Diodes/LEDs')]
+    for (const typed of ['Diodes', 'diod']) {
+      expect(listed(typed, holding(leds), records).map(({ name }) => name)).toEqual([
+        'Diodes',
+        'LEDs',
+      ])
+    }
+    const both = holding(leds, read(2, '82', 'Diodes', { path: 'Diodes' }))
+    expect(listed('diodes', both, records).map(({ name }) => name)).toEqual(['Diodes', 'LEDs'])
+  })
+
+  it('a name that can’t be chosen doesn’t bring its weaker neighbours forward', () => {
+    const batch = holding(
+      read(1, '81', 'Diodes', { path: 'Diodes', structural: true }),
+      read(2, '82', 'LEDs', { path: 'Diodes/LEDs' }),
+    )
+    const records = [record('81', 'Diodes', true), record('83', 'Zener diodes')]
+    const first = listed('diodes', batch, records).find(({ disabled }) => !disabled)
+    expect(first?.name).toBe('Zener diodes')
+  })
+
+  it('a whole ID, or every word, matches; the batch’s own lead when nothing is typed', () => {
+    const batch = holding(read(1, '81', 'Memory', { path: 'ICs/Memory' }))
+
+    const names = (typed: string) => listed(typed, batch, []).map(({ name }) => name)
+
+    expect(names('mem ics')).toEqual(['Memory'])
+    expect(names('mem modules')).toEqual([])
+    expect(names(' 81 ')).toEqual(['Memory'])
+    expect(names('8')).toEqual([])
+    expect(listed('', batch)[0].name).toBe('Memory')
+  })
 })

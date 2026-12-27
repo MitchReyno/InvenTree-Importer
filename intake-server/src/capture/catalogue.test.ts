@@ -162,7 +162,6 @@ describe('catalogue', () => {
   test('a category row without its path or kind makes the search unavailable', async () => {
     for (const more of [
       { pathstring: undefined },
-      { pathstring: '' },
       { pathstring: 'x'.repeat(251) },
       { structural: undefined },
       { parent: 'root' },
@@ -176,6 +175,10 @@ describe('catalogue', () => {
     const longest = [category(12, 'Memory', { pathstring: 'x'.repeat(250) })]
     const kept = await reader(async () => page(longest)).search('category', 'Memory')
     assert.strictEqual(kept.results.length, 1)
+    // One blank path doesn't refuse the page; the name places it.
+    const blank = [category(12, 'Memory', { pathstring: '' })]
+    const named = await reader(async () => page(blank)).search('category', 'Memory')
+    assert.strictEqual((named.results[0] as { path: string }).path, 'Memory')
   })
 
   test('candidate snapshot is independent of strict search and bounded with visible truncation', async () => {

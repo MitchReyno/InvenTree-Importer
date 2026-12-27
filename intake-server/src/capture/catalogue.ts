@@ -106,7 +106,8 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
     }
     const placed = { parent_pk: parent, structural: row.structural }
     if (model === 'category') {
-      const path = boundedText(row.pathstring, { required: true })
+      // As for a location, a blank path is allowed; the name alone then places it.
+      const path = boundedText(row.pathstring, { required: false }) || name
       if ([...path].length > CATEGORY_PATH_MAX_CHARACTERS) {
         invalid()
       }

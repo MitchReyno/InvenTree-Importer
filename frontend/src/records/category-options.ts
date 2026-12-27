@@ -12,6 +12,8 @@ type CatalogueCategory = Extract<CatalogueRecordDto, { kind: 'category' }>
 export type CategoryOption = {
   /** The batch's value for it, or `inventree:<pk>` for one not read yet. */
   value: string
+  /** Its own name, without the path and marks `label` adds. */
+  name: string
   label: string
   /** Its InvenTree ID, which a typed ID matches; a draft has none. */
   pk?: string
@@ -96,6 +98,7 @@ export function heldCategories(
     return [
       {
         value: choice.value,
+        name: choice.label,
         label: optionLabel(name, parentOnly),
         ...(observation ? { pk: observation.pk } : {}),
         disabled: parentOnly,
@@ -144,6 +147,7 @@ export function unreadCategories(
     return [
       {
         value: `inventree:${record.pk}`,
+        name: record.name,
         label: optionLabel(`${placed(record.name, record.path)} · #${record.pk}`, parentOnly),
         pk: record.pk,
         disabled: parentOnly,
@@ -153,9 +157,63 @@ export function unreadCategories(
   })
 }
 
-/** Whether an option's text holds every typed word, or its ID is the number typed. */
-export function categoryMatches(option: Pick<CategoryOption, 'label' | 'pk'>, typed: string) {
-  const text = option.label.toLowerCase()
-  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
-  return option.pk === typed.trim() || words.every((word) => text.includes(word))
+/**
+ * How well an option answers the typed text, 0 the best: its ID or whole name, the start of its
+ * name, every word in its name, every word in its path, or none of these.
+ */
+function matchTier({ name, label, pk }: CategoryOption, typed: string) {
+  const text = typed.trim().toLowerCase()
+  const own = name.toLowerCase()
+  const words = text.split(/\s+/)
+  if (pk === text || own === text) {
+    return 0
+  }
+  if (own.startsWith(text)) {
+    return 1
+  }
+  if (words.every((word) => own.includes(word))) {
+    return 2
+  }
+  return words.every((word) => label.toLowerCase().includes(word)) ? 3 : UNMATCHED
+}
+
+const UNMATCHED = 4
+
+/**
+ * The options for the typed text, in groups: the batch's `own` and InvenTree's `found`. A held
+ * category InvenTree matched stays listed though its own text doesn't match, since InvenTree also
+ * matches descriptions and near spellings. The group with the best match leads, and each lists its
+ * best first, so Enter never takes a weaker match than one the operator named.
+ */
+export function matchingGroups(
+  own: readonly CategoryOption[],
+  found: readonly CategoryOption[],
+  records: readonly CatalogueRecordDto[],
+  typed: string,
+): { label?: string; options: CategoryOption[] }[] {
+  const inventree = { label: 'In InvenTree', options: [...found] }
+  if (!typed.trim()) {
+    return [{ options: [...own] }, inventree]
+  }
+  const matched = new Set(records.map(({ pk }) => pk))
+
+  const tier = (option: CategoryOption) => matchTier(option, typed)
+
+  const ranked = (options: readonly CategoryOption[]) =>
+    [...options].sort((left, right) => tier(left) - tier(right))
+
+  const held = {
+    options: ranked(
+      own.filter(
+        (option) => tier(option) < UNMATCHED || (option.pk !== undefined && matched.has(option.pk)),
+      ),
+    ),
+  }
+  inventree.options = ranked(found)
+
+  // Enter skips an option that can't be chosen.
+  const best = ({ options }: { options: CategoryOption[] }) =>
+    Math.min(...options.filter(({ disabled }) => !disabled).map(tier), UNMATCHED + 1)
+
+  return best(inventree) < best(held) ? [inventree, held] : [held, inventree]
 }

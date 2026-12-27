@@ -6,8 +6,8 @@ import { Small } from '#/components/ui'
 import { useApiClients, useBatchCommands } from '#/context'
 import { coverageText, NOT_CHOSEN, SearchablePicker, useReferenceMatches } from '#/forms'
 import {
-  categoryMatches,
   heldCategories,
+  matchingGroups,
   unreadCategories,
   type CategoryOption,
 } from '#/records/category-options'
@@ -96,22 +96,18 @@ export function CategoryPicker({
   const held = heldCategories(batch, { forPart, value, exclude, records })
   const fixedOptions = [...(clearable ? NOT_CHOSEN : []), ...fixed].map((choice) => ({
     ...choice,
+    name: choice.label,
     disabled: false,
   }))
-  // InvenTree also matches descriptions, near spellings and paths the batch's read doesn't hold.
-  const matched = new Set(input.trim() ? records.map(({ pk }) => pk) : [])
-  const listed: CategoryOption[] = [...fixedOptions, ...held]
-  const own = listed.filter(
-    (option) =>
-      categoryMatches(option, input) || (option.pk !== undefined && matched.has(option.pk)),
-  )
+  const own: CategoryOption[] = [...fixedOptions, ...held]
   const found = unreadCategories(batch, records, { forPart, exclude })
-  const options = found.length ? [{ options: own }, { label: 'In InvenTree', options: found }] : own
+  const groups = matchingGroups(own, found, records, input).filter(({ options }) => options.length)
+  const options = groups.length === 1 && !groups[0].label ? groups[0].options : groups
 
   const nothingChosen = clearable && value === ''
   const chosen: CategoryOption | undefined = nothingChosen
     ? undefined
-    : listed.find((option) => option.value === value)
+    : own.find((option) => option.value === value)
 
   async function choose({ value: next, record }: CategoryOption) {
     const ticket = intent.take()
@@ -130,10 +126,13 @@ export function CategoryPicker({
       return
     }
     setReading('')
-    if (observation) {
-      latestChange.current(observation.id)
-    } else {
+    if (!observation) {
       setProblem(`“${record.name}” could not be read into this batch. The earlier choice is kept.`)
+    } else if (forPart && observation.structural) {
+      // The list can be older than the read.
+      setProblem(`“${record.name}” now holds only subcategories. The earlier choice is kept.`)
+    } else {
+      latestChange.current(observation.id)
     }
   }
 

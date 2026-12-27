@@ -39,3 +39,11 @@ A browsed list is cached for five minutes, so a category whose kind changed twic
 - A category the batch holds disappeared from a search that InvenTree matched by description, near spelling or a path the batch didn't know. InvenTree's match now keeps it listed.
 
 **Impact of those fixes.** `git grep '<CategoryPicker'` gives six uses: five pass `onReading`, and Capture's is locked by `Batch.observe`. The reading state ends when the read settles, a later choice replaces it, or the picker goes, so a form can't stay locked. An unsaved identity answer counts a pick being read; in the other forms, leaving during that second drops a pick the form never held, as before. Every other holder of `path` or `structural` was checked for `observed_at`: only an observation has it.
+
+**Code review, round 2**, at `69d0381e2`: one blocking finding, made by round 1's third fix. A held category matched only by a near spelling led the list, so typing "Transistors" and pressing Enter chose the batch's "Resistors".
+
+The two rounds share one rule, now stated and tested in one function (`matchingGroups`): everything InvenTree or the text matches is listed, and the best match by name leads, whichever group holds it. Its test types each of eight names against a batch holding each other one.
+
+Two smaller findings were fixed with it. A category read back as holding only subcategories no longer becomes a Part's choice, and one category with a blank path no longer makes the whole search unavailable.
+
+**Impact of those fixes.** Only `CategoryPicker` uses the two functions. With nothing typed the order is unchanged. The strength is worked out over options that can be chosen, since Enter skips the others. A blank path falls back to the name in the list, and is kept as no path when read, which every reader already allows.

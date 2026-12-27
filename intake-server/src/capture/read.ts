@@ -100,11 +100,10 @@ function categoryPlacement(row: Record<string, unknown>) {
 
 function categoryPath(row: Record<string, unknown>) {
   const path = row.pathstring ?? null
-  if (path === null) {
+  if (path === null || path === '') {
     return null
   }
-  const bounded =
-    typeof path === 'string' && path && [...path].length <= CATEGORY_PATH_MAX_CHARACTERS
+  const bounded = typeof path === 'string' && [...path].length <= CATEGORY_PATH_MAX_CHARACTERS
   if (!bounded || !storableText(path)) {
     fail('inventory_response_invalid', 503)
   }
