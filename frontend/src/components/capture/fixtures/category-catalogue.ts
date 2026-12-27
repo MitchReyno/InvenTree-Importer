@@ -20,8 +20,8 @@ export function categoryCatalogue(categories: readonly Category[], targetContext
     }),
     search: async (_batch: string, _model: string, query: string) => {
       const words = query.toLowerCase().split(/\s+/)
-      const results = categories.filter(({ path }) =>
-        words.every((word) => path.toLowerCase().includes(word)),
+      const results = categories.filter(({ path, description }) =>
+        words.every((word) => `${path} ${description}`.toLowerCase().includes(word)),
       )
       const record = categories.find(({ pk }) => pk === query)
       return {

@@ -302,11 +302,14 @@ describe('useIdentityAnswer', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Keep LTST-C191KRKT' }))
     await pickOption(user, 'Category', /#81/)
+    // Confirming now would start the Part with the choice made before this one.
+    expect(screen.getByRole('button', { name: 'Confirm identity' })).toBeDisabled()
     await user.type(screen.getByRole('textbox', { name: 'New Part name' }), ' 20mA')
     view.rerender(at(whole))
     await act(async () => reading.resolve(led))
     expect(pickerText('Category')).toBe('LEDs')
     expect(screen.getByRole('textbox', { name: 'New Part name' })).toHaveValue('LED 0603 red 20mA')
+    expect(screen.getByRole('button', { name: 'Confirm identity' })).toBeEnabled()
   })
 
   it('does not start the Part in a category that holds only subcategories', async () => {

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
 import { categoryChoices } from '#/records/catalogue-drafts'
@@ -24,6 +25,7 @@ export function PartDecision({ batch, subject, proposed, save, disabled, report 
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
+  const [reading, setReading] = useState(false)
   const category = categoryChoices(batch).find((item) => item.value === draft.category)
   return (
     <>
@@ -57,11 +59,12 @@ export function PartDecision({ batch, subject, proposed, save, disabled, report 
         clearable
         value={draft.category}
         disabled={disabled || busy}
+        onReading={setReading}
         onChange={(value) => setDraft({ ...draft, category: value })}
       />
       <SaveRow
         label="Start a new Part"
-        disabled={disabled || !category || !draft.name.trim()}
+        disabled={disabled || reading || !category || !draft.name.trim()}
         busy={busy}
         problem={problem}
         retry={retry}

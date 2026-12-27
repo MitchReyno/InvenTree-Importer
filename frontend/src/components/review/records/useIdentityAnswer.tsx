@@ -96,8 +96,9 @@ export function useIdentityAnswer({
   const edited = (Object.keys(draft) as (keyof Draft)[]).some(
     (name) => draft[name] !== prefilled[name],
   )
+  const [reading, setReading] = useState(false)
   // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
-  const unsaved = edited || sent?.sending === true
+  const unsaved = edited || reading || sent?.sending === true
   const held = unsaved || sent !== undefined
   useEffect(() => report(unsaved), [unsaved, report])
   useReportDirty(unsaved, report)
@@ -283,6 +284,7 @@ export function useIdentityAnswer({
                 clearable
                 value={draft.categoryId}
                 disabled={off}
+                onReading={setReading}
                 onChange={(categoryId) => edit({ categoryId })}
               />
             </>
@@ -303,7 +305,7 @@ export function useIdentityAnswer({
           )}
           <SaveRow
             label="Confirm identity"
-            disabled={off || !answerable || changed}
+            disabled={off || reading || !answerable || changed}
             busy={sending}
             problem={problem || saveProblem}
             retry={retry}

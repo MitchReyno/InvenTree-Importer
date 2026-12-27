@@ -80,6 +80,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
   const { edits, dirty, update } = useDraftEdits(saved, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const [invalid, setInvalid] = useState('')
+  const [reading, setReading] = useState(false)
   if (!saved) {
     return <Small>This draft was retired.</Small>
   }
@@ -117,7 +118,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
     <Button
       size="sm"
       variant="ghost"
-      disabled={off || dirty}
+      disabled={off || reading || dirty}
       onClick={() => void send(draftRetireChange(saved))}
     >
       Retire this draft
@@ -176,6 +177,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
             exclude={{ draft_id: saved.draft_id, kind: 'category' }}
             value={shown.parent}
             disabled={off}
+            onReading={setReading}
             onChange={(value) => type({ parent: value })}
           />
           {changed('parent')}
@@ -217,7 +219,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
       )}
       {invalid && <Small role="alert">{invalid}</Small>}
       <SaveRow
-        disabled={off || !dirty || conflicts.length > 0}
+        disabled={off || reading || !dirty || conflicts.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

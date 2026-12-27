@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type Ref } from 'react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { CaptureSnapshotDto, CategoryReferenceDto } from '@invimport/contracts'
 import { useIntentTicket } from '#/capture/useIntentTicket'
 import { useCatalogue } from '#/catalogue/useCatalogue'
@@ -19,6 +19,11 @@ type Props = {
   value: string
   /** Given the value to store: an InvenTree category is read into the batch first. */
   onChange: (value: string) => void
+  /**
+   * Told while a pick is being read, when `value` is still the earlier choice: the form must not
+   * save until it ends. Left out only where the batch's own reads already lock the form.
+   */
+  onReading?: (reading: boolean) => void
   placeholder: string
   /** Whether a Part goes in it, or a new category under it. */
   use: 'part' | 'parent'
@@ -47,6 +52,7 @@ export function CategoryPicker({
   label,
   value,
   onChange,
+  onReading,
   placeholder,
   use,
   clearable = false,
@@ -67,6 +73,17 @@ export function CategoryPicker({
   // A read outlives the render it began in, and the form may have changed since.
   const latestChange = useRef(onChange)
   latestChange.current = onChange
+  const latestReading = useRef(onReading)
+  latestReading.current = onReading
+  const isReading = Boolean(reading)
+  useEffect(() => {
+    if (!isReading) {
+      return
+    }
+    latestReading.current?.(true)
+    // Also ends it when the picker goes before the read does.
+    return () => latestReading.current?.(false)
+  }, [isReading])
   const { matches, searching, searchFailed } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
@@ -81,14 +98,20 @@ export function CategoryPicker({
     ...choice,
     disabled: false,
   }))
-  const own = [...fixedOptions, ...held].filter((option) => categoryMatches(option, input))
+  // InvenTree also matches descriptions, near spellings and paths the batch's read doesn't hold.
+  const matched = new Set(input.trim() ? records.map(({ pk }) => pk) : [])
+  const listed: CategoryOption[] = [...fixedOptions, ...held]
+  const own = listed.filter(
+    (option) =>
+      categoryMatches(option, input) || (option.pk !== undefined && matched.has(option.pk)),
+  )
   const found = unreadCategories(batch, records, { forPart, exclude })
   const options = found.length ? [{ options: own }, { label: 'In InvenTree', options: found }] : own
 
   const nothingChosen = clearable && value === ''
   const chosen: CategoryOption | undefined = nothingChosen
     ? undefined
-    : [...fixedOptions, ...held].find((option) => option.value === value)
+    : listed.find((option) => option.value === value)
 
   async function choose({ value: next, record }: CategoryOption) {
     const ticket = intent.take()
@@ -130,7 +153,7 @@ export function CategoryPicker({
         getOptionValue={(option) => option.value}
         isOptionDisabled={(option) => option.disabled}
         disabled={disabled}
-        loading={catalogue.status === 'loading' || searching || Boolean(reading)}
+        loading={catalogue.status === 'loading' || searching || isReading}
         loadingMessage={() => 'Searching categories…'}
         noOptionsMessage={() =>
           unsearched ? 'No match in this batch’s categories' : 'No categories match'

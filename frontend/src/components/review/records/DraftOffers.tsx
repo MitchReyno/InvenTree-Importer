@@ -76,6 +76,7 @@ export function DraftOffers({
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   // The parent chosen for each category offer, by its key; absent means the Part's category.
   const [parents, setParents] = useState<Record<string, string>>({})
+  const [reading, setReading] = useState<Record<string, boolean>>({})
   const categories = categoryChoices(batch)
 
   const parentOf = (key: string): CategoryReferenceDto | null => {
@@ -112,12 +113,13 @@ export function DraftOffers({
                 fixed={TOP_LEVEL_CHOICE}
                 value={parent ? referenceChoice(parent) : TOP_LEVEL}
                 disabled={disabled || busy}
+                onReading={(now) => setReading((was) => ({ ...was, [key]: now }))}
                 onChange={(value) => setParents((now) => ({ ...now, [key]: value }))}
               />
             )}
             <Button
               size="sm"
-              disabled={disabled || busy || clash !== undefined}
+              disabled={disabled || busy || reading[key] || clash !== undefined}
               onClick={() =>
                 void send(
                   offerChange(batch, spec, partId, offer, () => crypto.randomUUID(), parent),

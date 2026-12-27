@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   referenceKey,
   specReferenceLabel,
@@ -326,6 +327,7 @@ function CategoryField({
     isCurrent(value.category),
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
+  const [reading, setReading] = useState(false)
   // Observed categories and the batch's category drafts, so a Part can move into a draft.
   const categories = categoryChoices(batch).filter(
     (item) => referenceKey(item.reference) !== current,
@@ -407,6 +409,7 @@ function CategoryField({
         exclude={spec.category}
         value={draft.category}
         disabled={disabled || busy}
+        onReading={setReading}
         onChange={(value) =>
           setDraft(
             value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
@@ -474,7 +477,7 @@ function CategoryField({
         })}
       <SaveRow
         label="Save category"
-        disabled={disabled || !category || moved || droppedChanged.length > 0}
+        disabled={disabled || reading || !category || moved || droppedChanged.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

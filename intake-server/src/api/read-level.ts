@@ -90,9 +90,16 @@ const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 1
  */
 const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
+/**
+ * The read level that added each later field of an InvenTree record read into a batch. A stock
+ * location has fields of the same names, one of which it can't go without, so these go by holder.
+ */
+const OBSERVATION_LEVEL: Readonly<Record<string, number>> = { path: 14, structural: 14 }
+
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
+  ...Object.values(OBSERVATION_LEVEL),
   ...Object.values(RECIPE_LEVEL),
   ...[VALUE_LEVEL, ITEM_LEVEL].flatMap((fields) =>
     Object.values(fields).flatMap((values) => Object.values(values)),
@@ -103,6 +110,9 @@ const LATEST = Math.max(
 function levelOf(holder: object, key: string, value: unknown) {
   if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
     return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
+  if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
+    return OBSERVATION_LEVEL[key]
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

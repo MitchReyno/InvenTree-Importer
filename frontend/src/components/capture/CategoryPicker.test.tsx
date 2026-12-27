@@ -48,6 +48,7 @@ function show({
   ...props
 }: Setup = {}) {
   const onChange = vi.fn<(value: string) => void>()
+  const onReading = vi.fn<(reading: boolean) => void>()
 
   let gained: (observation: CaptureObservationDto) => void = () => {}
 
@@ -72,6 +73,7 @@ function show({
         clearable
         placeholder="Search"
         disabled={false}
+        onReading={onReading}
         {...props}
         value={value}
         onChange={(next) => {
@@ -82,8 +84,8 @@ function show({
     )
   }
 
-  render(<Form />, { clients: { catalogue }, commands: { observe } })
-  return { user: userEvent.setup(), onChange, observe }
+  const view = render(<Form />, { clients: { catalogue }, commands: { observe } })
+  return { user: userEvent.setup(), onChange, onReading, observe, unmount: view.unmount }
 }
 
 describe('CategoryPicker', () => {
@@ -102,6 +104,28 @@ describe('CategoryPicker', () => {
     await user.clear(picker('Category'))
     await user.type(picker('Category'), 'modules')
     await waitFor(() => expect(listedOptions()).toEqual(['Memory · Modules/Memory · #34']))
+  })
+
+  it.each([
+    ['whose description', 'LEDs', 'Optoelectronics/LEDs', 'lamps'],
+    ['whose path, unknown when it was read,', 'LEDs', 'Optoelectronics/LEDs', 'optoelectronics'],
+  ])('still lists the batch’s own %s InvenTree matched', async (_what, own, path, typed) => {
+    const found = { ...category('81', path), description: 'Indicator lamps' }
+    const { user } = show({
+      batch: leds,
+      catalogue: categoryCatalogue([found], fixtureScope.targetContextId),
+    })
+    await user.type(picker('Category'), typed)
+    await waitFor(() => expect(listedOptions()).toEqual([own]))
+  })
+
+  it('says a pick is being read until it is, or the picker goes', async () => {
+    const slow = deferred<CaptureObservationDto | null>()
+    const { user, onReading, unmount } = show({ read: () => slow.promise })
+    await pickOption(user, 'Category', /#12/)
+    expect(onReading.mock.calls).toEqual([[true]])
+    unmount()
+    expect(onReading.mock.calls).toEqual([[true], [false]])
   })
 
   it('chooses the batch’s own without reading it again', async () => {

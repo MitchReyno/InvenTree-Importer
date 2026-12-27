@@ -524,7 +524,7 @@ export function Batch({
       setError(
         refusedForAccess(error)
           ? failureMessage(classifyFailure(error))
-          : 'Inventory read unavailable or incomplete. No choice was selected. Check the fixed read target and try again.',
+          : 'Inventory read unavailable or incomplete. Your earlier choice is kept. Check the fixed read target and try again.',
       )
       return null
     } finally {

@@ -31,3 +31,11 @@ The same round settled the lookup row's missing foreign key, a settled row after
 **Impact check before review.** Each reader of `CatalogueModel` was followed: routes, reader, client, `useCatalogue`, Batch defaults and three fixtures. Mutating each `use` prop, the late-read guard and the latest-form reference fails a test. Two things came of it: `ExamineView`'s test needed the app's providers, since an identity answer now reads the catalogue, and a category moved in InvenTree has a preparation regression.
 
 A browsed list is cached for five minutes, so a category whose kind changed twice in that time can show its older kind until the operator types. The search then corrects it.
+
+**Code review, round 1**, at `b6d57f753`: three blocking findings, all introduced by the picker and all fixed.
+
+- A save during the read used the earlier category. The picker now tells its form while a pick is being read, and the form can't save until that ends. Capture's form was already locked, because the batch's own reads lock it.
+- An older open tab refused a batch with the new `path` and `structural`. Both are read level 14, taken out by the record holding them, because a stock location has fields of the same names.
+- A category the batch holds disappeared from a search that InvenTree matched by description, near spelling or a path the batch didn't know. InvenTree's match now keeps it listed.
+
+**Impact of those fixes.** `git grep '<CategoryPicker'` gives six uses: five pass `onReading`, and Capture's is locked by `Batch.observe`. The reading state ends when the read settles, a later choice replaces it, or the picker goes, so a form can't stay locked. An unsaved identity answer counts a pick being read; in the other forms, leaving during that second drops a pick the form never held, as before. Every other holder of `path` or `structural` was checked for `observed_at`: only an observation has it.
