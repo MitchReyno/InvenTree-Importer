@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { FillSourceDto, MediaSnapshotDto } from '@invimport/contracts'
+import type { ExpectedParameterDto, FillSourceDto, MediaSnapshotDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { fillTargetOf } from '#/processing/match/read.service.ts'
@@ -51,6 +51,9 @@ interface ConfirmationRow {
   value: string | null
   source_kind: 'proposal' | 'operator'
   source_proposal_id: string | null
+  /** The parameter a new value replaces; both null for a fill of an empty one. */
+  expected_row_pk: string | null
+  expected_data: string | null
 }
 
 /**
@@ -102,17 +105,21 @@ async function standing(client: PoolClient, batchId: string, rows: ConfirmationR
   return kept
 }
 
-/** The latest fill confirmation per lot, Part and template, a cleared one included. */
+/** The latest parameter confirmation per lot, Part and template, a cleared one included. */
 async function latestConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
   const latest = await latestFillConfirmations(client, batchId, lotIds)
   return latest.rows
 }
 
 /**
- * The batch's current key parameter fill confirmations, cleared ones left out, for the records
- * read; it matches them to each lot's Match decision itself.
+ * The batch's current key parameter confirmations, cleared ones left out: one a template at most, a
+ * fill of an empty parameter or, with `expected`, a value replacing the one it names.
  */
-export async function fillConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
+export async function parameterConfirmations(
+  client: PoolClient,
+  batchId: string,
+  lotIds: string[],
+) {
   const rows = await standing(client, batchId, await latestConfirmations(client, batchId, lotIds))
   return rows.flatMap((row) =>
     row.value === null
@@ -124,9 +131,28 @@ export async function fillConfirmations(client: PoolClient, batchId: string, lot
             template_pk: row.template_pk,
             value: row.value,
             source: sourceOf(row),
+            expected: expectedOf(row),
           },
         ],
   )
+}
+
+/** The current fills alone, for the records read; it matches them to each Match decision itself. */
+export async function fillConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
+  return fillsOf(await parameterConfirmations(client, batchId, lotIds))
+}
+
+export type ParameterConfirmation = Awaited<ReturnType<typeof parameterConfirmations>>[number]
+
+/** The confirmations that fill an empty parameter, leaving out those that replace a value. */
+export function fillsOf(confirmed: readonly ParameterConfirmation[]) {
+  return confirmed.flatMap(({ expected, ...fill }) => (expected ? [] : [fill]))
+}
+
+function expectedOf(row: ConfirmationRow): ExpectedParameterDto | null {
+  return row.expected_row_pk === null
+    ? null
+    : { row_pk: row.expected_row_pk, data: row.expected_data! }
 }
 
 function sourceOf(row: ConfirmationRow): FillSourceDto {
@@ -170,7 +196,13 @@ export async function confirmedFills(
   const datasheets = datasheetVersions(await mediaSnapshot(client, binding, batchId))
   return [...targets].map(([lotId, target]) => {
     const parameters = latest
-      .filter((row) => row.lot_id === lotId && row.part_pk === target.partPk && row.value !== null)
+      .filter(
+        (row) =>
+          row.lot_id === lotId &&
+          row.part_pk === target.partPk &&
+          row.value !== null &&
+          expectedOf(row) === null,
+      )
       .map((row) => ({
         templatePk: row.template_pk,
         value: row.value!,

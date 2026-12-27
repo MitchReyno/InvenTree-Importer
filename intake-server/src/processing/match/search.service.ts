@@ -464,6 +464,7 @@ async function partGaps(
   if (!part.has_image) {
     missing.push({ kind: 'part_image' })
   }
+  // TODO(#1419): InvenTree refuses this list for a Part that isn't purchaseable, which fails the Match.
   const manufacturer = await rows(
     reader.list(
       { kind: 'list_manufacturer_parts', part: part.pk, limit: 1, offset: 0 },

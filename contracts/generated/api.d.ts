@@ -6341,6 +6341,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/records/existing/parts/{part_pk}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                part_pk: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    part_pk: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ExistingPartHoldings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExistingPartHoldings"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/issue-dispositions": {
         parameters: {
             query?: never;
@@ -8249,6 +8299,48 @@ export interface components {
                     kind: "operator";
                 };
                 base?: string | null;
+                expected?: {
+                    /** Format: int64 */
+                    row_pk: string;
+                    data: string;
+                };
+            } | {
+                /** @constant */
+                kind: "confirm_company_part";
+                lot_id: string;
+                /** Format: int64 */
+                part_pk: string;
+                role: "manufacturer" | "supplier";
+                choice: {
+                    company: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "company";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "manufacturer";
+                    };
+                    number: string;
+                } | null;
+                base?: {
+                    company: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "company";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "manufacturer";
+                    };
+                    number: string;
+                } | null;
             } | {
                 /** @constant */
                 kind: "confirm_location";
@@ -9047,6 +9139,7 @@ export interface components {
                 /** Format: int64 */
                 part_pk: string;
                 name: string;
+                lot_ids: string[];
             };
             fills?: {
                 kind: "part_image" | "datasheet" | "parameter";
@@ -9080,6 +9173,61 @@ export interface components {
                     };
                 };
             }[];
+            part_changes?: {
+                kind: "parameter" | "manufacturer_part" | "supplier_part";
+                label: string;
+                state: "ready" | "confirmed_unavailable" | "needs_confirmation";
+                detail: string;
+                lot_id: string;
+                /** Format: int64 */
+                part_pk: string;
+                /** Format: int64 */
+                template_pk?: string;
+                proposed?: {
+                    value: string;
+                    proposal_id: string;
+                    company?: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    sources?: components["schemas"]["RecordSources"];
+                    stated_reason?: string;
+                };
+                confirmed?: {
+                    value: string;
+                    source: {
+                        /** @constant */
+                        kind: "proposal";
+                        proposal_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "operator";
+                    };
+                    expected: {
+                        /** Format: int64 */
+                        row_pk: string;
+                        data: string;
+                    };
+                };
+                chosen?: {
+                    company: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "company";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "manufacturer";
+                    };
+                    number: string;
+                };
+            }[];
+            /** @constant */
+            part_changes_unapplied?: true;
             location_proposal?: {
                 /** Format: int64 */
                 pk: string;
@@ -9157,6 +9305,47 @@ export interface components {
                 status: "not_found" | "unavailable";
             })[];
             truncated: boolean;
+        };
+        ExistingPartHoldings: {
+            target_context_id: string;
+            /** Format: int64 */
+            part_pk: string;
+            status: "found" | "not_found" | "unavailable";
+            locked: boolean;
+            purchaseable: boolean | null;
+            parameters: {
+                rows: {
+                    /** Format: int64 */
+                    row_pk: string;
+                    /** Format: int64 */
+                    template_pk: string;
+                    name: string | null;
+                    data: string;
+                }[];
+                complete: boolean;
+            } | null;
+            manufacturer_parts: {
+                rows: {
+                    /** Format: int64 */
+                    row_pk: string;
+                    /** Format: int64 */
+                    company_pk: string;
+                    company: string;
+                    number: string | null;
+                }[];
+                complete: boolean;
+            } | null;
+            supplier_parts: {
+                rows: {
+                    /** Format: int64 */
+                    row_pk: string;
+                    /** Format: int64 */
+                    company_pk: string;
+                    company: string;
+                    number: string | null;
+                }[];
+                complete: boolean;
+            } | null;
         };
         CatalogueModel: "location" | "supplier";
         CatalogueQuery: {
@@ -9524,8 +9713,8 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "link_stock_barcode" | "stock_tags" | "stock_attachment";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -9571,10 +9760,17 @@ export interface components {
             manual_inspection?: true;
             /** Format: int64 */
             key_owner?: string;
+            existing_record?: {
+                /** Format: int64 */
+                pk: string;
+                value: string | null;
+            };
             /** @constant */
             attribution_unreadable?: true;
             /** @constant */
             target_deleted?: true;
+            /** @constant */
+            dependency_conflict?: true;
             /** @constant */
             parent_deleted?: true;
             /** Format: int64 */
@@ -18533,6 +18729,7 @@ export type BatchRecords = components['schemas']['BatchRecords']
 export type RecordMapped = components['schemas']['RecordMapped']
 export type RecordExistingLookupRequest = components['schemas']['RecordExistingLookupRequest']
 export type RecordExistingValues = components['schemas']['RecordExistingValues']
+export type ExistingPartHoldings = components['schemas']['ExistingPartHoldings']
 export type CatalogueModel = components['schemas']['CatalogueModel']
 export type CatalogueQuery = components['schemas']['CatalogueQuery']
 export type CatalogueLocation = components['schemas']['CatalogueLocation']

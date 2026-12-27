@@ -10,7 +10,10 @@ import {
   maxCatalogueEffects,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
-import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
+import {
+  existingPartChangesAdmitted,
+  stageEffectsAdmitted,
+} from '#/execution/effects/effects-capability.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
@@ -36,6 +39,7 @@ import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
+  catalogueFor,
   knownCatalogueBindings,
   draftedValueIssues,
   priorDraftIssues,
@@ -101,6 +105,7 @@ import {
 } from './match/match-gate.service.ts'
 import type { ValidationStanding } from '#/processing/match/validation.service.ts'
 import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
+import { changeReads } from './change-requests.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 import { log } from '#/events/log.ts'
 
@@ -217,7 +222,7 @@ async function observePreparation(
       made?: CatalogueBinding
     }
   >()
-  for (const read of madeCatalogueReads(context.catalogue)) {
+  for (const read of madeCatalogueReads(catalogueFor(context.catalogue, context.parts))) {
     requests.set(`${read.model}:${read.pk}`, { ...read, label: draftName(read.made) })
   }
   for (const effect of context.material.effects) {
@@ -605,6 +610,9 @@ export async function prepareSelection(
     { batchId, commandId: retained.commandId },
     retained.matchStandings,
     deadline,
+    existingPartChangesAdmitted(retained.binding.capability)
+      ? changeReads(retained.material, retained.matchStandings, retained.catalogue)
+      : undefined,
   )
   const notes = readIssues.length
     ? []
@@ -645,7 +653,11 @@ export async function prepareSelection(
             ),
           ),
           stageEffectsAdmitted(binding.capability),
-          match.confirmedFills,
+          {
+            confirmedFills: match.confirmedFills,
+            changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            catalogue: retained.catalogue,
+          },
         )
       : EMPTY_STAGE_SCOPE
     issues.push(...stage.issues)

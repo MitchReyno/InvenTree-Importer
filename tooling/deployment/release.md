@@ -9,7 +9,7 @@
 ## Guest bundles and matched versions
 
 The runner image runs the guest from JavaScript bundles, not TypeScript source. Its `guest-build` stage runs `intake-server/scripts/build-guest.cjs`, which bundles `guest-main`, `tool-worker`, `credential-main` and `catalog-main` into `/app/intake-server/dist/guest/<entry>.mjs`, each with its source map.
-Every Node guest process starts as `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`: the turn keeper's plain supervisor, tool worker and peer supervisor, the provider services and the runner's default command.
+Every Node guest process starts as `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`: the turn keeper's tool worker and peer supervisor, the provider services and the runner's default command.
 The egress proxy stays `python3 /opt/guest-tools/guest-egress.py`. The build fails if a third-party package doesn't resolve from `dist/guest` or an output still imports a TypeScript path, and a guest that loads TypeScript anyway fails before it greets.
 The `controlled-lifecycle` target bundles its fixture worker in a `lifecycle-build` stage and copies it over `tool-worker.mjs`.
 
@@ -37,7 +37,7 @@ Managed `pnpm dev` already does steps 2–4 when it restarts; the order matters 
 **Launch records.** Each launcher writes a `guest_launch` JSON line to its standard error, never its standard output, which carries a turn's TLS stream:
 
 - `relay.mjs` writes one per guest it asks the keeper for, `role: dispatch`, with `run_id` and its lane's `lane_port`, and no container command.
-- `bench-turn launch` writes one per container the keeper creates for the run, under the relay's `run_id`, as the keeper sends it just before its Docker call: `supervisor` on the plain route with a separate `egress` for a key turn, `egress`, `worker` and `supervisor` on a tool route.
+- `bench-turn launch` writes one per container the keeper creates for the run, under the relay's `run_id`, as the keeper sends it just before its Docker call: `egress`, `worker` and `supervisor`.
   Key probes and missing-key greetings omit `egress`. Each has `name`, `image` and `args`, the `docker` arguments from `create` or `run` on.
   The keeper also writes each record to its own log. The relay forwards them into its own log. Join them to the dispatch record by `run_id`.
 - `personal-claude.sh` and `personal-codex.sh` write one per provider service, under one `run_id` per run: `egress`, `credential` and, for Claude, `catalog`.

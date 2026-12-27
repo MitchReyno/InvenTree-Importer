@@ -21,6 +21,8 @@ export interface MatchTables {
   unseededCategories: number
   /** Where a behaviour keeps the catalogue records a test deleted, if it does. */
   deletedCatalogue?: string
+  /** A parameter's `template_detail`, by a behaviour that keeps its templates. */
+  templateDetail?: (client: Client, template: string) => Promise<Json | null>
 }
 
 const SEEDED_TABLES: MatchTables = {
@@ -290,14 +292,20 @@ export async function matchRows(
     }))
   }
   if (path === '/api/parameter/') {
-    return rows.map((row) => ({
-      pk: Number(row.pk),
-      template: Number(row.template),
-      // InvenTree's parameter serializer names the model by its content type.
-      model_type: row.model_type === 'part' ? 'part.part' : row.model_type,
-      model_id: Number(row.model_id),
-      data: row.data,
-    }))
+    return Promise.all(
+      rows.map(async (row) => {
+        const detail = await tables.templateDetail?.(client, String(row.template))
+        return {
+          pk: Number(row.pk),
+          template: Number(row.template),
+          // InvenTree's parameter serializer names the model by its content type.
+          model_type: row.model_type === 'part' ? 'part.part' : row.model_type,
+          model_id: Number(row.model_id),
+          data: row.data,
+          ...(detail ? { template_detail: detail } : {}),
+        }
+      }),
+    )
   }
   if (path === '/api/attachment/') {
     return rows.map((row) => ({

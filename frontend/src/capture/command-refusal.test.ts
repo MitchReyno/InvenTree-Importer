@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { captureCommandRefusal } from './command-refusal'
 
 describe('captureCommandRefusal', () => {
@@ -8,6 +9,17 @@ describe('captureCommandRefusal', () => {
     expect(captureCommandRefusal(new IntakeRequestError(500, 'internal'))).toEqual({
       kind: 'unknown',
     })
+  })
+
+  it('reads lost access as nothing applied, whether or not the command was sent', () => {
+    for (const error of [
+      new WritesBlocked('no_access'),
+      new IntakeRequestError(401, 'sign_in_required'),
+      new IntakeRequestError(403, 'access_unverified'),
+      new IntakeRequestError(503, 'setup_required'),
+    ]) {
+      expect(captureCommandRefusal(error)).toMatchObject({ kind: 'refused' })
+    }
   })
 
   it('reads another client’s save first as a conflict', () => {
@@ -31,6 +43,28 @@ describe('captureCommandRefusal', () => {
       const refusal = captureCommandRefusal(new IntakeRequestError(422, code))
       expect(refusal.kind, code).toBe('refused')
       expect(refusal.kind === 'refused' && refusal.message.length > 0, code).toBe(true)
+    }
+  })
+  // Each is thrown inside the edit's transaction, which it rolls back:
+  // `confirmFill` (intake-server/src/capture/capture.service.ts) and `confirmCompanyPart`
+  // (intake-server/src/capture/existing-part-choices.service.ts).
+  it('releases a refused change to an existing Part, saying what to do', () => {
+    const generic = 'The server did not accept this change. Your input is kept.'
+    for (const [status, code] of [
+      [422, 'invalid_parameter_fill'],
+      [422, 'parameter_not_changed'],
+      [409, 'existing_part_not_used'],
+      [409, 'fill_not_decided'],
+      [409, 'fill_template_not_missing'],
+      [409, 'fill_source_mismatch'],
+      [422, 'invalid_company_part_number'],
+      [409, 'company_draft_unavailable'],
+      [422, 'company_role_incompatible'],
+      [409, 'lot_retired'],
+    ] as const) {
+      const refusal = captureCommandRefusal(new IntakeRequestError(status, code))
+      expect(refusal.kind, code).toBe('refused')
+      expect(refusal.kind === 'refused' && refusal.message, code).not.toBe(generic)
     }
   })
 })

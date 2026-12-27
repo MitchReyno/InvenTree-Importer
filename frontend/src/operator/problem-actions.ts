@@ -77,6 +77,13 @@ export function problemActions(issue: OperatorIssueDto, context: Context): Probl
       label: 'Add evidence in Capture',
       href: batchHref(batchId, { tab: 'capture' }),
     })
+  } else if (issue.code === 'catalogue_draft_refused') {
+    // The issue names its draft only in its message, so the link opens every record.
+    actions.push({
+      kind: 'link',
+      label: 'Change it in Records',
+      href: batchHref(batchId, { tab: 'review', view: 'records' }),
+    })
   } else if (issue.code === 'agent_problem_open') {
     actions.push({
       kind: 'link',

@@ -1,5 +1,6 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { isCompanyPartKind } from '#/execution/effects/existing-part-changes.ts'
 import { resumable } from '#/execution/effects/state-rules.ts'
 import { stepRecovery, type StepState } from '#/execution/effects/step-recovery.ts'
 import {
@@ -13,17 +14,19 @@ type ResultState = Pick<
   | 'conflict'
   | 'manual_inspection'
   | 'key_owner'
+  | 'existing_record'
   | 'attribution_unreadable'
   | 'target_deleted'
+  | 'dependency_conflict'
   | 'parent_deleted'
 >
 
 /**
- * What a supported effect offers once its run is inactive: verifying an attributed record,
- * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
- * an unsent effect that needs a record proven deleted; a `/3` effect
- * left unknown with no attributed record can only be inspected in InvenTree. An unknown link or tags
- * step offers whatever `stepRecovery` decides: a verification, a resend or a link's settle.
+ * What a supported effect offers once its run is inactive: verifying an attributed record, resuming
+ * one proven not sent, or nothing. A recorded conflict offers nothing, and neither does an unsent
+ * effect that needs a record proven deleted, or a manufacturer part that conflicted; a `/3` effect
+ * left unknown with no attributed record can only be inspected in InvenTree. An unknown link or
+ * tags step offers whatever `stepRecovery` decides: a verification, a resend or a link's settle.
  */
 export function supportedEffectResultState(
   state: Pick<
@@ -33,6 +36,7 @@ export function supportedEffectResultState(
     | 'remotePks'
     | 'conflict'
     | 'keyOwner'
+    | 'existingRecord'
     | 'attributionUnreadable'
     | 'verification'
     | 'operationKey'
@@ -41,6 +45,7 @@ export function supportedEffectResultState(
     | 'dependencyUnconfirmed'
     | 'recordDeleted'
     | 'targetDeleted'
+    | 'dependencyConflict'
     | 'parentDeleted'
   >,
   run: { inactive: boolean; recoveryRequired: boolean },
@@ -52,10 +57,14 @@ export function supportedEffectResultState(
       recovery_action: null,
       conflict: state.conflict,
       ...(state.keyOwner ? { key_owner: state.keyOwner } : {}),
+      ...(state.existingRecord ? { existing_record: state.existingRecord } : {}),
     }
   }
   if (state.targetDeleted) {
     return { recovery_action: null, target_deleted: true }
+  }
+  if (state.dependencyConflict) {
+    return { recovery_action: null, dependency_conflict: true }
   }
   // TODO(#1244): the operator can't settle one of these after inspecting it.
   // TODO(#1251): the other creates don't say which record to look for.
@@ -63,6 +72,7 @@ export function supportedEffectResultState(
   const inspection =
     unattributedUnknown &&
     (STAGE_EFFECT_KINDS.includes(state.kind as StageEffectKind) ||
+      isCompanyPartKind(state.kind) ||
       state.kind === 'stock_attachment')
       ? { manual_inspection: true as const }
       : {}

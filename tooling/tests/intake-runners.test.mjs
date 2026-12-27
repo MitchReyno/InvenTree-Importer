@@ -139,7 +139,7 @@ function deepOptions(source, timeout) {
   return parseArguments(args.slice(1))
 }
 
-test('every intake runner has a deadline decision and Deep keeps the fast timeout only on moved harnesses', () => {
+test('every intake runner has a deadline decision and Deep keeps the default only on moved harnesses', () => {
   const paths = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
     cwd: root,
     encoding: 'utf8',
@@ -167,8 +167,8 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
     runners.sort(),
     [launcher, smoke, 'tooling/deployment/tests/dispatch/live-tools.sh'].sort(),
   )
-  // The launcher's default is the 60-second case deadline; these callers leave it in place.
-  assert.equal(parseArguments(['sample.test.ts']).timeoutMs, 60_000)
+  // The launcher's default is the two-minute case deadline; these callers leave it in place.
+  assert.equal(parseArguments(['sample.test.ts']).timeoutMs, 120_000)
   for (const caller of [media, services]) {
     assert.match(read(caller), /run-test-files\.cjs/, caller)
     assert.doesNotMatch(read(caller), /--timeout=/, caller)
@@ -180,11 +180,11 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
   for (const [, file, timeout] of entries) {
     assert.ok(existsSync(join(root, 'intake-server', file)), file + ' is missing')
     const moved = file.endsWith('/child-differential.functional.test.ts')
-    assert.equal(timeout, moved ? '60000' : undefined)
+    assert.equal(timeout, moved ? '120000' : undefined)
     const options = deepOptions(workflow, timeout ?? '')
-    assert.equal(options.timeoutMs, moved ? 60_000 : null)
+    assert.equal(options.timeoutMs, moved ? 120_000 : null)
     assert.deepEqual(options.files, ['sample.test.ts'])
     assert.equal(options.sweep, true)
   }
-  assert.throws(() => deepOptions(workflow.replace('--timeout=', '--dropped='), '60000'))
+  assert.throws(() => deepOptions(workflow.replace('--timeout=', '--dropped='), '120000'))
 })

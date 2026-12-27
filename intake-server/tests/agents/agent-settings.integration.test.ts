@@ -126,7 +126,7 @@ describe('agent-settings', () => {
   }
 
   test('page saves report every problem, check revision first and refuse a hold the server does not know', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const save = (input: AgentSettingsUpdateDto) =>
       saveAgentSettings(fixture.api.pool, fixture.config, input)
@@ -191,7 +191,7 @@ describe('agent-settings', () => {
   })
 
   test('a late default cannot undo removal or a guest reset and never overrides dispatch', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const runner = fixture.runner.pool
@@ -223,7 +223,7 @@ describe('agent-settings', () => {
   })
 
   async function credentialPageFixture(t: TestHooks) {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const holds = ['a'.repeat(32), 'b'.repeat(32)]
     for (const id of holds) {
@@ -366,7 +366,7 @@ describe('agent-settings', () => {
   })
 
   test('page transaction adopts once, retires a replaced credential and replays after deletion', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.db.pool
     const save = (input: AgentSettingsUpdateDto) =>

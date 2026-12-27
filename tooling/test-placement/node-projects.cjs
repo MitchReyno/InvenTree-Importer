@@ -19,9 +19,10 @@ const INTAKE_SWEEP = 'tests/support/global-setup.ts'
 /** Set by the named-file launcher on a step that must not sweep the test databases. */
 const NO_SWEEP = 'INTAKE_TEST_NO_SWEEP'
 
-const TIMEOUT_MS = 60_000
-// The deep contract comparison is one case that runs for minutes.
-const DEEP_TIMEOUT_MS = 15 * 60_000
+// Only stops a hung case or hook; the frontend's and e2e's configurations use the same limit.
+const TIMEOUT_MS = 120_000
+// The deep contract comparison is one case that runs for minutes. Under CI's 20-minute step limit.
+const DEEP_TIMEOUT_MS = 18 * 60_000
 
 const VITEST = 'vitest'
 const NODE_TEST = 'node:test'

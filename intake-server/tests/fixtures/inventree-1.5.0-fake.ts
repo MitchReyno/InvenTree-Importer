@@ -365,7 +365,11 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
     await pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [pk])
   }
   await pool.query('DELETE FROM fake_supported WHERE pk = $1 AND family = $2', [pk, model])
+  if (model === 'supplier') {
+    await pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [pk])
+  }
   if (model === 'manufacturer') {
+    await pool.query('DELETE FROM fake_match_manufacturer_part WHERE pk = $1', [pk])
     await pool.query(
       "DELETE FROM fake_supported WHERE family = 'supplier' AND body->>'manufacturer_part' = $1",
       [pk],

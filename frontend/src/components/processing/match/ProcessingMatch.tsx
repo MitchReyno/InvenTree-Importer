@@ -1,3 +1,4 @@
+import { refusedForAccess } from '#/operator/command-failure'
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import { useQueryClient } from '@tanstack/react-query'
@@ -151,11 +152,17 @@ export function ProcessingMatch({
   }
 
   /**
-   * Sends a revisionless command once under a key kept for its intent until the server confirms
-   * or refuses it; an unknown outcome keeps the key, so pressing again can't apply it twice.
+   * Sends a command once under a key kept for its intent until the server confirms or refuses it;
+   * an unknown outcome keeps the key, so pressing again can't apply it twice. A command that
+   * carries its question's revision needs less of the read, which its caller says as `ready`.
    */
-  async function run(intent: string, target: Busy, work: (key: string) => Promise<unknown>) {
-    if (fenced || busy || !fresh.settledAfterHintNow()) {
+  async function run(
+    intent: string,
+    target: Busy,
+    work: (key: string) => Promise<unknown>,
+    ready = fresh.settledAfterHintNow,
+  ) {
+    if (fenced || busy || !ready()) {
       return
     }
     const key = keys.current.get(intent) ?? crypto.randomUUID()
@@ -166,7 +173,9 @@ export function ProcessingMatch({
       await work(key)
       keys.current.delete(intent)
     } catch (failure) {
-      if (failure instanceof IntakeRequestError && failure.status < 500) {
+      // Refused for access before the server looked for an earlier send, which may have applied.
+      const settled = failure instanceof IntakeRequestError && failure.status < 500
+      if (settled && !refusedForAccess(failure)) {
         keys.current.delete(intent)
       }
       setError(matchCommandFailure(failure))
@@ -197,7 +206,7 @@ export function ProcessingMatch({
   }
 
   function addStockToEach() {
-    if (!client.answerMatches || !fresh.commandsReadyNow()) {
+    if (!client.answerMatches) {
       return
     }
     const input: MatchBatchAnswerDto = {
@@ -207,11 +216,14 @@ export function ProcessingMatch({
         option_id: BATCH_ADD_STOCK_OPTION,
       })),
     }
-    void run(`batch:${JSON.stringify(input)}`, { kind: 'answer' }, async (key) => {
+
+    const send = async (key: string) => {
       const receipt = await client.answerMatches!(batch.id, input, key)
       setAnsweredHere((previous) => new Set([...previous, ...receipt.question_ids]))
       await afterAnswer(receipt.capture_revision)
-    })
+    }
+
+    void run(`batch:${JSON.stringify(input)}`, { kind: 'answer' }, send, fresh.commandsReadyNow)
   }
 
   async function answer(id: string, input: MatchAnswerDto, key: string) {

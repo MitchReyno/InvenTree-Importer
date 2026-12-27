@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
+import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 import {
   classifyCredentialFailure,
   keepsRequestKey,
+  notSentReason,
+  refusalReason,
   requestProblem,
   type CredentialFailure,
 } from './credential-failure'
@@ -84,6 +86,21 @@ describe('keepsRequestKey', () => {
   })
 })
 
+describe('a request the sign-in gate refused', () => {
+  test.each([
+    [401, 'sign_in_required', 'Your session has ended.'],
+    [403, 'access_unverified', 'InvenTree can’t confirm your access.'],
+    [403, 'access_denied', 'Intake refused the request.'],
+    [503, 'setup_required', 'This server isn’t fully set up.'],
+  ])('%i %s holds nothing, keeps a resend’s key and says why', (status, code, reason) => {
+    const failure = classifyCredentialFailure(refusal(code, status))
+    expect(failure).toEqual({ kind: 'refused', code })
+    expect(keepsRequestKey(failure, false)).toBe(false)
+    expect(keepsRequestKey(failure, true)).toBe(true)
+    expect(refusalReason(code)).toContain(reason)
+  })
+})
+
 describe('requestProblem', () => {
   test.each<[string, unknown, string]>([
     [
@@ -107,4 +124,13 @@ describe('requestProblem', () => {
   ])('%s', (_, error, expected) => {
     expect(requestProblem('Couldn’t check', error, 'sign-ins')).toBe(expected)
   })
+})
+
+test.each<[WriteBlock, RegExp]>([
+  ['no_access', /confirm your access/],
+  ['no_database', /without its database/],
+  ['update_required', /needs an update/],
+  ['history_changed', /was restored/],
+])('a change stopped by %s says why', (block, reason) => {
+  expect(notSentReason(block, 'sign-ins')).toMatch(reason)
 })

@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -207,6 +208,61 @@ describe('turn-capacity', () => {
     ])
     assert.strictEqual(slots.rowCount, 0)
   })
+
+  for (const ending of ['the wait passes its limit', 'the worker shuts down'] as const) {
+    test(`a turn that finds no free slot stays queued and unclaimed once ${ending}`, async (t) => {
+      const fixture = await processingFixture()
+      const root = await mkdtemp(join(tmpdir(), 'turn-capacity-'))
+      testCleanup(t).after(async () => {
+        await fixture.dispose()
+        await rm(root, { recursive: true, force: true })
+      })
+      const capture = await fixture.seedCapture()
+      const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const before = await sessionRow(fixture, attempt)
+      const shutdown = new AbortController()
+      let claims = 0
+      let ran = false
+      let ahead = 0
+      useClock(t, { ...systemClock, now: () => systemClock.now() + ahead })
+
+      const state = await runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          // Read by each claim, so the wait ends after the first one finds no slot.
+          turnCapacity: () => {
+            claims += 1
+            if (ending === 'the worker shuts down') {
+              shutdown.abort()
+            } else {
+              ahead = 31_000
+            }
+            return 0
+          },
+          drivers: {
+            'synthetic-session/1': async () => {
+              ran = true
+            },
+          },
+        },
+        attempt,
+        shutdown.signal,
+      )
+
+      assert.strictEqual(state, 'queued')
+      assert.strictEqual(ran, false)
+      assert.strictEqual(claims, 1)
+      assert.deepEqual(await sessionRow(fixture, attempt), before)
+    })
+  }
 
   test('a requeued session goes behind younger queued ones, so it holds no free slot back', async (t) => {
     const fixture = await processingFixture()

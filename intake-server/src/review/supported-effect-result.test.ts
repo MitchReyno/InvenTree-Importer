@@ -58,6 +58,30 @@ describe('supported-effect-result', () => {
     })
   })
 
+  test('a change InvenTree got in the way of names what it already holds', () => {
+    const held = { pk: '88', value: 'OTHER' }
+    const conflict = 'manufacturer_part_present' as const
+    assert.deepEqual(result({ kind: 'add_manufacturer_part', conflict, existingRecord: held }), {
+      recovery_action: null,
+      conflict,
+      existing_record: held,
+    })
+    // The supplier part of it says why it was left, and that it can't be resumed.
+    assert.deepEqual(result({ kind: 'add_supplier_part', dependencyConflict: true }), {
+      recovery_action: null,
+      dependency_conflict: true,
+    })
+  })
+
+  test('a company part sent with no record to show is looked for by hand', () => {
+    for (const kind of ['add_manufacturer_part', 'add_supplier_part']) {
+      assert.deepEqual(result({ kind, certainty: 'unknown' }), {
+        recovery_action: null,
+        manual_inspection: true,
+      })
+    }
+  })
+
   test('an effect sent as one record offers its check; one with no record is inspected by hand', () => {
     assert.deepEqual(result({ certainty: 'unknown', remotePks: ['5501'] }), {
       recovery_action: 'verify_effect',

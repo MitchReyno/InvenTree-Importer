@@ -9,6 +9,7 @@ import { ActivityIndicator } from './ActivityIndicator'
 import { ConnectionDetails } from './ConnectionDetails'
 import { CheckConnectionButton } from './CheckConnectionButton'
 import { ConnectionStatus } from './ConnectionStatus'
+import { AccountMenu } from './AccountMenu'
 import { PhoneMenu } from './PhoneMenu'
 import { useUpdateHealth, HeaderObservationsProvider, useSharedHeaderObservations } from '#/context'
 
@@ -20,11 +21,11 @@ interface Props {
   variant?: 'bar' | 'condensed'
 }
 
-type Panel = 'connection' | 'workflow' | 'menu'
+type Panel = 'connection' | 'workflow' | 'menu' | 'account'
 
 /**
  * The masthead's status group, one panel open at a time. On a desktop: activity, the connection's
- * server menu and Settings. At phone width: the agents status button and a menu holding Agents,
+ * server menu, Settings and, in sign-in mode, the account. At phone width: the agents status button and a menu holding Agents,
  * Settings, the server and the theme, its button carrying the connection dot. Under a
  * `HeaderObservationsProvider` it shows the provider's reads; alone it reads for itself.
  */
@@ -135,6 +136,10 @@ function HeaderStatusView({
         onOpenChange={(value) => setOpen(value ? 'connection' : null)}
       />
       <IconButton href="#settings" label="Settings" icon={<SettingsIcon />} />
+      <AccountMenu
+        open={open === 'account'}
+        onOpenChange={(value) => setOpen(value ? 'account' : null)}
+      />
     </StatusRow>
   )
 }

@@ -161,6 +161,21 @@ const NAMED_TABLES = {
 } as const
 
 /**
+ * Someone changes what a seeded company is (`is_manufacturer`, `is_supplier`, company/models.py).
+ */
+export async function setCompanyRoles(
+  pool: Pool,
+  pk: string,
+  roles: { manufacturer: boolean; supplier: boolean },
+) {
+  await pool.query('UPDATE fake_company SET is_manufacturer = $2, is_supplier = $3 WHERE pk = $1', [
+    pk,
+    roles.manufacturer,
+    roles.supplier,
+  ])
+}
+
+/**
  * Someone renames a record in InvenTree. Records name it by PK, so none of them changes. A category
  * also rewrites its children's paths (`rebuild_lower_nodes`, InvenTree/models.py), which the fake
  * works out when it is read.
@@ -381,6 +396,12 @@ export async function createTemplate({ client, body }: Turn): Promise<Answer> {
 export async function templateRow(client: Client, pk: string): Promise<TemplateRow | undefined> {
   const result = await client.query('SELECT * FROM fake_template WHERE pk = $1', [pk])
   return result.rows[0] as TemplateRow | undefined
+}
+
+/** `parameter_create.json`: a parameter's template, whole. */
+export async function templateDetail(client: Client, pk: string): Promise<Json | null> {
+  const row = await templateRow(client, pk)
+  return row ? templateFields(row) : null
 }
 
 interface LinkRow {
@@ -681,7 +702,7 @@ export async function companyWithRole(
   return Boolean(held.rowCount)
 }
 
-export async function companyMissing(client: Client, pk: string) {
+async function companyMissing(client: Client, pk: string) {
   const held = await companyHeld(client, pk)
   return !held && (generated(pk, 'record') || (await catalogueDeleted(client, 'company', pk)))
 }

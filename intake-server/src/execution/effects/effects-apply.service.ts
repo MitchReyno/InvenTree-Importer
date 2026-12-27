@@ -14,11 +14,13 @@ import { companyMultipart } from '#/execution/company-wire.ts'
 import { fieldsMatch, replyRules } from './effects-evidence.ts'
 import {
   recordSupportedAssessment,
+  recordSupportedConflict,
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
+import { companyPartAbsent, isCompanyPartStep } from './company-part-absence.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
-import { cataloguePreconditionsComplete } from './effects-preconditions.service.ts'
+import { cataloguePreconditions } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import { catalogueEffects, type EffectsPlan } from './effects-plan.ts'
 import { isRealServerVersion } from './effects-version.ts'
@@ -74,7 +76,7 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
-    if (current.targetDeleted) {
+    if (current.targetDeleted || current.dependencyConflict) {
       continue
     }
     if ('kind' in step && isStageStep(step)) {
@@ -138,7 +140,7 @@ export async function applySupportedEffects(
     if (!('kind' in step) && !(await stockWritable(deps.pool, plan, step, states))) {
       continue
     }
-    const complete = await cataloguePreconditionsComplete(
+    const precondition = await cataloguePreconditions(
       deps,
       context,
       transport,
@@ -146,8 +148,22 @@ export async function applySupportedEffects(
       body,
       recovery,
     )
-    if (!complete) {
+    if (precondition.state === 'unavailable') {
       break
+    }
+    if (precondition.state === 'conflict') {
+      const { intentId, reason } = precondition
+      await recordSupportedConflict(deps.pool, runId, step.operationKey, intentId, reason)
+      continue
+    }
+    if ('kind' in step && isCompanyPartStep(step)) {
+      const next = await companyPartAbsent(deps, context, transport, step, body, recovery)
+      if (next === 'stop') {
+        break
+      }
+      if (next === 'conflict') {
+        continue
+      }
     }
     const logo =
       'kind' in step && step.kind === 'create_company'

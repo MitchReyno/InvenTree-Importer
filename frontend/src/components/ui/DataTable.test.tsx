@@ -50,6 +50,29 @@ describe('DataTable', () => {
     expect(onToggleAll).toHaveBeenCalledTimes(1)
   })
 
+  it('passes over a row that can’t be selected', () => {
+    const table = (unselectable: string[]) => (
+      <DataTable
+        caption="Lots"
+        columns={columns}
+        rows={rows.map((row) => ({ ...row, unselectable: unselectable.includes(row.id) }))}
+        selection={{ selected: new Set(['l1']), onToggle: vi.fn(), onToggleAll: vi.fn() }}
+      />
+    )
+
+    const { rerender } = render(table(['l2']))
+    const all = screen.getByRole('checkbox', { name: 'Select all rows' })
+
+    expect(screen.getByRole('checkbox', { name: 'Select Caps' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Select Resistor bag' })).toBeEnabled()
+    expect(all).toBeChecked()
+    expect(all).toHaveProperty('indeterminate', false)
+
+    rerender(table(['l1', 'l2']))
+    expect(all).toBeDisabled()
+    expect(all).not.toBeChecked()
+  })
+
   it('marks overrides and edits in words and edits a cell in place', async () => {
     const onCellEdit = vi.fn()
     render(<DataTable caption="Lots" columns={columns} rows={rows} onCellEdit={onCellEdit} />)

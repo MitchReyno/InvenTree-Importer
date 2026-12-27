@@ -15,7 +15,7 @@ import { claudeVersionRunner } from '#/agents/shared-vm/credentials/credential-c
 
 describe('credential-cleanup', () => {
   test('a save while listing protects the adopted version and a deleted expired hold stays expired', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const { pool } = fixture.db
     const provider = 'claude'
@@ -84,7 +84,7 @@ describe('credential-cleanup', () => {
   })
 
   test('cleanup retries lost deletes, including absent records, and protects live choices', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.db.pool
     const states = ['released', 'held', 'retired', 'retired', 'adopted', 'held', 'deleting']
@@ -153,9 +153,9 @@ describe('credential-cleanup', () => {
   })
 
   test('two isolated databases sharing one simulated guest isolate cleanup, lost checks, and shared defaults', async (t) => {
-    const dbA = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const dbA = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => dbA.dispose())
-    const dbB = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const dbB = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => dbB.dispose())
 
     const provider = 'claude' as const
@@ -298,9 +298,9 @@ describe('credential-cleanup', () => {
   })
 
   test('two databases against a real guest store cover refused deletes, retirement grace, lost replies and reset', async (t) => {
-    const dbA = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const dbA = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => dbA.dispose())
-    const dbB = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const dbB = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => dbB.dispose())
 
     const root = await mkdtemp(join(tmpdir(), 'two-db-cleanup-'))

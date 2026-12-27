@@ -1,6 +1,11 @@
-import { Type, type Static } from '@sinclair/typebox'
+import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
-import { InventoryPartSpec, PartDescription, mappedReference } from './effects.ts'
+import {
+  InventoryPartSpec,
+  PARAMETER_VALUE_MAX_CHARACTERS,
+  PartDescription,
+  mappedReference,
+} from './effects.ts'
 import { Confidence, SourceKind } from './value-evidence.ts'
 import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
@@ -400,9 +405,16 @@ export function validParameterFillValue(value: unknown): value is string {
   )
 }
 
+/** A parameter an existing Part already has, exactly as InvenTree returned it when it was shown. */
+export const ExpectedParameter = object({
+  row_pk: PositivePk,
+  data: Type.String({ minLength: 1, maxLength: PARAMETER_VALUE_MAX_CHARACTERS }),
+})
+
 /**
- * Confirms, or with a null value clears, a key parameter fill on a lot decided as fill what's
- * missing: the value approval may write into that existing Part's empty parameter.
+ * Confirms, or with a null value clears, a key parameter of a lot's existing Part. Without
+ * `expected` it fills an empty one on a lot decided as fill what's missing. With it, it replaces
+ * the value shown, on any lot that uses that Part.
  */
 export const ConfirmFillChange = object({
   kind: Type.Literal('confirm_fill'),
@@ -416,6 +428,34 @@ export const ConfirmFillChange = object({
    * another is confirmed. Optional so a repeated command still gets its first answer.
    */
   base: Type.Optional(Type.Union([text, Type.Null()])),
+  /** What the value replaces. Preparation and apply read the Part again and never rely on it. */
+  expected: Type.Optional(ExpectedParameter),
+})
+
+/** InvenTree's limit for an MPN or a SKU. */
+export const COMPANY_PART_NUMBER_MAX_CHARACTERS = 100
+
+/**
+ * A company part to add: a manufacturer, which may be a draft, with an MPN, or a supplier with a
+ * SKU.
+ */
+export const CompanyPartChoice = object({
+  company: ManufacturerReference,
+  number: Type.String({ minLength: 1, maxLength: COMPANY_PART_NUMBER_MAX_CHARACTERS }),
+})
+
+/**
+ * Confirms, or with a null choice clears, the manufacturer or supplier part approval may add to the
+ * existing Part a lot uses. One a role: a Part that already has one of that company is refused.
+ */
+export const ConfirmCompanyPartChange = object({
+  kind: Type.Literal('confirm_company_part'),
+  lot_id: Id,
+  part_pk: PositivePk,
+  role: CompanyRole,
+  choice: Type.Union([CompanyPartChoice, Type.Null()]),
+  /** The choice the edit was made from, null when none. */
+  base: Type.Optional(Type.Union([CompanyPartChoice, Type.Null()])),
 })
 
 /**
@@ -561,6 +601,31 @@ export const RecordFill = object({
   confirmed: Type.Optional(object({ value: text, source: FillSource })),
 })
 
+/**
+ * A change to what the existing Part a `/7` lot uses already holds: a new value for a parameter it
+ * has one for, or a manufacturer or supplier part to add. What InvenTree holds is read on request.
+ */
+export const RecordPartChange = object({
+  kind: choice(['parameter', 'manufacturer_part', 'supplier_part']),
+  label: text,
+  /** `confirmed_unavailable`: confirmed, but this deployment can't apply it yet. */
+  state: choice(['ready', 'confirmed_unavailable', 'needs_confirmation']),
+  detail: reasonText,
+  lot_id: Id,
+  part_pk: PositivePk,
+  template_pk: Type.Optional(PositivePk),
+  /** Research's value or MPN, and for an MPN its company, by name. */
+  proposed: Type.Optional(
+    object({ value: text, proposal_id: Id, company: Type.Optional(text), ...valueSaid }),
+  ),
+  /** The operator's confirmed value, and the one it replaces. */
+  confirmed: Type.Optional(
+    object({ value: text, source: FillSource, expected: ExpectedParameter }),
+  ),
+  /** The company part the operator chose to add. */
+  chosen: Type.Optional(CompanyPartChoice),
+})
+
 /** Where the app proposes a `/7` lot's stock goes, and why, until the operator confirms it. */
 export const RecordLocationProposal = object({
   pk: PositivePk,
@@ -651,10 +716,20 @@ export const BatchRecord = object({
   stock_details_unapplied: Type.Optional(Type.Literal(true)),
   /** The Match decision of the lots taking an existing Part. */
   match_target: Type.Optional(
-    object({ decision: choice(['add_stock', 'fill_gaps']), part_pk: PositivePk, name: text }),
+    object({
+      decision: choice(['add_stock', 'fill_gaps']),
+      part_pk: PositivePk,
+      name: text,
+      /** The lots decided so. Only these can change the Part; the record's others say nothing yet. */
+      lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
+    }),
   ),
   /** What one approval can add to that existing Part. */
   fills: Type.Optional(Type.Array(RecordFill, { minItems: 1, maxItems: 40 })),
+  /** What one approval can change on it, or add beside what it holds; at most what a plan holds. */
+  part_changes: Type.Optional(Type.Array(RecordPartChange, { minItems: 1, maxItems: 300 })),
+  /** This deployment can't change an existing Part yet, so nothing here can be confirmed. */
+  part_changes_unapplied: Type.Optional(Type.Literal(true)),
   location_proposal: Type.Optional(RecordLocationProposal),
   /** The nearest existing Part its step chose not to reuse, and why. */
   reuse: Type.Optional(
@@ -744,6 +819,44 @@ export const RecordExistingValues = object({
   truncated: Type.Boolean(),
 })
 
+/** A complete list, or as much of one as InvenTree gave; null when it gave none. */
+const heldRows = <T extends TSchema>(row: T) =>
+  Type.Union([
+    object({ rows: Type.Array(row, { maxItems: 100 }), complete: Type.Boolean() }),
+    Type.Null(),
+  ])
+
+const heldNumber = object({
+  row_pk: PositivePk,
+  company_pk: PositivePk,
+  company: Type.String({ maxLength: 2048 }),
+  number: Type.Union([Type.String({ maxLength: 2048 }), Type.Null()]),
+})
+
+/**
+ * What an existing Part of the batch holds in the target, read on request; nothing is stored. A
+ * list that isn't `complete` shows some rows, and proves nothing about what the Part lacks.
+ */
+export const ExistingPartHoldings = object({
+  target_context_id: Id,
+  part_pk: PositivePk,
+  status: choice(['found', 'not_found', 'unavailable']),
+  /** InvenTree refuses a change to a locked Part's parameters. */
+  locked: Type.Boolean(),
+  /** InvenTree refuses company parts, and their lists, unless true. Null when it wasn't read. */
+  purchaseable: Type.Union([Type.Boolean(), Type.Null()]),
+  parameters: heldRows(
+    object({
+      row_pk: PositivePk,
+      template_pk: PositivePk,
+      name: Type.Union([Type.String({ maxLength: 2048 }), Type.Null()]),
+      data: Type.String({ maxLength: 2048 }),
+    }),
+  ),
+  manufacturer_parts: heldRows(heldNumber),
+  supplier_parts: heldRows(heldNumber),
+})
+
 export const recordSchemas = {
   RecordRef,
   RecordOperation,
@@ -762,6 +875,7 @@ export const recordSchemas = {
   RecordMapped,
   RecordExistingLookupRequest,
   RecordExistingValues,
+  ExistingPartHoldings,
 }
 
 export type RecordRefDto = Static<typeof RecordRef>
@@ -774,6 +888,9 @@ export type RecordStateDto = Static<typeof RecordState>
 export type RecordOriginDto = Static<typeof RecordOrigin>
 export type RecordFieldDto = Static<typeof RecordField>
 export type ConfirmFillChangeDto = Static<typeof ConfirmFillChange>
+export type ExpectedParameterDto = Static<typeof ExpectedParameter>
+export type CompanyPartChoiceDto = Static<typeof CompanyPartChoice>
+export type ConfirmCompanyPartChangeDto = Static<typeof ConfirmCompanyPartChange>
 export type ConfirmLocationChangeDto = Static<typeof ConfirmLocationChange>
 export type FillSourceDto = Static<typeof FillSource>
 export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
@@ -785,6 +902,7 @@ export type RecordDraftOfferDto = Static<typeof RecordDraftOffer>
 export type BatchRecordsDto = Static<typeof BatchRecords>
 export type RecordMappedDto = Static<typeof RecordMapped>
 export type RecordExistingValuesDto = Static<typeof RecordExistingValues>
+export type ExistingPartHoldingsDto = Static<typeof ExistingPartHoldings>
 
 /** A refusal; `partId` names the Part that caused it, when there is one. */
 export class RecordEditError extends Error {

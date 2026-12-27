@@ -291,9 +291,9 @@ export function dispatchRow({
   }
 }
 
-const ABSENT = '(processing|media|capture_fill|manual_match|manual_list)'
+const ABSENT = '(processing|media|capture_fill|capture_company_part|manual_match|manual_list)'
 const WITHOUT_PHOTOS =
-  '(processing|media|capture_evidence|capture_lot_evidence|capture_fill|manual_match|manual_list)'
+  '(processing|media|capture_evidence|capture_lot_evidence|capture_fill|capture_company_part|manual_match|manual_list)'
 /** Any table under these prefixes, but for the Processing ones a test gives rows. */
 function absent(prefixes: string, given: Tables) {
   const kept = Object.keys(given).filter((name) => name.startsWith('processing_'))

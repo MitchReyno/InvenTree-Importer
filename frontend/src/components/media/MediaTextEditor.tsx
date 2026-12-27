@@ -33,7 +33,7 @@ export function MediaTextEditor({
   onDirtyChange,
 }: Props) {
   const loadedRevision = useRef(revision)
-  const { register, handleSubmit, formState } = useForm({ defaultValues: { text } })
+  const { register, handleSubmit, getValues, formState } = useForm({ defaultValues: { text } })
   const field = register('text', {
     validate: (value) => {
       if (trim && !value.trim()) {
@@ -57,7 +57,8 @@ export function MediaTextEditor({
   return (
     <Form
       aria-label={`${label} editor`}
-      onChange={() => onDirtyChange(true)}
+      // The field's own handler has run, so this reads the text just typed.
+      onChange={() => onDirtyChange(getValues('text') !== formState.defaultValues?.text)}
       onSubmit={handleSubmit(save)}
     >
       <Fieldset disabled={disabled || pending || formState.isSubmitting}>

@@ -298,7 +298,6 @@ function relayEnv(plan, baseEnv, flags) {
     ...baseEnv,
     ...flags,
     INTAKE_VM_EVIDENCE_DELIVERY: plan.evidenceDelivery ?? 'file',
-    INTAKE_VM_BUILTIN_TOOLS: '1',
   }
 }
 

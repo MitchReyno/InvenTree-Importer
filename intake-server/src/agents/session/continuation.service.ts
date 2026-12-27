@@ -16,6 +16,7 @@ import { inboxRefusal } from '#/agents/tools/inbox.service.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.service.ts'
+import { readStageHolds, type StageHolds } from '#/processing/field-questions.service.ts'
 import { groupMembers, type GroupMember } from './group/group-members.service.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group/group-turn.service.ts'
 import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.service.ts'
@@ -323,6 +324,7 @@ export async function readContinuations(
   config: ProcessingConfig,
   views: readonly ContinuationView[],
   eligibility: ReadonlyMap<string, StartFreshEligibilityDto> = new Map(),
+  holds: StageHolds = readStageHolds(client),
 ) {
   const continuations = new Map<string, SessionContinuationDto>()
   if (!views.length) {
@@ -331,10 +333,10 @@ export async function readContinuations(
   const facts = await readFacts(client, views)
   for (const fact of facts) {
     if (readsGates(fact)) {
-      fact.gates = await readGates(client, fact)
+      fact.gates = await readGates(client, fact, holds)
     }
   }
-  const read = await unarchivedEligibility(client, config, facts, eligibility)
+  const read = await unarchivedEligibility(client, config, facts, eligibility, holds)
   for (const fact of facts) {
     const known = read.get(fact.view.jobId) ?? eligibility.get(fact.view.jobId)
     const freshRefusal = known && !known.allowed ? known.reason : null
@@ -353,6 +355,7 @@ async function unarchivedEligibility(
   config: ProcessingConfig,
   facts: readonly ViewFacts[],
   eligibility: ReadonlyMap<string, StartFreshEligibilityDto>,
+  holds: StageHolds,
 ) {
   const unread = facts.filter((fact) => {
     if (stateAction(fact) !== 'fresh') {
@@ -370,7 +373,7 @@ async function unarchivedEligibility(
     captures.set(batchId, { ...snapshot, archived: false })
   }
   const jobIds = [...new Set(unread.map((fact) => fact.view.jobId))]
-  return startFreshEligibility(client, config, jobIds, { captures })
+  return startFreshEligibility(client, config, jobIds, { captures, holds })
 }
 
 type ViewFacts = ContinuationFacts & {
@@ -418,7 +421,11 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
  * queued scan and the claim would do with a queued turn. Reads only; the claim's pin repair is
  * left to the claim.
  */
-async function readGates(client: PoolClient, fact: ViewFacts): Promise<ContinuationGates> {
+async function readGates(
+  client: PoolClient,
+  fact: ViewFacts,
+  holds: StageHolds,
+): Promise<ContinuationGates> {
   const action = gateAction(fact)!
   const { attemptId } = fact.view
 
@@ -439,6 +446,7 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
         batchId: fact.batchId,
       },
       lookAtPin,
+      holds,
     )
     if (gate.kind === 'cancel') {
       return { lots: [], claim: 'settles', wakes: false, idles: false }
@@ -460,14 +468,14 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
   }
   const work = await memberWork(client, attemptId)
   // The lots whose items wake the group (`groupPendingInbox`), and why each other one doesn't.
-  const deliveredLineages = await deliveryLineages(client, group, true, work)
+  const deliveredLineages = await deliveryLineages(client, group, true, work, holds)
   const delivered = new Set(deliveredLineages)
   const lots: LotGate[] = []
   for (const member of fact.group?.members ?? []) {
     const lot = work.find((item) => item.jobId === member.jobId)
     const block =
       lot && !delivered.has(member.jobId)
-        ? await memberBlock(client, attemptId, lot, { started: true })
+        ? await memberBlock(client, attemptId, lot, { started: true, holds })
         : null
     lots.push({
       jobId: member.jobId,
@@ -482,7 +490,7 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
   // The claim runs while any lot is runnable, and settles a group none remains in (`claimGroupLots`).
   const claims = []
   for (const lot of work) {
-    claims.push(await memberClaim(client, attemptId, lot, fact.turnCount, lookAtPin))
+    claims.push(await memberClaim(client, attemptId, lot, fact.turnCount, lookAtPin, holds))
   }
   const remaining = claims.filter(
     (claim) => claim.outcome !== 'retired' && claim.outcome !== 'released',

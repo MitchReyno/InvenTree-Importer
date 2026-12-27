@@ -8,9 +8,11 @@ import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import {
   catalogueDraftsDeployed,
+  existingPartChangesDeployed,
   stageEffectsDeployed,
   stockDetailsDeployed,
 } from '#/review/authority.service.ts'
+import { partHoldingsReader } from '#/records/holdings.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -418,6 +420,7 @@ export async function manualFixture(
         stageEffects: stageEffectsDeployed(config),
         stockDetails: stockDetailsDeployed(config),
         catalogueCreation: catalogueDraftsDeployed(config),
+        existingPartChanges: existingPartChangesDeployed(config),
       },
     )
     registerRecords(app, config, readRecords, {
@@ -426,6 +429,7 @@ export async function manualFixture(
         read: (operation) =>
           transport.read({ targetId: identity.target, contextId: identity.context }, operation),
       }),
+      part: partHoldingsReader(matchReads),
       fence: () => requireCurrentTargetContext(api.pool, config),
     })
     if (options.sessions) {

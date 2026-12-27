@@ -14,6 +14,26 @@ export interface CommandFailure {
   code: string | null
 }
 
+/** The sign-in gate's answers, given before any route runs. */
+export const ACCESS_REFUSALS: ReadonlySet<string> = new Set([
+  'sign_in_required',
+  'access_unverified',
+  'access_denied',
+  'setup_required',
+])
+
+/** Whether a command was refused before any record was read or written, for want of access. */
+export function refusedForAccess(error: unknown) {
+  return error instanceof WritesBlocked
+    ? error.reason === 'no_access'
+    : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
+}
+
+/** As `refusedForAccess`, for a failure already classified. */
+export function isAccessFailure({ kind, code }: CommandFailure) {
+  return kind === 'rejected' && code !== null && (code === 'no_access' || ACCESS_REFUSALS.has(code))
+}
+
 export function classifyFailure(error: unknown): CommandFailure {
   // Sent before a restore: never resent, since its key and revision describe the earlier history.
   if (error instanceof HistoryChanged && error.dispatched) {
@@ -23,6 +43,10 @@ export function classifyFailure(error: unknown): CommandFailure {
     return { kind: 'rejected', code: error.reason }
   }
   if (error instanceof IntakeRequestError) {
+    // Definite whatever its status: a server without its sign-in settings answers 503.
+    if (refusedForAccess(error)) {
+      return { kind: 'rejected', code: error.code }
+    }
     if (error.status >= 500) {
       return { kind: 'uncertain', code: error.code }
     }
@@ -52,6 +76,14 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
   update_required:
     'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
+  no_access: 'Bench Intake can’t confirm your access, so this wasn’t sent. Your input is kept.',
+  sign_in_required: 'Your session has ended, so this wasn’t saved. Your input is kept.',
+  access_unverified:
+    'InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.',
+  setup_required:
+    'This server isn’t fully set up, so this wasn’t saved. Your input is kept; try again once it is.',
+  access_denied:
+    'This page’s access was out of date, so this wasn’t saved. Your input is kept; try again.',
   no_database: 'No database is connected right now, so changes cannot be sent. Your input is kept.',
   nsn_invalid: 'An NSN tag needs all 13 digits, such as NSN 5961-00-123-4567.',
   packaging_too_long: 'Packaging and its seal fit InvenTree’s 50 characters.',
@@ -91,10 +123,39 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'Each parameter needs a link in the new category, or to be dropped. Nothing was saved.',
   mapping_observation_invalid:
     'An existing record this names is no longer read for this batch. Read it again, then try again.',
+  invalid_parameter_fill:
+    'InvenTree couldn’t keep this value exactly as typed, so nothing was saved. Use up to 256 ordinary characters.',
+  parameter_not_changed:
+    'This is the value InvenTree already has, so there is nothing to change. Nothing was saved.',
+  existing_part_not_used:
+    'This lot doesn’t use that Part any more, so nothing was saved. Reload to see the Part it uses.',
+  fill_not_decided:
+    'Match no longer decides to fill what’s missing on that Part for this lot, so nothing was saved. Reload to see its decision.',
+  fill_template_not_missing:
+    'The Part isn’t missing this parameter any more, so nothing was saved. Reload to see what it has.',
+  fill_source_mismatch:
+    'Research’s value has changed since it was shown, so nothing was saved. Reload, then compare it again.',
+  invalid_company_part_number:
+    'InvenTree couldn’t keep this number exactly as typed, so nothing was saved. Use up to 100 ordinary characters.',
+  company_draft_unavailable:
+    'That new manufacturer was retired from this batch, so nothing was saved. Choose another company.',
+  company_role_incompatible:
+    'InvenTree doesn’t have that company in this role, so nothing was saved. Choose another company.',
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 
-/** Refusals of a stock detail or catalogue draft edit: definite, so nothing was applied. */
+/** An answer refused for want of access: nothing was saved, and it may be sent again. */
+export function accessRefusal(error: unknown) {
+  return refusedForAccess(error)
+    ? {
+        kind: 'retry' as const,
+        beforeLookup: true,
+        message: failureMessage(classifyFailure(error)),
+      }
+    : null
+}
+
+/** Refusals of a batch edit that are definite: nothing was applied. */
 const DEFINITE_REFUSALS = new Set([
   'catalogue_draft_changed',
   'catalogue_draft_base_missing',
@@ -120,6 +181,16 @@ const DEFINITE_REFUSALS = new Set([
   'tags_too_many',
   'stock_field_changed',
   'stock_base_missing',
+  'invalid_parameter_fill',
+  'parameter_not_changed',
+  'existing_part_not_used',
+  'fill_not_decided',
+  'fill_template_not_missing',
+  'fill_source_mismatch',
+  'invalid_company_part_number',
+  'company_draft_unavailable',
+  'company_role_incompatible',
+  'lot_retired',
 ])
 
 export function isDefiniteRefusal(code: string) {

@@ -1,3 +1,4 @@
+import { refusedForAccess } from '#/operator/command-failure'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type {
@@ -82,12 +83,6 @@ type Sent =
 /** The answers that prove a save put nothing in place. */
 const NOTHING_APPLIED: ReadonlySet<Sent['kind']> = new Set(['conflict', 'invalid', 'refused'])
 
-/**
- * Refusals made before the save's receipt is looked up. They prove only that this attempt wrote
- * nothing: an earlier attempt of the same save may still have applied.
- */
-const ATTEMPT_REFUSED: ReadonlySet<string> = new Set(['access_denied', 'invalid_contract'])
-
 /** What the operator is told before leaving: whether a save was sent, and what leaving drops. */
 export type LeavePrompt = {
   /** `unknown`: a sent save may still apply. `applied`: it did, and only its read failed. */
@@ -147,7 +142,9 @@ function refusal(caught: unknown, resend: boolean): Sent {
     return resend ? { kind: 'unprovable' } : { kind: 'refused' }
   }
 
-  return !resend && ATTEMPT_REFUSED.has(caught.code) ? { kind: 'refused' } : { kind: 'unconfirmed' }
+  // Refused before the save's receipt is looked up, so it says nothing of an earlier attempt.
+  const refused = refusedForAccess(caught) || caught.code === 'invalid_contract'
+  return !resend && refused ? { kind: 'refused' } : { kind: 'unconfirmed' }
 }
 
 /** The agent VM's credential status, as its last read new enough for the settings has it. */

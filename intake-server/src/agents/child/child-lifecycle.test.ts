@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import {
   initialLifecycle,
+  INPUT_REFUSED_EXIT_WAIT_MS,
   MEMORY_EXIT_DRAIN_MS,
   needsOomSample,
   nextLine,
@@ -744,6 +745,7 @@ describe('child-lifecycle', () => {
     closeRequested: boolean
     escalationArmed: boolean
     drainTimers: number
+    inputTimers: number
   }
 
   const unreached = (): Reach => ({
@@ -754,6 +756,7 @@ describe('child-lifecycle', () => {
     closeRequested: false,
     escalationArmed: false,
     drainTimers: 0,
+    inputTimers: 0,
   })
 
   /** One random event that can be delivered next, given what has been delivered so far. */
@@ -773,6 +776,9 @@ describe('child-lifecycle', () => {
     if (reach.drainTimers > 0) {
       choices.push(() => ({ kind: 'drainWake' }))
     }
+    if (reach.inputTimers > 0) {
+      choices.push(() => ({ kind: 'inputWait' }))
+    }
     if (open && !reach.aborted) {
       choices.push(() => ({ kind: 'abort' }))
     }
@@ -788,6 +794,7 @@ describe('child-lifecycle', () => {
         () => stdout(Buffer.from([0x22, 0xff, 0x22, 0x0a])),
         () => ({ kind: 'stderr', chunk: Buffer.alloc(random.pick([10, 70 * 1024])) }),
         () => ({ kind: 'inputError' }),
+        () => ({ kind: 'inputRefused' }),
       )
       if (!reach.exit) {
         choices.push(() => {
@@ -819,10 +826,16 @@ describe('child-lifecycle', () => {
     if (event.kind === 'drainWake' && !followUp) {
       reach.drainTimers -= 1
     }
+    if (event.kind === 'inputWait') {
+      reach.inputTimers -= 1
+    }
     for (const effect of effects) {
       reach.escalationArmed ||= effect.kind === 'armEscalation'
       if (effect.kind === 'armDrainWake') {
         reach.drainTimers += 1
+      }
+      if (effect.kind === 'armInputWait') {
+        reach.inputTimers += 1
       }
     }
   }
@@ -854,6 +867,21 @@ describe('child-lifecycle', () => {
     }
     if (before.output.kind === 'closed' && after.output.kind !== 'closed') {
       broken.push('the output reopened')
+    }
+    if (before.input.kind === 'refused' && after.input !== before.input) {
+      broken.push('the refused input changed after it was latched')
+    }
+    if (event.kind === 'inputRefused' && (after.failure !== before.failure || names.length > 1)) {
+      broken.push('a refused write that waits did more than start its wait')
+    }
+    if (event.kind === 'inputError' && before.input.kind === 'refused' && names.length) {
+      broken.push('the companion of a refused write was not ignored')
+    }
+    if (event.kind === 'inputWait' && names.includes('followUp')) {
+      const deadline = before.input.kind === 'refused' ? before.input.exitDeadline : Infinity
+      if (before.process.kind === 'exited' || before.failure || now < deadline) {
+        broken.push('the wait for the exit failed a turn it should not')
+      }
     }
     if (before.process.kind === 'exited' && after.process !== before.process) {
       broken.push('the exit changed after it was seen')
@@ -1002,7 +1030,7 @@ describe('child-lifecycle', () => {
           }
         }
         for (let step = 0; step < 40; step += 1) {
-          now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
+          now += random.pick([0, 0.5, 1, 50, 199, 200, 300, 1000])
           apply(randomEvent(random, state, reach), false)
           if (random.below(3) === 0) {
             read('between events')
@@ -1073,6 +1101,110 @@ describe('child-lifecycle', () => {
       executed.report()
     }
     assert.deepEqual([...reached].sort(), ['invalid alone', 'invalid with a rest'])
+  })
+
+  /*
+   * An operator write the CLI refused, sent to wait for its exit: `inputRefused` from whichever of
+   * the write's callback and the input's `error` event comes first, then the other.
+   */
+
+  const inputRefused: ChildEvent = { kind: 'inputRefused' }
+  const inputWait: ChildEvent = { kind: 'inputWait' }
+  const exits = (code: number): ChildEvent => ({ kind: 'exit', code, signal: null })
+
+  test('a refused write that waits for the exit keeps the output and records no failure', () => {
+    const queued = run(fresh(), [stdout('{"a":1}\n{"b"')]).state
+    const refused = transition(queued, inputRefused, T0)
+    assert.deepEqual(refused.effects, [{ kind: 'armInputWait', ms: INPUT_REFUSED_EXIT_WAIT_MS }])
+    assert.deepEqual(refused.state, {
+      ...queued,
+      input: { kind: 'refused', exitDeadline: T0 + INPUT_REFUSED_EXIT_WAIT_MS },
+    })
+    assert.deepEqual(readStep(refused.state, true, T0), { kind: 'frame' })
+    // Output after it is accepted, not counted as output after a failure.
+    const later = run(refused.state, [stdout(':2}\n')])
+    assert.deepEqual(kinds(taken(later.effects)), [
+      'recordRead',
+      'recordAccepted',
+      'enqueue',
+      'wake',
+    ])
+    assert.strictEqual(sendCheck(refused.state)?.code, 'agent_input_closed')
+  })
+
+  test('the second notification of a refused write changes nothing, whichever it is', () => {
+    const refused = transition(fresh(), inputRefused, T0).state
+    const exited = run(refused, [exits(0)]).state
+    for (const state of [refused, exited]) {
+      for (const companion of [inputRefused, { kind: 'inputError' } as const]) {
+        const result = transition(state, companion, T0 + 5)
+        assert.strictEqual(result.state, state)
+        assert.deepEqual(result.effects, [])
+      }
+    }
+  })
+
+  test('the exit decides how a turn with a refused write ends', () => {
+    for (const [name, exit, code, expected] of [
+      ['a clean exit', exits(0), 0, undefined],
+      ['a failed exit', exits(1), 1, 'agent_process_failed'],
+    ] as const) {
+      const state = run(fresh(), [inputRefused, stdout('{"a":1}\n'), exit, { kind: 'close', code }])
+      assert.strictEqual(failureCode(state.state), expected, name)
+      assert.ok(!kinds(state.effects).includes('discardQueued'), name)
+    }
+    const killed = run(fresh(), [inputRefused, stdout('{"a":1}\n'), memoryExit]).state
+    assert.strictEqual(killed.failure, undefined)
+    assert.deepEqual(readStep(killed, true, T0), { kind: 'frame' })
+    const drained = readStep(killed, false, T0 + MEMORY_EXIT_DRAIN_MS)
+    assert.ok(drained.kind === 'failure' && drained.error.code === 'agent_memory_exhausted')
+  })
+
+  test('a CLI still running when the wait passes fails with the closed input and is stopped', () => {
+    const refused = transition(fresh(), inputRefused, T0).state
+    const early = transition(refused, inputWait, T0 + INPUT_REFUSED_EXIT_WAIT_MS - 0.5)
+    assert.strictEqual(early.state, refused)
+    assert.deepEqual(early.effects, [{ kind: 'armInputWait', ms: 1 }])
+    const due = run(refused, [inputWait], T0 + INPUT_REFUSED_EXIT_WAIT_MS)
+    assert.strictEqual(failureCode(due.state), 'agent_input_closed')
+    assert.deepEqual(
+      kinds(due.effects).filter((kind) => kind !== 'followUp'),
+      FAIL,
+    )
+    // Killed for memory while it is being stopped, it is still the memory exit.
+    const killed = run(due.state, [memoryExit, { kind: 'close', code: null }]).state
+    assert.strictEqual(failureCode(killed), 'agent_memory_exhausted')
+  })
+
+  test('the wait ends with the exit, even one seen past the deadline before its timer', () => {
+    const late = T0 + INPUT_REFUSED_EXIT_WAIT_MS
+    const exited = run(fresh(), [inputRefused, exits(0)]).state
+    const closed = run(exited, [{ kind: 'close', code: 0 }]).state
+    const passed = run(run(fresh(), [inputRefused]).state, [exits(0)], late).state
+    for (const state of [exited, closed, passed]) {
+      const result = transition(state, inputWait, late)
+      assert.strictEqual(result.state, state)
+      assert.deepEqual(result.effects, [])
+    }
+  })
+
+  test('a write refused only once the CLI has exited keeps the output and starts no wait', () => {
+    const exited = run(fresh(), [stdout('{"a":1}\n'), exits(0)]).state
+    const refused = transition(exited, inputRefused, T0)
+    assert.deepEqual(refused.effects, [])
+    assert.strictEqual(refused.state.failure, undefined)
+    assert.strictEqual(sendCheck(refused.state)?.code, 'agent_input_closed')
+  })
+
+  test('an earlier failure or a later cancellation wins over a refused write', () => {
+    const limited = run(fresh(), [stdout('x'.repeat(17)), inputRefused])
+    assert.strictEqual(failureCode(limited.state), 'agent_frame_capacity')
+    assert.ok(!kinds(limited.effects).includes('armInputWait'))
+    const cancelled = run(fresh(), [inputRefused, { kind: 'abort' }]).state
+    assert.strictEqual(failureCode(cancelled), 'agent_cancelled')
+    const waited = run(cancelled, [inputWait], T0 + INPUT_REFUSED_EXIT_WAIT_MS)
+    assert.strictEqual(failureCode(waited.state), 'agent_cancelled')
+    assert.deepEqual(waited.effects, [])
   })
 
   test('the failure a read reports for a closed input is the one the close replaced', () => {

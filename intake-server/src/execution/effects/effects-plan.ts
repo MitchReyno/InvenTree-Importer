@@ -33,6 +33,14 @@ import {
 } from './catalogue-plan.ts'
 import { checkCatalogueUse, decodeCatalogue } from './catalogue-decode.ts'
 import {
+  changeDraftIds,
+  checkExistingPartChanges,
+  decodeExistingPartChanges,
+  existingPartEffects,
+  type ExistingPartChange,
+  type ExistingPartChangeKind,
+} from './existing-part-changes.ts'
+import {
   FIFTH_EFFECTS_VERSION,
   FOURTH_EFFECTS_VERSION,
   isRealServerVersion,
@@ -97,6 +105,7 @@ export type EffectKind =
   | 'create_company'
   | CatalogueCreateKind
   | StageEffectKind
+  | ExistingPartChangeKind
   | StockStepKind
 
 /**
@@ -253,6 +262,8 @@ export interface EffectsPlan extends Omit<
   gapsFills?: GapsFill[]
   /** `/5` only: the catalogue drafts its Parts use, each after the ones it names. */
   catalogue?: CatalogueBinding[]
+  /** `/5` only. */
+  existingPartChanges?: ExistingPartChange[]
 }
 
 export function partSpecDigest(spec: CapturePartSpecDto) {
@@ -417,7 +428,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
     ...(stage ? ['partImages', 'gapsFills'] : []),
-    ...(detailed ? ['catalogue'] : []),
+    ...(detailed ? ['catalogue', 'existingPartChanges'] : []),
     'version',
     'deploymentId',
     'targetId',
@@ -479,6 +490,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const locations = records ? decodeLocations(value.locations, subjects) : []
   const companies = records ? decodeCompanies(value.companies, subjects) : []
   const catalogue = detailed ? decodeCatalogue(value.catalogue, subjects) : []
+  const changes = detailed ? decodeExistingPartChanges(value.existingPartChanges) : []
   const expectedEffects: EffectOperation[] = [
     ...recordEffects(locations, companies),
     ...catalogueCreates(catalogue),
@@ -500,7 +512,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     expectedEffects.push(...partEffects(part as unknown as PartBinding, catalogue))
   }
   if (detailed) {
-    checkCatalogueUse(value.parts as PartBinding[], catalogue, companies)
+    checkCatalogueUse(value.parts as PartBinding[], catalogue, companies, changeDraftIds(changes))
   }
 
   const operationKeys = new Set<string>()
@@ -731,6 +743,12 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       },
     )
     expectedEffects.push(...stageEffects(scope.partImages, scope.gapsFills))
+    checkExistingPartChanges(changes, {
+      operations: value.operations as EffectsStockOperation[],
+      gapsFills: scope.gapsFills,
+      catalogue,
+    })
+    expectedEffects.push(...existingPartEffects(changes, catalogue))
   }
   if (!real && canonical(value.effects) !== canonical(expectedEffects)) {
     throw new Error('effect_index_mismatch')

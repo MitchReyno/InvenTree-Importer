@@ -8,7 +8,7 @@ import {
   UnqualifiedHistory,
   WritesBlocked,
 } from '#/lifecycle/write-gate'
-import { classifyFailure } from '#/operator/command-failure'
+import { classifyFailure, refusedForAccess } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
 export type UploadKind = 'photos' | 'document'
@@ -59,8 +59,15 @@ export interface UploadQueuePorts {
   /** Reads the batch's current media revision; each upload advances it. */
   currentRevision: () => Promise<string>
   upload: (file: File, key: string, revision: string) => Promise<MediaReceiptDto>
-  /** Adopts a receipt and moves the file into its group; false when the move was not saved. */
-  finish: (receipt: MediaReceiptDto, groupId?: string) => Promise<boolean>
+  /**
+   * Adopts a receipt and moves the file into its group; false when the move was not saved.
+   * `accessHeld` says whether the move may still be sent once the read before it is done.
+   */
+  finish: (
+    receipt: MediaReceiptDto,
+    groupId: string | undefined,
+    accessHeld: () => boolean,
+  ) => Promise<boolean>
   onDirtyChange: (dirty: boolean) => void
 }
 
@@ -155,6 +162,8 @@ type SendOutcome =
   | { kind: 'boundary'; unconfirmed: boolean; request?: UploadRequest }
   | { kind: 'stopped' }
 
+const always = () => true
+
 /**
  * Uploads picked files one at a time, because each upload advances the batch's media revision.
  * Each file keeps its own idempotency key; a lost response keeps the exact request for Retry.
@@ -165,6 +174,8 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
   const entries = useRef<QueueEntry[]>([])
   const [items, setItems] = useState<UploadItem[]>([])
   const running = useRef(false)
+  // Whether access has held since the running queue started.
+  const accessHeld = useRef(always)
   const reportedDirty = useRef(false)
   const mounted = useMountedRef()
   // Handlers and the running queue read the latest ports; a layout Effect keeps render pure.
@@ -230,6 +241,9 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       if (error instanceof WritesBlocked) {
         return { kind: 'boundary', unconfirmed: false }
       }
+      if (refusedForAccess(error)) {
+        return { kind: 'boundary', unconfirmed: false }
+      }
       const failure = classifyFailure(error)
       if (failure.kind === 'uncertain') {
         return { kind: 'unconfirmed', request }
@@ -248,6 +262,9 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     const dispatchedGen = gate?.generation()
     try {
       const revision = await latest.current.currentRevision()
+      if (!accessHeld.current()) {
+        return { kind: 'boundary' }
+      }
       return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }
     } catch (error) {
       if (
@@ -306,7 +323,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     })
     const dispatchedGen = gate?.generation()
     try {
-      const grouped = await latest.current.finish(receipt, groupId)
+      const grouped = await latest.current.finish(receipt, groupId, accessHeld.current)
       if (hitBoundary(undefined, dispatchedGen)) {
         update(id, { status: 'unread' })
         return false
@@ -325,6 +342,10 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
 
   async function process(entry: QueueEntry): Promise<boolean> {
     if (gate?.boundary() || (gate?.blocked() !== null && gate !== undefined)) {
+      return false
+    }
+    // Lost since this run began: the rest waits to be resumed, even once access is back.
+    if (!accessHeld.current()) {
       return false
     }
     // A kept file whose read failed is read again in turn, never uploaded again.
@@ -381,6 +402,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return
     }
     running.current = true
+    accessHeld.current = gate?.watchAccess() ?? always
     try {
       let next = entries.current.find((entry) => entry.status === 'waiting')
       while (next && mounted.current) {

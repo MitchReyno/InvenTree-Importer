@@ -24,6 +24,7 @@ export function settleDraft<T>(
   if (!draft || sameValue(draft.value, saved)) {
     return null
   }
+  // TODO(#1426): a value put back before this read looks like one that hasn't caught up.
   if (draft.acceptedOver && !sameValue(draft.acceptedOver.saved, saved)) {
     return null
   }

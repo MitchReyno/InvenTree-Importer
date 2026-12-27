@@ -24,8 +24,11 @@ import { StepInput } from './StepInput'
 export type SteppedRefusal =
   | { kind: 'invalid'; stepId?: string }
   | { kind: 'stale' }
-  /** Not saved now, but the same answer may be sent once the reason passes. */
-  | { kind: 'retry'; message: string }
+  /**
+   * Not saved now, but the same answer may be sent once the reason passes. `beforeLookup`: refused
+   * before the server looked for an earlier send, so an unanswered one stays unknown.
+   */
+  | { kind: 'retry'; message: string; beforeLookup?: boolean }
 
 export type SteppedAnswerFormProps<Input> = {
   /** The pinned question's id and how it reads: its title, reason and steps. */
@@ -157,6 +160,7 @@ export function SteppedAnswerForm<Input>({
       return
     }
     let delivery = submission.current
+    const resent = delivery !== null
     if (!delivery) {
       if (stale || !complete) {
         return
@@ -174,7 +178,7 @@ export function SteppedAnswerForm<Input>({
       onDirtyChange(false)
     } catch (failure) {
       const refused = refusalOf(failure)
-      if (!refused) {
+      if (!refused || (resent && refused.kind === 'retry' && refused.beforeLookup)) {
         // The outcome is unknown: only this exact answer, under its key, may be sent again.
         setUnconfirmed(true)
         return

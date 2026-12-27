@@ -1,7 +1,9 @@
 import { validate, type ManualEffectDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
+import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { originalVersion } from '#test/support/media-inputs.ts'
 import { partAttachmentsPreview, supportedEffectsPreview } from './effects-preview.ts'
 import { evidenceVersion } from './media/media-plan.ts'
@@ -60,6 +62,21 @@ describe('effects-preview', () => {
     assert.deepInclude(of(keys.grade).inputs, { choice_count: '2' })
     assert.notProperty(of(keys.resistance), 'choices')
     assert.notProperty(of(keys.memory), 'choices')
+  })
+
+  test('each change to an existing Part has its own label', () => {
+    const changes = everyChange()
+    const shown = supportedEffectsPreview(changesPlan(changes).plan)
+    shown.forEach((effect) => validate('SupportedEffectPreview', effect))
+    const keys = changes.map(existingPartChangeKey)
+    assert.deepEqual(
+      keys.map((key) => shown.find((effect) => effect.operation_key === key)!.label),
+      [
+        'Change a parameter’s value',
+        'Add a manufacturer part to the Part',
+        'Add a supplier part to the Part',
+      ],
+    )
   })
 
   test('a file for a created Part names the Part and the operation that creates it', () => {

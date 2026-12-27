@@ -38,7 +38,7 @@ It does not cover a lot that arrives minutes later while a slot is free. That lo
 
 - A Match question holds a lot's Research and Images until the operator answers.
 - [`bi-050-match-provisional-answers`](../bi-050-match-provisional-answers/) queues a lot's stages at once and releases the lot again if the operator later changes the answer.
-- [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) adds field holds on later stages.
+- [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) adds field holds on later stages.
 
 ## What a join has to change
 

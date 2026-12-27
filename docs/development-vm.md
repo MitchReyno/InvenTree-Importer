@@ -65,13 +65,13 @@ guest_directory=$(limactl shell --workdir=/ "$vm" sh -c 'printf %s "$HOME/bench-
 ```
 
 ```sh
-INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
+INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$INTAKE_RUNNER_IMAGE"
 ```
 
 ```sh
-INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CODEX_SUBSCRIPTION=1 \
+INTAKE_VM_CODEX_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$INTAKE_RUNNER_IMAGE"
 ```
