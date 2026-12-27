@@ -64,6 +64,9 @@ describe('readTransaction', () => {
       'SELECT pg_advisory_xact_lock(1)',
       'SELECT pg_try_advisory_lock_shared(1)',
       "SELECT nextval('numbers')",
+      'SELECT count(*) FROM pg_locks',
+      "SELECT set_config('app.name', 'a', true)",
+      "SELECT current_setting('app.name')",
       'SAVEPOINT here',
     ]
     await readTransaction(pool, async (client) => {
@@ -95,5 +98,16 @@ describe('readTransaction', () => {
     })
     assert.strictEqual(sent(ours), 3)
     assert.strictEqual(sent(other), 1)
+  })
+
+  test('a rollback sent as an object also ends the setting', async () => {
+    const { pool, sent } = countingPool()
+    const ours = 'SET LOCAL search_path = public'
+    await readTransaction(pool, async (client) => {
+      await client.query({ text: ours })
+      await client.query({ text: 'rollback to savepoint sp1' })
+      await client.query(ours)
+    })
+    assert.strictEqual(sent(ours), 2)
   })
 })

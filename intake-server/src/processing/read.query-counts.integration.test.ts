@@ -19,6 +19,7 @@ import {
 } from '#/processing/steps.ts'
 import { processingService } from '#/processing/processing.service.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
+import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -274,6 +275,7 @@ describe('server-read-optimizations', () => {
       processing: () => service.read(batchId),
       records: () => readRecords.withProcessing(batchId),
       sessions: () => listAgentSessions(f.api.pool, f.config, { batch_id: batchId }),
+      history: () => readSessionHistory(f.api.pool, f.config, batchId, fresh.jobs[0].id),
     }
     const counts: Record<string, number> = {}
     for (const [name, read] of Object.entries(reads)) {

@@ -3,7 +3,7 @@ import { transaction } from './database.ts'
 
 /** Statements whose answer can differ within one snapshot, or that do more than read. */
 const NOT_KEPT =
-  /\b(clock_timestamp|statement_timestamp|random|gen_random_uuid|nextval|pg_\w*lock\w*)\s*\(/i
+  /\b(clock_timestamp|statement_timestamp|timeofday|random|gen_random_uuid|nextval|set_config|current_setting|pg_\w*lock\w*|pg_stat_\w+)\b/i
 
 /**
  * Runs `work` in a repeatable-read, read-only transaction that asks PostgreSQL each question once.
@@ -40,10 +40,11 @@ function askingOnce(client: PoolClient): PoolClient {
   const ask: Ask = async (statement, values) => {
     const send = () => (client.query as unknown as Ask)(statement, values)
 
-    if (typeof statement === 'string' && /^SET LOCAL\b/i.test(statement)) {
-      return set(statement)
+    const text = (typeof statement === 'string' ? statement : statement.text).trim()
+    if (/^SET LOCAL\b/i.test(text)) {
+      return set(text)
     }
-    if (typeof statement === 'string' && /^ROLLBACK\b/i.test(statement)) {
+    if (/^ROLLBACK\b/i.test(text)) {
       setting = undefined
     }
     const key = questionKey(statement, values)
