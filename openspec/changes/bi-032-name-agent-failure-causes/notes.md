@@ -1143,6 +1143,11 @@ Each copy runs one probe. No new event class was found.
 - **Fixed:** the spec, the design and the PR said unread items go to the replacement. A chat message the session was given doesn't. All three now follow the existing requirement.
 - **Impact of the fixes:** documentation only. Searched the change and the PR for "unread" and "replacement".
 
+### Review round 2 (Codex, `2e40945ee`)
+
+- **Nothing blocking.**
+- **Fixed:** the requirement read as if every CLI crash left the session `interrupted`, and as if a requeue cleared the count. It now covers only crashes that settle `interrupted`, and says a requeue keeps the count, as the design's table does.
+
 ### Impact and adversarial pass
 
 - **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.
