@@ -615,6 +615,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - [ ] 8.2 GREEN: provision the mock and designation on `/5`, then wipe the local stack and designate it again on `/5`.
 
 - [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
+  - On InvenTree 1.7, as a writer that may not view one record type: its attachment list must answer empty with a 200 while the record's own read is a 403. Check it for a Part, a manufacturer part, a stock item and a company, since `send` relies on the record's read to trust an empty list (D7).
 
 - [ ] 8.4 Update the documents listed above, keeping qualified and unqualified behaviour distinct.
 

@@ -2890,3 +2890,9 @@ Nothing blocking. Five small findings, all `Introduced` by this change:
 
 - **InvenTree 1.7.8 answers an empty list for a record type the writer may not view,** with 200. The record's own read answers 403. A file's record is read first, so an empty list follows only a 200. Their recordings have the list for a Part and the 403 for a stock item. The other models are read from neither, so task 8 checks one of each.
 - **The `stock_note` step** comes once for each stock line with notes, after its tags and before its photos. Its target is the stock item. The operator gave its content, and the app its title, always "Import notes".
+
+### Confirmation of round 2's fixes for provenance files (2026-12-27)
+
+On `fcb44c9bb`. Nothing blocking, and four of the five findings are fixed. Level 13 waits for released claims to merge. One new nitpick, Introduced: D7's row for `stop_requested` left out a request whose runner was killed, which ends as `interrupted`. Added. Task 8 now names the check of empty lists on 1.7.
+
+**Impact check.** Documents only. No code reads them.
