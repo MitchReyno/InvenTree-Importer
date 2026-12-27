@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import { OWNED_FOURTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { OWNED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import {
   FAKE_READER_TOKEN,
@@ -22,7 +22,7 @@ export interface FakeDevState {
   processingUrl: string
   mediaUrl: string
   fakeUrl: string
-  /** The `owned-fake-effects/4` runner, holding the fake's writer token. */
+  /** The `owned-fake-effects/5` runner, holding the fake's writer token. */
   runnerConfig: ManualRunnerConfig
   runnerConfigPath: string
   /** The fake's reader token, which the web reads with. */
@@ -268,7 +268,7 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     fields.credential !== FAKE_WRITER_TOKEN ||
     raw.readKey !== FAKE_READER_TOKEN ||
     fields.attachmentCapability !== MEDIA_CAPABILITY ||
-    fields.effectsCapability !== OWNED_FOURTH_EFFECTS_CAPABILITY
+    fields.effectsCapability !== OWNED_FIFTH_EFFECTS_CAPABILITY
   ) {
     throw new Error('invalid_dev_profile')
   }
