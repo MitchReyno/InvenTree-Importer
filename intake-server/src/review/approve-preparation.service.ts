@@ -18,6 +18,7 @@ import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import { idempotent, appendEvent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
@@ -140,6 +141,10 @@ export async function approvePreparation(
             preparation_id: preview.id,
           }
         }
+        await valueNotices(client, config, {
+          capture: capture.snapshot,
+          lotIds: preview.selected_lot_ids,
+        })
         // Reservation reads the claims again before it writes.
         const claims = claimsReader(client)
         // A `/7` batch's lots need this preparation's successful pass 3, still current.

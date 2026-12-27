@@ -403,7 +403,8 @@
       "process": false,
       "server": [
         "intake-server/src/capture/capture.integration.test.ts",
-        "intake-server/src/operator-review/operator-review.integration.test.ts"
+        "intake-server/src/operator-review/operator-review.integration.test.ts",
+        "intake-server/src/processing/value-notices.service.integration.test.ts"
       ],
       "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
     },
@@ -503,6 +504,7 @@
       "server": [
         "intake-server/src/agents/session/examine-lead.integration.test.ts",
         "intake-server/src/agents/session/examine-lead.media-removal.integration.test.ts",
+        "intake-server/src/agents/session/lot-delivery.service.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
@@ -537,7 +539,8 @@
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
         "intake-server/src/processing/facts-identity-sequence.integration.test.ts",
-        "intake-server/src/processing/field-outcomes-sequence.integration.test.ts"
+        "intake-server/src/processing/field-outcomes-sequence.integration.test.ts",
+        "intake-server/src/processing/value-notices-sequence.integration.test.ts"
       ],
       "ui": []
     },

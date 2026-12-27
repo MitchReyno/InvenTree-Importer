@@ -117,8 +117,16 @@ async function world() {
       },
       // `selectLanePendingCount` or `selectPendingCount`, then `selectLaneItems`
       {
-        match: /^select count\(\*\) from "agent_session_inbox"/,
-        reply: (values, text) => [[lane(text, [...values]).length]],
+        match: /^select count\(\*\), count\(\*\) FILTER .* from "agent_session_inbox"/s,
+        reply: (values, text) => {
+          // The wake rule's own values come first, in the select list.
+          const where = text.slice(text.lastIndexOf('from "agent_session_inbox"'))
+          const before = Number(/\$(\d+)/.exec(where)![1]) - 1
+          const own = where.replace(/\$(\d+)/g, (_, n: string) => `$${Number(n) - before}`)
+          const { length } = lane(own, values.slice(before))
+          // No item here is a value notice, so each may wake a session (`wakingInboxItem`).
+          return [[length, length]]
+        },
       },
       {
         match: /^select "id", .* from "agent_session_inbox"/s,
@@ -137,10 +145,11 @@ async function world() {
               row.expected_attempt_id,
             ]),
       },
-      // `selectWithdrawnOnly`
+      // `selectWithdrawnOnly`, whose first two values are `wakingInboxItem`'s periods. No item here
+      // is a value notice, so every one not withdrawn may wake the session.
       {
-        match: 'bool_and(w.item_id IS NOT NULL)',
-        reply: ([lineage]) => {
+        match: 'bool_or(w.item_id IS NOT NULL)',
+        reply: ([, , lineage]) => {
           const [cursor] = fake.find('agent_session_cursor', { session_lineage_id: lineage })
           const after = items().filter(
             ({ seq, session_lineage_id }) =>

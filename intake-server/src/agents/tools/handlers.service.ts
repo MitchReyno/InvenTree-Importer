@@ -1,4 +1,5 @@
 import { clock, sleep } from '#/time/clock.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { channelToken } from '#/processing/attempts/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -1708,6 +1709,15 @@ export function sessionTools(context: SessionToolContext) {
         ),
       )
     }
+
+    // Told before this publish stales the lot's earlier identity, and after.
+    const tellValues = () =>
+      valueNotices(client, context.config, {
+        capture: capture.snapshot,
+        lotIds: proposal.schema_version === 'images/1' ? [] : [proposal.subject_id],
+      })
+
+    await tellValues()
     // A stable identity from the lead session starts the lot's Research and Images. It
     // takes the media and job locks, so it runs before the estimate publishes to the stream.
     // A `/7` facts record replaces the lot's earlier one and starts nothing.
@@ -1719,6 +1729,7 @@ export function sessionTools(context: SessionToolContext) {
         onLeadIdentity(client, context.config, capture.snapshot, proposal, id),
       )
     }
+    await tellValues()
     // Examine's estimate reaches Review as the lot's estimated quantity, unless the
     // facts record it came with is already stale.
     if (estimate && !(await proposalStale(client, id))) {

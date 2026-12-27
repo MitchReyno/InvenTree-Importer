@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { BatchMatchDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { recordsReader } from '#/records/reader.service.ts'
-import { settleMatch } from '#test/support/lot-pipeline.ts'
+import { transaction } from '#/db/database.ts'
+import { ledLot } from '#test/support/field-figures.ts'
+import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { fakeMatchReader } from '#test/support/match-reader.ts'
+import { publishIdentity } from '#test/support/value-notices.ts'
+import { decidedPartOf } from './read.service.ts'
 import {
   MPN,
   RES_0144,
@@ -15,6 +20,8 @@ import {
 } from '#test/support/match-lots.ts'
 
 useSystemClock()
+
+const LED_MPN = 'LTST-C191KRKT'
 
 describe('reading a batch’s Match', () => {
   test('a lot Review retired leaves the Match read, its question superseded', async (t) => {
@@ -133,5 +140,53 @@ describe('reading a batch’s Match', () => {
       location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '45' },
     })
     assert.strictEqual(elsewhere.status, 409, JSON.stringify(elsewhere.value))
+  })
+
+  test('a decided lot’s Part has the LED_MPN and maker its latest search listed', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const { fake, reader } = await fakeMatchReader(t, fixture)
+    await fake.seedMatch({ parts: [{ pk: 415, name: LED_MPN }] })
+    const led = await ledLot(batch)
+    await publishIdentity(batch, led, { mpn: LED_MPN, manufacturer: 'Lite-On' })
+    await settleMatch(fixture, reader)
+    const decided = () =>
+      transaction(fixture.api.pool, (client) => decidedPartOf(client, led.lot.id))
+    assert.isUndefined(await decided())
+
+    const { questions } = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+    const question = questions.find((item) => item.lot_id === led.lot.id && item.state === 'open')!
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'fill_gaps_1' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    const linked = { decision: 'fill_gaps', targetPartPk: '415' } as const
+    assert.deepEqual(await decided(), {
+      ...linked,
+      identity: { part_pk: '415', makers: [], complete: true },
+    })
+
+    const maker = {
+      pk: 61,
+      part: 415,
+      mpn: LED_MPN,
+      manufacturer: 61,
+      manufacturer_name: 'Lite-On',
+    }
+    await fake.seedMatch({ parts: [], manufacturerParts: [maker] })
+    await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [led.lot.id] })
+    await settleMatch(fixture, reader)
+    assert.deepEqual(await decided(), {
+      ...linked,
+      identity: {
+        part_pk: '415',
+        makers: [{ mpn: LED_MPN, manufacturer: { pk: '61', name: 'Lite-On' } }],
+        complete: true,
+      },
+    })
   })
 })

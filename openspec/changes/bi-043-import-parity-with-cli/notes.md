@@ -3345,3 +3345,24 @@ No fault that only the two together have was found. One new case failed on its f
 | `1.5.0` and source lines cited in the same files     | The comment's length, the suffix, the list's order                                              | Each now names what 1.7.8 says             |
 
 **Impact check.** The new entries are read by `recordFileTargets`, `lotsOfStep`, `sentValues` and `recordBasis`. The first decides which steps are in the outcomes digest, so a note settled later makes its item due another file. No stored state, order or table changes here. Plans `/1` to `/4` hold no note.
+
+### Merge of notices about overrides, and the notes' squash (2026-12-27)
+
+`main` at `c9106c626` (#1469, BI-072) merged with no conflict. `a8468eb7d`, #1495 as squashed, is then joined with `-s ours`. Its tree is what merging `c9106c626` and `b9478198b` gives, and this branch's patch over it is the patch it had over `b9478198b`, so nothing of it is missing.
+
+**Who gives an overridden value.** #1469 changes when a session is told, not who Records credits. It touches neither Records nor what the basis reads. Preparing and approving now send the notices first, in the same transaction, and those write only to a session's inbox. `record-basis.service.integration.test.ts` publishes a lead's facts, has the operator edit them, sends the notices and reads the basis:
+
+| Value                                       | Credited to                                                                                           |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The agent's, not touched                    | The agent, with its proposal                                                                          |
+| Replaced by the operator                    | The operator, with no proposal named as agreeing                                                      |
+| Entered by the operator as the agent had it | The operator, with the proposal under `agrees_with`                                                   |
+| Quantity left unselected                    | Tried by hand: `not_recorded`. Such a lot can't be prepared (`quantity_required`), so no file says it |
+
+A second spelling of one part number or company is no override to #1469. The basis still credits it to the operator, who wrote what was sent.
+
+**Read levels.** #1469 lists a value under level 4 and adds no level, so 14 stays this change's.
+
+**Open: two migrations numbered `0103`.** `0103_override_pack.sql` is on `main`, and `0103_stock_notes.sql` is about to be renamed `0105`. Until then `migration-files.policy.test.ts` fails on this branch, for that pair only. Introduced by the two PRs together, not by this change, whose file is `0106_record_files.sql`.
+
+**Impact check.** Files both sides change: the contracts index, the read levels and their test, `approve-preparation.service.ts`, the table owners, the test profile and the obligations. The checks for types, ownership and obligations pass on them. In `approve-preparation.service.ts` the notices come before the basis and the evidence check, and take job locks, which nothing of this change takes. The runner's pass for files calls none of it.

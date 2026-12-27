@@ -146,6 +146,16 @@ export function selectLotSessionJobs(client: PoolClient, lotId: string) {
   )
 }
 
+/** Whether a session works on the job now or will: it waits unclaimed, or its attempt still stands. */
+export function selectJobStanding(client: PoolClient, jobId: string) {
+  return client.query(
+    `SELECT 1 FROM public.processing_job j
+     LEFT JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+     WHERE j.id=$1 AND (j.state='unclaimed' OR a.state NOT IN ('cancelled','superseded'))`,
+    [jobId],
+  )
+}
+
 export function lockLeadJob(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)

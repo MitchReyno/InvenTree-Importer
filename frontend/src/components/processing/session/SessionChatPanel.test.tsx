@@ -717,6 +717,11 @@ test('does not resurrect a discarded send when delayed request preparation hits 
 /** Continuations as the server's `decideContinuation` returns them (`agents/session/continuation.service.ts`). */
 const MESSAGE: SessionContinuationDto = { action: 'message', needs: [] }
 const PAUSED: SessionContinuationDto = { action: 'message', needs: ['resume_agents'] }
+const SETTLING: SessionContinuationDto = {
+  action: 'queued',
+  needs: [],
+  waits_for: ['notices_settling'],
+}
 const FAILED: SessionContinuationDto = { action: 'fresh', needs: [], stopped: 'failed' }
 const CANCELLED: SessionContinuationDto = { action: 'fresh', needs: [], stopped: 'cancelled' }
 const REPLACED: SessionContinuationDto = { action: 'replaced', needs: [] }
@@ -738,6 +743,20 @@ const NEXT_STEP: [string, SessionStateDto, SessionContinuationDto, string | null
     PAUSED,
     "This session was interrupted. The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
     true,
+  ],
+  [
+    'interrupted while its notices settle',
+    'interrupted',
+    SETTLING,
+    "This session was interrupted. The queued session continues once the notices of the operator's recent changes settle.",
+    true,
+  ],
+  [
+    'finished while its notices settle',
+    'finished',
+    SETTLING,
+    "The queued session continues once the notices of the operator's recent changes settle.",
+    false,
   ],
   [
     'finished while paused',
