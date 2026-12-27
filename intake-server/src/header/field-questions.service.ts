@@ -73,6 +73,7 @@ export async function fieldQuestionBatches(
     let count = known?.count
     if ((!known || known.due) && checks < MAX_FIELD_QUESTION_CHECKS) {
       checks += 1
+      // TODO(#1461): a batch whose records can't be read fails the header for every batch.
       count = await workedOut(client, config, await readBatch(id), memory)
     }
     if (count === undefined) {

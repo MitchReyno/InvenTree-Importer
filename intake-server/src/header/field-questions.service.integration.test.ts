@@ -342,23 +342,32 @@ describe('field questions in the header', () => {
     ...['facts', 'facts', 'facts', 'facts', 'identity', 'answer', 'answer', 'quantity'],
   ]
 
+  /** One seed's events so far, each noted before it is applied so that a failure names it. */
+  interface Trace {
+    events: string[]
+    seen: Set<string>
+  }
+
   /** Applies one event, often one not seen yet. A refused one changes nothing, so another is drawn. */
-  async function applyNext(batches: readonly Batch[], next: Next, seen: ReadonlySet<string>) {
+  async function applyNext(batches: readonly Batch[], next: Next, { events, seen }: Trace) {
     for (;;) {
       const unseen = DRAWN.filter((name) => !seen.has(name))
       const batch = pick(next, batches)
       const name = pick(next, unseen.length && next() < 0.5 ? unseen : DRAWN)
+      events.push(`${batches.indexOf(batch)}:${name}`)
       if (await EVENTS[name](batch, next)) {
         return { batch, name }
       }
+      events.pop()
     }
   }
 
   /** Opens a question whatever came before, then applies the batch's ending. */
-  async function* endings(batches: readonly Batch[]) {
+  async function* endings(batches: readonly Batch[], { events }: Trace) {
     for (const [index, name] of ENDINGS.entries()) {
       const batch = batches[index]
       const { config, db } = batch.fixture
+      events.push(`${index}:facts, to end`)
       await change(batch, { kind: 'batch', archived: false })
       const photos = await db.pool.query<{ id: string }>(
         'SELECT id FROM media_evidence WHERE batch_id=$1',
@@ -373,16 +382,17 @@ describe('field questions in the header', () => {
       await editLot(batch, { quantity: { mode: 'inherit' } })
       assert.isTrue(await publish(batch, 'facts', 'low'), 'a question before the ending')
       yield { batch, name: 'facts' }
+      events.push(`${index}:${name}`)
       assert.isTrue(await EVENTS[name](batch, () => 0), name)
       yield { batch, name }
     }
   }
 
-  async function* eventsOf(batches: readonly Batch[], next: Next, seen: ReadonlySet<string>) {
+  async function* eventsOf(batches: readonly Batch[], next: Next, trace: Trace) {
     for (let step = 0; step < STEPS; step += 1) {
-      yield await applyNext(batches, next, seen)
+      yield await applyNext(batches, next, trace)
     }
-    yield* endings(batches)
+    yield* endings(batches, trace)
   }
 
   async function change(batch: Batch, body: object) {
@@ -399,64 +409,67 @@ describe('field questions in the header', () => {
     return change(batch, { kind: 'lot', id: lot?.id, ...fields })
   }
 
+  /** One seed's run, comparing the header with each batch's page after every event. */
+  async function run(t: TestContext, seed: number, trace: Trace) {
+    const moves = { opened: 0, closed: 0 }
+    const batches = await twoBatches(t)
+    // Kept for the whole run, as the server keeps it, so a count nothing moved on would show.
+    const memory = fieldQuestionMemory(manualClock().clock)
+    const pages = new Map<string, Awaited<ReturnType<typeof page>>>()
+    for (const batch of batches) {
+      pages.set(batch.batchId, await page(batch))
+    }
+    for await (const { batch, name } of eventsOf(batches, seededRandom(seed), trace)) {
+      trace.seen.add(name)
+      await quiet(batch)
+      const header = await outside(batch, memory)
+      // Settling searches reaches both batches; any other event only its own.
+      for (const each of name === 'settle' ? batches : [batch]) {
+        const { archived } = await snapshotOf(each.fixture, each.batchId)
+        const own = await page(each)
+        const now = { asked: archived ? 0 : own.asked, steps: own.steps }
+        const was = pages.get(each.batchId)?.asked ?? 0
+        moves.opened += Number(now.asked > was)
+        moves.closed += Number(now.asked < was)
+        pages.set(each.batchId, now)
+      }
+
+      for (const entry of header.batchSteps) {
+        assert.deepEqual(entry.steps, pages.get(entry.batch_id)?.steps)
+      }
+      const asking = [...pages].filter(([, { asked }]) => asked > 0).map(([id]) => id)
+      assert.deepEqual(
+        header.batchSteps.map(({ batch_id }) => batch_id).sort(),
+        [...new Set([...header.otherwise, ...asking])].sort(),
+      )
+      assert.isFalse(header.waitingTruncated)
+    }
+    return moves
+  }
+
   test(
     'the header lists the batches whose own page asks, with its counts, after every event',
     { timeout: 180_000 * SEEDS },
     async (t) => {
+      assert.isTrue(Number.isInteger(FIRST_SEED), 'HEADER_QUESTION_SEED is a whole number')
       const applied = new Set<string>()
-      const moves = { opened: 0, closed: 0 }
+      const total = { opened: 0, closed: 0 }
       for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-        const batches = await twoBatches(t)
-        // Kept for the whole run, as the server keeps it, so a count nothing moved on would show.
-        const memory = fieldQuestionMemory(manualClock().clock)
-        const next = seededRandom(seed)
-        const events: string[] = []
         // Kept for each seed, so a seed run alone draws the same events.
-        const drawn = new Set<string>()
-        const pages = new Map<string, Awaited<ReturnType<typeof page>>>()
-        for (const batch of batches) {
-          pages.set(batch.batchId, await page(batch))
+        const trace: Trace = { events: [], seen: new Set() }
+        try {
+          const moves = await run(t, seed, trace)
+          total.opened += moves.opened
+          total.closed += moves.closed
+        } catch (cause) {
+          throw new Error(`seed ${seed}: ${trace.events.join(', ')}`, { cause })
         }
-        for await (const { batch, name } of eventsOf(batches, next, drawn)) {
-          await quiet(batch)
-          events.push(`${batches.indexOf(batch)}:${name}`)
-          applied.add(name)
-          drawn.add(name)
-
-          const seen = await outside(batch, memory)
-          const where = `seed ${seed}, after ${events.join(', ')}`
-          // Settling searches reaches both batches; any other event only its own.
-          for (const each of name === 'settle' ? batches : [batch]) {
-            const { archived } = await snapshotOf(each.fixture, each.batchId)
-            const own = await page(each)
-            const now = { asked: archived ? 0 : own.asked, steps: own.steps }
-            const was = pages.get(each.batchId)?.asked ?? 0
-            moves.opened += Number(now.asked > was)
-            moves.closed += Number(now.asked < was)
-            pages.set(each.batchId, now)
-          }
-
-          for (const entry of seen.batchSteps) {
-            assert.deepEqual(entry.steps, pages.get(entry.batch_id)?.steps, where)
-          }
-          const expected = new Set(seen.otherwise)
-          for (const [id, { asked }] of pages) {
-            if (asked) {
-              expected.add(id)
-            }
-          }
-          assert.deepEqual(
-            seen.batchSteps.map(({ batch_id }) => batch_id).sort(),
-            [...expected].sort(),
-            where,
-          )
-          assert.isFalse(seen.waitingTruncated, where)
-        }
+        trace.seen.forEach((name) => applied.add(name))
       }
       // The committed seeds reach what the test is for; a replayed one need not.
       if (process.env.HEADER_QUESTION_SEED === undefined) {
-        assert.isAbove(moves.opened, 3, JSON.stringify(moves))
-        assert.isAbove(moves.closed, 3, JSON.stringify(moves))
+        assert.isAbove(total.opened, 3, JSON.stringify(total))
+        assert.isAbove(total.closed, 3, JSON.stringify(total))
         assert.sameMembers([...applied], Object.keys(EVENTS))
       }
     },
