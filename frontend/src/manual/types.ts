@@ -31,6 +31,16 @@ export interface ManualClient {
   run: (runId: string) => Promise<ManualRunDto>
   start: (runId: string, input: ManualRunCommandDto, key: string) => Promise<ManualAcceptedDto>
   cancel: (runId: string, input: ManualRunCommandDto, key: string) => Promise<ManualAcceptedDto>
+  attachRecordFiles: (
+    runId: string,
+    input: ManualRunCommandDto,
+    key: string,
+  ) => Promise<ManualAcceptedDto>
+  stopRecordFiles: (
+    runId: string,
+    input: ManualRunCommandDto,
+    key: string,
+  ) => Promise<ManualAcceptedDto>
   recover: (
     runId: string,
     input: ManualRecoveryCommandDto,
@@ -42,6 +52,9 @@ export interface ManualClient {
 export const MAX_SELECTED_LOTS = 10
 
 export type ManualStage = 'capture' | 'review' | 'approve' | 'results'
+
+/** What can be asked of a round, by the command that asks it. */
+export type RunAction = 'start' | 'cancel' | 'recover' | 'attachRecordFiles' | 'stopRecordFiles'
 
 export type RunRecoverySelection =
   | { kind: 'stock' | 'attachment' | 'effect' | 'assessment'; keys: string[] }

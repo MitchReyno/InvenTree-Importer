@@ -1,7 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
+import { cancelRun } from '#/execution/authority.service.ts'
 import {
   endRequest,
+  noteWait,
   requestFiles,
   stopFiles,
   takeUpRequest,
@@ -80,6 +82,52 @@ describe('record-files-read.service', () => {
     round.queueNext().state = 'finished'
 
     assert.deepInclude(await read(round), { state: 'queued', ended: null })
+  })
+
+  test('a cancelled round’s files are not promised, unless the operator asked for them', async () => {
+    const round = await recordFilesRound()
+    await cancelRun(round.client, RUN.runId, RUN.actorId)
+    const cancelled = {
+      state: 'ended',
+      ended: 'cancelled',
+      can_attach: true,
+      can_stop: false,
+    } as const
+    assert.deepInclude(await read(round), cancelled)
+
+    const id = await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
+    assert.deepInclude(await read(round), { state: 'queued', ended: null, can_stop: true })
+    await endRequest(round.client, id, 'failed')
+    assert.deepInclude(await read(round), { state: 'ended', ended: 'failed' })
+
+    const next = round.queueNext()
+    assert.deepInclude(await read(round), { state: 'waiting', ended: null })
+    next.state = 'finished'
+    assert.deepInclude(await read(round), cancelled, 'an earlier request doesn’t cover it')
+  })
+
+  test('a request left by a deployment this app no longer uses waits for nothing', async () => {
+    const round = await recordFilesRound()
+    const config = { ...round.config, deploymentId: testId('b', 9) }
+    const elsewhere = () => read({ ...round, config })
+    const left = {
+      state: 'ended',
+      ended: 'unavailable',
+      can_attach: false,
+      can_stop: false,
+    } as const
+    const id = await requestFiles(round.client, RUN.runId, null, 1n)
+    await noteWait(round.client, RUN.runId, 'writer_identity_unreadable')
+    assert.deepInclude(await elsewhere(), left)
+    assert.notProperty(await elsewhere(), 'waiting_on')
+
+    await takeUpRequest(round.client, id, 1n)
+    assert.deepInclude(await elsewhere(), left)
+    await stopFiles(round.client, RUN.runId, 1n)
+    assert.deepInclude(await elsewhere(), left)
+    // A server that only reads has no deployment, which says nothing of the round's own.
+    const reads = { ...round.config, deploymentId: undefined } as never
+    assert.deepInclude(await read({ ...round, config: reads }), { state: 'stopping' })
   })
 
   test('files left by a deployment this app no longer uses can’t be sent', async () => {
