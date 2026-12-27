@@ -75,6 +75,7 @@ export function lockSessionSettlement(client: PoolClient, attemptId: string) {
         turnCount: agentSessions.turnCount,
         state: agentSessions.sessionState,
         startupTimeouts: agentSessions.startupTimeouts,
+        crashedTurns: agentSessions.crashedTurns,
       })
       .from(agentSessions)
       .where(eq(agentSessions.attemptId, attemptId))
@@ -84,15 +85,18 @@ export function lockSessionSettlement(client: PoolClient, attemptId: string) {
 
 export function updateSessionSettled(
   client: PoolClient,
-  progress: SessionProgress,
-  finishedAt: Date,
-  startupTimeouts: number,
+  settled: {
+    progress: SessionProgress
+    finishedAt: Date
+    startupTimeouts: number
+    crashedTurns: number
+  },
   attemptId: string,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(agentSessions)
-      .set({ progress, finishedAt, startupTimeouts })
+      .set(settled)
       .where(eq(agentSessions.attemptId, attemptId)),
   )
 }

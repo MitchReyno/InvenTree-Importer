@@ -2788,7 +2788,7 @@ On `8619c72f1`. Nothing blocking. All are fixed.
 Main at `c48fc74ce`, with 20 files in conflict. The branch had no datasheets code, so it is an ordinary merge. Main also brought the server version check ([#1479](https://github.com/MitchReyno/InvenTree-Importer/pull/1479)) and the tests moved beside their code. Generated contracts were generated again.
 
 - **Read level.** Main took 12, so the facts of task 15 are 13. `earlier_stock_found` moved with them.
-- **Migration `released_claims`** needs nothing for datasheets: 0100 already lists the new kind, and it adds no conflict reason. Our list has `datasheet_present`. Only the file's own name has its number, 0101, since other open PRs use that number too.
+- **Migration `released_claims`** needs nothing for datasheets: 0100 already lists the new kind, and it adds no conflict reason. Our list has `datasheet_present`. Only the file's own name has its number, since other open PRs may take it first.
 - **Tests.** Main moved `match-validation.integration.test.ts` beside its code, and git carried this branch's cases with it. Nothing of this branch is left in `intake-server/tests` but supports, fixtures and one functional test.
 - **Table ownership.** The policy project passes with no change to the map.
 - **Sequence tests.** `profile.ts` keeps this branch's two released seeds and both of main's.
@@ -2821,3 +2821,15 @@ Main at `c48fc74ce`, with 20 files in conflict. The branch had no datasheets cod
 - **An upload's comment against the run that made it:** `priorTransferComment` reads that run's plan through the same read the claims use.
 
 **Checks on the merge.** 30 PostgreSQL files (190 tests), the unit tests of every server folder this branch touches, the policy project, the frontend, contracts and test-kit files it touches, types in every package, ESLint, contracts, obligations and strict OpenSpec all pass. The released sequence test passes with the datasheets its new Parts now bring. Whole suites and functional tests are left to CI. Removing the rule for a made datasheet, or for a document whose pages were attached, fails its test.
+
+### Coordinator's pass before the third review of released claims (2026-12-27)
+
+I read the round 2 fixes, the merge of the datasheets PR and its three fixes on `37f12e86b`, then merged `main` at `a0ebc7a5c`. That took migration number 0101, so `released_claims` is 0102. Main had moved this branch's Match validation cases to `validation.service.integration.test.ts`, which now has their new field.
+
+| Tried                                                                    | Result                                                                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| A manufacturer part's datasheet whose Part was made and whose lot wasn't | Isn't offered again, and InvenTree is the way on                                            |
+| One an earlier round attached and someone then deleted                   | Isn't sent again, and doesn't block                                                         |
+| A manufacturer part's ID equal to some Part's ID                         | `partOf` uses the datasheet's own Part, so no other lot is taken for one that needs it      |
+| A reader at level 12                                                     | Gets none of the round facts, and `earlier_stock_found` is hidden from it                   |
+| A round held by the version check, then stopped                          | Keeps its claims, as any round that can still be sent. **Limit**, and so before this change |

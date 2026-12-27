@@ -516,7 +516,7 @@
       "specs": ["inventory-target-protection", "processing-match"],
       "process": true,
       "server": [
-        "intake-server/src/processing/match.integration.test.ts",
+        "intake-server/src/processing/match/settle.service.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
