@@ -1137,6 +1137,12 @@ Each copy runs one probe. No new event class was found.
 - **Left open:** [#1466](https://github.com/MitchReyno/InvenTree-Importer/issues/1466) (Low, pre-existing), a turn that brings its worker down.
 - **Migration number.** #1434 also adds `0099`. Whichever merges second renumbers.
 
+### Review round 1 (Codex, `90ae3c208`)
+
+- **Fixed, blocking:** the deployment guide didn't say to refresh the coordinator role's grants for the new column. An installed role without the grant would have every full settlement refused. The guide now says so, as it does for `startup_timeouts`. Development setup refreshes grants itself (`dev/setup.ts`), and the new tests settle through the restricted runner role.
+- **Fixed:** the spec, the design and the PR said unread items go to the replacement. A chat message the session was given doesn't. All three now follow the existing requirement.
+- **Impact of the fixes:** documentation only. Searched the change and the PR for "unread" and "replacement".
+
 ### Impact and adversarial pass
 
 - **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.

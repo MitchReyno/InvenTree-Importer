@@ -119,6 +119,9 @@ The API's Match sweep listens on it from a pool of its own (`application_name` `
 The provisioned `intake_api` role has no connection limit; if yours has one, raise it to at least 8 before starting this build (`ALTER ROLE … CONNECTION LIMIT 8`).
 Without room, the role refuses some of the API's connections: a refused listener logs `match_listen_failed` and the sweep polls each second, as earlier builds did, while a refused pass logs `match_scan_failed` and is retried a second later.
 
+Migration `0099` adds `agent_session.crashed_turns`, which the coordinator's runner role updates in every full settlement.
+Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, those settlements are refused and their slots stay held.
+
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement.
 Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held.
 Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.

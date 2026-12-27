@@ -409,7 +409,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 ### Requirement: A session whose turns keep crashing fails
 
-A turn whose CLI crashes, or whose messages can't be delivered, SHALL leave its session `interrupted`, to be resumed while it has unread items. The third such turn in a row SHALL settle the session `failed` with that turn's failure code; it SHALL NOT be woken again, and its unread items SHALL stay for the session that replaces it. A turn that ends any other way SHALL reset the count, except that stopping or losing the worker leaves it unchanged.
+A turn whose CLI crashes, or whose messages can't be delivered, SHALL leave its session `interrupted`, to be resumed while it has unread items. The third such turn in a row SHALL settle the session `failed` with that turn's failure code; it SHALL NOT be woken again. Its unread items follow "A message stays with the session it names". A turn that ends any other way SHALL reset the count, except that stopping or losing the worker leaves it unchanged.
 
 #### Scenario: A message that crashes the CLI every time
 
