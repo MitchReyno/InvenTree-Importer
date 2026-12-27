@@ -124,7 +124,8 @@ export function wayOn(
   if (beside) {
     return beforeAgain(beside)
   }
-  const deleted = effects.find((step) => step.operation_key === effect.deleted_need)
+  const deleted =
+    effect.deleted_need && effects.find((step) => step.operation_key === effect.deleted_need)
   if (deleted) {
     return { ...onceNeeded(deleted), at: deleted }
   }

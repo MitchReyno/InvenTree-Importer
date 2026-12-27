@@ -3161,3 +3161,13 @@ On `c1b00f116`. All Introduced by this PR except where it says otherwise.
 **A test that failed by chance.** "each page says what a refused round did" read the round's steps by kind though it has two lots, so it depended on their random order. It reads only the first lot's now.
 
 **Left as they are.** A step the operator clears as told stays unanswered, so its round stays in attention: [#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505). The batch list says "Working in InvenTree" for a round approved but not queued, since it has only the round's state.
+
+### Before round 4 of the pages: what each step costs (2026-12-27)
+
+`deletedNeed`, Introduced, listed the plan's steps before it looked at whether the step had lost a record. A run's read asks it of every step, so a round cost its steps squared. It returns first now, and where a record was lost it follows the plan once. `rulingStep`, Pre-existing from [#1485](https://github.com/MitchReyno/InvenTree-Importer/pull/1485), did the same and returns first too.
+
+The other calls made for each step:
+
+- `onLineNeverMade` looked each unsent stock step up in the plan. `onLinesNeverMade` works the lines out once for the round.
+- `wayOn` searched the round for a `deleted_need` that wasn't there. It asks only when there is one.
+- `openLots` reads the batch's lots and the round's stock lines, at most ten. That grows with the lots and not with the steps, and only for a step with a way on.

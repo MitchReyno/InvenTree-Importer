@@ -308,24 +308,22 @@ function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan
 export type Again = { may_prepare_again?: true; prepared_again?: RoundRefDto }
 
 /**
- * Whether a step on a stock item waits for a line its round never made. A deleted record rules out
- * the line alone (`withDeletedTargets`).
+ * The steps never sent on a stock line its round never made. A deleted record rules out the line
+ * alone (`withDeletedTargets`).
  */
-function onLineNeverMade(
-  plan: EffectsPlan,
-  states: readonly SupportedState[],
-  { operationKey, kind, certainty, conflict, createIntentId }: SupportedState,
-) {
-  if (!isStockStepKind(kind) || certainty !== 'none' || conflict || createIntentId) {
-    return false
-  }
-  const step = plan.effects.find((item) => item.operationKey === operationKey)
-  return states.some(
-    (state) =>
-      state.kind === 'create_stock' &&
-      step?.dependencies.includes(state.operationKey) &&
-      neverMade(state),
+function onLinesNeverMade(plan: EffectsPlan, states: readonly SupportedState[]) {
+  const lost = new Set(
+    states.flatMap((state) =>
+      state.kind === 'create_stock' && neverMade(state) ? state.operationKey : [],
+    ),
   )
+  const waiting = new Set(
+    plan.effects.flatMap(({ kind, operationKey, dependencies }) =>
+      isStockStepKind(kind) && dependencies.some((key) => lost.has(key)) ? operationKey : [],
+    ),
+  )
+  return ({ operationKey, certainty, conflict, createIntentId }: SupportedState) =>
+    waiting.has(operationKey) && certainty === 'none' && !conflict && !createIntentId
 }
 
 /**
@@ -339,9 +337,8 @@ export async function preparedAgain(
   run: { runId: string; batchId: string; plan: EffectsPlan; states: readonly SupportedState[] },
 ): Promise<Map<string, Again>> {
   const { runId, batchId, plan } = run
-  const over = run.states.filter(
-    (state) => neverMade(state) || onLineNeverMade(plan, run.states, state),
-  )
+  const onLineNeverMade = onLinesNeverMade(plan, run.states)
+  const over = run.states.filter((state) => neverMade(state) || onLineNeverMade(state))
   if (!over.length) {
     return new Map()
   }

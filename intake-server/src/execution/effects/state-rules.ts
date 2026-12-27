@@ -277,6 +277,11 @@ const deletedCreates = (plan: EffectsPlan, states: readonly SupportedState[]) =>
     (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
   )
 
+interface Earliest {
+  at: number
+  key: string
+}
+
 /**
  * The first create this step waits for that a deleted record rules out, or undefined when the
  * deleted record is the step's own.
@@ -286,17 +291,33 @@ export function deletedNeed(
   states: readonly SupportedState[],
   { operationKey, targetDeleted }: Pick<SupportedState, 'operationKey' | 'targetDeleted'>,
 ) {
-  const steps = followedSteps(plan)
-  const order = new Map(steps.map(({ key }, index) => [key, index]))
-  return targetDeleted
-    ? deletedCreates(plan, states)
-        .filter(
-          (state) =>
-            state.operationKey !== operationKey &&
-            withDependants(steps, states, [state]).has(operationKey),
-        )
-        .sort((a, b) => (order.get(a.operationKey) ?? -1) - (order.get(b.operationKey) ?? -1))[0]
-    : undefined
+  // Asked of every step of a round, most of which lost nothing.
+  if (!targetDeleted) {
+    return undefined
+  }
+  const creates = new Map(deletedCreates(plan, states).map((state) => [state.operationKey, state]))
+  /** The earliest create each deleted one waits for, or itself. */
+  const first = new Map<string, Earliest>()
+
+  const lost = (need: string | null | undefined) => {
+    if (!need || !creates.has(need)) {
+      return []
+    }
+    // A plan that follows only locations doesn't list them among its steps.
+    return first.get(need) ?? { at: -1, key: need }
+  }
+
+  // Steps come after the ones they need, so one pass follows a whole chain.
+  for (const [at, { key, needs }] of followedSteps(plan).entries()) {
+    const [found] = needs.flatMap(lost).sort((a, b) => a.at - b.at)
+    if (key === operationKey) {
+      return found && creates.get(found.key)
+    }
+    if (creates.has(key)) {
+      first.set(key, found ?? { at, key })
+    }
+  }
+  return undefined
 }
 
 /** The operations `from` names, and each one never sent that waits for them, however far on. */
@@ -387,14 +408,15 @@ export function rulingStep(
   states: readonly SupportedState[],
   { operationKey, ruledOutBy }: Pick<SupportedState, 'operationKey' | 'ruledOutBy'>,
 ) {
+  if (ruledOutBy === null) {
+    return undefined
+  }
   const steps = everyStep(plan)
-  return ruledOutBy === null
-    ? undefined
-    : states.find(
-        (state) =>
-          settledWithout(state) === ruledOutBy &&
-          withDependants(steps, states, [state]).has(operationKey),
-      )
+  return states.find(
+    (state) =>
+      settledWithout(state) === ruledOutBy &&
+      withDependants(steps, states, [state]).has(operationKey),
+  )
 }
 
 /** Whether a step never sent will never be, whatever ruled it out. */

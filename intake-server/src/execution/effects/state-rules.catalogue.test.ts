@@ -6,6 +6,7 @@ import type { SupportedState } from './effects-state.service.ts'
 import {
   createdRecord,
   deletedNeed,
+  rulingStep,
   withDeletedTargets,
   withUnconfirmedDependencies,
 } from './state-rules.ts'
@@ -75,7 +76,15 @@ describe('state-rules', () => {
     assert.isUndefined(need('memory'), 'its own parent is gone')
     assert.strictEqual(need('eprom'), 'memory')
     assert.strictEqual(need('stock'), 'memory')
-    assert.isUndefined(deletedNeed(plan, run(), run()[0]!))
+  })
+
+  test('a step nothing ruled out is answered without reading its plan', () => {
+    const unread = new Proxy(plan, {
+      get: () => assert.fail('the plan was read'),
+    })
+    const [state] = run()
+    assert.isUndefined(deletedNeed(unread, [], state!))
+    assert.isUndefined(rulingStep(unread, [], state!))
   })
 
   test('a deleted record rules out what names it, and all that waits for those', () => {
