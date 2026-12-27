@@ -54,7 +54,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.2 Record every existing 1.5.0 case again, and list each difference.
 
-- [ ] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(` and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
+- [ ] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(` repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
 
 - [ ] 1.4 Record sign-in with `openid g:read`: the user and role reads, and a request outside those scopes.
 
@@ -106,7 +106,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: task 1, and BI-043's recovery for refused and lost writes. No deployment may hold a `/5` capability yet; stop and revise the design if one does.
 
-- Acceptance: "Apply stock notes as their own record" and "New parameter templates on a designated server".
+- Acceptance: "Apply stock notes as their own record", "Refused and lost stock notes settle as other creates do", "Stock item notes are created and read back only", "Stock notes InvenTree would change" and "New parameter templates on a designated server".
 
 - TDD approach: RED with a plan whose stock line has notes, run against the 1.7 fake; it fails because the create's notes are ignored. Then a refused note, a lost reply with each operator answer, and the template issue.
 
@@ -118,13 +118,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 RED: add the encoding, note, refusal, operator answer, deleted item, template and parity tests. Extend the sequence test with the note create, a refusal, a lost reply and each answer.
 
-- [ ] 3.3 GREEN: move the `/5` fake to the 1.7 recordings, then add the operation kind's migration, the note effect with its entries in BI-043's D11 records, and the template issue.
+- [ ] 3.3 GREEN: move the `/5` fake to the 1.7 recordings, then make `renderStockNotes` plain, and add the operation kind's migration, the note effect with its entries in BI-043's D11 records, and the template issue.
 
 - [ ] 3.4 Name 1.7 in the `/5` manifests, and check that no retained approval holds the old ones.
 
 - [ ] 3.5 Check every reader of a stock line's notes: the plan, preview, digest, limits, Changes and recovery.
 
-- [ ] 3.6 Agree with BI-043 which change's delta updates "Apply supported capability scope", which names only the writer's identity read as sent before a refusal.
+- [ ] 3.6 Agree with BI-043 which change's delta updates "Apply supported capability scope", which names only the writer's identity read as sent before a refusal, and "Apply refused writes", which names InvenTree 1.5.0.
 
 - [ ] 3.7 Update the effects guide.
 
@@ -154,7 +154,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.4 Run the sign-in check, and sign in through the app once.
 
-- [ ] 4.5 Update the guides. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
+- [ ] 4.5 Update the guides, including which token `invimport` uses to create templates. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
 
 - [ ] 4.6 Update BI-043's task 8 to prove `/5` on the new version. It adds notes and a run held back by an unsupported version, and replaces creating a template with showing that one is blocked.
 

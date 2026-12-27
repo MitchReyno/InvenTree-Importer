@@ -36,7 +36,7 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 - The designation row keeps the API version seen at designation, as history. The check doesn't compare with it, so a supported upgrade needs no new designation.
 - An upgrade in the middle of a run isn't caught until the next dispatch. The InvenTree server restarts during an upgrade, so the run's next request fails and stops it, and its recovery is a new dispatch.
 - A run stopped that way can't be checked or resumed until Bench Intake supports the new version, because InvenTree can't be downgraded. It keeps its lots, and the round says why. That is the safe side of the choice, and this plan accepts it.
-- The round names the supported versions, not the one it found. A wait is stored as a code of lower-case letters, and Settings already shows the server's version.
+- The round names the supported versions, not the one it found. A wait is stored as a code of lower-case letters, and the server menu already shows the server's version.
 
 **Rejected.** *Check before every request.* It doubles the requests to close a gap that an upgrade's restart already closes in practice.
 
@@ -55,11 +55,13 @@ This is a medium change. Most of the work is evidence. The only new behaviour is
 **Decision.** `/5` drops `notes` from the stock create body and adds a `stock_note` effect after the item is confirmed. It sends one `POST /api/note/` with the item's model type and ID, a fixed title and the approved text as HTML.
 
 - **Title:** `Import notes`. InvenTree requires one of at most 100 characters.
-- **Content:** 1.7 stores a note as HTML, cleans it on save and shows it as HTML. The operator's text is plain, so one pure function encodes it: `&`, `<` and `>` are escaped, a blank line starts a new `<p>` and a single line break becomes `<br>`. The plan holds both the text Review showed and the HTML it sends. BI-043 joins several notes as Markdown bullets, which 1.7 then shows as lines starting with `-`. Turning them into HTML lists isn't worth a Markdown converter in the write path.
+- **Content:** 1.7 stores a note as HTML, cleans it on save and shows it as HTML. The operator's text is plain, so one pure function encodes it: `&`, `<` and `>` are escaped, a blank line starts a new `<p>` and a single line break becomes `<br>`. The plan holds both the text Review showed and the HTML it sends.
+- **Spaces:** HTML collapses repeated and leading spaces, so the encoding writes them as `&nbsp;`, the spelling InvenTree's cleaning keeps.
+- **Proposed notes:** `renderStockNotes` (`contracts/src/capture-stock.ts`) writes Markdown headings, bullets and indented blocks, which 1.7 would show literally. It changes to plain headings and lines. A Markdown converter in the write path isn't worth its risk.
 - **What can't be sent:** text InvenTree's cleaning would still change, such as `expression(`, is blocked in preparation with the existing `stock_text_unsupported`, beside the text BI-043 already blocks as HTML. Task 1 records which text that is.
 - **Confirming:** the reply must name one note on that item, with the title and HTML that were sent. The encoding is chosen so that cleaning leaves it unchanged, which makes an exact comparison safe.
 - **Size:** the longest notes the app allows, all `&`, encode to about 41 KB. That fits InvenTree's 50,000 characters and the runner's 64 KiB reply limit.
-- **Refused or lost:** BI-043's D11 applies unchanged. A 400 settles the note as refused once its entry in the "what a 400 means" record is proven. A lost reply takes the operator's answer: "I found it", checked by reading that note, or "Nothing was made". No search adopts a note.
+- **Refused or lost:** BI-043's D11 applies unchanged. A 400 settles the note as refused once its entry in the "what a 400 means" record is proven. A lost reply takes the operator's answer: "I found it", checked by reading that note, or "Nothing was made". No search adopts a note. The row links InvenTree's own list of the item's notes, where the ID can be read, as D11 does for templates.
 - **Item deleted:** it settles as the other effects on a deleted record do.
 - **Database:** the operation kind is limited by a CHECK, so a migration adds `stock_note`, after BI-043's 0099.
 
@@ -97,7 +99,7 @@ The transport's list of allowed reads and sends gains the note create and a read
   - `intake-server/src/dev/local-inventree.ts`;
   - `backend/src/invimport/inventree/local_dev.py`, only because `tooling/tests/inventree-dev-contract.test.cjs` keeps the patterns equal.
 - **Log redaction.** `intake-server/src/redaction/log-redaction.ts` recognises only the old form, so a 1.7 token would no longer be caught by its shape. Task 2 fixes this, before any 1.7 token is used by the app.
-- **Writer.** `bootstrap.py` makes `intake-writer` a staff user, which would hide a staff-only refusal. It stops being staff, and seeding uses the admin account for what needs it.
+- **Writer.** `bootstrap.py` makes `intake-writer` a staff user, which would hide a staff-only refusal. It stops being staff, and seeding uses the admin account for what needs it. `docs/development.md` also gives this token to `invimport`, whose parameter command creates templates, so the guide names another account for that.
 - **Sign-in.** `sign-in-check.cjs` runs against the new image. Its note that scopes are ignored becomes a check that a request outside the token's scopes is refused.
 
 ## State, authority and failure behavior
