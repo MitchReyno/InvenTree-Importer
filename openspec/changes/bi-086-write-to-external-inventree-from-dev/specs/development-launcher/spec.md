@@ -46,25 +46,13 @@ The live app and every command that uses its data SHALL refuse unless the source
 
 ### Requirement: At most one live app
 
-The designation command SHALL refuse when a live app or a copy of one already exists, saying what it found, unless the operator asks to start again. Starting again SHALL set the earlier live app aside whole, and MUST NOT delete it or let it write again. A designated live app MUST refuse to start, and MUST NOT be designated again by a start, when its gate is missing or incomplete or when the newest copy came from another live app or holds a witness that the gate lacks. Starting again SHALL refuse while the earlier app holds a writer claim.
+The designation command SHALL refuse when a live app or a copy of one already exists, saying what it found, unless the operator asks to start again. Starting again SHALL set the earlier live app aside whole, and MUST NOT delete it or let it write again. It SHALL refuse while that app holds a writer claim.
 
 #### Scenario: Server address changed
 
 - **GIVEN** a live app with history, and settings changed to the same server's new address
 - **WHEN** the designation command runs
 - **THEN** it refuses, names the existing live app, and creates nothing.
-
-#### Scenario: Gate missing
-
-- **GIVEN** a designated live app whose gate directory was deleted
-- **WHEN** it starts
-- **THEN** it refuses and points to recovery, and no new gate exists.
-
-#### Scenario: Old disk backup put back
-
-- **GIVEN** a state directory restored from before the newest copy, which holds later witnesses
-- **WHEN** the live app starts
-- **THEN** it refuses and says that records may have been added since.
 
 #### Scenario: Start again stopped part-way
 
@@ -77,6 +65,22 @@ The designation command SHALL refuse when a live app or a copy of one already ex
 - **GIVEN** a live app whose writer claim was left by a crash
 - **WHEN** the operator asks to start again
 - **THEN** it refuses, names the command that releases the writer, and changes nothing.
+
+### Requirement: Live app starts only with its complete gate
+
+A designated live app MUST refuse to start, and MUST NOT be designated again by a start, when its gate is missing or incomplete, or when the newest copy came from another live app or holds a witness that the gate lacks.
+
+#### Scenario: Gate missing
+
+- **GIVEN** a designated live app whose gate directory was deleted
+- **WHEN** it starts
+- **THEN** it refuses and points to recovery, and no new gate exists.
+
+#### Scenario: Old disk backup put back
+
+- **GIVEN** a state directory restored from before the newest copy, which holds later witnesses
+- **WHEN** the live app starts
+- **THEN** it refuses and says that records may have been added since.
 
 ### Requirement: Live data is out of reach of development commands
 
