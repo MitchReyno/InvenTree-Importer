@@ -47,7 +47,7 @@ The operator keeps these in their own file and starts with `INTAKE_ENV_FILE=.env
 **Decision.** `pnpm dev:designate --confirm-origin=<origin> --label=<name>` reads the same settings, prepares the app's database, and calls `designate`. The gate goes in the app's private state, as for the local InvenTree. It refuses while the app is running. The live app refuses to start until the server is designated, and names the command.
 
 - **Each start** refreshes the runner's roles, grants and private configuration with the code in `local-writer.ts`, made general. The launcher removes that configuration when the app stops. One that a crash left stays, private to the operator, until the next live start replaces it.
-- **An interrupted designation.** Running the command again finishes it, whether it stopped before the activation was written or before `writer` was saved.
+- **An interrupted designation.** Running the command again finishes it, whether it stopped before the activation was written or before `writer` was saved. If setup stopped before it saved `app.json`, nothing was designated, and the command says to remove the directory and run it again.
 - **A missing gate.** `ensureLocalWriter` designates again when `activation.json` is missing. The live app doesn't. It refuses to start, and points to `dev:designate`. When `writer` was already saved, designation had finished, so the gate was deleted since. Then `dev:designate` refuses as well, and that app instance can't write any more.
 
 **Rejected.** *Designate at startup, as for the local InvenTree.* Giving write authority over a real server should be a deliberate act, with the address retyped.

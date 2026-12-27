@@ -57,7 +57,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.4 Check that the writer token reaches only setup, designation and the runner.
 
-- [ ] 1.5 Check every place that branches on the target kind or on writer state, including `agents:reap`, which runs setup too.
+- [ ] 1.5 Check every place that branches on the target kind or on writer state, including `agents:reap`, which runs setup too. `tooling/codex-login.cjs` and `tooling/dev/wipe-batches.cjs` work out the state directory themselves, so give all three one helper; otherwise a wipe with live settings would act on the read-only app.
 
 ## 2. Write the live app guide
 
