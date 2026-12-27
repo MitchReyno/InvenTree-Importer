@@ -512,7 +512,7 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
   }
 }
 
-/** `docs/InvenTree API.yaml`: `Company.description`. */
+/** 1.5.0's API schema: `Company.description`. */
 const MAX_COMPANY_DESCRIPTION = 500
 
 /** The supplier company the app sends for `/3` and `/4`, as JSON or as a form with its logo. */

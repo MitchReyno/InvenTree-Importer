@@ -1202,7 +1202,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectQueuedScanTakes",
-          "fingerprint": "6d5bbb63abeb6db1",
+          "fingerprint": "875b55bc407d3db0",
           "count": 1
         },
         {
@@ -1657,7 +1657,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "6d5bbb63abeb6db1",
+      "fingerprint": "875b55bc407d3db0",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1666,7 +1666,7 @@
         "processing_job": "processing"
       },
       "constants": ["processingAttempts", "processingJobs"],
-      "reason": "Reads whether the wake sweep's queued scan would take the attempt past Match, using Match's held-attempt predicate over the session's attempt and job."
+      "reason": "Reads whether the wake sweep's queued scan would take each attempt past Match, using Match's held-attempt predicate over its session, attempt and job."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -2817,6 +2817,20 @@
         "processing_proposal_figure": "processing"
       },
       "reason": "Reads the batch's field question figures with their version, evidence label, page size and view render state, so each question shows its figures' rendering and removal at one snapshot."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "e3f6f0939ba7c754",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_job": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing",
+        "ui_stream": "db"
+      },
+      "reason": "Finds the live batches whose current Examine records leave a field in doubt, each with its event stream's head, in one statement, so the header works out field questions only for those and knows when a count it remembers no longer stands."
     },
     {
       "file": "src/processing/proposals.repository.ts",

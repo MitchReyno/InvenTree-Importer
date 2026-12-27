@@ -336,7 +336,8 @@ async function jobEligibility(
   }
   const settings = await readSettings()
   try {
-    // TODO(#1097): seals a full /7 brief per active grouped job on every Processing read.
+    // Only sealing tells whether the input fits. `readTransaction` asks for the facts the jobs'
+    // briefs share once.
     await prepareSessionAttempt(
       client,
       config,

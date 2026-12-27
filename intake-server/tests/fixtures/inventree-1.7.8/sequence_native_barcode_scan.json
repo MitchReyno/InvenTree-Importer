@@ -1,0 +1,100 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Replies are whole.",
+  "name": "sequence_native_barcode_scan",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/",
+        "token": "writer",
+        "body": {
+          "barcode": "{\"stockitem\":24}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stockitem": {
+            "pk": 24,
+            "api_url": "/api/stock/24/",
+            "instance": {
+              "pk": 24,
+              "part": 1,
+              "quantity": 1.0,
+              "serial": null,
+              "batch": "",
+              "location": 2,
+              "belongs_to": null,
+              "build": null,
+              "consumed_by": null,
+              "customer": null,
+              "delete_on_deplete": true,
+              "expiry_date": null,
+              "in_stock": true,
+              "is_building": false,
+              "link": "",
+              "owner": null,
+              "packaging": null,
+              "parent": null,
+              "purchase_order": null,
+              "purchase_order_reference": null,
+              "sales_order": null,
+              "sales_order_reference": null,
+              "status": 10,
+              "status_text": "OK",
+              "status_custom_key": 10,
+              "supplier_part": null,
+              "SKU": null,
+              "MPN": null,
+              "barcode_hash": "627b59cbba5ca1edcf43ae406ecf053a",
+              "creation_date": "2026-12-27 04:51",
+              "stocktake_date": null,
+              "updated": "2026-12-27 04:51",
+              "purchase_price": null,
+              "purchase_price_currency": "USD",
+              "allocated": null,
+              "expired": null,
+              "installed_items": null,
+              "child_items": null,
+              "stale": null,
+              "part_detail": {
+                "pk": 1,
+                "IPN": "bi085-rec-1",
+                "barcode_hash": "",
+                "category_default_location": null,
+                "default_location": null,
+                "default_expiry": 0,
+                "name": "bi085-recording-part",
+                "revision": "",
+                "full_name": "bi085-rec-1 | bi085-recording-part",
+                "description": "Recorded",
+                "image": null,
+                "thumbnail": "/static/img/blank_image.thumbnail.png",
+                "active": true,
+                "locked": false,
+                "assembly": false,
+                "component": true,
+                "minimum_stock": "0.000000",
+                "is_template": false,
+                "purchaseable": true,
+                "salable": false,
+                "testable": false,
+                "trackable": false,
+                "virtual": false,
+                "consumable": false,
+                "units": "",
+                "pricing_min": null,
+                "pricing_max": null
+              }
+            },
+            "web_url": "/web/stock/item/24"
+          },
+          "success": "Match found for barcode data",
+          "plugin": "InvenTreeBarcode",
+          "barcode_data": "{\"stockitem\":24}",
+          "barcode_hash": "b8ae425c19d62bca4728dcbd079bba6f"
+        }
+      }
+    }
+  ]
+}
