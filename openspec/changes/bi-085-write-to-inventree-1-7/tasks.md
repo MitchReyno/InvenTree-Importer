@@ -54,7 +54,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.2 Record every existing 1.5.0 case again, and list each difference.
 
-- [ ] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(` repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
+- [ ] 1.3 Record the new cases by a writer with only the required roles: a note create and read; one with no title; notes with `&`, `<`, `>`, quotes, line breaks, `expression(`, repeated spaces, a real proposed note and the longest text, as sent and as encoded by design V4; a template created by a staff and a non-staff user; lists read by a role missing view; a stock create that still sends `notes`; and a token in the new format.
 
 - [ ] 1.4 Record sign-in with `openid g:read`: the user and role reads, and a request outside those scopes.
 
@@ -118,13 +118,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 RED: add the encoding, note, refusal, operator answer, deleted item, template and parity tests. Extend the sequence test with the note create, a refusal, a lost reply and each answer.
 
-- [ ] 3.3 GREEN: move the `/5` fake to the 1.7 recordings, then make `renderStockNotes` plain, and add the operation kind's migration, the note effect with its entries in BI-043's D11 records, and the template issue.
+- [ ] 3.3 GREEN: move the `/5` fake to the 1.7 recordings, then make `renderStockNotes` plain without losing Examine as a source (design V4), and add the operation kind's migration, the note effect with its entries in BI-043's D11 records, and the template issue.
 
 - [ ] 3.4 Name 1.7 in the `/5` manifests, and check that no retained approval holds the old ones.
 
 - [ ] 3.5 Check every reader of a stock line's notes: the plan, preview, digest, limits, Changes and recovery.
 
-- [ ] 3.6 Agree with BI-043 which change's delta updates "Apply supported capability scope", which names only the writer's identity read as sent before a refusal, and "Apply refused writes", which names InvenTree 1.5.0.
+- [ ] 3.6 Agree with BI-043 which change's delta updates "Apply supported capability scope", which names only the writer's identity read as sent before a refusal, and "Apply refused writes", which names InvenTree 1.5.0. BI-043's design also still says notes are Markdown.
 
 - [ ] 3.7 Update the effects guide.
 
