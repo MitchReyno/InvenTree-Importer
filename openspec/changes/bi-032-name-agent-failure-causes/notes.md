@@ -1181,6 +1181,13 @@ Each copy runs one probe. No new event class was found.
 - **Rule for both kinds of worker:** a loss that every session on the worker shares isn't counted. Sites, by `grep -rn "agent_process_failed\|agent_delivery_failed" intake-server/src/agents`: the host adapters and failed deliveries count; the journal probe's removal counts unless the connection was lost; the cancelled probe is stopped already.
 - **Impact of the fix:** `VmWorkerLost` is a `NativeSessionError` with the same code, so what is stored and shown doesn't change. `stoppedTurnFailure` replaces `stoppedTurnInterruption`, which had one caller. The sequence test gained the lost worker as an event.
 
+### Review round 4 (Codex, `e9932bd58`)
+
+- **Fixed, blocking, the same class as round 3:** the guest's tool worker can go first, and its supervisor then refuses the turn as `worker_unconfirmed` on an open connection. That still counted.
+- **The rule is now the other way round.** Rounds 3 and 4 each found a loss that hadn't been excluded, so nothing is excluded by name any more. A removed worker counts only when a named cause other than a lost connection explains it. A route nobody thought of is not counted.
+- **Tested as a rule.** The fault sequence test checks it for every fault it injects through the real guest, with the lost tool worker added, and the unit table for every kind of refusal it lists. The new cases fail on the code of round 4.
+- **What that leaves:** a turn that removes its own VM worker without a named cause is resumed without a limit (#1466).
+
 ### Impact and adversarial pass
 
 - **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.

@@ -189,14 +189,16 @@ export function turnInterruption(error: unknown): NativeSessionError | undefined
 }
 
 /**
- * How a turn whose guest is confirmed gone failed. A lost connection explains nothing there: the
- * guest stopping is what lost it.
+ * How a turn whose guest is confirmed gone failed. Only a cause that names what the turn or its
+ * guest did makes it the turn's own failure; a lost connection, or no named cause, does not.
  */
 export function stoppedTurnFailure(error: unknown) {
-  if (error instanceof RunnerFrameError && error.connectionLost) {
-    return new VmWorkerLost()
-  }
-  return new NativeSessionError('agent_process_failed', { cause: turnInterruption(error) })
+  // The guest stopping is what lost its own connection, so that explains nothing.
+  const guestGone = error instanceof RunnerFrameError && error.connectionLost
+  const cause = guestGone ? undefined : turnInterruption(error)
+  return cause && cause.code !== 'agent_vm_unavailable'
+    ? new NativeSessionError('agent_process_failed', { cause })
+    : new VmWorkerLost({ cause })
 }
 
 /**

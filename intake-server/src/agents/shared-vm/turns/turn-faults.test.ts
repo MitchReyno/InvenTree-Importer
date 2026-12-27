@@ -107,6 +107,7 @@ describe('turn-faults', () => {
       [new RunnerFrameError('runner_disconnected'), 'agent_vm_unavailable', undefined],
       [refused('invalid_manifest'), 'agent_input_invalid', 'agent_input_invalid'],
       [refused('runner_frame_limit'), 'agent_frame_capacity', 'agent_frame_capacity'],
+      [refused('runner_disconnected'), 'agent_vm_unavailable', 'agent_vm_unavailable'],
       [refused('worker_unconfirmed'), undefined, undefined],
       [refused('agent_admission_timeout'), undefined, undefined],
       [new Error('private text'), undefined, undefined],
@@ -120,8 +121,8 @@ describe('turn-faults', () => {
         ['agent_process_failed', stopped],
         String(error),
       )
-      const lost = error instanceof RunnerFrameError && error.connectionLost
-      assert.strictEqual(failure instanceof VmWorkerLost, lost, String(error))
+      const named = stopped !== undefined && stopped !== 'agent_vm_unavailable'
+      assert.strictEqual(failure instanceof VmWorkerLost, !named, String(error))
     }
   })
 
