@@ -1188,6 +1188,11 @@ Each copy runs one probe. No new event class was found.
 - **Tested as a rule.** The fault sequence test checks it for every fault it injects through the real guest, with the lost tool worker added, and the unit table for every kind of refusal it lists. The new cases fail on the code of round 4.
 - **What that leaves:** a turn that removes its own VM worker without a named cause is resumed without a limit (#1466).
 
+### Review round 5 (Codex, `b20b68d43`)
+
+- **Nothing blocking.**
+- **Fixed:** the requirement said losing a VM worker never counts. It now says a named cause makes it count, with a scenario.
+
 ### Impact and adversarial pass
 
 - **Readers of the state.** Searched `'interrupted'` and `'failed'` in the server and the frontend. The three sweep queries, `RESUMABLE` and `WOKEN` leave `failed` out; `BY_STATE` gives it `fresh`; the header, Attention and the Agents list already count it.
