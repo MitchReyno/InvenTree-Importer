@@ -178,6 +178,20 @@ describe('taking a proposal the batch already drafts', () => {
     ])
   })
 
+  it.each([
+    ['unchecked', /Not checked against InvenTree/],
+    ['name_exists', /InvenTree already has a category with this name/],
+    ['checked', null],
+  ] as const)('says what a new category’s check found: %s', (check, says) => {
+    const offer = { field: 'category', name: 'Film', reason: null, category_check: check }
+    show(batchWith(), partRecord([offer]))
+    const offers = screen.getByRole('region', { name: 'Create as a draft' })
+    expect(within(offers).queryByText(says ?? /Not checked|already has/)).toEqual(
+      says ? expect.anything() : null,
+    )
+    expect(within(offers).getByRole('button', { name: /^Create Film/ })).toBeEnabled()
+  })
+
   it('drafts a category under a parent-only one, which a Part can’t go in', async () => {
     const user = userEvent.setup()
     const base = batchWith()

@@ -1326,6 +1326,47 @@ test('a template Research gives twice is one proposed value, its other reading a
   )
 })
 
+test('a new category carries what its searches established, and one never recorded says nothing', () => {
+  for (const check of ['checked', 'name_exists', 'unchecked', undefined] as const) {
+    const proposed = {
+      ...proposal(
+        720,
+        research(diodeLots[0], {
+          category: { choice: 'proposed_new', name: 'Zeners', reason: 'None.', sources: [note] },
+          parameters: [frequency('16 MHz', 'high')],
+        }),
+      ),
+      ...(check ? { category_check: check } : {}),
+    }
+    const part = (catalogueCreation: boolean) =>
+      byKey(
+        project({
+          catalogueCreation,
+          capture: captureWith(
+            [
+              {
+                id: diodePart,
+                label: 'Diode',
+                revision: '2',
+                choice: { mode: 'create', spec: diodeSpec },
+              },
+            ],
+            [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+          ),
+          processing: processing([job(701, diodeLots[0], 'research', [proposed])]),
+        }),
+        `part:${diodePart}`,
+      )
+    for (const shown of [part(false).unsupported, part(true).draft_offers]) {
+      const [category] = (shown ?? []).filter((item) => item.field === 'category')
+      assert.strictEqual(category?.category_check, check)
+      assert.isTrue(
+        (shown ?? []).every((item) => item.field === 'category' || !('category_check' in item)),
+      )
+    }
+  }
+})
+
 test('a repeated template shows a reading its Part can take, and lists each value when there is none', () => {
   const unlinked = { ...frequency('8 MHz', 'low'), category_mapping: null }
   const part = (parameters: object[], spec = diodeSpec, catalogueCreation = false) =>

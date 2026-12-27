@@ -28,7 +28,8 @@
 2. [`evidence-scope.service.ts`](evidence-scope.service.ts) decides what a session may see and whether it is still there.
 3. [`session-envelope.service.ts`](session-envelope.service.ts) owns the transaction wrappers and refusal results. [`session-messages.service.ts`](session-messages.service.ts) owns retained messages.
 4. [`image-delivery.service.ts`](image-delivery.service.ts) hands images over within a run's budget.
-5. [`image-stage-tools.service.ts`](image-stage-tools.service.ts) runs the decoder-backed image tools.
+5. [`vocabulary-tool.service.ts`](vocabulary-tool.service.ts) answers `read_vocabulary` in two transactions, with its [InvenTree lookup](../category-lookup/) between them.
+6. [`image-stage-tools.service.ts`](image-stage-tools.service.ts) runs the decoder-backed image tools.
 
 Put a helper used by two modules in the lowest layer below both. Reach worker-wide state only through the `context` argument.
 

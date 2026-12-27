@@ -15,9 +15,9 @@ export { STAGE_TOOL_PROFILE }
 export type SessionInputVersion = 'bench-intake-input/6' | 'bench-intake-input/7'
 
 /**
- * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096` and
- * `0103` store them. A `/7` input seals its stage's, and the claim checks the stored pack against it. Earlier profiles
- * have none.
+ * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
+ * `0103` and `0109` store them. A `/7` input seals its stage's, and the claim checks the stored
+ * pack against it. Earlier profiles have none.
  */
 export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, string>>> = {
   'synthetic-session/1': {
@@ -27,19 +27,19 @@ export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, 
   },
   'shared-vm-agent/4': {
     examine: 'd5eb73860d4f151506fcc7b54cfedb46a5ee35e30afb780a5ae376cb76485b22',
-    research: 'f8318be1482e35bc10cd2f59232ca8bb52e9cbae437aad24d7df0938106fe3c1',
+    research: 'a5c4b2d5f81b7a264707e11d1cc71295e1b27f42e43640409a5b184fe2d62f1c',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
   'native-agent/3': {
     examine: 'ee633c15fbf97e22eacad1b042547d400908ce7e744f9f4e67d1c55808963458',
-    research: '3a5f9f6a1def11e7ef1db5d3abd0e28a14b58702b70e89a4a580828652591566',
+    research: 'cadedf95a4e63867ca3e4353e9777691e18591b9f9036cf1714f5d462b991423',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
 }
 
 /**
  * Each stage guide's digest by profile: the SHA-256 of the canonical ordered list of its sections'
- * names, titles and text digests. The guide table (migrations `0044`, `0079` and `0086`) holds only each
+ * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086` and `0109`) holds only each
  * section's own digest; this is what pins the whole guide. `read_guide` serves a
  * guide only while its stored sections still give this digest, so a section added, removed or
  * reordered after the profile was sealed is refused, not served.
@@ -52,12 +52,12 @@ export const stageGuides: Partial<Record<SessionProfileId, Record<BriefStageDto,
   },
   'shared-vm-agent/4': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: 'adbb4d52d2a9396381cf8cdb3aa458cdd68c7bcba552d2b2ecb22984049654c7',
+    research: '691cb467fe6ac552737841a9727e615c053dc05ad2251394b3427ccb2e161626',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
   'native-agent/3': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '7a9742f7aa713f05923ca2d284ec283e259aa70457dbe3ca8fb998012a1d9f6b',
+    research: 'b9cf753bbfb405bbbef58c063822b4da16d9a09ed9949eeea535811bfb0ed94b',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
 }

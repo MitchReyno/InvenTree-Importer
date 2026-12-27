@@ -138,6 +138,9 @@ type Selection =
 const unset = { mode: 'unset' } as const
 const inherit = { mode: 'inherit' } as const
 
+/** The most InvenTree records one batch keeps a read of. */
+export const OBSERVATION_CAPACITY = 100
+
 /** Every lookup is actor AND fixed target/context scoped, including archived reads. */
 /** A batch's retained inventory read observations, oldest first, as the snapshot carries them. */
 async function batchObservations(client: PoolClient, batchId: string) {
@@ -1401,7 +1404,7 @@ export async function lockCaptureForOperatorCommand(
 
     async retainObservation(observation) {
       const count = await countObservations(client, batchId)
-      if (BigInt(count[0].count) >= 100n) {
+      if (BigInt(count[0].count) >= BigInt(OBSERVATION_CAPACITY)) {
         fail('capture_capacity', 409)
       }
       await insertObservation(client, {
@@ -1812,7 +1815,12 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         return applyEdit(c, id, key, locked, edit, [input.field])
       })
     },
-    async observe(id: string, key: string, observation: CaptureObservationDto) {
+    async observe(
+      id: string,
+      key: string,
+      observation: CaptureObservationDto,
+      capacity = OBSERVATION_CAPACITY,
+    ) {
       // Network read already completed outside this transaction. Key binds requested model/PK.
       return command(
         'capture_observe',
@@ -1825,7 +1833,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
             fail('batch_archived', 409)
           }
           const count = await countObservations(c, id)
-          if (BigInt(count[0].count) >= 100n) {
+          if (BigInt(count[0].count) >= BigInt(capacity)) {
             fail('capture_capacity', 409)
           }
           await insertObservation(c, {
