@@ -219,7 +219,7 @@ An unknown step stops the run's later steps. `effects/tags-recovery.ts`'s `tagsR
 InvenTree cleans a note's HTML on save. `inventory/note-html.ts` encodes the text so cleaning changes nothing, and the reply must hold exactly that HTML. The step holds the HTML's digest, so long notes count once towards the plan's 256 KiB. Preparation blocks `expression(`, which InvenTree removes.
 InvenTree saves a note even for a deleted item (#1339), so the item is read first.
 
-Migrations `0092` (tags) and `0103` (notes) admit these steps. `0092` also raises the journal's limits on steps and requests to 64 KiB.
+Migrations `0092` (tags) and `0105` (notes) admit these steps. `0092` also raises the journal's limits on steps and requests to 64 KiB.
 
 ## Effects plan 5: catalogue creates
 
