@@ -112,9 +112,7 @@ export function QuestionAnswer({
   )
 }
 
-/** An answer the server refused as invalid, naming the step it refused when it names one. */
+/** An answer the server refused, or null when its outcome is unknown. */
 function sessionAnswerRefusal(failure: unknown): SteppedRefusal | null {
-  const refused = confirmedAnswerRefusal(failure)
-
-  return refused ? { kind: 'invalid', stepId: refused.stepId } : accessRefusal(failure)
+  return confirmedAnswerRefusal(failure) ?? accessRefusal(failure)
 }

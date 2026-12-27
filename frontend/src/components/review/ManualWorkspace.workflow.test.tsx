@@ -19,6 +19,7 @@ import {
   type PreparationIssuePageDto,
   type ManualPreviewDto,
   type ManualRunDto,
+  type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import type { ManualClient } from '#/manual/types'
 import { previewNodes } from '#/changes/model'
@@ -26,6 +27,7 @@ import { PreparationIssues } from './PreparationIssues'
 import { catalogueBatch, catalogueIssues } from '#/components/changes/fixtures/catalogue-round'
 import { ManualWorkspace } from './ManualWorkspace'
 import { Added } from '#/components/changes/Added'
+import { clientFixture, snapshot as processingSnapshot } from '#/test/processing-workspace'
 import { batchCommands } from '#/test/batch-commands'
 import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
 import type { MediaClient } from '#/media/types'
@@ -1238,6 +1240,66 @@ for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
     expect(navigate).not.toHaveBeenCalled()
   })
 }
+
+test.each([
+  [500, 'internal_error', 'The command outcome is not confirmed.'],
+  // An agent's flag raised after this page's read.
+  [409, 'warning_unresolved', 'The command was not accepted.'],
+])('a command answered %i %s says “%s”', async (status, code, message) => {
+  const client = fakeClient()
+  const user = userEvent.setup()
+  render(<ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="review" />)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+  vi.mocked(client.review).mockRejectedValue(new IntakeRequestError(status, code))
+  await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+})
+
+test('a refused answer reads Processing again, and discarding it takes the current context', async () => {
+  const user = userEvent.setup()
+
+  const reading = (revision: string) =>
+    checked<ProcessingSnapshotDto>('ProcessingSnapshot', {
+      ...processingSnapshot,
+      batch_id: batchId,
+      capture_revision: revision,
+      jobs: processingSnapshot.jobs.map((job) => ({
+        ...job,
+        subject_id: a,
+        questions: job.questions.map((question) => ({ ...question, subject_id: a })),
+      })),
+    })
+
+  const moved = String(BigInt(batch.revision) + 1n)
+  const processing = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(reading(batch.revision)),
+  }
+  processing.answer.mockImplementationOnce(() => {
+    processing.read.mockResolvedValue(reading(moved))
+    return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
+  })
+  render(
+    <ManualWorkspace batch={batch} client={fakeClient()} navigate={vi.fn()} stage="review" />,
+    {
+      clients: { processing },
+    },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Show Packet A' }))
+  await user.click(await screen.findByRole('button', { name: 'Answer here' }))
+
+  const form = () => screen.getByRole('form', { name: 'Pinned application question' })
+
+  await user.type(within(form()).getByLabelText('Quantity'), '9')
+  await user.click(within(form()).getByRole('button', { name: 'Send answer' }))
+  expect(await within(form()).findByText(/Its saved context changed/)).toBeVisible()
+  expect(within(form()).getByLabelText('Quantity')).toHaveValue('9')
+
+  await user.click(within(form()).getByRole('button', { name: 'Discard unsaved answer' }))
+  // The form follows the moved revision, so a new draft isn't behind it.
+  await user.type(within(form()).getByLabelText('Quantity'), '12')
+  expect(within(form()).queryByText(/Its saved context changed/)).toBeNull()
+})
 
 test('a command refused for access says so and doesn’t wait for a read', async () => {
   const client = fakeClient()
