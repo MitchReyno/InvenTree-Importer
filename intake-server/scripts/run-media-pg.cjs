@@ -62,7 +62,10 @@ async function tierFiles(tier) {
 }
 const SUITES = {
   retention: 'src/media/media.functional.test.ts',
-  renditions: 'src/media/media-renditions.functional.test.ts',
+  renditions: [
+    'src/media/media-renditions.functional.test.ts',
+    'src/media/media-renditions.integration.test.ts',
+  ],
   backfill: 'src/media/media-backfill.integration.test.ts',
   inputs: 'src/media/media-input-scopes.integration.test.ts',
   executor: 'tests/media/media-executor.functional.test.ts',
@@ -83,7 +86,8 @@ async function suiteFiles(suite) {
   if (suite === 'all-functional') {
     return [...(await tierFiles('process')), ...(await tierFiles('serial'))]
   }
-  return [SUITES[suite]]
+  const target = SUITES[suite]
+  return Array.isArray(target) ? target : [target]
 }
 
 /** Reuses retained helper credentials silently. Never starts, stops or migrates a service. */

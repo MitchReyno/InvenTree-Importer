@@ -42,6 +42,9 @@ describe('fakeImageOperations', () => {
     if (grid.state !== 'ready') throw new Error(`expected ready grid, got ${grid.state}`)
     assertMediaGridOutputHeader({ ...grid, image: described(grid.image) })
     assert.strictEqual((await sharp(grid.image.bytes).metadata()).width, grid.image.width)
+    assert.strictEqual(grid.step, 20)
+    assert.strictEqual(grid.x_labels[0], 120)
+    assert.ok(grid.x_labels.every((x) => x > 100 && x < 400))
 
     const sourceId = randomUUID()
     const sourceDigest = sha256(Buffer.from('source-bytes'))
@@ -105,7 +108,7 @@ describe('fakeImageOperations', () => {
     assertMediaLogoMatchOutputHeader({ ...logo, sheet: described(logo.sheet) })
     assert.deepEqual(calls, ['grid', 'preview', 'logo'])
 
-    const badGrid = await ops.grid({
+    const clipped = await ops.grid({
       version: 'media-grid/1',
       digest: pageDigest,
       width: 768,
@@ -117,6 +120,22 @@ describe('fakeImageOperations', () => {
       object: null,
       boxes: [],
     })
-    assert.strictEqual(badGrid.state, 'malformed')
+    if (clipped.state !== 'ready')
+      throw new Error(`expected ready clipped grid, got ${clipped.state}`)
+    assert.deepEqual(clipped.region, { x: 700, y: 0, width: 68, height: 200 })
+
+    const outside = await ops.grid({
+      version: 'media-grid/1',
+      digest: pageDigest,
+      width: 768,
+      height: 512,
+      bytes: page,
+      region: { x: 800, y: 0, width: 100, height: 100 },
+      preview_width: 600,
+      step: null,
+      object: null,
+      boxes: [],
+    })
+    assert.strictEqual(outside.state, 'malformed')
   })
 })

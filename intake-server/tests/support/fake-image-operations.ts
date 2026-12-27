@@ -45,6 +45,35 @@ function regionFits(
   )
 }
 
+const NICE_STEPS = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]
+const LINES_ACROSS = 18
+const OVERVIEW_SPAN_FACTOR = 1.6
+
+function niceStep(span: number) {
+  const raw = span / LINES_ACROSS
+  return NICE_STEPS.find((step) => step >= raw) ?? NICE_STEPS.at(-1)!
+}
+
+function multiples(from: number, to: number, every: number) {
+  const values: number[] = []
+  for (let value = (Math.floor(from / every) + 1) * every; value < to; value += every) {
+    values.push(value)
+  }
+  return values
+}
+
+function clippedRegion(input: GridInput) {
+  const requested = input.region ?? { x: 0, y: 0, width: input.width, height: input.height }
+  const x0 = Math.max(0, requested.x)
+  const y0 = Math.max(0, requested.y)
+  const x1 = Math.min(input.width, requested.x + requested.width)
+  const y1 = Math.min(input.height, requested.y + requested.height)
+  if (x1 <= x0 || y1 <= y0) {
+    return null
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
+
 /**
  * In-process `SessionImageOperations` fake for tests whose claim is tool rules, budgets, citations
  * or session coordination rather than pixel rendering. Validates inputs with the real protocol checks,
@@ -55,14 +84,15 @@ export function fakeImageOperations(calls: string[] = []): SessionImageOperation
     grid: async (input: GridInput): Promise<GridResult> => {
       calls.push('grid')
       checkedGridInput(input)
-      const region = input.region ?? { x: 0, y: 0, width: input.width, height: input.height }
-      if (!regionFits(region, input.width, input.height)) {
+      const region = clippedRegion(input)
+      if (!region) {
         return { state: 'malformed', toolchain: MEDIA_TOOLCHAIN }
       }
       const width = input.preview_width
       const scale = width / region.width
       const height = Math.max(1, Math.round(region.height * scale))
-      const step = input.step ?? Math.max(1, Math.round(region.width / 5))
+      const span = Math.max(region.width, region.height) * (input.region ? 1 : OVERVIEW_SPAN_FACTOR)
+      const step = input.step ?? niceStep(span)
       const bytes = await cachedPng(width, height)
       return {
         state: 'ready',
@@ -71,8 +101,8 @@ export function fakeImageOperations(calls: string[] = []): SessionImageOperation
         region,
         scale,
         step,
-        x_labels: [region.x],
-        y_labels: [region.y],
+        x_labels: multiples(region.x, region.x + region.width, step),
+        y_labels: multiples(region.y, region.y + region.height, step),
         boxes: input.boxes.map((entry) => ({
           name: entry.name,
           drawn_label: entry.name,

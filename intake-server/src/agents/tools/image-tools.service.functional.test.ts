@@ -187,5 +187,47 @@ describe('image-tools', () => {
       Array.isArray((realLogo.result as Result).candidates),
     )
     assert.strictEqual(fakeLogo.images?.length, realLogo.images?.length)
+
+    // Direct operation agreement on an overrunning region (tools refuse overruns before calling
+    // operations, so call the operations directly to check clipping, step and image size).
+    const previewRow = (
+      await batch.fixture.db.pool.query<{
+        width: number
+        height: number
+        digest: string
+      }>(
+        `SELECT p.width, p.height, encode(p.blob_digest,'hex') AS digest
+         FROM media_preview p WHERE p.version_id=$1 AND p.page=1`,
+        [source.id],
+      )
+    ).rows[0]
+    const pageBytes = await batch.store!.read(previewRow.digest)
+    const overrunInput = {
+      version: 'media-grid/1' as const,
+      digest: previewRow.digest,
+      width: previewRow.width,
+      height: previewRow.height,
+      bytes: pageBytes,
+      region: { x: 700, y: 0, width: 300, height: 200 },
+      preview_width: 600,
+      step: null,
+      object: null,
+      boxes: [],
+    }
+    const [realOverrun, fakeOverrun] = await Promise.all([
+      childImageOperations().grid(overrunInput),
+      fakeImageOperations().grid(overrunInput),
+    ])
+    if (realOverrun.state !== 'ready' || fakeOverrun.state !== 'ready') {
+      throw new Error(
+        `expected ready grid, got real=${realOverrun.state} fake=${fakeOverrun.state}`,
+      )
+    }
+    assert.deepEqual(fakeOverrun.region, realOverrun.region)
+    assert.strictEqual(fakeOverrun.step, realOverrun.step)
+    assert.deepEqual(
+      [fakeOverrun.image.width, fakeOverrun.image.height],
+      [realOverrun.image.width, realOverrun.image.height],
+    )
   })
 })

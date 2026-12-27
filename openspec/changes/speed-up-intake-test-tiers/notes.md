@@ -362,7 +362,7 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - Added unit tests in `intake-server/tests/support/stand-in-dispatcher.test.ts` covering `media-decode/1`, `media-renditions/1`, malformed/unsupported replies, invalid headers, unknown-image refusal, and `fail` mode.
   - Added D4 boundary agreement assertions to the kept `media-renditions.functional.test.ts` case verifying `inProcessDecodePacket` matches the real decoder container's page and rendition dimensions on the same photo.
 - **6.2 (`SessionImageOperations` fake):**
-  - Added `fakeImageOperations(calls)` in `intake-server/tests/support/fake-image-operations.ts` validating inputs with `checkedGridInput`/`checkedPreviewInput`/`checkedLogoMatchInput`, returning cached valid PNGs matching declared dimensions, and returning `malformed` on out-of-bounds regions/recipes.
+  - Added `fakeImageOperations(calls)` in `intake-server/tests/support/fake-image-operations.ts` validating inputs with `checkedGridInput`/`checkedPreviewInput`/`checkedLogoMatchInput`, clipping grid regions and choosing `NICE_STEPS` / strictly-interior labels like `media-decoder/src/grid.ts`, returning cached valid PNGs matching declared dimensions, and returning `malformed` on an empty clipped intersection or invalid recipe/view.
   - Added unit test `intake-server/tests/support/fake-image-operations.test.ts` validating outputs against `assertMediaGridOutputHeader`, `assertMediaPreviewOutputHeader`, and `assertMediaLogoMatchOutputHeader`.
   - Added D5 boundary agreement test in kept `image-tools.service.functional.test.ts` comparing `childImageOperations()` and `fakeImageOperations()` on grid, preview, and logo outcomes.
 - **6.3 (Moved and split suites):**
@@ -382,3 +382,19 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - Verified `stand-in-dispatcher.test.ts` (2/2) and `fake-image-operations.test.ts` (1/1) pass; checked unknown-image 502 refusal (`decoder_dispatch_refused`), `fail` mode, malformed dimension mismatch, unsupported bytes, and missing-newline header rejection.
   - Verified `inbox.integration.test.ts` (4/4), `media-renditions.integration.test.ts` (3/3), `image-tools.service.functional.test.ts` (2/2), `image-tools.service.integration.test.ts` (15/15), `media-backfill.integration.test.ts` (20/20), `lot-groups.integration.test.ts` (21/21), and `lot-groups-more.integration.test.ts` (23/23) pass locally.
   - Verified `pnpm typecheck:intake`, `pnpm --filter @invimport/media-decoder test` (150/150), `pnpm --filter @invimport/intake-server test:policy` (65/65), and 235/235 tooling tests (`intake-runners`, `test-scripts`, `test-placement`, `test-obligations`).
+  - Note: `host-decoder-contention.ts` (`batch-settings-journey` replacing `inbox`) was verified by `intake-runners.test.mjs` selector checks and not run live against a second checkout locally.
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `d69ecde4b` (2026-12-27T14:43+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 2`. Confirmed no lost cases or assertions, no production imports of `@invimport/media-decoder/decode`, and valid register/placement/unused checks.
+- **Finding 1 (blocking) — `fakeImageOperations.grid` diverged from `media-decoder/src/grid.ts` on overrunning-region clipping, `NICE_STEPS` default step, and strictly-interior labels:**
+  - **Fix:** Ported `clippedRegion`, `niceStep` (`NICE_STEPS` / `LINES_ACROSS` / `OVERVIEW_SPAN_FACTOR`), and `multiples` to `fake-image-operations.ts`; updated `fake-image-operations.test.ts` to assert step `20`, strictly-interior `x_labels`, clipped width `68` (`ready`), and fully-outside `malformed`; added direct `childImageOperations().grid` vs `fakeImageOperations().grid` overrun comparison (`region`, `step`, image size) to `image-tools.service.functional.test.ts`; updated the 6.2 note above.
+- **Finding 2 (blocking) — D4 agreement check in `media-renditions.functional.test.ts` did not call `renderIsolated` through the container or check page dimensions:**
+  - **Fix:** Compared in-process page width/height against `media_preview`, added `renderIsolated(image!, ...)` vs `inProcessDecodePacket` comparison on the retained page for both ready and mismatched-width (`malformed`) inputs.
+- **Finding 3 (blocking) — `intake-server/test-infrastructure.md` and `intake-server/TESTING.md` "Which decoder a test uses" guides were out of date:**
+  - **Fix:** Updated both guides to document SQL seeding, `installInProcessDispatcher()` (`IN_PROCESS_DECODER_IMAGE`), and `fakeImageOperations()`, drop the inbox host-decoder example, and narrow the Docker decoder scope to container isolation, limits, admission, and dispatch.
+- **Finding 4 (non-blocking) — `run-media-pg.cjs`'s `renditions` suite lost the 3 moved integration cases:**
+  - **Fix:** Updated `SUITES.renditions` and `suiteFiles()` to list both `media-renditions.functional.test.ts` and `media-renditions.integration.test.ts`.
+- **Finding 5 (non-blocking) — `host-decoder-contention.ts` live run not recorded:**
+  - **Fix:** Recorded above that `host-decoder-contention.ts` was verified via `intake-runners.test.mjs` selector checks and not run live locally.
+- **Pre-round-2 impact check:** Checked all callers of `fakeImageOperations` (`lot-groups.ts`, `image-tools.service.integration.test.ts`, `image-tools.service.functional.test.ts`, `fake-image-operations.test.ts`), `suiteFiles` in `run-media-pg.cjs` (`test-scripts.test.mjs`), and `test-infrastructure.md`/`TESTING.md` word-count/doc checks. Re-ran `fake-image-operations.test.ts`, `image-tools.service.functional.test.ts`, `test-scripts.test.mjs`, `typecheck:intake`, `lint:readability`, `lint:tests`, Prettier, and `remark`.

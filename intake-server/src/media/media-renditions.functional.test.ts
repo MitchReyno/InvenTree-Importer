@@ -11,6 +11,7 @@ import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { blobReferenced } from './blobs/blob-reference.service.ts'
 import { database } from '#/db/database.ts'
 import { parseDecoderOutput, parseRenditionOutput } from '#/media/decoder-output.ts'
+import { renderIsolated } from '#/media/decoder-runner.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { mediaWorld, type MediaRoleRequest } from '#test/support/media-world.ts'
 import { inProcessDecodePacket } from '#test/support/stand-in-dispatcher.ts'
@@ -104,33 +105,77 @@ describe('media-renditions', () => {
             ]),
           ),
         )
+        const previewRow = (
+          await db.pool.query<{ width: number; height: number }>(
+            'SELECT width, height FROM media_preview ORDER BY page LIMIT 1',
+          )
+        ).rows[0]
         assert.strictEqual(inProcessDecoded.state, 'ready')
+        assert.deepEqual(
+          [inProcessDecoded.pages[0].width, inProcessDecoded.pages[0].height],
+          [previewRow.width, previewRow.height],
+        )
         assert.deepEqual(
           inProcessDecoded.pages[0].renditions.map((r) => [r.size, r.width, r.height]),
           rows.rows.map((row) => [row.size, row.width, row.height]),
         )
         const pageBytes = inProcessDecoded.pages[0].bytes
-        const inProcessRenditions = parseRenditionOutput(
-          await inProcessDecodePacket(
+        const renditionInput = {
+          version: 'media-renditions/1' as const,
+          digest: sha256(pageBytes),
+          width: previewRow.width,
+          height: previewRow.height,
+          bytes: pageBytes,
+        }
+        const [containerRenditions, inProcessRenditions] = await Promise.all([
+          renderIsolated(image!, renditionInput),
+          inProcessDecodePacket(
             Buffer.concat([
               Buffer.from(
                 JSON.stringify({
-                  version: 'media-renditions/1',
-                  digest: sha256(pageBytes),
-                  width: inProcessDecoded.pages[0].width,
-                  height: inProcessDecoded.pages[0].height,
+                  version: renditionInput.version,
+                  digest: renditionInput.digest,
+                  width: renditionInput.width,
+                  height: renditionInput.height,
                 }) + '\n',
               ),
               pageBytes,
             ]),
+          ).then((output) =>
+            parseRenditionOutput(output, { width: previewRow.width, height: previewRow.height }),
           ),
-          { width: inProcessDecoded.pages[0].width, height: inProcessDecoded.pages[0].height },
-        )
+        ])
+        assert.strictEqual(containerRenditions.state, 'ready')
         assert.strictEqual(inProcessRenditions.state, 'ready')
         assert.deepEqual(
           inProcessRenditions.renditions.map((r) => [r.size, r.width, r.height]),
-          rows.rows.map((row) => [row.size, row.width, row.height]),
+          containerRenditions.renditions.map((r) => [r.size, r.width, r.height]),
         )
+        const mismatchedInput = { ...renditionInput, width: previewRow.width + 1 }
+        const [containerMismatch, inProcessMismatch] = await Promise.all([
+          renderIsolated(image!, mismatchedInput),
+          inProcessDecodePacket(
+            Buffer.concat([
+              Buffer.from(
+                JSON.stringify({
+                  version: mismatchedInput.version,
+                  digest: mismatchedInput.digest,
+                  width: mismatchedInput.width,
+                  height: mismatchedInput.height,
+                }) + '\n',
+              ),
+              pageBytes,
+            ]),
+          ).then((output) =>
+            parseRenditionOutput(output, {
+              width: mismatchedInput.width,
+              height: mismatchedInput.height,
+            }),
+          ),
+        ])
+        assert.strictEqual(containerMismatch.state, 'malformed')
+        assert.strictEqual(inProcessMismatch.state, 'malformed')
+        assert.deepEqual(inProcessMismatch.renditions, containerMismatch.renditions)
 
         const snapshot = await repository.snapshot(batch.id)
         assert.ok(
