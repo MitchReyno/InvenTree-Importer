@@ -322,8 +322,8 @@ export interface PartAgentUse {
 /**
  * Each lot's agent values with their outcomes, read as Records reads them: the batch's
  * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
- * first, so a save waits for the transaction that plans with it. Values are empty for an earlier
- * batch and for one with no Examine lead; `blocks` is read for every batch.
+ * first, so a save waits for the transaction that plans with it. Values are empty for
+ * a batch with no Examine lead; `blocks` is read for every batch.
  */
 export async function lotAgentOutcomes(
   client: PoolClient,

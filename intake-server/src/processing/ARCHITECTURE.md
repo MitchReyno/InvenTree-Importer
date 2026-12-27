@@ -44,7 +44,7 @@ A session can answer back in two ways that block its lot's approval. Both take t
 
 ## UI and retained display
 
-Processing has Overview, Examine, Research, Images, Inventory and Match views under the existing five primary stages. Question forms pin their first exact question/context; polling updates validity without replacing the editing target or resetting dirty input. Global navigation uses the inherited dirty guard. Complete question/proposal payloads are compared with their accepted sealed producer message before display or answering.
+Processing has Overview, Examine, Research, Images and Match views under the existing five primary stages. Question forms pin their first exact question/context; polling updates validity without replacing the editing target or resetting dirty input. Global navigation uses the inherited dirty guard. Complete question/proposal payloads are compared with their accepted sealed producer message before display or answering.
 
 Meaningful retained notes or ready relevant media admit an input. Media-only inputs never receive invented notes. Processing consumes the media module's owning interfaces and contains no media SQL, decoder or duplicate blob authority. A lot consumes its own media plus its linked Part; unrelated subjects do not change the scoped input. A lot session's input embeds only Part and location observations and omits mapping fields. A descriptor with a selected Part attachment fails with `unsupported_processing_input`, so the claim leaves its lot waiting; a declined or cleared one is left out of the scope. Actual provider sign-in, capacity and interruption are typed outcomes, but fixture outcomes do not establish real provider support.
 

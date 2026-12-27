@@ -85,8 +85,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 
 - **Instructions** (migration `0044`): the profile row holds the base instructions shared by every stage (authority, never invent, precedence of human facts, questions and the ask picture guidance, working rules).
   Each stage's pack in `processing_stage_instructions` follows it in the system prompt. `processing/sessions/session-policy.ts` and `processing/stage-policy.service.ts` hold their digests, which the input seals and the claim checks.
-- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so a `/4` opening leaves those out, and the generic line naming `propose` as the publishing tool, keeping the brief, status-line, inbox and description-style lines, and the per-session web lines.
-  `synthetic-session/1` keeps its opening.
+- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out, and the generic line naming `propose` as the publishing tool, keeping the brief, status-line, inbox and description-style lines, and the per-session web lines.
 - **Guides** (`processing_stage_guide`, immutable): named sections per profile and stage, in order. `read_guide` (`tools/stage-reads.service.ts`, every session) lists a stage's sections with no argument and returns one by name.
   It checks each section's stored digest and the whole guide against the digest its profile records (`stageGuides` in `processing/stage-policy.service.ts`), so a section added later fails the call instead of being served; a section of another stage's guide is a correctable refusal.
   `synthetic-session/1` has one fixture section per stage.
@@ -154,7 +153,7 @@ The item is a system relay with no actor, because the runner and writer roles th
 The session supervisor also relays any live session's missing latest instructions on every pass (`deliverMissingInstructions`), so an instruction saved while delivery failed still arrives; it share-locks the batches in id order before reading their latest instructions, so a save in progress is waited for and Pause all, which locks in the same order, cannot deadlock with it.
 A running session reads it as it works and a queued one when it starts; a waiting, finished or interrupted one has an unread item, so the wake sweep resumes it to apply it.
 
-A session gets only the batch's and live groups' instructions, as its brief lists them: the relay skips a retired (ungrouped) group's instructions for lineages, and ungrouping withdraws any such item not yet given to a session (an item returned by `read_inbox` or handed to the provider is recorded in `agent_session_inbox_release`, as chat that names a session is, and stays).
+A session gets only the batch's and live groups' instructions, as its brief lists them: the relay skips a retired (ungrouped) group's instructions, and ungrouping withdraws any such item not yet given to a session (an item returned by `read_inbox` or handed to the provider is recorded in `agent_session_inbox_release`, as chat that names a session is, and stays).
 A withdrawn item stays in the inbox, recorded in `agent_session_inbox_withdrawal` (migration `0039`), and every reader of pending items skips it, so it is never delivered and wakes nothing.
 
 ## Correctable tool results and citation references

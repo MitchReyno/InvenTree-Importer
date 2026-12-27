@@ -679,7 +679,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 | `onLeadIdentity` queueing Research and Images itself                                                                     | Removed. Match queues them once it settles                                                                                            |
 | Observation correction sent when an observation joins a lot                                                              | Removed. Regrouping already tells the lot                                                                                             |
 | The synthetic lead's untyped estimate and its last-read checks                                                           | Removed. `examine-facts/1` carries the count                                                                                          |
-| Supplier, tags, `not_reused` and `required_missing` in `CatalogueProposal`                                               | Kept: Records still reads them, though nothing fills them now ([#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447)) |
+| Supplier, `not_reused` and `required_missing` in `CatalogueProposal`, and Records' reader of tags                        | Kept: Records still reads them, though nothing fills them now ([#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447)) |
 | Inventory in the Settings model picker                                                                                   | Kept until PR-O                                                                                                                       |
 | The synthetic lead's older checkpoint shapes (`readFrom` or `fromNote` unset, an identity key with the set version only) | Kept: the plan names them nowhere. Added to PR-O                                                                                      |
 
@@ -689,7 +689,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Migration `0099`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
 
-- **Client level.** Start's request no longer allows three stages, and the Match question's request lost Inventory, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
+- **Client level.** Start's request no longer allows three stages, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
 
 - **Fixtures.** `formedBatch` now always runs Match, so tests that formed a batch and skipped Match settle it first.
 
@@ -707,6 +707,16 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **#516** goes with the Inventory stage; its TODO is removed.
 
+- **Departure.** The scripted profile's opening is now the short one every other profile gets. It used to repeat the lead, ask and catalogue rules, which its stage packs carry. The scripted driver reads none of it.
+
+- **Round 1** (`e104b1430`, two Opus 5.6 reviewers: server; client, contracts and docs). No fault in what a user gets. Nine blocking findings, all in records or fixtures, all valid:
+  - The Records projection tests used Research outputs the contract refuses, on Parts, which have no Research job. Every output is now validated and belongs to a lot. Values no step can fill have their own helper, marked #1447.
+  - Three guides still named Inventory or a retired profile. `stages.md` said the scripted opening had not changed. A comment and two lines of these notes were wrong.
+  - Most preparation and approval tests skip Match, on a server with no Processing profile, which can't exist. They skipped it before too, through `bridge`. Recorded as [#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455) (Pre-existing), as it takes a settled Match for the lots of about 60 files.
+  - Of the smaller findings, the stale comments, test names and the unused read-level entry are fixed. Left as they are: `lotSession` seeds only a session's rows and says so, and a replaced lot session's history is covered by the claim, history and replacement tests.
+
+- **Before round 2.** The fixes change comments, guides, fixtures and tests only. Searched the guides, sources and tests again for Inventory's prerequisites, pipeline versions, the retired profiles and earlier batches. Projected the frontend's batch with its Match read as well as without: the records are the same. Ran the Records tests with every output validated, which also caught a price the contract refuses and a list longer than one proposal may hold.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |
@@ -717,3 +727,4 @@ New row for the design's "Deferred spec deltas", for PR-Z:
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
 - [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446) (Pre-existing): the synthetic lead can leave a lot with no identity after an Undo.
+- [#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455) (Pre-existing): most preparation and approval tests run without Match.

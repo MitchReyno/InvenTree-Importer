@@ -51,7 +51,7 @@ import type { ManualConfig } from '#/review/authority.service.ts'
 
 /** What preparation and approval need for Match's gate and their list reads. */
 export interface MatchGateDeps {
-  /** The Processing configuration Start uses to tell a batch's pipeline version. */
+  /** The Processing configuration; without a profile there is no Match step. */
   processing?: ProcessingConfig
   /** InvenTree's list reads, bound to the configured target; none makes every read unavailable. */
   reader?: MatchReader
@@ -73,7 +73,7 @@ export async function matchStandings(
   /** The selected Parts with any earlier run's output (`knownPartBindings`). */
   parts: readonly PartBinding[],
 ): Promise<{ standings: ValidationStanding[]; issues: ManualIssueDto[] }> {
-  // Without a Processing profile there is no Match step.
+  // TODO(#1455): only test fixtures have no Processing profile, and they skip Match here.
   if (!deps.processing?.profileId) {
     return { standings: [], issues: [] }
   }
@@ -667,7 +667,7 @@ export async function requireMatchValidations(
   lotIds: readonly string[],
 ): Promise<Map<string, StageFacts>> {
   const facts = new Map<string, StageFacts>()
-  // Without a Processing profile there is no Match step.
+  // TODO(#1455): only test fixtures have no Processing profile, and they skip Match here.
   if (!deps.processing?.profileId) {
     return facts
   }

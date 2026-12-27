@@ -169,7 +169,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-G. Prerequisites: PR-E and PR-F merged.
 
-- Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
+- Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` seals `/7`, and `manualFixture` runs without a Processing profile unless a test asks for Match ([#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455)).
 
 - Invariants: D6's PR-G row.
 

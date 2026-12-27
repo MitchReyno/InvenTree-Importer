@@ -705,7 +705,7 @@ export const BatchRecord = object({
       manufacturer: Type.Optional(RecordIdentityValue),
     }),
   ),
-  /** values proposed for the record until the operator confirms them. */
+  /** Values proposed for the record until the operator confirms them. */
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
   /** Confirms every proposed (not suggested) value in one edit. */
   confirm_all: Type.Optional(RecordConfirmChange),

@@ -73,7 +73,7 @@ A parked job (`jobParked`: waiting for the operator while its attempt isn't, a l
 An interrupted job counts as waiting for the operator unless its session can't resume (`resume_unavailable`), which counts as failed; the header's summary reads each interrupted job's session state for this.
 The header marks such a job `resume_unavailable` (from the summary's session state for the open batch, and a session read for other batches' listed jobs).
 Match work carries `archived_batch` from the same snapshot when the batch is archived, since the answer command refuses there; a lot counts as searching only once its search is requested (its generation passes its settled generation): a rebound lot waiting for the drift sweep, which needs a current identity, an unpaused Examine and an unarchived batch, is unsettled.
-`batch_archived` in both reads says the counted batch is archived, whatever its pipeline: its agents can't resume until it is restored.
+`batch_archived` in both reads says the counted batch is archived: its agents can't resume until it is restored.
 `batch_archived` and `waiting_truncated` are read level 7. `match_work`, `parked`, `resume_unavailable` and `archived_batch` are read level 2. `api/read-level.ts` holds the level each later field, and each later value of a field, needs.
 `createServer` leaves them out of every response to a build that asks at a lower level, a field whose value that build doesn't know included, since its strict schemas would otherwise refuse the whole read.
 The attention read builds the same counts, lot total and stage counts inside the records reader's transaction.

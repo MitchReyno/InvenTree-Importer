@@ -165,7 +165,7 @@ export interface RecordsInput {
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
   lotGroups: LotLocationGroups | null
-  /** The batch's Match read, for batches: merged identities, decisions and targets. */
+  /** The batch's Match read: merged identities, decisions and targets. */
   match?: BatchMatchDto
   /** Lots whose current image selection holds a confirmed Part image. */
   partImages?: readonly { lotId: string; versionId: string }[]
@@ -1008,7 +1008,7 @@ export function projectRecords({
     shownSpecs.set(part.id, shownPartSpec(input, lead, outcomesOf(lead)) ?? own)
   }
 
-  /** values proposed for a Part being created, or for one with no spec yet. */
+  /** Values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (
     part: (typeof parts)[number],
     { values: proposed, confirmAll } = proposedFor(part),

@@ -541,7 +541,8 @@ beforeAll(() => {
   validate('ProcessingAnswerReceipt', receipt)
   validate('BatchAttention', attentionBefore)
   validate('BatchAttention', attentionAfter)
-  // The records count and decisions come from the same projection the server's attention reads.
+  // The records count and decisions come from the projection the server's attention reads. The
+  // lot's Part is already chosen, so Match's read adds none and is left out.
   for (const [capture, processing, attention] of [
     [reviewedBatch, asking, attentionBefore],
     [answeredBatch, answeredProcessing, attentionAfter],

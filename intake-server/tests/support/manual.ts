@@ -392,7 +392,7 @@ export async function manualFixture(
             input,
           ),
       },
-      // Without a profile, preparation has no Match step.
+      // TODO(#1455): no real server lacks a profile. Without one, preparation has no Match step.
       (options.match ? config : { ...config, channelSecret: '', profileId: undefined }) as never,
       { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) },
       served?.gate.requireFreshAccess,

@@ -177,7 +177,7 @@ Traps a derivation would not surface on its own, by PR:
 - **PR-G.**
   - Proposal values are `processing_proposal.value_bytes` (`bytea`); SQL must decode them. A missing `schema_version` is a removed case (D6).
   - The failing Start test is `['research', 'inventory']` answered with 400 `invalid_request` and no jobs, not an Inventory-only request, which `/7` already refuses with 422.
-  - `ProcessingConfig.syntheticRoute`'s test-only `bridge` value and the claim's `bridge` wait (marked `TODO(BI-011)` by BI-077) and `tests/fixtures/web-bridge.ts` go with `/6`; `processingFixture` and `manualFixture` move to `/7`.
+  - `ProcessingConfig.syntheticRoute`'s test-only `bridge` value and the claim's `bridge` wait (marked `TODO(BI-011)` by BI-077) and `tests/fixtures/web-bridge.ts` go with `/6`; `processingFixture` moves to `/7`, and `manualFixture` to no Processing profile unless a test asks for Match ([#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455)).
 - **PR-H.**
   - Digest pins (`review/model.vectors.test.ts`) need new expected values computed independently of `materialize`, for example from hand-built canonical bytes. Keep the dismissal, lineage and preparation cases.
   - Operator review assumes the review digest equals the fact digest for an unwrapped subject. Always wrapping breaks that; use the fact digest where the fact digest is meant.

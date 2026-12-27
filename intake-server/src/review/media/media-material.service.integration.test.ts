@@ -58,7 +58,7 @@ async function material(batch: Batch, lotId: string, lock = false) {
   }
 }
 
-describe('preparation of a /7 lot’s agent values', () => {
+describe('preparation of a lot’s agent values', () => {
   test('an accepted estimate is planned as the lot’s quantity and bound by its review', async (t) => {
     const { batch, led } = await ledFacts(t, '50', 'high')
     const read = await material(batch, led.lot.id)

@@ -23,7 +23,7 @@ async function lowValues(batch: Batch, low_confidence: 'provisional' | 'holding'
 }
 
 describe('records reader', () => {
-  test('a /7 lot’s record uses its values by the settings as they are when read', async (t) => {
+  test('a lot’s record uses its values by the settings as they are when read', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lead = await running(fixture, batch.leadAttempt)
