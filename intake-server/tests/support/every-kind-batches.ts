@@ -4,7 +4,6 @@ import type { EffectKind } from '#/execution/effects/effects-plan.ts'
 import { PART_144 } from './existing-part-batch.ts'
 import { confirmImages, crops, seedOriginal } from './stage-images.ts'
 import {
-  answer,
   decided,
   observe,
   res0144,
@@ -62,8 +61,6 @@ export interface KindsBatch {
   lotId: string
   /** Someone gives the existing Part what the lot would, so a round finds it taken; or undoes it. */
   taken?: (now: boolean) => Promise<void>
-  /** Match finds the Part a round made for the lot, so the operator adds the lot's stock to it. */
-  matched?: () => Promise<void>
 }
 
 async function edit(fixture: StageFixture, batchId: string, change: object) {
@@ -273,17 +270,7 @@ async function created(t: TestContext, version: Version): Promise<KindsBatch> {
   await settle(fixture)
   await files(fixture, batchId, lotId)
   await draftRecords(fixture, batchId, lotId, version)
-  const matched = async () => {
-    const lots = { lot_ids: [lotId] }
-    const { status, value } = await fixture.http(`/batches/${batchId}/match/checks`, lots)
-    assert.strictEqual(status, 202, JSON.stringify(value))
-    await settle(fixture)
-    // Only the fifth version's fake lists a Part the run made.
-    if (version === 'fifth') {
-      await answer(fixture, batchId, lotId, 'add_stock_1')
-    }
-  }
-  return { fixture, batchId, lotId, matched }
+  return { fixture, batchId, lotId }
 }
 
 /** Batches of one lot that together plan every kind of step their version can. */

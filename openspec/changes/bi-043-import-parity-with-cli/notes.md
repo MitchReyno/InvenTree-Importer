@@ -2035,7 +2035,7 @@ On `52f3acff0`. Nothing blocking. All are Introduced by task 15, and all are fix
 
 **Images and datasheets don't have N1's gap.** Whether the Part has one is read with the lot's Match facts, on every version. The table shows it.
 
-**Found by the table:** when a round made a new Part that Match searches for by number, and not its stock, the next preparation gives `match_part_not_covered`. The operator decides again in Match and adds the stock to that Part, which works. "New Part" is refused there. The rule is Pre-existing (Match's validation covers only what its question showed) and also meets a second lot on the same draft. Task 15 makes it a common step for a released lot. Nothing is made twice. Task 16 must send the operator there.
+**Found by the table:** when a round made a new Part that Match searches for by number, and not its stock, the next preparation gave `match_part_not_covered`. Fixed below.
 
 **Kept as found.** An image or changed value whose write was lost and then kept as found isn't "never made", so its run doesn't offer it again. The next round still sends it while it is confirmed and InvenTree lacks it, as D12's table says.
 
@@ -2068,3 +2068,27 @@ So a claims reader costs about nine queries for each earlier round, and sharing 
 - **A Part with more than 100 parameters:** a made fill beyond the first page is still called no longer missing. Clearing it is safe, since InvenTree has it.
 
 **Times.** The table test takes 96 s here with the machine at a load of 10, so perhaps 50 to 70 s in CI, where it hasn't run. Each new unit test file takes under 0.8 s alone.
+
+### The lot's own Part in Match (2026-12-27)
+
+The coordinator decided that Match's validation accepts the Part an earlier round made from the lot's own draft. The gap is Pre-existing for a second lot on the draft. Task 15 made it the usual next step after a refused stock line.
+
+**A second gap on the same path, found while building it.** A lot decided **New Part** was told the Part its own round had made was one it had declined, and to give the lot a new draft. The new draft would have made a second Part, or been refused for its name. The rule was written for a lot whose question showed that Part, and it didn't look at whether it had. It now does: `DecidedTarget` carries what the question showed, and `targetAgrees` refuses only those. Pre-existing, since [#316](https://github.com/MitchReyno/InvenTree-Importer/pull/316).
+
+**Impact check.** Searches over `intake-server/src`, `contracts/src` and `frontend/src`:
+
+- `targetAgrees`: preparation, approval and two uses in the contracts package. Those two compare existing Parts only, so neither changes.
+- `decidedTarget`: called once now, in `validationStanding`. The stored validation holds its result, and approval reads that.
+- `.covered` on a standing: only `validationFindings`.
+- `match_part_not_covered`, `match_target_disagrees`: no page has its own text for either.
+
+**Pass to break it.** Tried, each with its result:
+
+- Another Part with the same number beside the lot's own: blocked, and only that one is named.
+- The made Part deleted in InvenTree: blocked, since preparation reads it (`inventory_read_unavailable`).
+- The draft's number changed since: refused with `prior_part_spec_changed`, as before.
+- Another lot's stock on the Part with the same batch code: blocked with `match_stock_not_covered`. Checking Match again and adding stock is the way on.
+- Match checked again, and New Part answered for the Part it now shows: blocked with `match_target_disagrees`.
+- A lot prepared as a new Part, whose Part another lot's round then makes: approval builds the plan again, so it is stale.
+
+**For archive.** [BI-049](../bi-049-match-outcome-levels/) also changes the requirement "Validation compares the resolved target". Whichever is archived second must keep both changes.

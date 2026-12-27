@@ -186,7 +186,6 @@ describe('what each kind of step does after its round is over', () => {
           made.filter(neverMade).map(({ kind }) => kind as string),
           kinds.filter((kind) => OF_STOCK.includes(kind)),
         )
-        await batch.matched?.()
         await agree(two, made)
       })
     }

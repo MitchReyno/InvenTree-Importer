@@ -164,6 +164,7 @@ None.
   - catalogue creates;
   - expected-value parameter changes.
 - `capture-media`: datasheet page extracts and fetched datasheet copies.
+- `processing-match`: the lot's own Part from an earlier round.
 - `inventory-target-protection`:
   - capability gating for the new kinds;
   - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on manufacturer parts, supplier parts and companies).

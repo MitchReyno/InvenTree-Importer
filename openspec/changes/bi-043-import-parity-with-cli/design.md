@@ -508,6 +508,12 @@ A plan from before effects plans (`bench-stock-plan/1`, `bench-media-plan/1`) ke
 | Supplier                               | The same, tracked in [#1378](https://github.com/MitchReyno/InvenTree-Importer/issues/1378) (Pre-existing)  | Added: InvenTree refused its name. Choose the company                              |
 | Stock                                  | Nothing after a refusal: another item is not this lot's. After "Nothing was made", the second look (above) | The item found, by ID. With a batch code, Match also asks about it before planning |
 
+**The Part an earlier round made for the lot** isn't someone else's. Match's validation covers it, for every lot on that draft, whether the lot's verdict was clear or it was decided a new Part. Preparation and approval take it from the live claim, as `resolvedTarget` does. Three things still stop the lot:
+
+- another Part Match finds;
+- stock on its own Part with the lot's batch code, since it can be this lot's, answered wrongly;
+- a New Part decision whose question showed that Part, since the operator then declined it.
+
 **A lot released twice.** Each round's claim names the one before it, so the chain is R1, R2, R3 and only its last claim can be live. The state shown is the last round's, by its number: "Not added in round 2". The look before round 3's create uses every round of the lot answered "Nothing was made", each with what it sent, when, and the IDs ruled out then. A kept name must match what every such round sent. The look can stop round 3 on an item that stopped round 2: it is still there.
 
 **After `earlier_stock_found`.** The line sent nothing, so its claim is released and the lot can be left out or prepared again. The found item stays unattributed, because the operator hasn't said whose it is. Nothing keeps it from being shown for another lot whose create was lost, and nothing needs to:
