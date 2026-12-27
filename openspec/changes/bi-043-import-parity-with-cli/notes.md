@@ -3264,3 +3264,15 @@ What was tried, each on PostgreSQL unless it says it was read:
 | `storedFileName`, our name for the fake's repeated names | The fake and its README                                    | The README names main's `storedFilename`                             |
 
 **One more fault put back.** A request that a dead runner left `sending` must not cover a dispatch that ended since. The pass sequence doesn't catch that at 8 seeds or at 300, and no other test did, so it has a case of its own in `record-files-pass.service.test.ts` now. The other faults are caught at the same seeds as before the merge.
+
+### Coordinator's pass on the merge of released claims (2026-12-27)
+
+Read on `28382ea88`: each resolved conflict against both parents, the `created_with` fix and the shared test rounds.
+
+| Tried                                                                    | Result                                                                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| A draft this round makes under a parent an earlier round made            | The parent is named, with the earlier run                                                                   |
+| An earlier round's company, manufacturer part or supplier part           | Left out of `created_with`. Each takes files of its own                                                     |
+| A Part an earlier round made, whose stock this round makes               | The stock's file names only its location. The Part's own file is the earlier round's                        |
+| One test changing rows that another starts from                          | Each run starts from copies of the rows and records, and bytes are never changed in place                   |
+| The PostgreSQL files not repeated after the fix, with the rest like them | All nine files on released claims and the fake's own file pass, 99 tests. So do 226 unit tests and the lint |
