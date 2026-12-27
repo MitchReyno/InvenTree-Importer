@@ -103,7 +103,7 @@
     {
       "file": "intake-server/src/agents/session/session-list.repository.ts",
       "kind": "integration-test",
-      "test": "intake-server/tests/agents/agent-session-rows.integration.test.ts"
+      "test": "intake-server/src/agents/agent-session-rows.integration.test.ts"
     },
     {
       "file": "intake-server/src/agents/session/session-transition.service.ts",
@@ -266,8 +266,8 @@
       "specs": ["agents-overview"],
       "process": false,
       "server": [
-        "intake-server/src/agents/session-failures.integration.test.ts",
-        "intake-server/tests/agents/agent-session-rows.integration.test.ts"
+        "intake-server/src/agents/agent-session-rows.integration.test.ts",
+        "intake-server/src/agents/session-failures.integration.test.ts"
       ],
       "ui": []
     },
@@ -495,7 +495,7 @@
       "specs": ["inventory-target-protection", "processing-match"],
       "process": true,
       "server": [
-        "intake-server/tests/processing/match.integration.test.ts",
+        "intake-server/src/processing/match.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
@@ -507,8 +507,8 @@
       "process": true,
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
-        "intake-server/tests/processing/facts-identity-sequence.integration.test.ts",
-        "intake-server/tests/processing/field-outcomes-sequence.integration.test.ts"
+        "intake-server/src/processing/facts-identity-sequence.integration.test.ts",
+        "intake-server/src/processing/field-outcomes-sequence.integration.test.ts"
       ],
       "ui": []
     },
@@ -554,7 +554,7 @@
       "server": [
         "e2e/journeys/review-apply.spec.ts",
         "intake-server/src/operator-review/operator-review.integration.test.ts",
-        "intake-server/tests/records/record-edits.integration.test.ts"
+        "intake-server/src/records/record-edits.integration.test.ts"
       ],
       "ui": [
         "e2e/journeys/review-apply.spec.ts",
@@ -568,7 +568,7 @@
       "process": false,
       "server": [
         "intake-server/src/capture/evidence-observations.integration.test.ts",
-        "intake-server/tests/processing/stage-outputs-stale-edits.integration.test.ts"
+        "intake-server/src/processing/stage-outputs-stale-edits.integration.test.ts"
       ],
       "ui": []
     },
