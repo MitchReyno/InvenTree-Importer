@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-086-write-to-external-inventree-from-dev` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-085-write-to-inventree-1-7`](../bi-085-write-to-inventree-1-7/proposal.md) and [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md).
+- Related changes: [`bi-085-write-to-inventree-1-7`](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md) and [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`development-launcher`](specs/development-launcher/spec.md) and [`inventory-target-protection`](specs/inventory-target-protection/spec.md) deltas.
 - Reuse decision: extend the launcher, designation and the runner's setup. No new package.
 - Decisions EW-1 to EW-4 are settled in the proposal.

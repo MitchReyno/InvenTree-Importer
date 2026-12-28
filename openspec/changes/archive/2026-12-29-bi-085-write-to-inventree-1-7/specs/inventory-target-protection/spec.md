@@ -46,7 +46,7 @@ An operator command SHALL designate an InvenTree server as writable for one targ
 
 - the server reports a supported version, as "Supported InvenTree versions" defines;
 - the writer token authenticates as a user other than the read token's;
-- that user's roles grant add and change on parts, stock, stock locations and purchase orders, and view on Part categories. In InvenTree the part role covers parameters and the purchase order role covers companies.
+- that user's roles grant add and change on parts, stock, stock locations and purchase orders, and view and add on Part categories. In InvenTree the part role covers parameters and the purchase order role covers companies.
 
 An external origin SHALL also require the operator to retype it. A designation refused by any of these checks MUST create nothing. If it stops after recording the deployment, that deployment can't write until its activation is in place, and repeating the same designation finishes one that has none.
 
@@ -82,7 +82,7 @@ An external origin SHALL also require the operator to retype it. A designation r
 
 ### Requirement: Runner write credential
 
-A designated server's writer token SHALL be used only by the designation command and by the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing but its server version and identity checks while the server's version isn't supported, or its token's user differs from the designated writer, or either can't be read. It SHALL start the dispatch by itself once both pass.
+A designated server's writer token SHALL be used only by the designation command and by the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before claiming a dispatch, the runner SHALL send only its version and identity checks until it has confirmed that the server's version is supported and its token's user is the designated writer. It SHALL then start the dispatch by itself.
 
 #### Scenario: Writer token replaced by another user's
 
