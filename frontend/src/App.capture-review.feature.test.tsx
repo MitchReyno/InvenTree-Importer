@@ -699,6 +699,22 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   )
 })
 
+test('an answer the batch outran isn’t called unconfirmed when the batch can’t be read again', async () => {
+  const user = userEvent.setup()
+  const { server, moving } = examinedServer()
+  moving.on = true
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  server.on('GET /api/v1/batches/{id}', () => fail(500, 'internal_error', 'none'))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/so it was not applied. Your answer is kept/)).toBeVisible()
+  expect(screen.queryByText(/Save not confirmed/)).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
+})
+
 test('an answer sent again on a newer batch, then left unconfirmed, is retried as it was sent', async () => {
   const user = userEvent.setup()
   const { server, answers, lost } = examinedServer()

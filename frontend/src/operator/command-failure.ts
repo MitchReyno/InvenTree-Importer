@@ -31,6 +31,25 @@ export function refusedForAccess(error: unknown) {
     : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
 }
 
+/** Refusals a server gives before it looks for an earlier send of the same command. */
+const BEFORE_LOOKUP: ReadonlySet<string> = new Set([
+  ...ACCESS_REFUSALS,
+  'update_required',
+  'invalid_request',
+])
+
+/**
+ * Whether a refusal says nothing of an earlier send of the same command, which may have been
+ * saved. `payload_conflict` says that one was: the key already holds another command.
+ */
+export function leavesEarlierSendUnknown(error: unknown) {
+  return (
+    error instanceof WritesBlocked ||
+    (error instanceof IntakeRequestError &&
+      (BEFORE_LOOKUP.has(error.code) || error.code === 'payload_conflict'))
+  )
+}
+
 /** As `refusedForAccess`, for a failure already classified. */
 export function isAccessFailure({ kind, code }: CommandFailure) {
   return kind === 'rejected' && code !== null && (code === 'no_access' || ACCESS_REFUSALS.has(code))
@@ -84,7 +103,9 @@ const REJECTION_MESSAGES: Record<string, string> = {
   lot_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
   lot_excluded: 'One of these lots is excluded. Include it again to review or add it.',
   lot_already_approved:
-    'An approved lot cannot be restructured. Its original run keeps its identity.',
+    'A lot that is already approved can’t be changed this way. Its original run keeps its identity.',
+  location_proposal_stale:
+    'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
   lot_said_not_made: `You said an earlier round made nothing for this lot. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
@@ -183,48 +204,6 @@ export function accessRefusal(error: unknown) {
         message: failureMessage(classifyFailure(error)),
       }
     : null
-}
-
-/** Refusals of a batch edit that are definite: nothing was applied. */
-const DEFINITE_REFUSALS = new Set([
-  'catalogue_draft_changed',
-  'catalogue_draft_base_missing',
-  'catalogue_draft_in_use',
-  'catalogue_draft_not_found',
-  'catalogue_draft_exists',
-  'catalogue_draft_kind_changed',
-  'catalogue_draft_duplicate',
-  'catalogue_draft_reference_invalid',
-  'company_draft_name_taken',
-  'category_draft_cycle',
-  'template_checkbox_units',
-  'record_field_changed',
-  'record_base_missing',
-  'parameter_category_incompatible',
-  'parameter_mapping_required',
-  'mapping_observation_invalid',
-  'capture_capacity',
-  'nsn_invalid',
-  'packaging_too_long',
-  'price_too_precise',
-  'price_currency_required',
-  'tags_too_many',
-  'stock_field_changed',
-  'stock_base_missing',
-  'invalid_parameter_fill',
-  'parameter_not_changed',
-  'existing_part_not_used',
-  'fill_not_decided',
-  'fill_template_not_missing',
-  'fill_source_mismatch',
-  'invalid_company_part_number',
-  'company_draft_unavailable',
-  'company_role_incompatible',
-  'lot_retired',
-])
-
-export function isDefiniteRefusal(code: string) {
-  return DEFINITE_REFUSALS.has(code)
 }
 
 export function failureMessage(failure: CommandFailure): string {
