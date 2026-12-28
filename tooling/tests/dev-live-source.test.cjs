@@ -137,6 +137,11 @@ test('source that Git was told to overlook is refused like any other change', as
   write('.git/info/exclude', 'extra.ts\n')
   write('intake-server/src/extra.ts', 'hidden\n')
   await assert.rejects(requireMainSource(root, ENV), refusedWith('live_app_source_changed'))
+  unlinkSync(join(root, 'intake-server/src/extra.ts'))
+  await requireMainSource(root, ENV)
+  write('tooling/generated/.gitignore', '*\n')
+  write('tooling/generated/extra.cjs', 'hidden\n')
+  await assert.rejects(requireMainSource(root, ENV), refusedWith('live_app_source_changed'))
 })
 
 test('a file name cannot send control characters to the terminal', async (t) => {

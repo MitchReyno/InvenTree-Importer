@@ -251,8 +251,9 @@ function signalExitCode(name) {
 }
 
 /**
- * While shutdown still has a VM to stop, or a live app's writer token to remove, holds the next Ctrl-C (or other stop signal) so the stop is
- * not skipped; the one after that quits at once, so a stop not yet started is skipped. Returns the release.
+ * While shutdown still has a VM to stop, or a live app's writer token to remove, holds the next
+ * Ctrl-C (or other stop signal) so that is not skipped; the one after that quits at once, so a
+ * stop not yet started is skipped. Returns the release.
  */
 function guardVmStop(
   plan,

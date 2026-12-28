@@ -98,8 +98,8 @@ async function requireWriterTokenFile(path, repository) {
 }
 
 /**
- * Checks the writer token file and the source of a live app, and returns what the launcher asks of it afterwards. It is
- * called before any service or state is touched.
+ * Checks the writer token file and the source of a live app, and returns what the launcher asks of
+ * it afterwards. It is called before any service or state is touched.
  */
 async function openLiveApp({
   target,

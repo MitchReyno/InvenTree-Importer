@@ -49,8 +49,8 @@ export interface ReadOnlyDevState {
 }
 
 /**
- * A writable local stack's or live app's runner: its roles, its designated deployment and where its private
- * configuration is. The writer token is never here; setup puts it in that configuration only.
+ * A writable local stack's or live app's runner: its roles, its designated deployment and where its
+ * private configuration is. The writer token is never here; setup puts it in that configuration only.
  */
 export interface LocalWriterState {
   runnerUrl: string

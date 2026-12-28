@@ -84,11 +84,34 @@ describe('live-app', () => {
     return { restore: () => git('checkout', '--quiet', '--', '.') }
   }
 
-  async function dropRoles(names: string[]) {
+  /** Drops what the command prepared, found from its files, so an early failure leaves nothing. */
+  async function dropPrepared(state: string) {
+    if (!existsSync(join(state, 'app.json'))) {
+      return
+    }
+    const prepared = await readDevState(state)
+    assert.ok(prepared.version === 2)
+    const addresses = [
+      prepared.apiUrl,
+      prepared.processingUrl,
+      prepared.mediaUrl,
+      prepared.schedulerUrl,
+    ]
+    const agentWriter = join(state, 'agent-writer.json')
+    if (existsSync(agentWriter)) {
+      addresses.push(JSON.parse(await readFile(agentWriter, 'utf8')).url)
+    }
+    const roles = [
+      ...addresses.map((address) => new URL(address).username),
+      localRoleName(prepared.databaseName, 'runner'),
+      localRoleName(prepared.databaseName, 'apply'),
+    ]
     const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
     try {
-      for (const name of names) {
-        await admin.pool.query(`DROP ROLE IF EXISTS ${escapeIdentifier(name)}`)
+      const name = escapeIdentifier(prepared.databaseName)
+      await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
+      for (const role of roles) {
+        await admin.pool.query(`DROP ROLE IF EXISTS ${escapeIdentifier(role)}`)
       }
     } finally {
       await admin.close()
@@ -176,38 +199,12 @@ describe('live-app', () => {
 
       // The command prepares the app and gets no answer; the same step finishes with one.
       const designate = ['--designate', `--confirm-origin=${ORIGIN}`, '--label=Workshop']
-      const roles: string[] = []
-      own(() => dropRoles(roles))
-      let databaseName = ''
-      own(async () => {
-        const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
-        try {
-          if (databaseName) {
-            await admin.pool.query(
-              `DROP DATABASE IF EXISTS ${escapeIdentifier(databaseName)} WITH (FORCE)`,
-            )
-          }
-        } finally {
-          await admin.close()
-        }
-      })
+      own(() => dropPrepared(state))
       await refused('designation_server_unreadable', designate)
       const prepared = await readDevState(state)
       assert.ok(prepared.version === 2 && !prepared.writer)
-      databaseName = prepared.databaseName
-      const agentWriter = JSON.parse(await readFile(join(state, 'agent-writer.json'), 'utf8'))
-      for (const url of [
-        prepared.apiUrl,
-        prepared.processingUrl,
-        prepared.mediaUrl,
-        prepared.schedulerUrl,
-        agentWriter.url,
-      ]) {
-        roles.push(new URL(url).username)
-      }
-      roles.push(localRoleName(databaseName, 'runner'), localRoleName(databaseName, 'apply'))
       const url = new URL(process.env.INTAKE_TEST_ADMIN_URL!)
-      url.pathname = `/${databaseName}`
+      url.pathname = `/${prepared.databaseName}`
       const db = database(url.toString())
       try {
         const env = {

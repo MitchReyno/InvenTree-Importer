@@ -36,6 +36,12 @@ Also fixed: source hidden by `skip-worktree`, `assume-unchanged` or this machine
 
 **Adversarial pass.** Tried a token file that is absent, shared, empty, too large, a link, a directory, in the repository, and in it through a linked folder; index flags on a tracked file; a file hidden by `.git/info/exclude`; a manifest replaced by the same bytes and then changed; and Ctrl-C twice with and without a VM.
 
+### Round 2, at `a46d819da`
+
+Both reviewers found it clean. Three small findings are fixed after it: an uncommitted `.gitignore` could still hide untracked source, so the check reads no ignore file and names what isn't source itself; the launcher test's cleanup now works after an early failure; and three comments are rewrapped.
+
+**Impact check and adversarial pass of these.** The digest, the refusal and the watcher all use the one list. Tried a folder whose own `.gitignore` hides it, and checked that a working checkout with dependencies and build output is still clean.
+
 ## Open items
 
 - Introduced: [#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542), a live app keeps running with no source watcher when its launcher is force-killed. Low. The guide says to start the live app again after a crash.

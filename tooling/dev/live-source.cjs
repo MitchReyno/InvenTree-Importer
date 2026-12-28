@@ -47,13 +47,27 @@ async function git(repository, args, env) {
 
 const names = (output) => output.split('\0').filter((name) => name && !TEST_FILE.test(name))
 
-/** Source Git doesn't track. Only the repository's own ignore files count, not this machine's. */
+/** What working in a checkout leaves beside its source: dependencies, output, caches and logs. */
+const NOT_SOURCE = [
+  'node_modules',
+  '/frontend/dist/',
+  '/intake-server/dist/',
+  '/frontend/.screenshots/',
+  '*.tsbuildinfo',
+  '__pycache__/',
+  '.ruff_cache/',
+  'pnpm-debug.log*',
+  '.DS_Store',
+]
+
+/** Source Git doesn't track. No ignore file is read, since an uncommitted one could hide source. */
 async function untrackedFiles(repository, env) {
-  const list = ['ls-files', '-z', '--others', '--exclude-per-directory=.gitignore', '--']
+  const excluded = NOT_SOURCE.map((pattern) => `--exclude=${pattern}`)
+  const list = ['ls-files', '-z', '--others', ...excluded, '--']
   return names(await git(repository, [...list, ...SOURCE_PATHS], env))
 }
 
-/** Tracked and untracked source, without what Git ignores: dependencies and build output. */
+/** Tracked and untracked source. */
 async function sourceFiles(repository, env) {
   const tracked = names(
     await git(repository, ['ls-files', '-z', '--cached', '--', ...SOURCE_PATHS], env),
