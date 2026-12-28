@@ -166,7 +166,7 @@ The claim location is bound by path, so `apply`, `apply-upgrade` and whatever la
 ## Designating a writable InvenTree
 
 Designation gives one target authority to write to a real InvenTree server. Approvals write through it with `bench-effects-plan/5` (capability `inventree-effects/2`), from a runner whose configuration holds the `designated-inventree` profile, as `pnpm dev` sets up for the [local development InvenTree](../../docs/development.md#writing-to-the-local-development-inventree).
-The Apply service above still runs owned fakes only, so an external server has no packaged runner yet.
+The Apply service above still runs owned fakes only, so an external server has no packaged runner yet. From a checkout, `pnpm dev` can write to one as a [live app](../../docs/live-app.md), which has its own designation command.
 
 1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view and add on part categories, and a separate reader. Only InvenTree 1.7.8 and later 1.7 patches (API version 570) are supported. A writer that isn't staff can't create parameter templates, so a batch that drafts one is blocked.
 

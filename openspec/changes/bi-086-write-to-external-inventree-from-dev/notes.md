@@ -1,12 +1,16 @@
 # Implementation notes
 
-PR-A adds the live app: `pnpm dev:designate`, the live settings, the code check and the runner for a designated external server. The guide, the first real write and the archive remain.
+PR-A adds the live app: `pnpm dev:designate`, the live settings, the code check and the runner for a designated external server. PR-B adds its [guide](../../../docs/live-app.md). The first real write and the archive remain.
 
 ## Changes to the plan
 
 - **2026-12-29T02:50+11:00, task 1 (PR-A):** The live marker is `target.live` in `app.json`, not a field of its own. The directory name, the database's context and the mismatch check all come from the target already, so none needs a second rule.
+
 - **2026-12-29T02:50+11:00, task 1 (PR-A):** The source watcher starts as soon as the app's lock is held, not once the app is up. A change during a long VM start then stops it at once. The comparison just before the runner starts stays, and there is one before setup too, because setup migrates.
+
 - **2026-12-29T02:50+11:00, task 1 (PR-A):** `agents:reap` no longer writes the runner's configuration, for the local InvenTree either. It starts no runner, so the token had no reader.
+
+- **2026-12-29T03:15+11:00, task 2 (PR-B):** The guide has the operator set `INTAKE_APP_STATE` and `INTAKE_SECRETS_DIR` in one private folder. Discarding an app is then one known folder, and the sign-in secret survives it.
 
 ## Unexpected challenges
 
@@ -45,4 +49,3 @@ Both reviewers found it clean. Three small findings are fixed after it: an uncom
 ## Open items
 
 - Introduced: [#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542), a live app keeps running with no source watcher when its launcher is force-killed. Low. The guide says to start the live app again after a crash.
-- Task 2's guide must give the live app's steps. Until then `.env.example` lists the settings.
