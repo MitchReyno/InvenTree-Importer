@@ -102,6 +102,12 @@ describe('dispatches.repository', () => {
         await holder.query('BEGIN')
         const held = await hold(holder, fixture.config, run.batch_id)
         expect(held).toMatchObject([{ id: run.batch_id }])
+        // Still exclusive: not even a sharer gets in.
+        await expect(
+          fixture.db.pool.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR SHARE NOWAIT', [
+            run.batch_id,
+          ]),
+        ).rejects.toMatchObject({ code: '55P03' })
 
         await transaction(fixture.runner.pool, async (client) => {
           await client.query(`SET LOCAL lock_timeout='2s'`)
