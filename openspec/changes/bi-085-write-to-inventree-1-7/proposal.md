@@ -13,7 +13,7 @@ After this change:
 
 - Canonical change name: `bi-085-write-to-inventree-1-7`.
 - [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md) built the writes and proved them on 1.5.0.
-- [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/proposal.md) adds `bench-effects-plan/5`. Its task 8 would prove `/5` on 1.5.0, which this change makes out of date. See decision WM-4.
+- [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md) adds `bench-effects-plan/5`. Its task 8 would prove `/5` on 1.5.0, which this change makes out of date. See decision WM-4.
 - [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) keeps sign-in off on a real InvenTree until this is done (its decision PM-5).
 - [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md) needs this change.
 

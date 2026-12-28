@@ -236,7 +236,7 @@ A clear search that would change a lot's confirmed existing-Part target SHALL op
 
 ### Requirement: Validation before approval
 
-Preparation SHALL rerun Match's search for each selected lot of a `/7` batch with its final identifiers and import references, measured against its settled Match outcome (a clear verdict or a decision). A candidate Part or target-Part stock with its batch code that the outcome didn't cover, an approval of the lot's original contribution, or a final identity that no longer fits SHALL block until the operator decides again.
+Preparation SHALL rerun Match's search for each selected lot with its final identifiers and import references, against its settled Match outcome (a clear verdict or a decision). The Part an earlier run made for the lot's draft SHALL be covered, but not its stock. Any other candidate Part, or a covered Part's stock with the lot's batch code, the outcome didn't cover, an approval of its original contribution, or a final identity that no longer fits SHALL block until the operator decides again.
 
 #### Scenario: Existing Part newly matching
 
@@ -261,6 +261,18 @@ Preparation SHALL rerun Match's search for each selected lot of a `/7` batch wit
 - **GIVEN** a lot decided as a new Part 1N4148W-7-F
 - **WHEN** a Part with that MPN is added to InvenTree before preparation
 - **THEN** the Ready view shows a blocking item for the lot, and approval waits until the operator decides again.
+
+#### Scenario: The lot's own Part from an earlier round
+
+- **GIVEN** lots A and B on one draft with clear verdicts, and a round that created their Part and was refused A's stock
+- **WHEN** A is corrected, and A and B are prepared
+- **THEN** neither is blocked by that Part, and each adds its stock to it.
+
+#### Scenario: Another Part beside the lot's own
+
+- **GIVEN** the same lots, and a second Part that then gains their MPN
+- **WHEN** A is prepared
+- **THEN** it is blocked by the second Part only.
 
 ### Requirement: Validation without a searchable key
 
@@ -290,13 +302,19 @@ Match's validation searches SHALL be preparation target reads, each with its com
 
 ### Requirement: Validation compares the resolved target
 
-Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule.
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; a clear verdict and an explicit New Part SHALL each take a new Part or the earlier run's Part for the same draft, but not one the New Part's question showed. Records SHALL apply the same rule.
 
 #### Scenario: New Part against an earlier run's Part
 
 - **GIVEN** lots A and B on one draft, A approved so its run created Part 144, and B then decided New Part with 144 among its candidates
 - **WHEN** B is prepared
 - **THEN** it is blocked until the operator gives B a draft of its own, while B with a clear verdict would add its stock to 144.
+
+#### Scenario: New Part decided before its Part was made
+
+- **GIVEN** a lot decided New Part with 144 among its candidates, and a round that created Part 200 from its draft and was refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** its stock is added to 200, and no second Part is created.
 
 ### Requirement: Unknown validation facts block
 

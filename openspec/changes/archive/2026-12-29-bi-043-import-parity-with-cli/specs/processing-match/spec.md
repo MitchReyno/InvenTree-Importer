@@ -2,7 +2,7 @@
 
 ### Requirement: Validation before approval
 
-Preparation SHALL rerun Match's search for each selected lot of a `/7` batch with its final identifiers and import references, measured against its settled Match outcome (a clear verdict or a decision). The Part an earlier run created for the lot's draft SHALL be covered, but not its stock. Any other candidate Part, or a covered Part's stock with the lot's batch code, that the outcome didn't cover, an approval of the lot's original contribution, or a final identity that no longer fits SHALL block until the operator decides again.
+Preparation SHALL rerun Match's search for each selected lot with its final identifiers and import references, against its settled Match outcome (a clear verdict or a decision). The Part an earlier run made for the lot's draft SHALL be covered, but not its stock. Any other candidate Part, or a covered Part's stock with the lot's batch code, the outcome didn't cover, an approval of its original contribution, or a final identity that no longer fits SHALL block until the operator decides again.
 
 #### Scenario: Existing Part newly matching
 

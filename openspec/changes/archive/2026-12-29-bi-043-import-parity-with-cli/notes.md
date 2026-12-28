@@ -2770,7 +2770,7 @@ The coordinator decided that Match's validation accepts the Part an earlier roun
 - Match checked again, and New Part answered for the Part it now shows: blocked with `match_target_disagrees`.
 - A lot prepared as a new Part, whose Part another lot's round then makes: approval builds the plan again, so it is stale.
 
-**For archive.** [BI-049](../bi-049-match-outcome-levels/) also changes the requirement "Validation compares the resolved target". Whichever is archived second must keep both changes.
+**For archive.** [BI-049](../../bi-049-match-outcome-levels/) also changes the requirement "Validation compares the resolved target". Whichever is archived second must keep both changes.
 
 ### Review round 2 of task 15 (2026-12-27)
 
@@ -4193,6 +4193,35 @@ On `4739b6684`, which holds the deadlock fix (#1538): 109 checks made, all passe
 
 ### Open items
 
-- Task 8.3's run, and designating the local stack (8.2).
 - An external server reaches `/5` only by wiping the intake database that holds its designation.
 - `/4` stays in the code with nothing provisioning it (BI-011).
+
+## Final open items (at archive, 2026-12-29)
+
+Every earlier "Open items" list above is superseded by this one.
+
+**Limits kept by design**
+
+- Automatic IPN numbers (`automatic-ipn-numbers`), and duplicates between this app and the Python importer.
+- No import archive, which goes with purchase orders (BI-005, D8), and no descriptions for a new category, template or company part (BI-015).
+- A draft of a manufacturer or template starts only from an agent's proposal (D4).
+- An external server designated on `/4` reaches `/5` only by wiping the intake database that holds its designation. `/4` stays in the code with nothing provisioning it (BI-011).
+- The execution guide lists what isn't qualified on InvenTree 1.7. No server but the local stack has been written to (BI-086).
+
+**Open known issues named in this plan**
+
+- **High:** #1522 and #1419 come first, before a large batch or a Part InvenTree doesn't mark purchaseable. #1402 and #1403 are High too.
+- **What InvenTree may refuse only at the write:** #1377, #1378, #1380, #1537.
+- **Applying and recovering:** #1335, #1343, #1352, #1429, #1505.
+- **Records and Review:** #1424, #1426, #1427, #1428, #1430, #1431, #1432, #1438, #1487, #1492, #1502, #1503, #1504, #1507, #1528, #1530.
+- **Capture:** #1435, #1527, #1529, #1531.
+- **Changes and what it says:** #1433, #1449, #1457, #1458, #1459, #1483, #1484, #1501.
+- **Tests and the mock:** #1329, #1532.
+
+## Sync and archive (2026-12-29)
+
+- **Order.** This change syncs before BI-085, agreed with the session that archives it. BI-011, BI-028, BI-048 to BI-051, BI-072, BI-086, `revalidate-stale-lots-in-session` and `load-inventory-details-on-demand` touch some of the same capabilities. None but BI-049 changes the same requirement.
+- **BI-049** also changes "Validation compares the resolved target". Its text now starts from this change's.
+- **"Validation before approval"** was over 500 characters once merged. Its text is shorter with the same rules, and no longer names `/7`, the only pipeline left (#1451).
+- **Baselines.** 11.1 and part of 7.1 weren't run before the code. Their boxes cite CI on the bundle before each.
+- **Automatic IPN numbers** had no backlog item, though the plan promised one. It is now `automatic-ipn-numbers`.
