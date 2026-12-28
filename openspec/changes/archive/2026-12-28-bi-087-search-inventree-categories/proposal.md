@@ -17,7 +17,7 @@ This is known issue #1407 (High). Afterwards the operator searches InvenTree fro
   - [`bi-043-import-parity-with-cli`](../2026-12-29-bi-043-import-parity-with-cli/) creates categories. Its lists under one parent block a name clash while a plan is prepared. They stay, as the last check before a write.
   - [`bi-072-notify-sessions-of-overrides`](../../bi-072-notify-sessions-of-overrides/) also edits stage packs: PR #1469 has merged, and its Research pack (its task 10) is still to come. Whichever merges second works its pack digests out again.
   - [`bi-079-split-session-tool-handlers`](../../bi-079-split-session-tool-handlers/) moves the tool handlers. The lookup gets its own module, so only the registry entry can conflict.
-  - [`bi-085-write-to-inventree-1-7`](../../bi-085-write-to-inventree-1-7/) changes writes only. The category list and its search are the same in InvenTree 1.5.0 and 1.7.8.
+  - [`bi-085-write-to-inventree-1-7`](../2026-12-29-bi-085-write-to-inventree-1-7/) changes writes only. The category list and its search are the same in InvenTree 1.5.0 and 1.7.8.
 
 ## Current behavior and evidence
 

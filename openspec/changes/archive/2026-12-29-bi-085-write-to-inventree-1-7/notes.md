@@ -192,3 +192,43 @@ Impact of the fixes: `madeEarlier` is asked only in `readState`, which every com
 Impact of the fix: `readState` is the only function `env` calls that prints anything. Its message is the only one moved. The two others that hold backticks come from `up`, whose output nothing evaluates.
 
 **Round 3 (PR-D, `96c3a8710`, Opus).** Nothing blocking, and no other ordinary command found that wipes a stack unasked. Three small points fixed in the guide and the refusal: a failed `env` no longer goes on to the server in the root `.env`, the advice for an old mock namespace says its reset also wipes the local InvenTree, and the reset command stands on its own line, so it copies cleanly.
+
+## The wipe and what followed (2026-12-29)
+
+- **4.3.** Mitch agreed after seeing what it deletes: everything in the local InvenTree and every intake database on its server. The reset and seed took 2 minutes 23 seconds and gave InvenTree 1.7.8 with 4 Parts, 4 stock items and 110 categories.
+- **4.4.** All 45 sign-in checks passed there, the deactivated user's empty roles included. The test owner then signed in through the app, on the approval page and back to Batches.
+- **Acceptance.** `/5` wrote to that server in BI-043's qualification: 109 checks made and passed at `4739b6684`, and again at `2275cf129` ([output](https://github.com/MitchReyno/InvenTree-Importer/pull/1524#issuecomment-8152841469)). The execution guide says what it covers and what it doesn't.
+- **A deadlock it found.** Recording a write could deadlock with a job claim and stop the round part way. Pre-existing (#58), fixed in #1538.
+
+## Final open items (at archive, 2026-12-29)
+
+This replaces "Open items" above.
+
+**Limits with an owner**
+
+- Writing to any server but the local stack: BI-086 (WM-6). It also designates the real server.
+- What isn't qualified on 1.7 is listed in the execution guide.
+
+**Limits with no owner,** each kept as it is unless someone asks for it
+
+- `/4` stays in the code with nothing provisioning it. BI-011 keeps it.
+- A server upgraded between the version read and the claim isn't caught (design V2).
+- A drafted parameter template must be created in InvenTree by hand on a designated server (WM-3).
+- Three or more line breaks in a row in a stock note become one paragraph break (design V4).
+- A local stack from before 1.7 can only be reset, not upgraded.
+
+**Open known issues, Introduced by this change.** Each is older, and this change added one more way to reach it:
+
+- **Low:** #1339. A parameter or file could already be stored on a deleted Part. A note can now be stored on an item deleted between its last read and the send.
+- **Low:** #1480. A run waiting on the writer check already logged no cause. The version check now does the same.
+- **Low:** #1481. Log redaction already missed a token after a percent escape. The pattern for 1.7 tokens has the same gap.
+
+**Open known issues, Pre-existing:** #1489 (the two-run sequence can't finish at the deep count) and #1149 (a failed seed can't say why).
+
+## Sync and archive (2026-12-29)
+
+- **Order.** This change syncs after BI-043, agreed with the session that archived it. BI-011, BI-050, BI-072 and BI-086 change some of the same capabilities, and none changes the same requirement.
+- **Roles.** The delta asked for only view on Part categories. BI-043 made add needed too, since `/5` creates categories, so the synced text follows `WRITE_ROLES`.
+- **"Runner write credential"** was over 500 characters once merged, so its last two sentences are shorter. The rule is the same.
+
+**Review of the archive,** on `4e2fa0e21` (Claude Opus 5.6): nothing blocks. All Introduced and fixed in the next commit: `/4` was given an owner that keeps it, the three issues above were called Pre-existing, and BI-084 stated PM-5 loosely.

@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-085-write-to-inventree-1-7` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md), [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md), [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) and [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
+- Related changes: [`bi-042-write-to-real-inventree`](../2026-12-23-bi-042-write-to-real-inventree/proposal.md), [`bi-043-import-parity-with-cli`](../2026-12-29-bi-043-import-parity-with-cli/proposal.md), [`bi-083-sign-in-with-inventree`](../2026-12-25-bi-083-sign-in-with-inventree/proposal.md) and [`bi-084-write-as-signed-in-user`](../../bi-084-write-as-signed-in-user/README.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`inventory-target-protection`](specs/inventory-target-protection/spec.md), [`apply-execution`](specs/apply-execution/spec.md) and [`approval-preparation`](specs/approval-preparation/spec.md) deltas.
 - Reuse decision: extend BI-042's recordings, fake and executor. No new package.
 - Decisions WM-1 to WM-6 are settled in the proposal.
@@ -150,9 +150,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.2 GREEN: move the image, token handling, seed and proxy, and make the writer non-staff.
 
-- [ ] 4.3 Ask Mitch, listing what the wipe deletes. Then reset the stack and seed it.
+- [x] 4.3 Ask Mitch, listing what the wipe deletes. Then reset the stack and seed it.
 
-- [ ] 4.4 Change the sign-in check to expect no roles for a deactivated user, not a 500. Run it, and sign in through the app once. Correct the `access-identity` scenario "InvenTree answers with an error", which gives a deactivated owner as the example of a 500.
+- [x] 4.4 Change the sign-in check to expect no roles for a deactivated user, not a 500. Run it, and sign in through the app once. Correct the `access-identity` scenario "InvenTree answers with an error", which gives a deactivated owner as the example of a 500.
 
 - [x] 4.5 Update the guides, including which token `invimport` uses to create templates. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
 
@@ -168,11 +168,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change bi-085-write-to-inventree-1-7`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 5.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 5.2 Run `pnpm openspec:overlap --change bi-085-write-to-inventree-1-7`, then sync the delta specs into the main specs.
+- [x] 5.2 Run `pnpm openspec:overlap --change bi-085-write-to-inventree-1-7`, then sync the delta specs into the main specs.
 
-- [ ] 5.3 Record final open items in `notes.md`, archive the change and repair active links to its new path. Update BI-084, which owns 1.7 support until this change is delivered.
+- [x] 5.3 Record final open items in `notes.md`, archive the change and repair active links to its new path. Update BI-084, which owns 1.7 support until this change is delivered.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
