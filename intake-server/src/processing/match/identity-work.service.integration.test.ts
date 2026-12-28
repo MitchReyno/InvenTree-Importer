@@ -25,7 +25,7 @@ useSystemClock()
 
 /** A lot Research works on in full, with an empty InvenTree. */
 async function researching(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const { fixture } = batch
   const { reader } = await fakeMatchReader(t, fixture)
   const lot = await batch.lot('led 0603 red')
@@ -130,7 +130,6 @@ describe('identity-work.service', () => {
         config: fixture.config,
         statusIntervalMs: 0,
         imageBudget: new Map(),
-        deliveredMedia: new Map(),
         figurePreviewWaitMs: 0,
       })
       /** Research, as queued now, publishes a match note naming the part number. */

@@ -26,7 +26,7 @@ useSystemClock()
 
 describe('a brief after evidence is removed', () => {
   test('evidence removed after sealing reaches neither the opening, a sealed page nor a kept view', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId } = batch
     const { lot, row } = await successorOf(batch, 'led 0603 red', 'research')
     const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
@@ -104,7 +104,7 @@ describe('a brief after evidence is removed', () => {
   })
 
   test('an Examine brief served after a removal keeps the lot and its other observations, without links to the removed one', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     // The lead's brief as a current view would be kept now, with the lots it formed.
     const { entries } = await currentBrief(

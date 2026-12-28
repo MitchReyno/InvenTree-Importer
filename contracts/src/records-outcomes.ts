@@ -13,7 +13,7 @@ import {
 import { stockFactConfirm } from './records-stock.ts'
 import type { FieldOutcome, ValueOutcome } from './value-outcome.ts'
 
-/** The lot record's field for each stock fact a `/7` lot asks about. */
+/** The lot record's field for each stock fact a lot asks about. */
 const STOCK_RECORD_FIELDS = { date_code: 'batch', packaging: 'packaging', condition: 'condition' }
 
 const FIELD_WORDS: Record<AskingField, string> = {
@@ -384,7 +384,7 @@ export const partAgentValues = (outcomes: readonly FieldOutcome[]) =>
   valueUses(outcomes.filter(({ field }) => !STOCK_KEYS.has(field.key)))
 
 /**
- * What a `/7` lot's agent values do to its review and plan: the values that fill a field (bound by
+ * What a lot's agent values do to its review and plan: the values that fill a field (bound by
  * the lot's review facts, without their proposals, so a republish that keeps them keeps the
  * review), the accepted estimate to plan as its quantity, and the fields that block approval.
  */
@@ -412,7 +412,7 @@ export function lotAgentUse(outcomes: readonly FieldOutcome[]): LotAgentUse | un
 }
 
 /**
- * Review's two `/7` issues for a lot (design D8), the one to settle first leading: held values ask
+ * Review's two issues for a lot (design D8), the one to settle first leading: held values ask
  * before approval, and provisional values in fields that ask are confirmed or replaced.
  */
 export function agentIssues(use: LotAgentUse | undefined) {

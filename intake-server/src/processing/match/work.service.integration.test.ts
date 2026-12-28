@@ -12,7 +12,6 @@ describe('the stage that owns a lot’s Match', () => {
   test('a lot Match routed to identify stays Research’s through Check again, before Research is claimed', async (t) => {
     // Paused before Match settles, so the claim leaves Research unclaimed, as a paused batch does.
     const { fixture, batchId } = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       beforeMatch: (pausing, id) =>

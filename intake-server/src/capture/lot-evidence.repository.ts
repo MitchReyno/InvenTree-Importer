@@ -175,15 +175,6 @@ export function selectMemberships(client: PoolClient, batchId: string) {
   )
 }
 
-/** Every membership of the batch, by lot then observation, as the lead's view names them. */
-export function selectLeadMemberships(client: PoolClient, batchId: string) {
-  return client.query<{ lot_id: string; observation_id: string; status: string }>(
-    `SELECT lot_id,evidence_observation_id AS observation_id,status
-     FROM public.capture_lot_evidence_observation WHERE batch_id=$1 ORDER BY lot_id,evidence_observation_id`,
-    [batchId],
-  )
-}
-
 /** The active membership of the observation in the batch's lot, if any. */
 export function selectActiveLotMember(
   client: PoolClient,

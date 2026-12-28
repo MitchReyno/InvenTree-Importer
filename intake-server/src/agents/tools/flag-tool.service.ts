@@ -16,7 +16,6 @@ import {
   type StoredFlag,
 } from '#/processing/flags/lot-flags.service.ts'
 import type { SessionPrincipal } from './capability.service.ts'
-import { stagePrincipal } from './brief-read.service.ts'
 import { flagCall, refuseFlag, type FlagCall } from './flag-call.ts'
 import { refuse } from './refusal.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
@@ -136,7 +135,7 @@ export async function briefWithFlags(
   return { revision: page.revision, brief: page, ...(flags ? { open_flags: flags } : {}) }
 }
 
-/** `flag`: a `/7` session raises a suggestion or a problem about a lot, or withdraws its own. */
+/** `flag`: a session raises a suggestion or a problem about a lot, or withdraws its own. */
 export function flagTool(
   context: SessionToolContext,
   token: string,
@@ -144,9 +143,7 @@ export function flagTool(
 ): Promise<SessionToolOutput> {
   let call: FlagCall
 
-  /** Reads the arguments once the session is known to be one that may flag. */
   const lot = (principal: SessionPrincipal, client: PoolClient) => {
-    stagePrincipal(principal)
     call = flagCall(validated<SessionFlagArgsDto>('SessionFlagArgs', args))
     return flagLot(client, principal, call)
   }

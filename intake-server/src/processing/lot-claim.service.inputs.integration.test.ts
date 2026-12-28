@@ -8,10 +8,11 @@ import {
   type CaptureSnapshotDto,
   type MediaEditDto,
   type ProcessingSnapshotDto,
+  type StartFreshRefusal,
 } from '@invimport/contracts'
 import { forReadLevel } from '#/api/read-level.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
-import { assert, describe, test, type TestContext } from 'vitest'
+import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { backendPid, observeAnyBlocked } from '#test/support/pg-locks.ts'
@@ -27,7 +28,9 @@ import {
 import { grantMedia } from '#/media/grants.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
+import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import type { LotClaimPacing } from './lot-claim.service.ts'
+import { replaceSession } from './sessions/session-replacement.service.ts'
 
 useSystemClock()
 
@@ -103,7 +106,7 @@ async function readProcessing(fixture: Fixture, batchId: string) {
 }
 
 /**
- * A `/7` batch whose lots were each claimed once for Research. The two operator lots, `linked`,
+ * A batch whose lots were each claimed once for Research. The two operator lots, `linked`,
  * share a draft Part whose attachment the test chooses and clears as Review's picker does; `other`
  * is one of Examine's lots, with no Part.
  */
@@ -112,7 +115,6 @@ async function sharedPartBatch(t: TestContext, research: number) {
   const batch = await formedBatch(
     { after: own },
     {
-      stageInputs: true,
       note: '16 MHz crystal',
       lotsPerSession: { research, images: 8 },
     },
@@ -184,6 +186,27 @@ async function sharedPartBatch(t: TestContext, research: number) {
     claim: (pacing: LotClaimPacing) => claimPass(fixture, pacing),
     claimDuring,
   }
+}
+
+/** Every read of the lot's session says why it can't start fresh, and the command refuses the same way. */
+async function refusesStartFresh(
+  { fixture, batchId }: { fixture: Fixture; batchId: string },
+  job: ResearchJob,
+  reason: StartFreshRefusal,
+) {
+  const refusal = { allowed: false, reason }
+  const shown = (await readProcessing(fixture, batchId)).jobs.find((row) => row.id === job.id)!
+  assert.deepEqual(shown.start_fresh, refusal)
+  const history = await readSessionHistory(fixture.api.pool, fixture.config, batchId, job.id)
+  assert.deepEqual(history.session.start_fresh, refusal)
+  const capture = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+  await expect(
+    replaceSession(fixture.api.pool, fixture.config, batchId, job.id, randomUUID(), {
+      expected_capture_revision: capture.revision,
+      expected_revision: shown.revision,
+      attempt_id: shown.attempt_id!,
+    }),
+  ).rejects.toMatchObject({ code: reason })
 }
 
 describe('lot claim inputs', () => {
@@ -331,7 +354,6 @@ describe('lot claim inputs', () => {
    */
   async function photoOnlyBatch(t: TestContext, photos: number) {
     const { fixture } = await formedBatch(t, {
-      stageInputs: true,
       note: '16 MHz crystal',
       lotsPerSession: { research: 5, images: 8 },
     })
@@ -434,6 +456,20 @@ describe('lot claim inputs', () => {
     await batch.addPhoto(batch.first)
     assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['queued', 'queued'])
+  })
+
+  test('Start fresh is refused for a claimed lot whose inputs no session can take now', async (t) => {
+    const attached = await sharedPartBatch(t, 5)
+    await attached.attach('selected')
+    await refusesStartFresh(attached, attached.linked[0], 'unsupported_processing_input')
+
+    const bare = await photoOnlyBatch(t, 1)
+    assert.strictEqual(await bare.claim(), 2)
+    await bare.media.applied({ kind: 'remove', evidence_ids: [bare.firstPhoto.evidence] })
+    const lot = (await researchJobs(bare.fixture, bare.batchId)).find(
+      (job) => job.subject_id === bare.first,
+    )!
+    await refusesStartFresh(bare, lot, 'retained_evidence_required')
   })
 
   test('a lot the attachment itself puts over the media limit waits for it to be cleared', async (t) => {

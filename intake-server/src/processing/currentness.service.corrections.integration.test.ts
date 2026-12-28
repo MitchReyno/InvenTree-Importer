@@ -130,7 +130,7 @@ async function memberships(batch: Batch, lotId: string) {
 
 /** A lot whose Research is running, with its identity, facts and one Research output. */
 async function working(t: TestContext, options: Parameters<typeof formedBatch>[1] = {}) {
-  const batch = await formedBatch(t, { stageInputs: true, ...options })
+  const batch = await formedBatch(t, { ...options })
   const research = await stageJob(batch, LOT, 'research')
   const images = await stageJob(batch, LOT, 'images')
   const { manifest } = await inputOf(batch.fixture, research.attemptId)

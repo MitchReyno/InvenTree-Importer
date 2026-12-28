@@ -19,7 +19,7 @@ describe('attention-routes', () => {
     queued: 0,
     ready_lots: 0,
   }
-  const noSteps = { examine: none, research: none, images: none, inventory: none }
+  const noSteps = { examine: none, research: none, images: none }
 
   const batch = '00000000-0000-4000-8000-0000000000b1'
   const config = devConfig({

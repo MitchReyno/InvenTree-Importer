@@ -23,7 +23,7 @@ export interface DoubtfulBatch {
   head: string
 }
 
-/** A `/7` batch's asked fields, worked out from a session-free Processing read. */
+/** A batch's asked fields, worked out from a session-free Processing read. */
 async function workedOut(
   client: PoolClient,
   config: ProcessingConfig,
@@ -43,9 +43,6 @@ export async function fieldQuestionCount(
   batch: HeaderBatch,
   memory: FieldQuestionMemory,
 ) {
-  if (batch.match.pipeline !== 'match') {
-    return 0
-  }
   const known = memory.recall(batch.capture.id, batch.capture.cursor.sequence)
   return known && !known.due ? known.count : workedOut(client, config, batch, memory)
 }

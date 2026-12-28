@@ -1,17 +1,20 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's turns over a saved checkpoint.
 import { assert, expect, test, describe } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
+  EMPTY_BATCH,
   LOT_PAGE,
   PHOTO,
   TOOL_FAILED,
-  batchView,
   leadInput,
-  legacyNotice,
   lotId,
+  noteIdOf,
+  page,
+  removalNotice,
   saved,
   scripted,
   viewing,
@@ -34,57 +37,60 @@ describe('synthetic-lead.checkpoints', () => {
     })
   })
 
-  test('a /6 identity is stated again when its note changes but its set does not', async () => {
+  test('an identity is stated again when its note changes but its set does not', async () => {
     await withCwd(async (cwd) => {
-      const { call, proposals } = scripted(
-        [batchView('1'), batchView('1'), batchView('1'), batchView('1'), batchView('1')],
-        [batchView(), batchView()],
-        [{ ok: true }, TOOL_FAILED],
+      const notes = { [PHOTO.versionId]: PHOTO.note }
+      const { call, proposals, facts, server } = scripted(
+        [LOT_PAGE, LOT_PAGE, LOT_PAGE],
+        [EMPTY_BATCH],
+        [],
+        { factsReplies: [TOOL_FAILED], notes },
       )
-      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
-      // A reading from the previous release carries no note text, so the corrected note still
-      // vouches for it; only the identity's note source has changed.
+      // A reading that carries no note text is still vouched for by the corrected note; only the
+      // identity's note source has changed.
       const path = join(cwd, 'synthetic-lead.json')
-      const legacy = JSON.parse(await readFile(path, 'utf8')) as {
+      const checkpoint = JSON.parse(await readFile(path, 'utf8')) as {
         observations: Record<string, { readFrom?: string } | null>
       }
-      Object.values(legacy.observations).forEach((observation) => delete observation?.readFrom)
-      await writeFile(path, JSON.stringify(legacy))
+      Object.values(checkpoint.observations).forEach((observation) => delete observation?.readFrom)
+      await writeFile(path, JSON.stringify(checkpoint))
+      const corrected = { ...PHOTO, note: `${PHOTO.note} ` }
+      server.notes.set(PHOTO.evidenceId, corrected.note)
 
-      await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 red ×5 ' }], 6), cwd, [])
+      await syntheticLeadTurn(call, leadInput([corrected]), cwd, [])
 
-      assert.strictEqual(proposals.length, 3)
-      assert.strictEqual('quantity' in proposals[1], false)
-      assert.strictEqual('quantity' in proposals[2], true)
+      assert.strictEqual(proposals.length, 2)
+      assert.deepEqual(
+        [proposals[1], facts[0]].map((each) => (each.sources as { note_id: string }[])[0].note_id),
+        [noteIdOf(corrected), noteIdOf(corrected)],
+      )
     })
   })
 
-  test('a retired /6 lot keeps nothing held for it in the checkpoint', async () => {
+  test('a retired lot keeps nothing held for it in the checkpoint', async () => {
     await withCwd(async (cwd) => {
       let retired = false
-      const { call: scripts, server } = scripted([], [batchView(), batchView()])
-      const call = viewing(scripts, server, () => ({
-        ok: true,
-        batch: {
-          revision: '3',
-          lots: [
-            { id: lotId, observation_set_version: '1', ...(retired ? { retired: true } : {}) },
-          ],
-        },
-      }))
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+      const identityId = randomUUID()
+      const { call: scripts, server } = scripted([], [EMPTY_BATCH], [{ ok: true, id: identityId }])
+      const call = viewing(scripts, server, () =>
+        page('3', [{ kind: 'lot', lot_id: lotId, observation_set_version: '1', retired }]),
+      )
+      await syntheticLeadTurn(call, leadInput(), cwd, [])
       const held = async () => {
         const memory = (await saved(cwd)) as unknown as Record<string, Record<string, string>>
-        return ['estimateSent', 'selectedFrom', 'proposalLots']
-          .flatMap((field) => Object.entries(memory[field] ?? {}))
-          .filter(([key, value]) => key === lotId || value === lotId)
+        return ['estimateSent', 'selectedFrom', 'proposalLots'].filter((field) =>
+          Object.entries(memory[field]).some(([key, value]) => key === lotId || value === lotId),
+        )
       }
-      assert.ok((await held()).length > 0)
+      assert.deepEqual(await held(), ['estimateSent', 'selectedFrom', 'proposalLots'])
 
       retired = true
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [legacyNotice()])
+      await syntheticLeadTurn(call, leadInput(), cwd, [
+        removalNotice(PHOTO.evidenceId, [identityId]),
+      ])
 
       assert.deepEqual(await held(), [])
     })

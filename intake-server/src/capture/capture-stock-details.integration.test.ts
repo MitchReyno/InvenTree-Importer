@@ -1041,7 +1041,7 @@ describe('capture-stock-details', () => {
 
   const pinned = (n: number) => `5e0c7a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
-  /** Examine's current output for each active lot, as `/7`'s processing read shows it. */
+  /** Examine's current output for each active lot, as the processing read shows it. */
   function examineRead(
     batch: CaptureSnapshotDto,
     active: readonly string[],
@@ -1087,7 +1087,7 @@ describe('capture-stock-details', () => {
         questions: [],
       }
     })
-    return { batch_id: batch.id, jobs, pipeline: 'match' } as unknown as ProcessingSnapshotDto
+    return { batch_id: batch.id, jobs } as unknown as ProcessingSnapshotDto
   }
 
   /**

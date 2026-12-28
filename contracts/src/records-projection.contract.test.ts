@@ -125,53 +125,84 @@ const capture = {
 
 const proposal = (n: number, value: object) => ({ id: id(n), message_id: id(n + 1), value })
 const noteSource = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
-/** A `/5` proposal resting on the note, checked against the contract. */
-function tagProposal(subjectId: string, summary: string, tags?: string[]) {
+/** What every value a step gives carries, unless the test says otherwise. */
+const sourced = { sources: [noteSource], confidence: 'high' }
+/** A lot of each Part, as Research works on lots. */
+const lotOf: Record<string, string> = {
+  [partA]: id(101),
+  [partB]: id(103),
+  [partC]: id(104),
+  [partD]: id(105),
+}
+/** What Research gave a lot's Part; null leaves a value out. */
+type Catalogue = Record<string, unknown>
+
+/** A `research/1` output about the Part's lot, resting on the note. */
+function researched(partId: string, summary: string, catalogue: Catalogue) {
+  const given = Object.fromEntries(
+    Object.entries(catalogue).filter(
+      ([, value]) => value !== null && !(Array.isArray(value) && value.length === 0),
+    ),
+  )
   const value = {
-    schema_version: 'bench-intake-proposal/5',
-    subject_id: subjectId,
+    schema_version: 'research/1',
+    subject_id: lotOf[partId],
     summary,
     sources: [noteSource],
-    ...(tags ? { tags } : {}),
     relies_on: { fields: ['research'], sources: [noteSource] },
+    ...given,
   }
-  validate('ProcessingProposalV5', value)
+  validate('StageProposal', value)
   return value
 }
-const processing = {
-  jobs: [
-    {
-      id: id(700),
-      subject_id: partA,
-      stage: 'research',
-      proposals: [
-        proposal(710, {
-          schema_version: 'bench-intake-proposal/5',
-          subject_id: partA,
-          summary: 'Yageo carbon film resistor.',
-          sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-          tags: ['SMD'],
-          relies_on: {
-            fields: ['research'],
-            sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-          },
-          catalogue: {
-            category: { choice: 'existing', reference: ref(901, 'category'), sources: [] },
-            parameters: [],
-            manufacturer: {
-              company: { choice: 'existing', reference: ref(909, 'company'), sources: [] },
-              mpn: 'CF-47',
-              sources: [],
-            },
-            supplier: null,
-            description: null,
-          },
-        }),
-      ],
-      questions: [],
-    },
-  ],
-} as unknown as ProcessingSnapshotDto
+
+// TODO(#1447): no output fills tags, a supplier, `required_missing` or `not_reused`.
+/** An output with values the projection reads and no step can give, so no contract covers it. */
+function unfilled(lotId: string, summary: string, catalogue: Catalogue | null, tags?: string[]) {
+  if (catalogue) {
+    validate('CatalogueProposal', catalogue)
+  }
+  return {
+    schema_version: 'unfilled',
+    subject_id: lotId,
+    summary,
+    sources: [noteSource],
+    relies_on: { fields: ['research'], sources: [noteSource] },
+    ...(tags ? { tags } : {}),
+    ...(catalogue ? { catalogue } : {}),
+  }
+}
+
+const partACatalogue: Catalogue = {
+  category: { choice: 'existing', reference: ref(901, 'category'), ...sourced },
+  parameters: [],
+  manufacturer: {
+    company: { choice: 'existing', reference: ref(909, 'company'), ...sourced },
+    mpn: 'CF-47',
+    ...sourced,
+  },
+  supplier: null,
+  description: null,
+}
+
+/** Research's one job about Part A's lot, holding the output given. */
+const partAJob = (value: object) =>
+  ({
+    jobs: [
+      {
+        id: id(700),
+        subject_id: lotOf[partA],
+        stage: 'research',
+        proposals: [proposal(710, value)],
+        questions: [],
+      },
+    ],
+  }) as unknown as ProcessingSnapshotDto
+const summaryA = 'Yageo carbon film resistor.'
+const partAProcessing = (catalogue: Catalogue) => partAJob(researched(partA, summaryA, catalogue))
+const partAUnfilled = (catalogue: Catalogue, tags?: string[]) =>
+  partAJob(unfilled(lotOf[partA], summaryA, catalogue, tags))
+const processing = partAUnfilled(partACatalogue, ['SMD'])
 
 const of = (records: BatchRecordDto[], type: BatchRecordDto['type']) =>
   records.filter((record) => record.type === type)
@@ -537,12 +568,19 @@ test('a field still matching the latest proposal shows the step that proposed it
   })
   const part = of(result.records, 'part')[0]
   const origin = (name: string) => part.fields.find((field) => field.name === name)?.origin
-  // The category's proposal gave no level and no sources, so it shows none and no sources.
   assert.deepEqual(origin('category'), {
     kind: 'step',
     step: 'research',
     proposal_id: id(710),
-    sources: { count: 0, kinds: [], entries: [], conflict: false, conflicting: 0, others: [] },
+    confidence: 'high',
+    sources: {
+      count: 1,
+      kinds: [{ kind: 'note', count: 1 }],
+      entries: [{ kind: 'note', note_id: id(800) }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    },
   })
   assert.deepEqual(origin('tags'), { kind: 'step', step: 'research', proposal_id: id(710) })
   assert.deepEqual(origin('name'), { kind: 'operator' })
@@ -601,7 +639,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     ...processing.jobs[0],
     proposals: [
       processing.jobs[0].proposals[0],
-      proposal(720, tagProposal(partA, 'Earlier tags only.', ['THT'])),
+      proposal(720, unfilled(lotOf[partA], 'Earlier tags only.', null, ['THT'])),
     ],
   }
   const result = projectRecords({
@@ -672,7 +710,7 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     proposals: [
       proposal(
         730,
-        tagProposal(id(103), 'Lot 3 looks like an SMD part in bin 4.', ['SMD', 'Bin 4']),
+        unfilled(id(103), 'Lot 3 looks like an SMD part in bin 4.', null, ['SMD', 'Bin 4']),
       ),
     ],
   }
@@ -695,37 +733,33 @@ const proposedNew = (name: string, reason: string) => ({
   choice: 'proposed_new',
   name,
   reason,
-  sources: [],
+  ...sourced,
 })
 
-function catalogueJob(subject: string, catalogue: object, extra: object = {}) {
+function catalogueJob(partId: string, catalogue: Catalogue, extra: object = {}) {
+  const summary = 'Thin-film resistor.'
+  const none = {
+    category: null,
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    description: null,
+  }
   return {
     jobs: [
       {
         id: id(720),
-        subject_id: subject,
+        subject_id: lotOf[partId],
         stage: 'research',
         state: 'ready',
         ...extra,
         proposals: [
-          proposal(730, {
-            schema_version: 'bench-intake-proposal/5',
-            subject_id: subject,
-            summary: 'Thin-film resistor.',
-            sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-            relies_on: {
-              fields: ['research'],
-              sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-            },
-            catalogue: {
-              category: null,
-              parameters: [],
-              manufacturer: null,
-              supplier: null,
-              description: null,
-              ...catalogue,
-            },
-          }),
+          proposal(
+            730,
+            catalogue.supplier
+              ? unfilled(lotOf[partId], summary, { ...none, ...catalogue })
+              : researched(partId, summary, catalogue),
+          ),
         ],
         questions: [],
       },
@@ -753,7 +787,7 @@ test('a proposed new manufacturer is a decision, with a likely existing match by
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -791,7 +825,7 @@ test('a proposed new company has no likely match without a rule that finds one',
       manufacturer: {
         company: proposedNew('Acme Reels', 'Printed on the box'),
         mpn: 'A-1',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -811,7 +845,7 @@ test('a role the Part already has is not asked about again', () => {
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -829,20 +863,20 @@ test('values the executor cannot create are listed on the Part as not supported 
     processing: catalogueJob(partB, {
       category: proposedNew('Thin-film resistors', 'The packet says thin film'),
       parameters: [
-        { name: 'Tolerance', value: '1%', template: null, category_mapping: null, sources: [] },
+        { name: 'Tolerance', value: '1%', template: null, category_mapping: null, ...sourced },
         {
           name: 'Resistance',
           value: '10 kΩ',
           template: ref(903, 'parameter_template'),
           category_mapping: null,
-          sources: [],
+          ...sourced,
         },
       ],
       supplier: {
-        company: { choice: 'existing', reference: ref(909, 'company'), sources: [] },
+        company: { choice: 'existing', reference: ref(909, 'company'), ...sourced },
         sku: 'S-10',
-        price: { amount: '0.10', currency: 'USD' },
-        sources: [],
+        price: { amount: '0.1', currency: 'USD' },
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -873,7 +907,7 @@ test('values the executor cannot create are listed on the Part as not supported 
     },
     {
       field: 'supplier',
-      value: '0.10 USD',
+      value: '0.1 USD',
       why: 'Supplier prices are not supported yet.',
       reason: null,
       nearest: 'Record the price in InvenTree after approval.',
@@ -898,21 +932,21 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
           value: '10 kΩ',
           template: ref(903, 'parameter_template'),
           category_mapping: ref(905, 'category_parameter'),
-          sources: [],
+          ...sourced,
         },
       ],
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
       supplier: {
-        company: { choice: 'existing', reference: ref(909, 'company'), sources: [] },
+        company: { choice: 'existing', reference: ref(909, 'company'), ...sourced },
         sku: null,
         price: null,
-        sources: [],
+        ...sourced,
       },
-      description: { text: long, sources: [] },
+      description: { text: long, ...sourced },
     }),
     lotGroups: null,
   })
@@ -945,7 +979,7 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
   )
 })
 
-const twoParts = (first: object, second: object) =>
+const twoParts = (first: Catalogue, second: Catalogue) =>
   ({
     jobs: [
       ...catalogueJob(partB, first).jobs,
@@ -964,8 +998,8 @@ test('each Part proposing the same new company gets its own decision with its ow
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withC,
     processing: twoParts(
-      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4105', sources: [] } },
-      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4085', sources: [] } },
+      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4105', ...sourced } },
+      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4085', ...sourced } },
     ),
     lotGroups: null,
   })
@@ -985,7 +1019,7 @@ test('a Part already matched in InvenTree, or still unset, gets no company decis
       settings: DEFAULT_DECISION_SETTINGS,
       capture: withGct,
       processing: catalogueJob(subject, {
-        manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-1', sources: [] },
+        manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-1', ...sourced },
       }),
       lotGroups: null,
     })
@@ -1024,7 +1058,7 @@ test('names keep their identity in any script, and an empty match is no match', 
         settings: DEFAULT_DECISION_SETTINGS,
         capture,
         processing: catalogueJob(partB, {
-          manufacturer: { company: proposedNew(name, 'Label'), mpn: 'R-1', sources: [] },
+          manufacturer: { company: proposedNew(name, 'Label'), mpn: 'R-1', ...sourced },
         }),
         lotGroups: null,
       }).records,
@@ -1048,14 +1082,14 @@ test('a current proposal wins over a superseded one', () => {
             manufacturer: {
               company: proposedNew('Old Co', 'Earlier guess'),
               mpn: 'R-1',
-              sources: [],
+              ...sourced,
             },
           },
           { state: 'superseded' },
         ).jobs,
         {
           ...catalogueJob(partB, {
-            manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', sources: [] },
+            manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', ...sourced },
           }).jobs[0],
           id: id(722),
         },
@@ -1083,7 +1117,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
             manufacturer: {
               company: proposedNew('Old Co', 'Earlier guess'),
               mpn: 'R-1',
-              sources: [],
+              ...sourced,
             },
           },
           { state: 'superseded' },
@@ -1095,7 +1129,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
             {
               id: id(740),
               message_id: id(741),
-              value: tagProposal(partB, 'Identity only.'),
+              value: researched(partB, 'Identity only.', {}),
             },
           ],
         },
@@ -1114,7 +1148,7 @@ test('a stale catalogue gives way to the current one from the same job', () => {
     manufacturer: {
       company: proposedNew('GCT', 'The reel label reads GCT'),
       mpn: 'R-10',
-      sources: [],
+      ...sourced,
     },
   })
   const job = stale.jobs[0]
@@ -1123,16 +1157,7 @@ test('a stale catalogue gives way to the current one from the same job', () => {
     ...first,
     id: id(731),
     message_id: id(732),
-    value: {
-      ...first.value,
-      catalogue: {
-        category: null,
-        parameters: [],
-        manufacturer: null,
-        supplier: null,
-        description: null,
-      },
-    },
+    value: researched(partB, 'Thin-film resistor.', {}),
     currentness: { state: 'current' },
   }
   const processing = {
@@ -1159,25 +1184,22 @@ test('a stale catalogue gives way to the current one from the same job', () => {
 })
 
 test('a field credited to a proposal carries its level, its medium and its sources summary', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, Record<string, unknown>> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
-  Object.assign(catalogue.category, {
+  const catalogue = structuredClone(partACatalogue)
+  Object.assign(catalogue.category as object, {
     source_kind: 'label',
     confidence: 'high',
     sources: [noteSource],
   })
-  Object.assign(catalogue.manufacturer, {
+  Object.assign(catalogue.manufacturer as object, {
     source_kind: 'distributor_page',
     confidence: 'low',
     sources: [noteSource],
   })
-  Object.assign(catalogue.manufacturer.company as object, { confidence: 'medium' })
+  Object.assign((catalogue.manufacturer as Catalogue).company as object, { confidence: 'medium' })
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAUnfilled(catalogue, ['SMD']),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1190,14 +1212,6 @@ test('a field credited to a proposal carries its level, its medium and its sourc
     conflicting: 0,
     others: [],
   } satisfies RecordSourcesDto
-  const none: RecordSourcesDto = {
-    count: 0,
-    kinds: [],
-    entries: [],
-    conflict: false,
-    conflicting: 0,
-    others: [],
-  }
   assert.deepEqual(part.fields.find((field) => field.name === 'category')?.origin, {
     kind: 'step',
     step: 'research',
@@ -1216,14 +1230,14 @@ test('a field credited to a proposal carries its level, its medium and its sourc
   assert.deepEqual(
     manufacturer.fields.map((field) => field.origin),
     [
-      // The company choice has its own level and no sources; its medium is the value's.
+      // The company choice has its own level; its medium is the value's.
       {
         kind: 'step',
         step: 'research',
         proposal_id: id(710),
         source_kind: 'distributor_page',
         confidence: 'medium',
-        sources: none,
+        sources: oneNote,
       },
       {
         kind: 'step',
@@ -1302,17 +1316,14 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     ...capture,
     observations: [...capture.observations, ...extra],
   } as unknown as CaptureSnapshotDto
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
+  const catalogue = structuredClone(partACatalogue)
   catalogue.parameters = [
     {
       name: 'Resistance',
       value: '4.7 kΩ',
       template: ref(903, 'parameter_template'),
       category_mapping: ref(905, 'category_parameter'),
-      sources: [],
+      ...sourced,
       source_kind: 'label',
       confidence: 'high',
       alternatives: [
@@ -1355,7 +1366,7 @@ test('a parameter keeps the values it was not given and why, and a Part names th
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withPower,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1368,9 +1379,9 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     confidence: 'high',
     // Sure of a value whose sources conflict: the level stays High, the conflict is worked out.
     sources: {
-      count: 0,
-      kinds: [],
-      entries: [],
+      count: 1,
+      kinds: [{ kind: 'note', count: 1 }],
+      entries: [{ kind: 'note', note_id: id(800) }],
       conflict: true,
       conflicting: 2,
       others: [
@@ -1403,20 +1414,22 @@ test('a parameter keeps the values it was not given and why, and a Part names th
 })
 
 test('a Part names at most 32 missing templates, however many its proposals list', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
-  catalogue.required_missing = Array.from({ length: 33 }, (_, index) => ({
-    name: `Template ${index}`,
-    template: { ...ref(903, 'parameter_template'), pk: String(1000 + index) },
-    category_mapping: { ...ref(905, 'category_parameter'), pk: String(2000 + index) },
-    reason: 'Not read.',
-  }))
+  // One proposal lists at most 32, so it takes two to pass the limit.
+  const listing = (first: number) => ({
+    ...partACatalogue,
+    required_missing: Array.from({ length: 20 }, (_, index) => ({
+      name: `Template ${first + index}`,
+      template: { ...ref(903, 'parameter_template'), pk: String(1000 + first + index) },
+      category_mapping: { ...ref(905, 'category_parameter'), pk: String(2000 + first + index) },
+      reason: 'Not read.',
+    })),
+  })
+  const [job] = partAUnfilled(listing(0)).jobs
+  const proposals = [...job.proposals, proposal(720, unfilled(lotOf[partA], summaryA, listing(20)))]
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: { jobs: [{ ...job, proposals }] } as unknown as ProcessingSnapshotDto,
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1478,14 +1491,11 @@ test("a proposal may keep a value's alternatives and the templates its category 
 })
 
 test('a new Part says which existing Part it did not reuse and why its category was chosen', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
+  const catalogue = structuredClone(partACatalogue)
   catalogue.category = {
     choice: 'existing',
     reference: ref(901, 'category'),
-    sources: [],
+    ...sourced,
     reason: '14 existing 0603 resistors live here and share its templates.',
     alternative: { name: 'Thick film', reason: 'A new sub-category for this composition.' },
   }
@@ -1497,7 +1507,7 @@ test('a new Part says which existing Part it did not reuse and why its category 
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1524,19 +1534,17 @@ test('a new Part says which existing Part it did not reuse and why its category 
 })
 
 test('a category the Part has moved away from gives no reasoning for the one it has now', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  said.jobs[0].proposals[0].value.catalogue.category = {
+  const catalogue = structuredClone(partACatalogue)
+  catalogue.category = {
     choice: 'existing',
     reference: { ...ref(901, 'category'), pk: '99' },
-    sources: [],
+    ...sourced,
     reason: 'For another category.',
   }
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAProcessing(catalogue),
     lotGroups: null,
   })
   assert.strictEqual(
@@ -1550,14 +1558,14 @@ const tolerance = {
   value: '1%',
   template: null,
   category_mapping: null,
-  sources: [],
+  ...sourced,
 }
 const unlinked = {
   name: 'Resistance',
   value: '10 kΩ',
   template: ref(903, 'parameter_template'),
   category_mapping: null,
-  sources: [],
+  ...sourced,
 }
 
 test('with catalogue creation, a Part being created offers new records as drafts instead', () => {
@@ -1570,7 +1578,7 @@ test('with catalogue creation, a Part being created offers new records as drafts
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -1606,7 +1614,7 @@ test('without catalogue creation, a new manufacturer decision says this deployme
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,

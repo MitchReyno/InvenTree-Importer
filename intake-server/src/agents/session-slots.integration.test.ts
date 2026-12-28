@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
@@ -14,26 +14,10 @@ describe('session-slots', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
   async function fourQueuedSessions(fixture: Fixture) {
-    const capture = await fixture.seedCapture()
-    await capture.edit({
-      kind: 'add_lot',
-      label: 'Packet C',
-      note: 'Third packet.',
-      part_subject_id: null,
-    })
-    await capture.edit({
-      kind: 'add_lot',
-      label: 'Packet D',
-      note: 'Fourth packet.',
-      part_subject_id: null,
-    })
-    const lots = ['Packet A', 'Packet B', 'Packet C', 'Packet D'].map((label) =>
-      capture.batch.lots.find((lot) => lot.label === label)!,
-    )
     const sessions = []
-    for (const lot of lots) {
-      // Sequential so queue order follows the lots.
-      sessions.push(await lotSession(fixture, capture, lot, { state: 'queued' }))
+    while (sessions.length < 4) {
+      // Sequential so queue order follows the batches. A lead waits for no Match outcome.
+      sessions.push(await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' }))
     }
     return sessions
   }

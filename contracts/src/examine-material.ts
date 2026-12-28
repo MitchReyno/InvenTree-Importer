@@ -59,7 +59,7 @@ function identityIssues(identity: ExamineIdentityV2Dto): ValidationIssue[] {
 }
 
 /**
- * What a `/7` Examine record must fix before it is stored: question material for each field that
+ * What an Examine record must fix before it is stored: question material for each field that
  * asks and is given at Low or undetermined, and no field both given and undetermined.
  */
 export function examineRecordIssues(proposal: StageProposalDto): ValidationIssue[] {

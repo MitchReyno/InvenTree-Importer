@@ -26,19 +26,10 @@ export function selectLineageFacts(client: PoolClient, lineageId: string) {
     actor_id: string
     target_id: string
     target_context_id: string
-    input_version: string | null
   }>(
-    // A lineage is a job's own or a lot group's; an unclaimed lot job, queued only for `/7`
-    // groups, has no attempt yet.
-    `SELECT b.actor_id,b.target_id,b.target_context_id,
-       CASE WHEN j.current_attempt_id IS NULL AND j.queue_generation>0 THEN 'bench-intake-input/7'
-         ELSE convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' END AS input_version
+    `SELECT b.actor_id,b.target_id,b.target_context_id
      FROM public.agent_session_lineage l
      JOIN public.capture_batch b ON b.id=l.batch_id
-     LEFT JOIN public.processing_job j ON j.id=l.id
-     LEFT JOIN public.processing_lot_group g ON g.lineage_id=l.id
-     LEFT JOIN public.processing_attempt a ON a.id=COALESCE(g.attempt_id,j.current_attempt_id)
-     LEFT JOIN public.processing_input i ON i.id=a.input_id
      WHERE l.id=$1`,
     [lineageId],
   )

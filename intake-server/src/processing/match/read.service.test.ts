@@ -99,9 +99,9 @@ describe('match read.service', () => {
     const { decide, queries, read } = world()
     decide('add_stock')
 
-    const { capture_revision, lots, pipeline } = await read()
+    const { capture_revision, lots } = await read()
 
-    assert.deepEqual([capture_revision, pipeline], ['2', 'match'])
+    assert.strictEqual(capture_revision, '2')
     assert.deepEqual(
       lots.map(({ lot_id }) => lot_id),
       [FIRST, SECOND, THIRD],

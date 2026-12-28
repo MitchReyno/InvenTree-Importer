@@ -60,7 +60,7 @@ async function gate(batch: Batch, lotId: string, stage: 'research' | 'images') {
 
 describe('match gate', () => {
   test('a Low identity holds Research and Images, not Match, while Low values hold; a newer identity releases them', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     const low = {
       candidates: [
@@ -111,7 +111,7 @@ describe('match gate', () => {
   })
 
   test('the operator’s answer releases a held lot', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await lowValues(batch, 'holding')
     await identity(batch, led, {
@@ -155,7 +155,7 @@ describe('match gate', () => {
   })
 
   test('an undetermined manufacturer holds until Match settles with nobody able to settle it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await identity(batch, led, {
       candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
@@ -168,7 +168,7 @@ describe('match gate', () => {
   })
 
   test('one Processing read works out a batch’s holds once, however many sessions ask', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await identity(batch, led, {
       candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
@@ -198,7 +198,7 @@ describe('match gate', () => {
   })
 
   test('identify-mode Research is not held by an undetermined identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await identity(batch, led, {
       undetermined: {

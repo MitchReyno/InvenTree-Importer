@@ -35,24 +35,19 @@ const capture = nextCapture(captureSnapshot(), { events: 1, batch: 1 }, (read) =
   notes: [...read.notes, captureNote({ id: testId('a', 412), subject_id: LOT })],
 }))
 
-/** The database as each read finds it, each part changeable: a `/7` lead that counted the lot. */
+/** The database as each read finds it, each part changeable: a lead that counted the lot. */
 function world(
   changes: {
     visible?: boolean
-    version?: string
+    /** Whether the batch has an Examine lead. */
+    lead?: boolean
     standing?: boolean
     live?: boolean
     /** The quantity an output of Research's named, if any. */
     used?: string
   } = {},
 ) {
-  const {
-    visible = true,
-    version = 'bench-intake-input/7',
-    standing = true,
-    live = true,
-    used,
-  } = changes
+  const { visible = true, lead = true, standing = true, live = true, used } = changes
   const base = examineFacts()
   const record = sealed({
     ...base,
@@ -64,7 +59,7 @@ function world(
       ),
     },
   })
-  const lead = sealed({ schema_version: version })
+  const input = sealed({ profile_id: 'synthetic-session/1' })
   const facts = {
     id: FACTS,
     message_id: testId('b', 4),
@@ -94,7 +89,7 @@ function world(
     { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
     {
       match: 'processing_input',
-      reply: () => [{ manifest_bytes: lead.bytes, manifest_digest: lead.digest }],
+      reply: () => (lead ? [{ manifest_bytes: input.bytes, manifest_digest: input.digest }] : []),
     },
     { match: 'AS lead,', reply: () => [{ id: FACTS, lineage: LEAD, lead: true, facts: true }] },
     { match: 'FOR UPDATE', reply: () => [{}] },
@@ -142,8 +137,8 @@ describe('value-notices.service', () => {
     }
   })
 
-  test('without Processing, or with an earlier lead, no value is judged', async () => {
-    for (const changes of [{ visible: false }, { version: 'bench-intake-input/6' }]) {
+  test('without Processing, or with no lead, no value is judged', async () => {
+    for (const changes of [{ visible: false }, { lead: false }]) {
       const none = await judged(world(changes))
       assert.isFalse(none.reads('DISTINCT ON (v.subject_id)'))
       assert.isFalse(none.appends)
@@ -172,12 +167,12 @@ describe('value-notices.service', () => {
     }
   })
 
-  test('an output naming a value no longer in force goes stale, whatever lead the batch has', async () => {
-    for (const version of ['bench-intake-input/7', 'bench-intake-input/6']) {
-      const told = await judged(world({ version, used: '500' }))
-      assert.isTrue(told.reads('INSERT INTO public.processing_proposal_stale'), version)
-      const current = await judged(world({ version, used: '480' }))
-      assert.isFalse(current.reads('INSERT INTO public.processing_proposal_stale'), version)
+  test('an output naming a value no longer in force goes stale, with a lead or without', async () => {
+    for (const lead of [true, false]) {
+      const told = await judged(world({ lead, used: '500' }))
+      assert.isTrue(told.reads('INSERT INTO public.processing_proposal_stale'), `lead: ${lead}`)
+      const current = await judged(world({ lead, used: '480' }))
+      assert.isFalse(current.reads('INSERT INTO public.processing_proposal_stale'), `lead: ${lead}`)
     }
   })
 })

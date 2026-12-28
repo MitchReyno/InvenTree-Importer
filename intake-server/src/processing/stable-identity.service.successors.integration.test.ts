@@ -27,7 +27,7 @@ useSystemClock()
 // Successor sessions queued on an identity that has since changed.
 describe('successors of an identity that no longer stands', () => {
   test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -94,7 +94,7 @@ describe('successors of an identity that no longer stands', () => {
   })
 
   test('an identity built on one that isn’t stable still rests on that lot as it was', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -163,7 +163,7 @@ describe('successors of an identity that no longer stands', () => {
   })
 
   test('a successor queued on an identity of a lot split in Review doesn’t start', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     const research = await stageJob(batch, 'led 0603 red', 'research')
@@ -198,7 +198,7 @@ describe('successors of an identity that no longer stands', () => {
 
   describe('an identity changed by an edit nothing recorded', () => {
     test('an edit no stale write covers is caught when Review is read and when a successor is claimed', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId, leadJob } = batch
       const crystal = await batch.lot('16 mhz crystal')
       const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -265,7 +265,7 @@ describe('successors of an identity that no longer stands', () => {
 
   describe('an identity of a lot split in Review', () => {
     test('an identity citing the set of a lot split in Review isn’t current, and can’t be published again', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId, leadAttempt } = batch
       const session = tools(batch)
       const led = await batch.lot('led 0603 red')

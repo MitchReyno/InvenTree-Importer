@@ -22,8 +22,8 @@ useSystemClock()
 
 // A stage's questions: repeats, replacements and earlier sessions' asks.
 describe('stage-outputs-asks', () => {
-  test('a publishing /7 ask returns a question already asked unless it brings something new', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+  test('an ask returns a question already asked unless it brings something new', async (t) => {
+    const batch = await formedBatch(t, { images: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -250,24 +250,8 @@ describe('stage-outputs-asks', () => {
     assert.strictEqual(sameFigure.existing_question?.question.question_id, overlapping.id)
   })
 
-  test('an earlier session’s ask is never checked for repeats', async (t) => {
+  test('an ask may replace only its own open question, and its conflict must be storable', async (t) => {
     const batch = await formedBatch(t)
-    const session = tools(batch)
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const question = syntheticQuestion(research.lot.id)
-    const first = await result(
-      session.ask(await running(batch.fixture, research.attemptId), question),
-    )
-    const second = await result(
-      session.ask(await running(batch.fixture, images.attemptId), question),
-    )
-    assert.strictEqual(second.ok, true, JSON.stringify(second))
-    assert.notStrictEqual(second.id, first.id)
-  })
-
-  test('a /7 ask may replace only its own open question, and its conflict must be storable', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -334,7 +318,13 @@ describe('stage-outputs-asks', () => {
         assert.strictEqual(replaced.revision, '2')
         assert.strictEqual((await question(fixture, capture.batch.id, second.id!)).state, 'open')
 
-        const other = await call(url, b.token, 'ask', ask(capture.packetB.id, [textStep]))
+        const other = await call(
+          url,
+          b.token,
+          'ask',
+          ask(capture.packetB.id, [textStep], { conflict: 'The bag and its label disagree.' }),
+        )
+        assert.strictEqual(other.ok, true, JSON.stringify(other))
         await answer(fixture, capture, a, second.id!, {
           schema_version: 'bench-intake-answer/2',
           steps: [{ step_id: 'count', value: { kind: 'number', value: '12', basis: 'counted' } }],

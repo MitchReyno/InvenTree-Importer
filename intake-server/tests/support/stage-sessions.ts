@@ -74,7 +74,7 @@ export async function withClients(
 }
 
 /**
- * Queues a `/7` lot stage again, pinned to the identities given, in the mode given. With no
+ * Queues a lot stage again, pinned to the identities given, in the mode given. With no
  * outcome given, it seals the lot's current Match outcome and Capture binding, so Match's claim
  * gate lets it run; a
  * mode the outcome wouldn't set is how tests reach the other modes. The job's earlier attempt is
@@ -113,14 +113,14 @@ export async function requeueLot(
       stage,
       media,
       pinnedProposalIds,
-      { lockSettings: false, inputVersion: 'bench-intake-input/7', match: sealed, ungrouped: true },
+      { lockSettings: false, match: sealed, ungrouped: true },
     )
     return queued.attemptId!
   })
 }
 
 /**
- * The attempts a Start or Start fresh receipt led to: those it names, or, for `/7` lots that waited
+ * The attempts a Start or Start fresh receipt led to: those it names, or, for lots that waited
  * unclaimed (a `/2` receipt names none), the attempts the session worker's claim gave their jobs.
  */
 export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promise<string[]> {

@@ -33,7 +33,6 @@ describe('what holds approval of proposed records', () => {
   test('an Examine identity made stale by the operator’s correction of its observation blocks pass 3 and approval for the old Part', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture(DIODE_3104)
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -143,7 +142,6 @@ describe('what holds approval of proposed records', () => {
   test('a problem or a blocking question raised after preparation refuses its approval until it is settled', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture(DIODE_3104)
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,

@@ -95,7 +95,7 @@ describe('a host session’s datasheet address', () => {
 
   describe('sources a host publication may cite', () => {
     test('a host publication carrying a web address is refused, wherever it is', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
+      const batch = await formedBatch(t, { profileId: HOST })
       const { fixture } = batch
       const research = await stageJob(batch, '16 mhz crystal', 'research')
       const { manifest } = await inputOf(fixture, research.attemptId)
@@ -176,7 +176,6 @@ describe('a host session’s datasheet address', () => {
     test('a host session may give a PDF of the batch as its datasheet', async (t) => {
       let pdf: Awaited<ReturnType<typeof seedPages>> | undefined
       const batch = await formedBatch(t, {
-        stageInputs: true,
         images: true,
         profileId: HOST,
         beforeMatch: async (formed, batchId, store) => {
@@ -210,7 +209,7 @@ describe('a host session’s datasheet address', () => {
     })
 
     test('the scripted profile may still cite a listed web page', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
       const { manifest } = await inputOf(batch.fixture, research.attemptId)
       const { note } = citations(manifest)
@@ -230,7 +229,7 @@ describe('a host session’s datasheet address', () => {
   // A Research value's own sources: the web pages it may cite, and a level beside a conflict.
   describe('the sources a Research value may cite', () => {
     test('a value may cite a web page the proposal lists, and is refused citing one it does not', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const session = tools(batch)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -314,7 +313,7 @@ describe('a host session’s datasheet address', () => {
     })
 
     test('a value’s source kind must be one its own sources can be, and is refused otherwise', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const session = tools(batch)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -364,7 +363,7 @@ describe('a host session’s datasheet address', () => {
     })
 
     test('an identity amendment’s alias may cite a listed web page, and not an unlisted one', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const session = tools(batch)
       const research = await stageJob(batch, '16 mhz crystal', 'research')

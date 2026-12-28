@@ -112,7 +112,6 @@ export function tools(fixture: Fixture) {
     config: fixture.config,
     statusIntervalMs: 0,
     imageBudget: new Map(),
-    deliveredMedia: new Map(),
     figurePreviewWaitMs: 0,
   })
 }
@@ -193,7 +192,7 @@ export async function snapshot(fixture: Fixture, batchId: string) {
 
 /** A batch whose one lot Match is identifying, with its Research session's first turn run. */
 export async function identifying(t: TestContext, note: string) {
-  const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
+  const batch = await formedBatch(t, { identify: true, note })
   const { fixture, batchId } = batch
   const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
   return { batch, fixture, batchId, lot }

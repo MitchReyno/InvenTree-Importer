@@ -25,7 +25,7 @@ const stepLabel = (step: string) => STEP_LABELS[step] ?? step
 
 type Use = NonNullable<RecordProposedValueDto['used']>
 
-/** How a `/7` value is used until the operator decides it. */
+/** How an agent's value is used until the operator decides it. */
 const USE_PILLS: Record<Exclude<Use, 'provisional'>, string> = {
   held: 'Held for an answer',
   shown: 'Not imported',

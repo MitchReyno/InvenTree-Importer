@@ -51,7 +51,6 @@ export interface FormedBatchSource {
     profileId: SessionProfileId
     credentialRef: string
     apiKey: string
-    syntheticRoute?: 'local' | 'bridge'
   }
 }
 
@@ -211,12 +210,9 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       profileId: SessionProfileId
       credentialRef: string
       apiKey: string
-      /** The test-only switch; a test turns it on to seal `/7` for new leads. */
-      syntheticRoute?: 'local' | 'bridge'
     } = options.source
       ? { ...options.source.config, origin: 'http://127.0.0.1:1' }
       : {
-          syntheticRoute: 'bridge',
           origin: 'http://127.0.0.1:1',
           actorId: identity.actor,
           targetId: identity.target,
@@ -322,7 +318,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
-      // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
+      // A command that queued lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
       if (body !== undefined && claimAfterCommands) {
         await claimLotGroups(writer.pool, config, lotClaimRuns(), UNPACED)

@@ -21,7 +21,6 @@ import { matchGate } from './match/gate.service.ts'
 import { pinsOf } from './match/identity.service.ts'
 import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
-import { configuredInputVersion } from './stage-policy.service.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import {
   createLotGroupAttempt,
@@ -130,7 +129,7 @@ interface Candidate {
 }
 
 /**
- * Claims unclaimed `/7` lot jobs into lot groups: per batch and stage, oldest first, the lots Match
+ * Claims unclaimed lot jobs into lot groups: per batch and stage, oldest first, the lots Match
  * allows now, all in one mode and queued with the same step instructions, up to the stage's
  * lots-per-session cap and the media input limits, each sealed with what it is allowed under now
  * and the step text it was queued with. A group is sealed only once `pacing` lets it (see
@@ -145,9 +144,6 @@ export async function claimLotGroups(
   pacing: LotClaimPacing = WORKER_CLAIM_PACING,
 ) {
   const profileId = config.profileId
-  if (configuredInputVersion(config) !== 'bench-intake-input/7') {
-    return 0
-  }
   await settleFailedGroups(writerPool, config, runs.settle)
   // Every pair the actor has waiting, so pairs Match holds never keep a ready pair out of a pass.
   let pairs
@@ -333,7 +329,6 @@ async function claimGroup(
           lockSettings: false,
           settings,
           pinnedProposalIds: candidate.pins,
-          inputVersion: 'bench-intake-input/7',
           match: candidate.match,
           group: { lot_ids: lotIds, lots_per_session: cap },
           queuedStep: { text: candidate.stepInstructions },

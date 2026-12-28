@@ -1,5 +1,5 @@
+import { leadInputProfile } from '#/processing/stage-policy.service.ts'
 import { awaitingFirstExamine } from '#/processing/examine-evidence.service.ts'
-import { leadInputVersion, configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   validate,
@@ -10,12 +10,11 @@ import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.service.ts'
+import { supersedeJobAttempts } from './job-queue.service.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { endUnclaimedLot, leaveGroup } from '#/processing/lot-work.service.ts'
-import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { startMatchedStages } from '#/processing/match/start.service.ts'
 import { fail, stageOrder } from '#/processing/model.ts'
 import { commandScope, lockLane } from '#/processing/scope.service.ts'
@@ -38,10 +37,6 @@ async function lockedSnapshot(
   }
   return capture
 }
-
-const SESSION_START_STAGES: readonly string[] = ['research', 'images', 'inventory']
-/** A `/7` batch has no Inventory session; its lots' target comes from Match. */
-const STAGE_INPUT_START_STAGES: readonly string[] = ['research', 'images']
 
 export async function startProcessing(
   pool: Pool,
@@ -78,72 +73,29 @@ export async function startProcessing(
         )
         // Account then jobs is the common processing lock order for every state mutation.
         await lockLane(client, config.actorId)
-        const jobIds: string[] = []
-        const attemptIds: string[] = []
-        // Research and Images are independent per-lot sessions, and Inventory waits for a stable
-        // identity. The batch follows its lead's sealed version, or the configuration's without
-        // a lead.
-        const leadVersion = await leadInputVersion(client, batchId)
-        const inputVersion = leadVersion ?? configuredInputVersion(config)
-        const startStages =
-          inputVersion === 'bench-intake-input/7' ? STAGE_INPUT_START_STAGES : SESSION_START_STAGES
-        const stages = stageOrder.filter(
-          (stage) => input.stages.includes(stage) && startStages.includes(stage),
+        const stages = stageOrder.filter((stage) => input.stages.includes(stage))
+        // Match decides what may start: each lot's stage runs in the mode its outcome sets, pinned
+        // to the identity Match searched, and a stage Match holds isn't started.
+        const lead = await leadInputProfile(client, batchId)
+        if (!lead && (await awaitingFirstExamine(client, batchId))) {
+          fail('match_waiting', 409)
+        }
+        // TODO(#1051): a start with no channel secret is accepted, and its lots are never claimed.
+        const started = await startMatchedStages(
+          client,
+          config,
+          capture.snapshot,
+          input.subject_ids,
+          stages,
+          media,
         )
-        if (!stages.length) {
-          fail('unsupported_processing_stage', 422)
-        }
-        // Inventory waits for the lot's current Research and Images results.
-        if (stages.includes('inventory')) {
-          for (const subjectId of input.subject_ids) {
-            if (!(await successorsCurrent(client, batchId, subjectId))) {
-              fail('inventory_waiting', 409)
-            }
-          }
-        }
-        // Under `/7` Match decides what may start: each lot's stage runs in the mode its outcome
-        // sets, pinned to the identity Match searched, and a stage Match holds isn't started.
-        if (inputVersion === 'bench-intake-input/7') {
-          if (!leadVersion && (await awaitingFirstExamine(client, batchId))) {
-            fail('match_waiting', 409)
-          }
-          // TODO(#1051): a start with no channel secret is accepted, and its lots are never claimed.
-          const started = await startMatchedStages(
-            client,
-            config,
-            capture.snapshot,
-            input.subject_ids,
-            stages,
-            media,
-          )
-          await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
-          // `/7` lots wait unclaimed for their groups, so the receipt names the jobs it accepted.
-          return {
-            schema_version: 'bench-intake-processing-receipt/2' as const,
-            batch_id: batchId,
-            ...started,
-          }
-        }
-        await checkJobCapacity(client, batchId, input.subject_ids, stages)
-        for (const subjectId of [...input.subject_ids].sort()) {
-          for (const stage of stages) {
-            const attempt = await queueJob(
-              client,
-              config,
-              capture.snapshot,
-              subjectId,
-              stage,
-              reservedMediaFor(media, subjectId),
-              [],
-              { inputVersion },
-            )
-            jobIds.push(attempt.jobId)
-            // Only `/7` lots wait unclaimed, and they are queued above.
-            attemptIds.push(attempt.attemptId ?? fail('job_unclaimed', 500))
-          }
-        }
         await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
-        return { batch_id: batchId, job_ids: jobIds, attempt_ids: attemptIds }
+        // Lots wait unclaimed for their groups, so the receipt names the jobs it accepted.
+        return {
+          schema_version: 'bench-intake-processing-receipt/2' as const,
+          batch_id: batchId,
+          ...started,
+        }
       },
     )
   })

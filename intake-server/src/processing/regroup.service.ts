@@ -11,7 +11,8 @@ import { insertRegroupedStale } from './proposal-staleness.repository.ts'
 /**
  * A lot's observation set changed. Caller holds the capture lock. Research and Images attempts
  * that have not started are superseded, and identities relying on the lot's observation set become
- * stale; the next stable identity queues fresh attempts. Running sessions keep running.
+ * stale; the next stable identity requests a Match search, which queues the lot again when it
+ * settles. Running sessions keep running.
  */
 export async function lotRegrouped(client: PoolClient, lotId: string) {
   // Deployments without Processing grant capture roles nothing on its tables.

@@ -146,15 +146,6 @@ describe('match.service', () => {
         keys: keysOf(MPN),
       })
     })
-
-    test('a batch of an earlier version is not matched', async () => {
-      const { config, pool, refusal } = world()
-      const earlier = { ...config, profileId: 'shared-vm-agent/1' as const }
-
-      const code = await refusal(checkMatches(pool, earlier, BATCH, 'check', { lot_ids: [FIRST] }))
-
-      assert.strictEqual(code, 'unsupported_processing_profile')
-    })
   })
 
   describe('deciding again', () => {
@@ -327,22 +318,6 @@ describe('match.service', () => {
       assert.strictEqual(setup.searches(FIRST), 1)
       const read = setup.queries.slice(from).map(({ text }) => text)
       assert.isFalse(read.some((text) => text.includes('public.processing_match')))
-    })
-
-    test('a batch of an earlier version is left alone', async () => {
-      const setup = world()
-      setup.choose(DRAFTED, draftOf('RC0603FR-0722KL'))
-
-      await edited(
-        setup,
-        { kind: 'part', id: DRAFTED },
-        {
-          ...setup.config,
-          profileId: 'shared-vm-agent/1',
-        },
-      )
-
-      assert.strictEqual(setup.searches(FIRST), 1)
     })
   })
 })

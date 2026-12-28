@@ -54,8 +54,7 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
                         SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
                         WHERE pm.attempt_id=w.attempt_id AND pm.applied AND pm.lot_id=w.lot_id
                         ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
-                      WHERE w.job_id=${processingJobs.id} AND m.sealed IS NOT NULL
-                        AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
+                      WHERE w.job_id=${processingJobs.id} AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
                                 IS DISTINCT FROM ${processingMatches.outcomeRevision}::text
                               OR COALESCE(ap.binding, m.sealed->'binding')
                                 IS DISTINCT FROM public.processing_match_binding(${processingMatches.lotId}))
@@ -66,7 +65,7 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
 }
 
 /**
- * `/7` lot work sealed without a Match outcome (queued before Match saw the lot), which waits at
+ * Lot work sealed without a Match outcome (queued before Match saw the lot), which waits at
  * its claim whether or not Match has seen the lot.
  */
 function unseenSealed(): SQL {
@@ -75,7 +74,6 @@ function unseenSealed(): SQL {
     JOIN public.processing_input i ON i.id=w.input_id
     CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb AS manifest) m
     WHERE w.job_id=${processingJobs.id}
-      AND m.manifest ? 'match'
       AND (m.manifest #>> '{match,outcome,revision}') IS NULL))`
 }
 

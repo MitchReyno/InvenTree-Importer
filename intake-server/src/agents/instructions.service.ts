@@ -4,7 +4,6 @@ import { transaction } from '#/db/database.ts'
 import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { selectIsStageLineage } from './instructions.repository.ts'
 import { appendSessionInbox } from './tools/inbox.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
 import {
@@ -50,7 +49,7 @@ export async function deliverInstructions(
     for (const destination of destinations) {
       sessions.set(destination.attempt_id, destination.session_state)
       const lineage = destination.lineage_id
-      const saved = await instructionsFor(client, batchId, lineage, instructions)
+      const saved = await instructionsFor(client, batchId, instructions)
       const given = await selectDeliveredInstructionIds(
         client,
         lineage,
@@ -127,12 +126,7 @@ export async function instructNewSession(
   lineageId: string,
   restartedAttemptId?: string,
 ) {
-  const saved = await instructionsFor(
-    client,
-    batchId,
-    lineageId,
-    await currentInstructions(client, batchId),
-  )
+  const saved = await instructionsFor(client, batchId, await currentInstructions(client, batchId))
   // A replacement inherits its job's inbox. Replay previously read instructions for the new
   // conversation, but let an unread copy be delivered in its original position.
   const pending = restartedAttemptId
@@ -149,20 +143,12 @@ export async function instructNewSession(
   )
 }
 
-/**
- * The instructions a session is given: every current one for an earlier input, and for a `/7`
- * input only the batch's and its live groups', as its brief lists them.
- */
+/** The instructions a session is given: the batch's and its live groups', as its brief lists them. */
 async function instructionsFor(
   client: PoolClient,
   batchId: string,
-  lineageId: string,
   instructions: Awaited<ReturnType<typeof currentInstructions>>,
 ) {
-  const stage = await selectIsStageLineage(client, lineageId)
-  if (stage.rows[0]?.stage !== true) {
-    return instructions
-  }
   const live = new Set((await activeMediaGroups(client, batchId)).map((group) => group.id))
   return instructions.filter(
     (instruction) => instruction.groupId === null || live.has(instruction.groupId),
@@ -171,17 +157,16 @@ async function instructionsFor(
 
 /**
  * Withdraws a lineage's unacknowledged instruction items of groups already retired, whenever it
- * queues a `/7` attempt: the new conversation inherits the lineage's inbox, so an item an earlier
- * attempt was given (or an earlier input kept) would reach it otherwise. A given item stays in
- * the history.
+ * queues an attempt: the new conversation inherits the lineage's inbox, so an item an earlier
+ * attempt was given would reach it otherwise. A given item stays in the history.
  */
 export async function withdrawRetiredInstructions(client: PoolClient, lineageId: string) {
   await insertRetiredWithdrawals(client, lineageId)
 }
 
 /**
- * Withdraws an ungrouped group's instruction items not yet given to `/7` sessions of the batch, in
- * the ungroup's transaction. Read items stay as they were; earlier inputs keep theirs.
+ * Withdraws an ungrouped group's instruction items not yet given to sessions of the batch, in
+ * the ungroup's transaction. Read items stay as they were.
  */
 export async function withdrawGroupInstructions(
   client: PoolClient,

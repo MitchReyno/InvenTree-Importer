@@ -33,7 +33,6 @@ describe('processing-suggestions', () => {
   async function estimatedBatch(t: TestContext) {
     let decoded: MediaReceiptDto | undefined
     const batch = await formedBatch(t, {
-      stageInputs: true,
       beforeExamine: async (fixture, batchId) => {
         const allocated = await processingMediaFixture(fixture, batchId)
         testCleanup(t).after(() => allocated.dispose())

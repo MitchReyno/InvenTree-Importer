@@ -24,9 +24,9 @@ async function lowValues(batch: Batch, low_confidence: 'provisional' | 'holding'
   })
 }
 
-/** A formed `/7` batch whose lead published the LED lot's facts with `quantity`. */
+/** A formed batch whose lead published the LED lot's facts with `quantity`. */
 async function ledFacts(t: Parameters<typeof formedBatch>[0], value: string, confidence: string) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const lead = await running(batch.fixture, batch.leadAttempt)
   const led = await ledLot(batch)
   const published = await result(
@@ -58,7 +58,7 @@ async function material(batch: Batch, lotId: string, lock = false) {
   }
 }
 
-describe('preparation of a /7 lot’s agent values', () => {
+describe('preparation of a lot’s agent values', () => {
   test('an accepted estimate is planned as the lot’s quantity and bound by its review', async (t) => {
     const { batch, led } = await ledFacts(t, '50', 'high')
     const read = await material(batch, led.lot.id)

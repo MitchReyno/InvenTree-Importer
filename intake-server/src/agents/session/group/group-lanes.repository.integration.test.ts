@@ -15,7 +15,7 @@ useSystemClock()
 
 describe('group-lanes.repository', () => {
   test('a young value notice counts as pending and not as waking, and settles', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { pool } = batch.fixture.db
     const latest = await pool.query<{ seq: string }>(
       'SELECT coalesce(max(seq),0)::text AS seq FROM agent_session_inbox WHERE session_lineage_id=$1',

@@ -81,10 +81,10 @@ describe('shared-vm-terminal', () => {
         return 'done'
       })
       // A guest that can't answer probes is never asked; the probe starts another.
-      const legacy = await peer(false)
+      const unprobed = await peer(false)
       first.socket.destroy()
       const dropped = await (await peer()).greeted
-      testCleanup(t).after(() => legacy.lane.destroy())
+      testCleanup(t).after(() => unprobed.lane.destroy())
       // The journal is durable but the first probe disconnects before delivering its answer.
       assert.deepEqual(await dropped.frames.read(), { inspectTerminal: command })
       const replacement = await peer()

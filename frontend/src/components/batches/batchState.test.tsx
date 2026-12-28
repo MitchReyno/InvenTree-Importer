@@ -93,7 +93,6 @@ describe('stageLine', () => {
     examine,
     research,
     images: idle,
-    inventory: idle,
   })
 
   it('says lots are being sorted while Examine runs, with how many it has found', () => {

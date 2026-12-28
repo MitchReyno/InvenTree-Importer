@@ -70,7 +70,7 @@ const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], stri
 }
 
 /**
- * The existing Part a `/7` lot's Match decision targets, and what one approval can add to it: a
+ * The existing Part a lot's Match decision targets, and what one approval can add to it: a
  * confirmed Part image, or under fill what's missing a confirmed datasheet or key parameter. On a
  * deployment that can't apply them, a confirmed one says so rather than promising approval does.
  * A value being typed stays once Records no longer lists it, so render this for every record.

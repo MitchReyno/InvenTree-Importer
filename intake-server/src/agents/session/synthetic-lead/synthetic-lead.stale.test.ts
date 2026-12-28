@@ -12,7 +12,6 @@ import {
   type Reply,
   STALE,
   TOOL_FAILED,
-  batchView,
   citedIn,
   deliveredNotice,
   leadInput,
@@ -201,7 +200,7 @@ describe('synthetic-lead.stale', () => {
     })
   })
 
-  test('a /7 identity cites an observation listed on an earlier page than its lot', async () => {
+  test('an identity cites an observation listed on an earlier page than its lot', async () => {
     await withCwd(async (cwd) => {
       const observed = randomUUID()
       const first: Reply = {
@@ -337,15 +336,25 @@ describe('synthetic-lead.stale', () => {
     })
   })
 
-  test('observations on a photo Review removed are not sent to form a lot', async () => {
+  test('observations on a photo Review removed since a failed turn are not sent to form a lot', async () => {
     await withCwd(async (cwd) => {
       // The photo was removed after its item was recorded, so the read lists no observations.
-      const removed: Reply = { ok: true, batch: { revision: '4', lots: [], observations: [] } }
-      const { call, lotCalls } = scripted([batchView('1')], [batchView(), removed])
+      const removed: Reply = {
+        exact: true,
+        ok: true,
+        brief: { revision: '4', entries: [], next_page_token: null },
+      }
+      const { call, lotCalls } = scripted([removed], [EMPTY_BATCH], [], {
+        lotReplies: [TOOL_FAILED],
+      })
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
+        /synthetic_examination_incomplete/,
+      )
+      assert.strictEqual(lotCalls.length, 1)
 
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+      await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.strictEqual(lotCalls.length, 0)
+      assert.strictEqual(lotCalls.length, 1)
     })
   })
 
@@ -433,42 +442,6 @@ describe('synthetic-lead.stale', () => {
         (marking) => marking.observation_id,
       )
       assert.deepEqual(cited, [kept])
-    })
-  })
-
-  test('a /6 identity is stated again when a removed photo changes what it cites', async () => {
-    await withCwd(async (cwd) => {
-      const second: Photo = { evidenceId: randomUUID(), versionId: randomUUID(), note: PHOTO.note }
-      const [kept, removed] = [randomUUID(), randomUUID()]
-      // The removal hides one observation but leaves the set version as it was.
-      const afterRemoval: Reply = {
-        ok: true,
-        batch: {
-          revision: '6',
-          lots: [{ id: lotId, observation_set_version: '1', observation_ids: [kept] }],
-        },
-      }
-      const { call, proposals } = scripted(
-        [batchView('1'), batchView('1'), batchView('1'), afterRemoval, afterRemoval],
-        [batchView(), batchView()],
-        [{ ok: true }, TOOL_FAILED],
-        {
-          recordReplies: [
-            { ok: true, id: kept, revision: '2' },
-            { ok: true, id: removed, revision: '2' },
-          ],
-          notes: { [second.versionId]: second.note },
-        },
-      )
-      await expect(syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])).rejects.toThrow(
-        /synthetic_estimate_refused/,
-      )
-
-      await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
-
-      assert.strictEqual(proposals.length, 3)
-      assert.strictEqual('quantity' in proposals[1], false)
-      assert.strictEqual('quantity' in proposals[2], true)
     })
   })
 

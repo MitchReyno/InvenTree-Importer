@@ -186,10 +186,10 @@ export function supportedPlan(
   parts: PartBinding[],
   transfers: PartTransfer[],
   records: RecordBindings = { locations: [], companies: [] },
-  /** A `/3` plan's Part images, gaps fills and stock images, built from its `/7` lots. */
+  /** A `/3` plan's Part images, gaps fills and stock images, built from its lots. */
   stage: StageScope = EMPTY_STAGE_SCOPE,
 ): EffectsPlan {
-  // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from `/7` lots only.
+  // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from lots only.
   const partAttachments = plannedPartTransfers(transfers, stage.gapsFills)
   const stagePlan = stageEffectsAdmitted(binding.capability)
   const recordPlan = capabilityAdmits(binding.capability, 'create_location')

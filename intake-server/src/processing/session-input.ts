@@ -3,12 +3,9 @@ import {
   validate,
   type AgentSelectionDto,
   type CaptureSnapshotDto,
-  type ProcessingInputV6Dto,
   type ProcessingInputV7Dto,
   type SealedBriefDto,
   type SealedMatchDto,
-  type SessionInputDto,
-  type StageProfileId,
 } from '@invimport/contracts'
 import type { BriefScope } from './brief/brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
@@ -21,17 +18,12 @@ import {
   unseal,
   type RetainedMediaDescriptor,
 } from './model.ts'
-import {
-  sessionProfiles,
-  vmAgentProfile,
-  type SessionProfileId,
-} from './sessions/session-policy.ts'
-import { stageOnlyProfile } from './stage-policy.service.ts'
+import { sessionProfiles, vmAgentProfile } from './sessions/session-policy.ts'
 
 /** The profile, selection and sealed settings a session input records. */
 export type SessionInputProfile =
   | {
-      id: 'native-agent/2' | 'native-agent/3' | 'shared-vm-agent/1' | 'shared-vm-agent/4'
+      id: 'native-agent/3' | 'shared-vm-agent/4'
       agent: AgentSelectionDto
       settingsRevision: string
       /** Sealed with the attempt, so a later save can't change what a queued session reads. */
@@ -43,13 +35,47 @@ export type SessionInputProfile =
     }
   | { id: 'synthetic-session/1'; web: SealedWeb }
 
-type SealedWeb = ProcessingInputV6Dto['web']
+type SealedWeb = ProcessingInputV7Dto['web']
 
-export type SessionLotStage = 'research' | 'images' | 'inventory'
+export type SessionLotStage = 'research' | 'images'
+
+type WithoutSeal<T> = T extends unknown
+  ? Omit<
+      T,
+      | 'schema_version'
+      | 'session_route'
+      | 'tool_profile_version'
+      | 'stage_instructions_sha256'
+      | 'brief'
+      | 'match'
+      | 'group'
+      | keyof ReturnType<typeof profileFields>
+    >
+  : never
+
+/** A session input before its brief is sealed, checked only as part of the whole input. */
+export type SessionInputFields = WithoutSeal<ProcessingInputV7Dto> &
+  ReturnType<typeof profileFields>
+
+/** What an input seals of its profile: the instructions, the selection and the saved settings. */
+function profileFields(profile: SessionInputProfile) {
+  const policy = sessionProfiles[profile.id]
+  const saved = profile.id === 'synthetic-session/1' ? undefined : profile
+  return {
+    profile_id: profile.id,
+    instruction_version: policy.instructionVersion,
+    instruction_sha256: policy.instructionDigest,
+    agent: saved?.agent ?? null,
+    settings_revision: saved?.settingsRevision ?? null,
+    ...(saved?.partDescriptionStyle ? { part_description_style: saved.partDescriptionStyle } : {}),
+    ...(saved?.stageInstructions ? { stage_instructions: saved.stageInstructions } : {}),
+    web: { ...profile.web },
+  }
+}
 
 /**
- * A per-lot session's opening manifest. It checks subject scope, evidence notes and retained
- * evidence, and seals what the session may cite at start.
+ * A per-lot session's input fields. It checks subject scope, evidence notes and retained
+ * evidence, and gives what the session may cite at start.
  */
 export function sessionLotInputManifest(
   snapshot: CaptureSnapshotDto,
@@ -60,9 +86,7 @@ export function sessionLotInputManifest(
   pinnedProposalIds: readonly string[] = [],
 ): SessionInputFields {
   const fields = sessionCaptureFields(snapshot, subjectId, media)
-  const policy = sessionProfiles[profile.id as SessionProfileId]
-  const manifest = {
-    schema_version: 'bench-intake-input/6',
+  return {
     batch_id: fields.batch_id,
     source_id: fields.source_id,
     capture_revision: fields.capture_revision,
@@ -73,83 +97,26 @@ export function sessionLotInputManifest(
     defaults: fields.defaults,
     notes: fields.notes,
     observations: fields.observations,
-    profile_id: profile.id,
-    instruction_version: policy.instructionVersion,
-    instruction_sha256: policy.instructionDigest,
-    tool_profile_version: policy.toolProfileVersion,
     media: { ...media },
-    agent: profile.id !== 'synthetic-session/1' ? profile.agent : null,
-    settings_revision: profile.id !== 'synthetic-session/1' ? profile.settingsRevision : null,
-    ...(profile.id !== 'synthetic-session/1' && profile.partDescriptionStyle
-      ? { part_description_style: profile.partDescriptionStyle }
-      : {}),
-    ...(profile.id !== 'synthetic-session/1' && profile.stageInstructions
-      ? { stage_instructions: profile.stageInstructions }
-      : {}),
-    web: { ...profile.web },
+    ...profileFields(profile),
     pinned_proposal_ids: [...pinnedProposalIds].sort(),
   }
-  return checkedSessionFields(manifest)
 }
 
-type WithoutProfile<T> = T extends unknown
-  ? Omit<
-      T,
-      'profile_id' | 'instruction_version' | 'tool_profile_version' | 'agent' | 'settings_revision'
-    >
-  : never
-
-type StageOnlyProfileId = Exclude<StageProfileId, 'synthetic-session/1'>
-
-/**
- * A stage-only profile's session fields: the base of a `/7` input, not a `/6` input. They are
- * checked only as part of the whole `/7` input (`stageInputManifest`).
- */
-export type StageOnlyInputFields = WithoutProfile<ProcessingInputV6Dto> & {
-  profile_id: StageOnlyProfileId
-  instruction_version: StageOnlyProfileId
-  tool_profile_version: typeof STAGE_TOOL_PROFILE
-  agent: AgentSelectionDto
-  settings_revision: string
+/** Checks a stored session input against its digest and its contract. */
+export function decodeSessionInput(bytes: Buffer, digest: Buffer): ProcessingInputV7Dto {
+  const value = unseal(bytes, digest)
+  validate('ProcessingInputV7', value)
+  return value as ProcessingInputV7Dto
 }
 
-/** What the input builders return: a checked `/6` input, or a stage-only profile's base. */
-export type SessionInputFields = ProcessingInputV6Dto | StageOnlyInputFields
-
-/** Checks a session's `/6` fields, except a stage-only profile's, which have no `/6` input. */
-function checkedSessionFields(manifest: { profile_id: string }): SessionInputFields {
-  if (stageOnlyProfile(manifest.profile_id)) {
-    return manifest as StageOnlyInputFields
-  }
-  validate('ProcessingInputV6', manifest)
-  return manifest as ProcessingInputV6Dto
-}
-
-/** Builder fields as a `/6` input, which a stage-only profile's never are. */
-export function sessionInputV6(fields: SessionInputFields): ProcessingInputV6Dto {
-  if (stageOnlyProfile(fields.profile_id)) {
-    return fail('unsupported_processing_profile', 422)
-  }
-  return fields as ProcessingInputV6Dto
-}
-
-/** A session's sealed input, `/6` or `/7`; the shape check matches the version it names. */
-export function decodeSessionInput(bytes: Buffer, digest: Buffer): SessionInputDto {
-  const value = unseal(bytes, digest) as { schema_version?: unknown }
-  validate(
-    value.schema_version === 'bench-intake-input/7' ? 'ProcessingInputV7' : 'ProcessingInputV6',
-    value,
-  )
-  return value as SessionInputDto
-}
-
-/** A `/7` input: the `/6` fields, the stage pack's digest and the sealed brief. */
 /** A lot group as each of its lots' inputs seals it: its lots in claim order and the stage's cap. */
 export interface SealedLotGroup {
   lot_ids: string[]
   lots_per_session: number
 }
 
+/** A session's sealed input: its fields, its stage pack's digest and the sealed brief. */
 export function stageInputManifest(
   base: SessionInputFields,
   stagePackDigest: string,
@@ -180,7 +147,7 @@ export function stageInputManifest(
  */
 export function briefScope(
   input: Pick<
-    ProcessingInputV6Dto,
+    SessionInputFields,
     'stage' | 'subject_id' | 'media' | 'pinned_proposal_ids' | 'web' | 'stage_instructions'
   >,
 ): BriefScope {
@@ -189,11 +156,8 @@ export function briefScope(
     Buffer.from(input.media.sha256, 'hex'),
   )
   const lead = input.stage === 'examine'
-  if (input.stage === 'inventory') {
-    fail('unsupported_processing_stage', 422)
-  }
   return {
-    stage: input.stage === 'examine' ? 'examine' : input.stage,
+    stage: input.stage,
     lotId: input.subject_id,
     versions: media.versions
       .filter((version) => !lead || version.kind === 'original')
@@ -211,7 +175,7 @@ export function briefScope(
 }
 
 /**
- * The batch-level Examine lead session's manifest: every human note and evidence or group note
+ * The batch-level Examine lead session's input fields: every human note and evidence or group note
  * as hints, the whole batch's ready evidence, and no subject.
  */
 export function sessionLeadInputManifest(
@@ -242,9 +206,7 @@ export function sessionLeadInputManifest(
     }))
   const notes = [...snapshot.notes, ...automationIntentNotes(snapshot), ...mediaNotes]
   requireNoteCapacity(notes)
-  const policy = sessionProfiles[profile.id as SessionProfileId]
-  const manifest = {
-    schema_version: 'bench-intake-input/6',
+  return {
     batch_id: snapshot.id,
     source_id: snapshot.source_id,
     capture_revision: snapshot.revision,
@@ -261,21 +223,8 @@ export function sessionLeadInputManifest(
       const { mapping: _mapping, ...frozen } = observation
       return [frozen]
     }),
-    profile_id: profile.id,
-    instruction_version: policy.instructionVersion,
-    instruction_sha256: policy.instructionDigest,
-    tool_profile_version: policy.toolProfileVersion,
     media: { ...media },
-    agent: profile.id !== 'synthetic-session/1' ? profile.agent : null,
-    settings_revision: profile.id !== 'synthetic-session/1' ? profile.settingsRevision : null,
-    ...(profile.id !== 'synthetic-session/1' && profile.partDescriptionStyle
-      ? { part_description_style: profile.partDescriptionStyle }
-      : {}),
-    ...(profile.id !== 'synthetic-session/1' && profile.stageInstructions
-      ? { stage_instructions: profile.stageInstructions }
-      : {}),
-    web: { ...profile.web },
+    ...profileFields(profile),
     pinned_proposal_ids: [],
   }
-  return checkedSessionFields(manifest)
 }

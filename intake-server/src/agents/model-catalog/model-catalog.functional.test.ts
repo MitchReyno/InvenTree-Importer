@@ -584,7 +584,7 @@ describe('model-catalog', () => {
 
   test("another route's setup-token answer doesn't defer this route's retry", async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -812,7 +812,7 @@ describe('model-catalog', () => {
 
   test('on a host profile, an API-key reply is discarded when the key changed during the read', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture, 'api_key')
     let key = 'sk-ant-api-first'
@@ -861,7 +861,7 @@ describe('model-catalog', () => {
 
   test('a host subscription read uses only the CLI and is stored with no generation or fence', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const root = await mkdtemp(join(tmpdir(), 'catalog-host-'))
@@ -944,7 +944,7 @@ describe('model-catalog', () => {
     const own = ownedResources(t)
     for (const [profileId, storedIn] of [
       ['shared-vm-agent/4', 'host'],
-      ['native-agent/2', 'vm'],
+      ['native-agent/3', 'vm'],
     ] as const) {
       const fixture = await processingFixture({ profileId })
       own(() => fixture.dispose())
@@ -1055,7 +1055,7 @@ describe('model-catalog', () => {
 
   test('repeated admissions of one CLI version request one read, and an API list none', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture, 'api_key')
     const fetcher: typeof fetch = async () =>
@@ -1100,7 +1100,7 @@ describe('model-catalog', () => {
 
   test('removing a host API key marks its list stale until a read under a key lands', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture, 'api_key')
     let key: string | undefined = 'sk-ant-api-first'
@@ -1214,7 +1214,7 @@ describe('model-catalog', () => {
 
   test('removing the host OpenAI key marks the Codex list stale until a read under a key lands', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await saveAgentSettings(
       fixture.api.pool,
@@ -1297,7 +1297,7 @@ describe('model-catalog', () => {
 
   test("another route's attempts and reads aren't shown as this route's", async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const insert = (models: AgentCatalogModelDto[] | null, readIn: string | null) =>

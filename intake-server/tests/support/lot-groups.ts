@@ -43,7 +43,6 @@ export function tools(batch: Batch) {
     store: batch.store,
     statusIntervalMs: 0,
     imageBudget: new Map(),
-    deliveredMedia: new Map(),
     figurePreviewWaitMs: 0,
   })
 }
@@ -214,7 +213,6 @@ export async function reserveHistoricalJobs(fixture: Fixture, batchId: string) {
 
 export async function claimedResearchAtCapacity(t: Parameters<typeof groupBatch>[0]) {
   const batch = await formedBatch(t, {
-    stageInputs: true,
     note: '16 MHz crystal',
     lotsPerSession: { research: 3, images: 3 },
     beforeMatch: reserveHistoricalJobs,
@@ -257,7 +255,6 @@ export function refusingClaims(writer: Pool) {
  */
 export async function lotLeavingDuringSharedPreview(t: TestHooks, releaseOnPreview: 1 | 2) {
   const batch = await formedBatch(t, {
-    stageInputs: true,
     images: true,
     lotsPerSession: { research: 2, images: 2 },
   })

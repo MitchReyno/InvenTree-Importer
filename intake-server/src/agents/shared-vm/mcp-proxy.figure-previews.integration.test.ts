@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import { fakeRenderer, figureQuestion } from '#test/support/question-figures.ts'
 import { FIGURE_PREVIEW_MAX_BYTES } from '#/agents/tools/handlers.service.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
@@ -99,6 +100,8 @@ describe('preview pictures over the VM relay', () => {
           version_id: setup.photo.version,
         })
         assert.strictEqual(fetch.status, 200)
+        const { view_seq: view } = JSON.parse(fetch.body).result.structuredContent
+        await recordPhotoRelease(setup.context.pool, setup.session.attempt, view)
         const five = Array.from({ length: 5 }, (_, n) => photoFigure({ label: `Lead ${n + 1}` }))
         const call = await rawToolCall(server.url, token, 2, 'ask', figureQuestion(lot, five, true))
         assert.strictEqual(call.status, 200)

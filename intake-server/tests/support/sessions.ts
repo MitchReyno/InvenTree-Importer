@@ -1,13 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import type { CaptureSnapshotDto, SealedMatchDto, SessionInputDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, SealedMatchDto, ProcessingInputV7Dto } from '@invimport/contracts'
 import type { processingFixture } from './processing.ts'
 import { processingSubjectScope, sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { resolveBatchMediaInputs, resolveMediaInputs } from '#/media/inputs.service.ts'
 import {
   briefScope,
-  sessionInputV6,
   sessionLeadInputManifest,
   sessionLotInputManifest,
   stageInputManifest,
@@ -29,7 +28,7 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
 import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
-import { stageOnlyProfile, stagePacks } from '#/processing/stage-policy.service.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
 /** What the session helpers use, so the processing and manual fixtures both fit. */
@@ -54,14 +53,14 @@ export function sealedProfile(profile: FixtureProfile): SessionInputProfile {
 
 /** A sealed input as a helper stores it: its manifest, canonical bytes and any stored pages. */
 interface SeededInput {
-  manifest: SessionInputDto
+  manifest: ProcessingInputV7Dto
   bytes: Buffer
   digest: Buffer
   pages: readonly SealedBriefPage[]
 }
 
 /**
- * A stage-only profile's `/7` input, sealed as `sealStageInput` seals one
+ * A session's input, sealed as `sealStageInput` seals one
  * (`src/processing/sessions/session-attempts.service.ts`): its stage pack's digest and the brief
  * assembled from retained state, with as many pages inline as fit under the input cap.
  */
@@ -95,7 +94,7 @@ async function stageInput(
 }
 
 /**
- * A lot's sealed input. A stage-only profile's is the `/7` input `prepareSessionAttempt` seals
+ * A lot's sealed input, as `prepareSessionAttempt` seals it
  * for a lot Match has never seen: no outcome and the stage's full mode (`sealedMatchFor`,
  * `src/processing/match-outcome.ts`). The claim never starts such a session (`matchGate`,
  * `src/processing/match/gate.service.ts`), so one seeded as running stands for its rows only.
@@ -122,11 +121,7 @@ async function lotInput(
     { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
     profile,
   )
-  if (stageOnlyProfile(profile.id)) {
-    return stageInput(client, fixture, capture.batch, base, sealedMatchFor(null, lotStageOf(stage)))
-  }
-  const manifest = sessionInputV6(base)
-  return { manifest, ...sealed(manifest), pages: [] }
+  return stageInput(client, fixture, capture.batch, base, sealedMatchFor(null, lotStageOf(stage)))
 }
 
 /** A research session for one lot, seeded as the migration owner. */
@@ -253,10 +248,8 @@ export async function seedPhoto(
 }
 
 /**
- * The Examine lead's sealed input. A stage-only profile's is the `/7` lead input
- * `prepareSessionAttempt` seals: the lead's own manifest over the batch's media scope, and no
- * Match state. Earlier profiles keep a lot manifest switched to the batch-level Examine scope;
- * batch-scoped media pinning is the lead job's own concern.
+ * The Examine lead's sealed input, as `prepareSessionAttempt` seals it: the lead's own manifest
+ * over the batch's media scope, and no Match state.
  */
 async function leadInput(
   client: PoolClient,
@@ -264,44 +257,19 @@ async function leadInput(
   capture: Capture,
   profile: SessionInputProfile,
 ): Promise<SeededInput> {
-  if (stageOnlyProfile(profile.id)) {
-    const media = await resolveBatchMediaInputs(client, fixture.config, capture.batch.id)
-    const base = sessionLeadInputManifest(
-      capture.batch,
-      { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-      profile,
-    )
-    return stageInput(client, fixture, capture.batch, base, undefined)
-  }
-  const media = await resolveMediaInputs(
-    client,
-    fixture.config,
-    capture.batch.id,
-    processingSubjectScope(capture.batch, capture.packetA.id),
+  const media = await resolveBatchMediaInputs(client, fixture.config, capture.batch.id)
+  const base = sessionLeadInputManifest(
+    capture.batch,
+    { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
+    profile,
   )
-  const lot = sessionInputV6(
-    sessionLotInputManifest(
-      capture.batch,
-      capture.packetA.id,
-      'research',
-      { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-      profile,
-    ),
-  )
-  const manifest = {
-    ...lot,
-    stage: 'examine',
-    subject_id: null,
-    subject: null,
-    linked_part: null,
-  } as unknown as SessionInputDto
-  return { manifest, ...sealed(manifest), pages: [] }
+  return stageInput(client, fixture, capture.batch, base, undefined)
 }
 
 /**
- * Queued `/7` Examine leads, one for each batch, sealed by the Examine trigger itself
+ * Queued Examine leads, one for each batch, sealed by the Examine trigger itself
  * (`triggerExamine`, `src/processing/examine-trigger.service.ts`) once each batch holds a ready
- * photo. It is the session a stage-only profile's batch starts with, and the only one of its
+ * photo. It is the session a batch starts with, and the only one of its
  * sessions that runs before Match has settled. The saved agent settings must resolve a provider.
  */
 export async function triggeredLeads(fixture: ProcessingFixture, batchIds: readonly string[]) {

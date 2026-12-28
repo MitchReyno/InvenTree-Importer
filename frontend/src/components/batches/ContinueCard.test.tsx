@@ -97,7 +97,6 @@ test('a running step says how far it has got', () => {
       examine: step,
       research: { jobs: 4, ready: 1, running: 1 },
       images: step,
-      inventory: step,
     },
   })
   expect(screen.getByText(/ · 1 of 4$/)).toBeVisible()

@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { insertIdentityBasis, selectFailingProposals } from './inputs.repository.ts'
 
 /**
- * Keeps the lots a `/7` identity rests on as it saw them, its own and each whose observation set
+ * Keeps the lots an identity rests on as it saw them, its own and each whose observation set
  * it cites, for the claim and Review gate to compare.
  */
 export async function recordIdentityBasis(

@@ -10,7 +10,7 @@ import { ToolRefusal } from './refusal.ts'
 
 type StageKind = StageProposalDto['schema_version']
 
-/** The kinds each `/7` stage publishes; Images publishes its recipes with its own tool. */
+/** The kinds each stage publishes; Images publishes its recipes with its own tool. */
 const STAGE_KINDS: Record<BriefStageDto, readonly StageKind[]> = {
   examine: ['examine-identity/2', 'examine-facts/1'],
   research: ['research-identity/1', 'research/1'],
@@ -159,7 +159,7 @@ function researchModeRefusal(mode: StageModeDto, proposal: StageProposalDto) {
 }
 
 /**
- * Refuses a `/7` proposal of a kind its stage doesn't publish, or with fields its stage or mode
+ * Refuses a proposal of a kind its stage doesn't publish, or with fields its stage or mode
  * may not propose, as a correctable result naming them. Null when the proposal may be published.
  */
 export function stageOutputRefusal(
@@ -169,10 +169,6 @@ export function stageOutputRefusal(
   current?: SealedMatchDto,
 ): ToolRefusal | null {
   const stage = manifest.stage
-  // A `/7` input is never sealed for Inventory; its type is wider than its schema.
-  if (stage === 'inventory') {
-    return new ToolRefusal('tool_not_allowed', 'This session publishes no stage output.')
-  }
   if (!STAGE_KINDS[stage].includes(proposal.schema_version)) {
     return wrongKind(stage, proposal)
   }

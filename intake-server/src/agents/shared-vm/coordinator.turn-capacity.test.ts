@@ -199,7 +199,7 @@ describe('shared-vm-turn-capacity', () => {
 
   test('a manifest no guest runs has no route: its turn is refused and its old command never confirmed', async (t) => {
     const { bridge } = await bridgeFixture(t)
-    for (const profile_id of ['synthetic-session/1', 'shared-vm-agent/1']) {
+    for (const profile_id of ['synthetic-session/1', 'native-agent/3']) {
       const manifest = { ...claudeManifest(), profile_id } as SessionDriverContext['manifest']
       const turnContext = context(manifest, new AbortController().signal)
       await expect(bridge.driver(turn, turnContext.value)).rejects.toThrow('runner_profile_refused')

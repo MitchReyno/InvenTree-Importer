@@ -338,8 +338,6 @@ export function fakeLotWork({
             basis: (JSON.parse(String(outcome_bytes)) as MatchOutcomeDto).basis,
           })),
       },
-      // `selectIsStageLineage`: a lot job's lineage reads `/7` inputs
-      { match: /^SELECT .* AS stage$/s, reply: () => [{ stage: true }] },
       // `selectPendingInstructionIds` and `insertRetiredWithdrawals`: no instruction was given
       { match: "SELECT i.payload->>'instruction_id' AS id", reply: () => [] },
       { match: 'INSERT INTO public.agent_session_inbox_withdrawal', reply: () => [] },

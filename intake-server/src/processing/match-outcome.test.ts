@@ -8,9 +8,7 @@ const binding = UNBOUND
 describe('match-outcome', () => {
   test('only a lot stage seals a Match mode', () => {
     assert.deepEqual((['research', 'images'] as const).map(lotStageOf), ['research', 'images'])
-    for (const stage of ['examine', 'inventory'] as const) {
-      assert.throws(() => lotStageOf(stage), 'unsupported_processing_stage')
-    }
+    assert.throws(() => lotStageOf('examine'), 'unsupported_processing_stage')
   })
 
   test('a lot Match has never seen runs in full', () => {

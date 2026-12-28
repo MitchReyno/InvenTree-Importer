@@ -1,23 +1,7 @@
-import type { AgentSelectionDto, SessionInputDto } from '@invimport/contracts'
+import type { AgentSelectionDto } from '@invimport/contracts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 
 type Started = Parameters<SessionTurn['onStarted']>[0]
-
-/**
- * The turn with the runner's last check, for a stage input: only it has the Match state and
- * opening brief the check reads.
- */
-export function withSendGate(
-  turn: SessionTurn,
-  context: {
-    manifest: Pick<SessionInputDto, 'schema_version'>
-    sendGate?: SessionTurn['sendGate']
-  },
-): SessionTurn {
-  return context.manifest.schema_version === 'bench-intake-input/7'
-    ? { ...turn, sendGate: context.sendGate }
-    : turn
-}
 
 /** Sends a Claude opening. Its start is reported later, from the CLI's init frame. */
 export async function openClaudeTurn(

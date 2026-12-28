@@ -10,7 +10,7 @@ useSystemClock()
 
 describe('attempts.repository', () => {
   test('a batch’s input is its lead’s, or a lot’s when it has no lead, and none before any session', async (t) => {
-    const { fixture, batchId } = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = await formedBatch(t)
     const inputOf = async (id: string) => {
       const { rows } = await transaction(fixture.api.pool, (client) => selectBatchInput(client, id))
       return rows.map((row) => {

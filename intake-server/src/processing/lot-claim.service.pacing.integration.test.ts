@@ -28,10 +28,9 @@ describe('lot claim pacing', () => {
 
   const SLOT_TO_SPARE = () => Promise.resolve(1)
 
-  /** A `/7` batch of three lots, each already claimed once for Research and Images. */
+  /** A batch of three lots, each already claimed once for Research and Images. */
   async function threeLots(t: TestContext, lotsPerSession: { research: number; images: number }) {
     return formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession,

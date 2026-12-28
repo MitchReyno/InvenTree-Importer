@@ -5,7 +5,7 @@ import {
   type ProcessingImageCropDto,
   type ProcessingImagesProposalDto,
   type ProcessingImagesReviewDto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { imageSelections } from '#/media/image-selections/image-selections.service.ts'
@@ -17,7 +17,7 @@ import { selectImagesProposals } from './attempts/attempts.repository.ts'
 import { selectBatchProposalImages } from './proposals.repository.ts'
 import { CropRow, ImagesProposalRow } from './model.ts'
 
-type ImagesProposalValue = Extract<RetainedSessionProposalDto, { schema_version: 'images/1' }>
+type ImagesProposalValue = Extract<StageProposalDto, { schema_version: 'images/1' }>
 
 /** The batch, if it is in this API's actor, target and context scope; refused otherwise. */
 async function requireScopedBatch(client: PoolClient, config: ProcessingConfig, batchId: string) {
@@ -70,8 +70,8 @@ function cropState(row: CropRow): ProcessingImageCropDto['state'] {
 
 function decodedImagesProposal(row: ImagesProposalRow): ImagesProposalValue {
   const value = unseal(row.value_bytes, row.value_digest)
-  validate('RetainedSessionProposal', value)
-  const proposal = value as RetainedSessionProposalDto
+  validate('StageProposal', value)
+  const proposal = value as StageProposalDto
   if (proposal.schema_version !== 'images/1') {
     fail('retained_proposal_binding_invalid')
   }

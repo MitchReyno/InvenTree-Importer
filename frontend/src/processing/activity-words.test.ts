@@ -47,7 +47,6 @@ describe('activityHeadline', () => {
     expect(proposal('examine')).toBe('Examine proposed a proposal for [Packet A]')
     expect(proposal('research')).toBe('Examine proposed an identity for [Packet A]')
     expect(proposal('images')).toBe('Examine proposed images for [Packet A]')
-    expect(proposal('inventory', [])).toBe('Examine proposed a stock match')
   })
 
   it('names a lot that has gone since', () => {

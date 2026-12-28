@@ -41,7 +41,6 @@ describe('settling a search', () => {
     const { fixture, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, '1N4148W-7-F')
     const before = await readMatch(fixture, capture.batch.id)
-    assert.strictEqual(before.pipeline, 'match')
     const lot = before.lots.find((item) => item.lot_id === a.id)!
     assert.strictEqual(lot.state, 'searching')
     assert.deepEqual(lot.identity, { kind: 'operator', revision: '1' })
@@ -63,9 +62,6 @@ describe('settling a search', () => {
         ['research', 'full', after.outcome!.revision],
       ],
     )
-    // The Processing read says the batch has the Match step in place of Inventory.
-    const processing = await fixture.http(`/batches/${capture.batch.id}/processing`)
-    assert.strictEqual((processing.value as { pipeline?: string }).pipeline, 'match')
   })
 
   test('an operator lot with a name but no manufacturer is asked about, not searched or researched', async (t) => {

@@ -85,7 +85,7 @@ export function requireBoundedClosure(
 
 /**
  * The selected lots' confirmed images (with media) and confirmed key-parameter fills, which a
- * `/7` plan uses: each lot's own review facts bind them. A lot with neither has no entry.
+ * plan uses: each lot's own review facts bind them. A lot with neither has no entry.
  */
 async function lotStageInputs(
   client: PoolClient,

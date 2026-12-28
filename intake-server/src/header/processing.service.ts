@@ -96,8 +96,7 @@ export async function processingHeaderWork(
       batches.get(id) ??
       captureInTransaction(client, config, id).then(async ({ snapshot }) => ({
         capture: snapshot,
-        // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
-        match: await batchMatchIn(client, config, snapshot),
+        match: await batchMatchIn(client, snapshot),
       }))
     batches.set(id, read)
     return read
@@ -120,21 +119,12 @@ export async function processingHeaderWork(
       ...(capture.archived ? { batch_archived: true as const } : {}),
       lots: live.size,
       steps: countStageWork(counted, live, await fieldQuestionCount(client, config, batch, memory)),
-      ...(match.pipeline === 'match'
-        ? {
-            match_work: await readMatchWork(
-              client,
-              id,
-              {
-                lots: match.lots,
-                questions: match.questions,
-                jobs: counted,
-                liveLotIds: live,
-              },
-              capture.archived,
-            ),
-          }
-        : {}),
+      match_work: await readMatchWork(
+        client,
+        id,
+        { lots: match.lots, questions: match.questions, jobs: counted, liveLotIds: live },
+        capture.archived,
+      ),
     })
     return current.jobs
   }

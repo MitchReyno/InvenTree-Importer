@@ -101,7 +101,7 @@ describe('a batch’s activity', () => {
       jobs: [
         job(LEAD, 'examine', null, LEAD_ATTEMPT),
         job(LOT_JOB, 'research', LOT, LOT_ATTEMPT),
-        job(OTHER, 'inventory', LOT, testId('a', 3)),
+        job(OTHER, 'images', LOT, testId('a', 3)),
       ],
       sessions: new Set([LEAD, LOT_JOB]),
       rows: [row(LOT_JOB, LOT_ATTEMPT, '2'), row(LEAD, LEAD_ATTEMPT, '1')],

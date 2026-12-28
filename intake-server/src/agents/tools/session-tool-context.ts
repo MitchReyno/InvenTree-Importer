@@ -23,8 +23,6 @@ export interface SessionToolContext {
   statusIntervalMs: number
   /** Image bytes already returned, by provider run (capability digest). */
   imageBudget: Map<string, number>
-  /** Media versions and pages actually returned to each job's session by fetch_evidence. */
-  deliveredMedia: DeliveredMedia
   /** Private directory for region crops, outside the blob store. */
   cropCacheDir?: string
   /** How long an `ask` preview waits for its renders; `FIGURE_PREVIEW_WAIT_MS` by default. */
@@ -49,22 +47,6 @@ export const AGENT_IMAGE_LONG_EDGE = 2576
  * tool reply crosses (about 2 MiB) and far inside every provider's per-image size limit.
  */
 export const AGENT_IMAGE_MAX_BYTES = 1_310_720
-
-/** The pages of one version each attempt's conversation was given, by attempt ID. */
-export type DeliveredPages = Map<string, Set<number>>
-
-/**
- * Media actually given to each job's session: version, then the pages each attempt was given.
- * Versions prove citations for the job; pages belong to the attempt that saw them, so a Start
- * fresh conversation, a new attempt of the same job, must fetch a page again to show it.
- */
-export type DeliveredMedia = Map<string, Map<string, DeliveredPages>>
-
-/** A delivered page and the attempt whose conversation was given it. */
-export interface DeliveredPage {
-  attemptId: string
-  page: number
-}
 
 export interface SessionToolOutput {
   result: SessionToolResultDto

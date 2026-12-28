@@ -178,7 +178,7 @@ async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKe
 }
 
 /**
- * After an operator's Capture edit of a `/7` batch: when the identifiers a draft Part confirms
+ * After an operator's Capture edit of a batch: when the identifiers a draft Part confirms
  * contradict the merged identity of any Examine lot on it, or add a key its search didn't use,
  * every Examine lot on that Part subject records an operator identity correction. Each lot's
  * identity becomes the operator's, its revision advances, and a new interactive search is
@@ -271,7 +271,7 @@ function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly Mat
 }
 
 /**
- * After an operator's Capture edit of a `/7` batch, an Examine lot's operator correction that the
+ * After an operator's Capture edit of a batch, an Examine lot's operator correction that the
  * draft no longer supports is replaced, so its outcome is no longer in force. With confirmed
  * identifiers left but fewer than its search used, the correction is searched again with what
  * remains at a new revision. With none left (the last removed or weakened) it lapses: the lot

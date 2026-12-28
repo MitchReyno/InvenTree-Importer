@@ -24,7 +24,7 @@ useSystemClock()
 
 describe('what Match holds back', () => {
   test('a queued stage waits at its claim, and Start refuses, while a newer search is pending', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, deps } = batch
     const lot = await batch.lot('16 mhz crystal')
     const [images, research] = await batch.successors(lot.id)
@@ -331,7 +331,7 @@ describe('what Match holds back', () => {
       matchGate(client, lot.id, 'research', sealed),
     )
     assert.deepEqual(gate, { allowed: false, reason: 'held' })
-    // A check that names no sealed Match state, as for a `/6` input's work, is allowed.
+    // A check that names no sealed Match state, as at Start, is allowed.
     const unsealed = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, lot.id, 'research'),
     )

@@ -4,29 +4,29 @@ import { join } from 'node:path'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { asksFaults, greetedGuest, pipeCommand, pipeLane } from '#test/support/guest-pipe.ts'
-import { notedMedia } from '#test/support/noted-media.ts'
-import { sessionLeadInputManifest } from '#/processing/session-input.ts'
+import {
+  asksFaults,
+  greetedGuest,
+  pipeAgent,
+  pipeCommand,
+  pipeLane,
+} from '#test/support/guest-pipe.ts'
+import { stageLeadInputFixture } from '#test/support/processing-input.ts'
 import type { GuestTurnOptions } from './guest-turn.ts'
 import { INBOX_READ_FAILED, readInboxReply } from './turn-faults.ts'
 
 useSystemClock()
 
 describe('guest-turn refusals', () => {
-  const web = { public_pages: false, prefer_datasheets: false }
-
   test('a refused turn or probe says why by its code, only to a coordinator that asked', async (t) => {
     const command = pipeCommand()
     const probeLane = { ...pipeLane, selector: 'probe' } as const
-    const { capture, descriptor } = notedMedia()
-    const synthetic = sessionLeadInputManifest(capture, descriptor, {
-      id: 'synthetic-session/1',
-      web,
-    })
+    // A host profile, which no guest runs.
+    const host = stageLeadInputFixture(pipeAgent, 'native-agent/3')
     const cases: [Record<string, unknown>, string, Partial<GuestTurnOptions>?][] = [
       [{ ...command, turn: '0' }, 'invalid_turn'],
       [{ ...command, manifest: { schema_version: 'private text' } }, 'invalid_manifest'],
-      [pipeCommand(synthetic), 'invalid_profile'],
+      [pipeCommand(host), 'invalid_profile'],
       [{ ...command, text: 7 }, 'invalid_opening'],
       [
         { ...command, credential: { ...command.credential, version_id: 'e'.repeat(32) } },

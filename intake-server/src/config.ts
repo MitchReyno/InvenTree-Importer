@@ -6,7 +6,7 @@ import {
 } from '@invimport/contracts'
 import { isAbsolute, resolve } from 'node:path'
 import type { ProcessingConfig } from './processing/attempts/attempts.service.ts'
-import { selectableProfile } from './processing/sessions/session-policy.ts'
+import { isSessionProfile } from './processing/sessions/session-policy.ts'
 
 export interface DevConfig {
   origin: string
@@ -99,11 +99,10 @@ function servedIdentity(config: DevConfig, features: RuntimeFeatures) {
 /** Server-only profile choice. No credential or native executable crosses this boundary. */
 export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): ProcessingConfig {
   const profileId = env.INTAKE_PROCESSING_PROFILE ?? 'synthetic-session/1'
-  if (!selectableProfile(profileId)) {
+  if (!isSessionProfile(profileId)) {
     throw new Error('unsupported_processing_profile')
   }
-  const syntheticRoute = env.INTAKE_SYNTHETIC_ROUTE ?? 'local'
-  if (syntheticRoute !== 'local') {
+  if ((env.INTAKE_SYNTHETIC_ROUTE ?? 'local') !== 'local') {
     throw new Error('unsupported_synthetic_route')
   }
   return Object.freeze({
@@ -112,7 +111,6 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
     targetContextId: config.targetContextId,
     channelSecret: env.INTAKE_PROCESSING_CHANNEL_SECRET ?? '',
     profileId,
-    syntheticRoute,
   })
 }
 

@@ -196,12 +196,12 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
       { match: "'pinned_proposal_ids') ?| $2::text[]", reply: () => [] },
       {
-        match: "'bench-intake-proposal/1') AS kind",
+        match: "'schema_version' AS kind",
         reply: () => [{ id: RELIED_ON, kind: 'research/1' }],
       },
       {
         match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
-        reply: () => [{ ...owner, input_version: 'bench-intake-input/7' }],
+        reply: () => [owner],
       },
     ],
   })

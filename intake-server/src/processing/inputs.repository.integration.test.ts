@@ -19,7 +19,7 @@ const LOT = '16 mhz crystal'
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 async function identified(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const research = await stageJob(batch, LOT, 'research')
   const { manifest } = await inputOf(batch.fixture, research.attemptId)
   const id = research.lot.evidence_observation_ids![0]

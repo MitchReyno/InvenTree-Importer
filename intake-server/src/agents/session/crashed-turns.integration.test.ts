@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { recordingScheduler, readContinuation, send } from '#test/support/continuation.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { NativeSessionError, VmWorkerLost } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { interruptSession, runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -28,7 +28,7 @@ describe('crashed-turns', () => {
 
   async function worldOf(fixture: Awaited<ReturnType<typeof processingFixture>>) {
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const { attempt, job } = session
 
     /** Runs the session's next claim; `ran` says whether a turn started. */

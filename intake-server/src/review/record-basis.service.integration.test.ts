@@ -16,7 +16,7 @@ useSystemClock()
 
 describe('record-basis.service', () => {
   test('a value the operator put in an agent’s place is theirs, and agrees with no proposal', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     const lotId = led.lot.id

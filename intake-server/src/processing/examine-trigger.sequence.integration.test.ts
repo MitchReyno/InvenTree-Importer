@@ -273,8 +273,6 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
 describe('examine-trigger over sequences', () => {
   async function withFixture(run: (fixture: Fixture) => Promise<void>) {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    // Only a `/7` lead's notices name the files that were deleted.
-    fixture.config.syntheticRoute = 'local'
     try {
       await grantMedia(fixture.db.pool, fixture.api.name, 'api')
       await run(fixture)

@@ -534,7 +534,7 @@ const attention = async (): Promise<BatchAttentionDto> => ({
     running: 0,
     lots: 0,
     paused: false,
-    steps: { examine: noSteps, research: noSteps, images: noSteps, inventory: noSteps },
+    steps: { examine: noSteps, research: noSteps, images: noSteps },
   },
   review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 1, records: 0 },
   changes: {

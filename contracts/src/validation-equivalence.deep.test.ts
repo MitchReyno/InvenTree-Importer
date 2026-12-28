@@ -16,7 +16,6 @@ import type { Json, SchemaNode } from '../tests/support/schema-corpus.ts'
  */
 const ISSUE_CONTRACTS = new Set<string>([
   'RevisionChange',
-  'SessionProposeArgs',
   'SessionStageProposeArgs',
   'SessionReadGuideArgs',
   'AgentSessionQuery',

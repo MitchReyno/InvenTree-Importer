@@ -46,7 +46,7 @@ export {
  * Everything a `bench-effects-plan/3` holds apart from what the version derives (version, build,
  * capability, manifest digest and the effect index). Preparation fills it from Review material:
  * the deployment binding, the retained source, typed Part and record bindings, stock lines with
- * their stock images, and the `/7` lots' Part images and gaps fills. Every media version a Part
+ * their stock images, and the lots' Part images and gaps fills. Every media version a Part
  * image, datasheet or attachment names must also be in `evidence`.
  */
 export interface StageEffectsPlanInput {

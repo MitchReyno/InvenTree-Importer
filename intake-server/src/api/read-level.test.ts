@@ -26,7 +26,7 @@ function read() {
     lot_briefs: [],
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
-      { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
+      { id: 'two', archived_batch: true, match_work: { queued: 1 } },
     ],
     removed: [{ id: 'file', removed_versions: [] }],
     origin: { confidence: 'high', stated_reason: 'Printed on the lid.' },

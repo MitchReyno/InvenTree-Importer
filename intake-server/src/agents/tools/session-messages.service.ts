@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import {
   MAX_ANSWER_SUMMARY_BYTES,
   validate,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
   type SessionAskArgsV2Dto,
 } from '@invimport/contracts'
 import { sealed, FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
@@ -72,14 +72,13 @@ export async function requireReplaceable(
   client: PoolClient,
   principal: SessionPrincipal,
   questionId: string,
-  /** The `/7` lot the replacing ask is about, and what the replaced one was about. */
-  subjects?: { asked: string | null; replaced: string | null },
+  /** The lot the replacing ask is about, and what the replaced one was about. */
+  subjects: { asked: string | null; replaced: string | null },
 ) {
   const rows = await jobQuestionForUpdate(client, questionId, principal.jobId)
   const found = rows.rows[0]
-  // A `/7` replacement skips the duplicate check, so what it replaces must be open: asked by this
+  // A replacement skips the duplicate check, so what it replaces must be open: asked by this
   // attempt, not by one a restart or Start fresh superseded.
-  const stageInput = principal.manifest.schema_version === 'bench-intake-input/7'
   let reason: string | null = null
   if (!found) {
     reason = 'Name an earlier question of this session.'
@@ -87,9 +86,9 @@ export async function requireReplaceable(
     reason = 'That question is already answered; ask a new question instead.'
   } else if (found.replaced) {
     reason = 'That question was already replaced.'
-  } else if (stageInput && (found.state !== 'open' || found.attempt_id !== principal.attemptId)) {
+  } else if (found.state !== 'open' || found.attempt_id !== principal.attemptId) {
     reason = 'That question is no longer open; ask without replaces.'
-  } else if (stageInput && subjects && subjects.asked !== subjects.replaced) {
+  } else if (subjects.asked !== subjects.replaced) {
     reason = 'That question is about another lot; replace only a question about this one.'
   }
   if (reason) {
@@ -117,7 +116,7 @@ export async function sealSessionEnvelope(
   client: PoolClient,
   principal: SessionPrincipal,
   kind: 'proposal' | 'question',
-  payload: RetainedSessionProposalDto | SessionAskArgsV2Dto,
+  payload: StageProposalDto | SessionAskArgsV2Dto,
 ): Promise<SealedSessionEnvelope> {
   // withSession holds the capture, job, attempt and session locks, so the sequence is stable.
   const attempts = await attemptLastSequence(client, principal.attemptId)

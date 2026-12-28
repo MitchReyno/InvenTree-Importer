@@ -213,8 +213,8 @@ function recordsOf({ given, part }: Case, media: MediaSnapshotDto) {
   const { records } = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: { batch_id: BATCH, jobs, pipeline: 'match' },
-    match: { batch_id: BATCH, capture_revision: '1', pipeline: 'match', lots, questions: [] },
+    processing: { batch_id: BATCH, jobs },
+    match: { batch_id: BATCH, capture_revision: '1', lots, questions: [] },
     lotGroups: null,
     stageEffects: true,
     fetchedCopies: fetchedCopiesOf(media),

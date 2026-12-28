@@ -30,7 +30,6 @@ describe('grouping lots by their step instructions', () => {
   /** A `/4` batch whose three lots were queued and grouped for Research while it was A. */
   async function researchGroupBatch(t: TestContext) {
     return formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -205,7 +204,6 @@ describe('grouping lots by their step instructions', () => {
 
   test('a failed group queued with no text retries with none after a save', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -232,7 +230,6 @@ describe('grouping lots by their step instructions', () => {
 
   test('Start and Start fresh queue a lot with the text saved when they run, not at claim', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },

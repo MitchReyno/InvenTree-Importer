@@ -649,7 +649,7 @@ describe('field-outcomes-sequence', () => {
         'lead-and-operator',
         [lowSetting, opening, fc.array(event, { minLength: STEPS - 3, maxLength: STEPS - 3 })],
         async (low, opened, events) => {
-          const batch = await formedBatch(t, { stageInputs: true })
+          const batch = await formedBatch(t)
           const trace: string[] = []
           try {
             await run(batch, [{ kind: 'settings', low }, ...opened, ...events], trace)
