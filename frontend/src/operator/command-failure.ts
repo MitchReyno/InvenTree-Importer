@@ -103,7 +103,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   lot_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
   lot_excluded: 'One of these lots is excluded. Include it again to review or add it.',
   lot_already_approved:
-    'This lot is already approved, so it can’t be changed this way. Its original run keeps its identity.',
+    'A lot that is already approved can’t be changed this way. Its original run keeps its identity.',
   location_proposal_stale:
     'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
   lot_said_not_made: `You said an earlier round made nothing for this lot. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,

@@ -27,7 +27,7 @@ import {
 import { agentSettings } from './test/agent-settings'
 import { sessionList } from './test/agent-sessions'
 import { builtinModelCatalog } from './test/model-catalog'
-import { fail } from './test/fake-intake'
+import { fail, updateRequired } from './test/fake-intake'
 import { captureFrom } from './test/capture-history'
 import {
   appServer,
@@ -378,35 +378,50 @@ test('a stock refusal from the server applies nothing, so a corrected edit is se
   expect(edits[1].key).not.toBe(edits[0].key)
 })
 
+const LOST = fail(500, 'internal_error', 'none')
+const APPROVED = fail(409, 'lot_already_approved', 'none')
+
 test.each([
-  ['alone is let go', [409], 'lot_already_approved', true],
-  [
-    'after a send with no answer is let go, as that send saved nothing',
-    [500, 409],
-    'lot_already_approved',
-    true,
-  ],
-  [
-    'before the server looked for an unanswered send keeps it',
-    [500, 400],
-    'invalid_request',
-    false,
-  ],
-])('an exclusion refused %s', async (_name, statuses, code, released) => {
+  { name: 'alone is let go', replies: [APPROVED], said: [/already approved/], released: true },
+  {
+    name: 'after a send with no answer is let go, as that send saved nothing',
+    replies: [LOST, APPROVED],
+    said: [/Save not confirmed/, /already approved/],
+    released: true,
+  },
+  {
+    name: 'by a newer server after a send with no answer stays unconfirmed',
+    replies: [LOST, updateRequired()],
+    said: [/Save not confirmed/, /Save not confirmed/],
+    released: false,
+  },
+  {
+    name: 'before the server looked for a send with no answer stays unconfirmed',
+    replies: [LOST, fail(400, 'invalid_request', 'none')],
+    said: [/Save not confirmed/, /Save not confirmed/],
+    released: false,
+  },
+  {
+    name: 'because another client saved first is let go',
+    replies: [fail(412, 'revision_conflict', 'refresh')],
+    said: [/Another client saved first/],
+    released: true,
+  },
+])('an exclusion refused $name', async ({ replies, said, released }) => {
   const user = userEvent.setup()
   const edits: { change: unknown; key: string | null }[] = []
   const server = batchServer()
   server.on('POST /api/v1/batches/{id}/edits', (request) => {
-    const status = statuses[edits.length]
+    const reply = replies.at(edits.length)
     edits.push({
       change: (request.body as { change: unknown }).change,
       key: request.headers.get('Idempotency-Key'),
     })
-    if (status === undefined) {
-      server.batch = editedRead(server.batch, (read) => read)
-      return server.batch
+    if (edits.length <= replies.length && reply) {
+      return reply
     }
-    return status === 500 ? fail(500, 'internal_error', 'none') : fail(status, code, 'none')
+    server.batch = editedRead(server.batch, (read) => read)
+    return server.batch
   })
   location.hash = `${batchId}/review/lots/${lotId}`
   render(<App />)
@@ -416,21 +431,22 @@ test.each([
   const exclude = () => user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
 
   await user.type(reason, 'Damaged')
-  for (const status of statuses) {
+  for (const [index, words] of said.entries()) {
     await exclude()
-    const said = code === 'invalid_request' ? /did not accept this change/ : /already approved/
-    expect(await screen.findByText(status === 500 ? /Save not confirmed/ : said)).toBeVisible()
+    await waitFor(() => expect(edits).toHaveLength(index + 1))
+    expect(await screen.findByText(words)).toBeVisible()
   }
+  expect(screen.queryByText(/before this could be sent/)).toBeNull()
 
   await user.type(reason, ' leads')
   await exclude()
   if (released) {
-    await waitFor(() => expect(edits).toHaveLength(statuses.length + 1))
+    await waitFor(() => expect(edits).toHaveLength(replies.length + 1))
     expect(edits.at(-1)?.change).toMatchObject({ reason: 'Damaged leads' })
     expect(edits.at(-1)?.key).not.toBe(edits[0].key)
   } else {
     expect(await screen.findByText(/An earlier save is unconfirmed/)).toBeVisible()
-    expect(edits).toHaveLength(statuses.length)
+    expect(edits).toHaveLength(replies.length)
     expect(edits[1].key).toBe(edits[0].key)
   }
 })
@@ -754,6 +770,22 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   await waitFor(() =>
     expect(answers).toEqual([expect.objectContaining({ answer: { kind: 'number', value: '48' } })]),
   )
+})
+
+test('an answer the batch outran isn’t called unconfirmed when the batch can’t be read again', async () => {
+  const user = userEvent.setup()
+  const { server, moving } = examinedServer()
+  moving.on = true
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  server.on('GET /api/v1/batches/{id}', () => fail(500, 'internal_error', 'none'))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
+  await user.click(screen.getByRole('button', { name: 'Save answer' }))
+  expect(await screen.findByText(/so it was not applied. Your answer is kept/)).toBeVisible()
+  expect(screen.queryByText(/Save not confirmed/)).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 })
 
 test('an answer sent again on a newer batch, then left unconfirmed, is retried as it was sent', async () => {

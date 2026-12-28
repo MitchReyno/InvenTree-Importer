@@ -88,6 +88,9 @@ const SAVED_VALUES_RETRY_MS = 5000
 /** How often one save is planned again while agents keep changing the batch. */
 const REBASES = 3
 
+const SAVE_NOT_CONFIRMED =
+  'Save not confirmed. Your input is preserved. Reload saved values before deciding whether to submit again.'
+
 const NO_CHANGES: readonly UnsavedChange[] = []
 
 /** The batch this tab accepted as edit authority, and when its values were read or saved. */
@@ -447,7 +450,10 @@ export function Batch({
           // A conflict applied nothing, so the next send is a new command.
           editIntent.current = null
           unanswered = false
-          const next = rebased < REBASES ? rebase(await client.read(id)) : undefined
+          // Without the latest batch there is nothing to send again, and still nothing was applied.
+          const latest =
+            rebased < REBASES ? await client.read(id).catch(() => undefined) : undefined
+          const next = latest && rebase(latest)
           if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
@@ -464,6 +470,8 @@ export function Batch({
     } catch (error) {
       const refusal = captureCommandRefusal(error)
       if (refusal.kind === 'conflict') {
+        // It applied nothing, so changed input is a new save.
+        editIntent.current = null
         setError(
           'Another client saved first. Your local input is preserved below and was not applied. Compare the current saved values before re-entering changes.',
         )
@@ -480,14 +488,13 @@ export function Batch({
       } else if (refusal.kind === 'refused') {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key,
         // unless an earlier send of this one may still have been saved.
-        if (!unanswered || !leavesEarlierSendUnknown(error)) {
+        const held = unanswered && leavesEarlierSendUnknown(error)
+        if (!held) {
           editIntent.current = null
         }
-        setError(refusal.message)
+        setError(held && !refusedForAccess(error) ? SAVE_NOT_CONFIRMED : refusal.message)
       } else {
-        setError(
-          'Save not confirmed. Your input is preserved. Reload saved values before deciding whether to submit again.',
-        )
+        setError(SAVE_NOT_CONFIRMED)
       }
     } finally {
       editPending.current = false

@@ -102,7 +102,7 @@ it('a refused apply of an unedited move leaves the guard released', async () => 
   const restructure = vi
     .fn()
     .mockResolvedValueOnce({ status: 'previewed', revision: '7', impact })
-    .mockRejectedValueOnce(new IntakeRequestError(422, 'lot_already_approved'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'lot_already_approved'))
   render(
     <RestructureDialog
       kind="move"
