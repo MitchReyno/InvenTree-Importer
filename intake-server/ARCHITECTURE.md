@@ -38,7 +38,7 @@ Use only bounded semantic reads. Check identity, status, JSON and body deadlines
 `inventory/transport.ts` enforces a target binding. It cannot authorise a request. Keep writes out of web and research. The apply child needs committed intent and a permitted capability for each send. Do not redirect or automatically retry.
 Check [target designation](src/execution/ARCHITECTURE.md#designated-targets) before changing transport. Reject protected aliases before any network call.
 Keep owned disposable writes on literal loopback. Designated deployments require exact origin, separate writer and reader users, verified identity and activation witnesses.
-A new designation runs `/5`, and nothing in `/5` is [qualified on a real server](src/execution/ARCHITECTURE.md#qualification-on-a-real-server) yet. `/4` was, on the local development InvenTree 1.5.0, for the effects listed there. Recordings of 1.5.0 and 1.7.8 cover some of the endpoint behaviour `/5` relies on.
+A new designation runs `/5`, which is [qualified](src/execution/ARCHITECTURE.md#qualification-on-a-real-server) on the local development InvenTree 1.7.8 for the effects listed there. For some of the others, recordings of 1.5.0 and 1.7.8 cover the endpoint behaviour they rely on.
 
 ## Evidence observations and agent-formed lots
 

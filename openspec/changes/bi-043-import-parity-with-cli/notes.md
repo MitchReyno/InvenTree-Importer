@@ -4185,6 +4185,12 @@ On `4bb02c46e`, on a freshly seeded local stack: 2 checks passed, 2 failed and 7
 
 **Third review of PR-H (2026-12-29),** on `15dbee793`: nothing blocks. One Minor and two Nitpicks, all Introduced and fixed: this note, #1537 and its TODO had said the app ignores the flag for categories too; the plan and the execution guide still said the qualification hadn't been run; and an older note described the old category read as current.
 
+### The qualification that counts (2026-12-29)
+
+On `4739b6684`, which holds the deadlock fix (#1538): 109 checks made, all passed, on a freshly set up 1.7.8 stack with a new app state. The output is on #1524 and the result in the execution guide. An earlier run on `15dbee793` with that fix uncommitted passed the same checks.
+
+**A recovery seen on the way.** One round the deadlock interrupted was finished through the app's API: `verify_effect` on its tags, then `resume_effect` on its note and on its photo. InvenTree has one Part and one stock item for it, with all five provenance files. The app had restarted with the fix by then, and nobody clicked it through in Records.
+
 ### Open items
 
 - Task 8.3's run, and designating the local stack (8.2).

@@ -6,7 +6,7 @@
 
 **Exclude** — What is qualified is in the [execution module](../../execution/ARCHITECTURE.md#qualification-on-a-real-server). Starting the stack is in the [development guide](../../../../docs/development.md).
 
-`pnpm dev:qualify` drives the `pnpm dev` that is running through its own API, then reads InvenTree directly and compares. It has not been run against InvenTree yet: its rounds have run against the mock, and the rest against stand-ins.
+`pnpm dev:qualify` drives the `pnpm dev` that is running through its own API, then reads InvenTree directly and compares.
 
 ## Running it
 
@@ -56,7 +56,8 @@ A failed check is a finding, not a fault in the run. Say what InvenTree did in t
 ## Not covered
 
 - A permission missing from the writer's role (`WRITE_ROLES`). The local writer holds every ruleset but `admin`, so nothing here would be refused for one.
-- A new location, a company with a logo and a new Part's description, which the earlier effects versions also write.
+- A new location or supplier company, a company with a logo, a new Part's description and filling an existing Part's gaps, which the earlier effects versions also write.
+- A stock item's condition.
 - Creating a parameter template, which needs a staff writer.
 - A lost reply, and each recovery an operator can choose for one. The mock covers those.
 - Cutting a datasheet to pages, and fetching one from the web.

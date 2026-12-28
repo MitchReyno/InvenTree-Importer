@@ -171,37 +171,32 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 ### `/5` on InvenTree 1.7
 
-**Nothing is qualified yet.** The app writes to a designated target through `/5` alone, so no write this release makes has been proved on a real server.
-`pnpm dev`'s mock runs every kind end to end, and the recordings in `tests/fixtures/inventree-1.7.8/` cover the requests they name. Neither is a qualification.
+**Qualified.** On 2026-12-29, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `4739b6684`. All 109 checks were made and passed; [the output](https://github.com/MitchReyno/InvenTree-Importer/pull/1524#issuecomment-8152841469) is on the pull request. It covered:
 
-[The local qualification](../dev/qualification/README.md) is how it gets qualified. It hasn't been run. When it has, replace this section with its result: the InvenTree version, the date, every check that passed, and every check that failed or wasn't made.
+- a new Part and what it needs, each created and read back: a category and its parameter, a manufacturer, the Part with a tag and an image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and on its manufacturer part;
+- stock for it with a batch code, packaging, a tag, a zero price and a currency, one note, a photo and its barcode;
+- the next round on that Part: a changed parameter, an added manufacturer part and supplier part, and more stock;
+- every file downloaded as the writer and as the reader, with the approved bytes;
+- one provenance file on each company, Part, manufacturer part, supplier part and stock item a round wrote to;
+- the apply child killed while it sent those files: **Try again** completed them, with one on each record and nothing else written;
+- a run that waited, with nothing sent, while the server said a version `/5` doesn't support, and then started by itself;
+- a drafted template blocked before approval, since the writer isn't staff;
+- what `/5` relies on in InvenTree itself: newest files first, the suffix a taken file name gets, an empty list with a 200 for a record the writer may not view while its own read is a 403, and a deleted company part's 404.
 
-### `/4` on InvenTree 1.5.0, earlier
+**Not qualified on 1.7:**
 
-These results are BI-042's. No deployment can be designated on `/4` any more, and none of them counts for `/5` or for 1.7.
+- filling an existing Part's gaps (`parameter_fill`, `datasheet_fill`, and its image);
+- a new supplier company or location, a company's logo, and a new Part's description;
+- creating a parameter template, which needs a staff writer;
+- a stock item's condition, which sets its status;
+- a lost reply, and `verify_effect`, `resume_effect`, `resend_link` or `settle_without_link` after one, which rest on the mock;
+- a permission missing from the writer's role, and any server other than the local stack.
 
-**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
+[The qualification's guide](../dev/qualification/README.md) says how to run it again. Do so when a write kind or the local InvenTree's version changes, and replace this result.
 
-- a new Part (`create_part` with a name, description and existing category) and stock for it;
-- stock for an existing Part;
-- each stock line's pre-scan, create, item read, barcode link and read-back, with a later scan of the key naming the item;
-- a stock photo (`stock_attachment`), a new Part's image, and a gaps fill on an existing Part: its image and its datasheet (`part_image`, `datasheet_fill`). Each was confirmed by downloading the file through the media proxy and matching the approved digest;
-- the apply worker killed after a stock create's result committed and before its link was sent. After `pnpm dev` restarted, `verify_effect` on the stock line and `resume_effect` on the link, then on the photo, completed the run with one stock item carrying one key.
-- the runner holding another user's token at dispatch (`writer_identity_changed`), and the local stack's `inventree-server` stopped at dispatch (`writer_identity_unreadable`). Each run waited with nothing sent and its round said why; once the designated writer's token was back, or the server healthy again, it started by itself, across runner restarts, and completed with one stock item carrying one key.
+### `/4` on InvenTree 1.5.0
 
-**Never qualified end to end** through a designated `/4` deployment. For some, task 1's real-server recordings (`tests/fixtures/inventree-1.5.0/`, checked by `src/inventory/inventree-1.5.0-recordings.test.ts` and its parity test) cover the endpoint behaviour they rely on, as each item says:
-
-- a new Part's tags; recorded: a Part create stores its tags;
-- a new Part's parameters and parameter fills on an existing Part (`parameter`, `parameter_fill`); recorded: a parameter create and a parameter update;
-- a new Part's manufacturer and supplier records (`manufacturer`, `supplier`); recorded: their Part lists, not their creates;
-- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload. A manufacturer part's (`manufacturer_datasheet`) is `/5` only; recorded: its upload and its list;
-- new companies (`create_company`); recorded: a manufacturer company create. Company logos and new locations (`create_location`) are not recorded;
-- a key already taken; recorded: the link refused for a key another item holds;
-- `link_item_missing`, `attachment_parent_missing`, `part_missing` and `own_record_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not another record's;
-- an upload over the 10 MiB limit; recorded: the refusal;
-- the server version check, and the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer (behind another waiting run, too), and a lost or timed-out intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
-- `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
-- any server other than the local stack, including the upload deadline over a slower link.
+No deployment can be designated on `/4` any more, and its results count for neither `/5` nor 1.7. BI-042's [notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) hold them.
 
 ## Reproducible checks
 

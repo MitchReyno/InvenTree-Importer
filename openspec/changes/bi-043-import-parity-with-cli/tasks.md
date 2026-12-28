@@ -663,11 +663,11 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 8.1 RED: add the `/5` setup and earlier-capability validation tests, and the designation tests for a new target and a target already on `/4`.
 
-- [ ] 8.2 GREEN: provision the mock and designation on `/5`, then designate the local stack, which BI-085's task 4 has wiped, on `/5`.
-  - The code is done. Designating the local stack is what is left, and `pnpm dev` does it on its first writable start.
+- [x] 8.2 GREEN: provision the mock and designation on `/5`, then designate the local stack, which BI-085's task 4 has wiped, on `/5`.
+  - `pnpm dev` designated the local stack on its first writable start.
 
-- [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
-  - The program is built and has not been run: `pnpm dev:qualify`, described in `intake-server/src/dev/qualification/README.md`. It covers each point below.
+- [x] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
+  - Run on 2026-12-29 with `pnpm dev:qualify`, described in `intake-server/src/dev/qualification/README.md`: 109 checks made and passed. Not every kind is in it: the execution guide lists what isn't qualified.
   - Stock notes (BI-085): a line with notes ends with one note titled `Import notes` on its item, holding the approved text.
   - A run waits with nothing sent, saying why, while the server answers with a version `/5` doesn't support, and starts by itself once the version is right again (BI-085).
   - No template is created. A drafted parameter template is blocked before approval (`template_needs_staff`), since the writer isn't staff; the qualification uses templates the seed made (BI-085).
@@ -675,7 +675,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
   - On InvenTree 1.7, what provenance files rely on and nobody recorded there: a file on each of the five models found again in its list ordered by `-upload_date`, a JSON file downloaded with the bytes that were sent, a second file under a taken name on a manufacturer part with a long ID, and the 404 of a deleted manufacturer part and supplier part.
 
 - [x] 8.4 Update the documents listed above, keeping qualified and unqualified behaviour distinct.
-  - `intake-server/src/execution/ARCHITECTURE.md` has a place for 8.3's result, and says nothing is qualified on 1.7 until then.
+  - `intake-server/src/execution/ARCHITECTURE.md` holds 8.3's result and what isn't qualified on 1.7.
 
 - [ ] 8.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

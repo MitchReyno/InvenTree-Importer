@@ -27,7 +27,7 @@ Bench Intake, the web app in this repository, writes most of what a [stock file]
 
 These need this importer or InvenTree itself: purchase orders and scans of invoices, the import archive, descriptions for a new category, template or company part, automatic IPN numbers, and `categories.yaml`.
 
-Bench Intake's writes aren't [qualified on a real server](../intake-server/src/execution/ARCHITECTURE.md#qualification-on-a-real-server) yet.
+Most of Bench Intake's writes are [qualified on a local InvenTree 1.7.8](../intake-server/src/execution/ARCHITECTURE.md#qualification-on-a-real-server), and none on any other server.
 
 ## Getting started
 
