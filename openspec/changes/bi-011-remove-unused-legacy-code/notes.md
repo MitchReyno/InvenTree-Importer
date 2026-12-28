@@ -786,7 +786,9 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 16** (`70fb1cfcd`, the same reviewer). Nothing blocking; one wording point on the PR description.
 
-- **Before round 17.** CI failed on `70fb1cfcd` in three test files this change edits and `main` had not: answering a question now reads the batch's lead input and tells sessions of changed values (#1469, #1520). The local run had covered only the test files `main` touched. `fake-question.ts` serves the lead's input again, and the stepped-answer case's Research output names the quantity it used, as Research now must. No production code changed. Then merged `main` for #1391 and #1535.
+- **Before round 17.** CI failed on `70fb1cfcd` in three test files `main` had not touched, one this change edits and two that use `fake-question.ts`, which it edits: answering a question now reads the batch's lead input and tells sessions of changed values (#1469, #1520). The local run had covered only the test files `main` touched. `fake-question.ts` serves the lead's input again, and the stepped-answer case's Research output names the quantity it used, as Research now must. No production code changed. Then merged `main` for #1391 and #1535.
+
+- **Round 17** (`cd7e4fa72`, the same reviewer). Code, tests and merge sound. The note above said this change edits all three files; put right.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 
