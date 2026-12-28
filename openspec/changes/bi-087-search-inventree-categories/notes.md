@@ -118,7 +118,9 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **What the run doesn't show.** One run on one model shows the instructions can work, not that they always will. InvenTree was reachable throughout and a category fitted each part, so no category was proposed as new and the unchecked mark was not seen live. Tests cover both.
 
-**Seen on the way, and intended.** Match asked before Research, because the earlier batch holds the same parts, and asked again for the transceiver once Research had named its maker (`processing-match`: a decision carries forward only within the same identity revision). Research still proposed Texas Instruments and the parameter templates as missing from the batch, since this change covers categories only.
+**Seen on the way, and intended.** Match asked about both parts, because the earlier batch holds them. For the transceiver it asked before Research started, and again once Research had named its maker (`processing-match`: a decision carries forward only within the same identity revision). For U-197 it asked once, after Research had identified the part. Research still proposed both makers and the parameter templates as missing from the batch, since this change covers categories only.
+
+**Code review of task 3, round 1**, at `783bcbfb3`: one finding blocked, that the notes had Match asking before Research for both parts. Fixed above, with the second maker.
 
 ## Open items
 
