@@ -319,7 +319,9 @@ export function selectProposalCurrentnessFacts(
          SELECT q.id FROM public.processing_question q JOIN public.processing_job qj ON qj.id=q.job_id
          WHERE q.batch_id=$1 AND q.state='open' AND q.attempt_id=qj.current_attempt_id
            AND (convert_from(q.spec_bytes,'UTF8')::jsonb->'fields')
-               ?| ARRAY(SELECT jsonb_array_elements_text(${RELIED_FIELDS}))
+               ?| (ARRAY(SELECT jsonb_array_elements_text(${RELIED_FIELDS}))
+                 || CASE WHEN p.relies_on->'values' @> '[{"field":"quantity"}]'
+                    THEN ARRAY['quantity'] ELSE '{}'::text[] END)
            AND COALESCE((convert_from(q.spec_bytes,'UTF8')::jsonb->>'subject_id')::uuid, qj.subject_id)
                = COALESCE(j.subject_id, (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)
          ORDER BY q.id

@@ -13,6 +13,7 @@ import {
   processingSnapshot,
 } from './testing/index.ts'
 import {
+  givenFact,
   operatorFactValue,
   valueInForce,
   valueOverride,
@@ -306,5 +307,44 @@ describe('operatorFactValue', () => {
     assert.strictEqual(operatorFactValue(capture({}), LOT, 'date_code'), undefined)
     assert.strictEqual(operatorFactValue(capture({}), LOT, 'condition'), undefined)
     assert.strictEqual(operatorFactValue(capture({}), OTHER_LOT, 'quantity'), undefined)
+  })
+})
+
+describe('givenFact', () => {
+  test('is what the field model places for each fact, in force under the same reference', () => {
+    const facts = {
+      packaging: {
+        value: { kind: ' bag ', seal: 'unknown' as const },
+        confidence: 'high' as const,
+      },
+      date_code: { determined: false as const, why: 'The label is torn.' },
+      condition: { value: 'factory sealed', confidence: 'high' as const },
+    }
+    const read = capture({ quantity: { mode: 'set', value: '480' } })
+    const expected = {
+      quantity: '10',
+      packaging: { kind: 'bag' },
+      date_code: { unknown: true },
+      condition: 'unopened',
+    }
+    for (const [field, value] of Object.entries(expected) as [ReliedField, never][]) {
+      const { agent } = sides(field, facts, read)
+      const given = givenFact(FACTS, examineFacts(facts), field)
+      const [model, record] = [agent, given].map((item) =>
+        valueInForce({ field, agent: item, operator: undefined }),
+      )
+      assert.deepEqual(record, model, field)
+      assert.deepEqual(record.value, value, field)
+    }
+  })
+
+  test('is none for a fact the record leaves out, or whose value no record can hold', () => {
+    const blank = { value: ' ', confidence: 'high' as const }
+    assert.isUndefined(givenFact(FACTS, examineFacts(), 'packaging'))
+    assert.isUndefined(givenFact(FACTS, examineFacts({ date_code: blank }), 'date_code'))
+    // The control: the same field with text.
+    assert.isDefined(
+      givenFact(FACTS, examineFacts({ date_code: { ...blank, value: 'x' } }), 'date_code'),
+    )
   })
 })

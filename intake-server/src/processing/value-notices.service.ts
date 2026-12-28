@@ -13,9 +13,11 @@ import { selectProposalLineages } from './attempts/attempt-currentness.repositor
 import { notifyRevisionOnce, processingVisible } from './currentness.service.ts'
 import { batchReadConfig } from './field-questions.service.ts'
 import { lockJob, selectJobStanding } from './jobs/jobs.repository.ts'
+import type { LatestFacts } from './lot-values.ts'
+import { latestFacts } from './lot-values.service.ts'
 import { decidedPartOf, readMatchLots } from './match/read.service.ts'
 import { unseal } from './model.ts'
-import { selectLatestLotFacts, selectProposalsWithStale } from './proposals.repository.ts'
+import { selectProposalsWithStale } from './proposals.repository.ts'
 import { processingSnapshot } from './read.service.ts'
 import { leadInputVersion } from './stage-policy.service.ts'
 import {
@@ -24,38 +26,11 @@ import {
   overridesOf,
   placedFields,
   withLatestFacts,
-  type AnsweredFields,
   type FoundOverride,
-  type LatestFacts,
   type OperatorIdentity,
+  type ValueWrite,
 } from './value-notices.ts'
-
-/** The change a write made to what the field model reads, and the lots it made it to. */
-export interface ValueWrite {
-  /** Capture as the write left it. */
-  capture: CaptureSnapshotDto
-  lotIds: readonly string[]
-  /** The fields the write set by answering a question. */
-  answered?: AnsweredFields
-  /** The revision a session sees the change at, when it isn't the capture's own yet. */
-  briefRevision?: string
-}
-
-async function latestFacts(
-  client: PoolClient,
-  batchId: string,
-  lotIds: readonly string[],
-): Promise<LatestFacts[]> {
-  if (!lotIds.length) {
-    return []
-  }
-  const rows = await selectLatestLotFacts(client, batchId, lotIds)
-  return rows.rows.map((row) => ({
-    id: row.id,
-    messageId: row.message_id,
-    value: unseal(row.value_bytes, row.value_digest),
-  }))
-}
+import { staleBrokenReliance } from './value-reliance.service.ts'
 
 /** What the operator said each lot is, for those they said it of. */
 async function operatorIdentities(
@@ -112,11 +87,7 @@ async function overridesInForce(
     capture.id,
     lots.filter((lotId) => operatorFacts(capture, lotId).length),
   )
-  const given = lots.filter(
-    (lotId) =>
-      identities.has(lotId) ||
-      facts.some((item) => (item.value as { subject_id?: string }).subject_id === lotId),
-  )
+  const given = lots.filter((lotId) => identities.has(lotId) || facts.has(lotId))
   if (!given.length) {
     return []
   }
@@ -126,12 +97,12 @@ async function overridesInForce(
     : { jobs: [] }
   const input = {
     capture,
-    processing: withLatestFacts(current, facts),
+    processing: withLatestFacts(current, [...facts.values()]),
     match: await matchOf(client, capture, [...identities.keys()]),
   }
   const placed = given.map((lotId) => ({ lotId, fields: placedFields(input, lotId) }))
   const fields = placed.flatMap((item) => [...item.fields.values()])
-  const outputs = await publishedOutputs(client, fields, facts)
+  const outputs = await publishedOutputs(client, fields, [...facts.values()])
   return placed.flatMap(({ lotId, fields }) =>
     overridesOf(capture, lotId, fields, outputs, identities.get(lotId), answered),
   )
@@ -215,22 +186,12 @@ async function tellLineage(
   )
 }
 
-/**
- * Tells each session whose value the operator replaced on these lots, once for each pair of
- * values. A writer calls it once its change is applied and again after its own stale rows, since
- * those can both hide an agent's MPN or manufacturer and bring another into force. It takes job
- * locks, so it runs before the writer takes the stream head.
- */
-export async function valueNotices(client: PoolClient, binding: CaptureBinding, write: ValueWrite) {
-  const { capture } = write
-  if (!write.lotIds.length || capture.archived || !(await processingVisible(client))) {
-    return
-  }
-  // TODO(#1490): a batch with no Examine lead has Research values too, and they aren't judged.
-  if ((await leadInputVersion(client, capture.id)) !== 'bench-intake-input/7') {
-    return
-  }
-  const overrides = await overridesInForce(client, binding, write)
+/** Tells each session its overrides, each lineage's in one item. */
+async function tellOverrides(
+  client: PoolClient,
+  write: ValueWrite,
+  overrides: readonly FoundOverride[],
+) {
   if (!overrides.length) {
     return
   }
@@ -239,11 +200,30 @@ export async function valueNotices(client: PoolClient, binding: CaptureBinding, 
   ])
   const lineageOf = new Map(owners.rows.map((row) => [row.id, row.lineage]))
   for (const lineageId of [...new Set(lineageOf.values())].sort()) {
-    await tellLineage(
-      client,
-      write,
-      lineageId,
-      overrides.filter((item) => lineageOf.get(item.proposalId) === lineageId),
-    )
+    const own = overrides.filter((item) => lineageOf.get(item.proposalId) === lineageId)
+    // Both passes find an override the stale outputs left standing.
+    const each = [...new Map(own.map((item) => [named(item), item])).values()]
+    await tellLineage(client, write, lineageId, each)
   }
+}
+
+/**
+ * Makes stale each output resting on a value no longer in force on these lots and tells its
+ * session, and tells each session whose value the operator replaced, once for each pair of values.
+ * A writer calls it once its change is applied and again after its own stale rows, since those can
+ * both hide an agent's MPN or manufacturer and bring another into force. The outputs it makes stale
+ * here can do the same, so it looks for overrides on both sides of them. It takes job locks, so it
+ * runs before the writer takes the stream head.
+ */
+export async function valueNotices(client: PoolClient, binding: CaptureBinding, write: ValueWrite) {
+  const { capture } = write
+  if (!write.lotIds.length || capture.archived || !(await processingVisible(client))) {
+    return
+  }
+  // TODO(#1490): a batch with no Examine lead has Research values too, and they aren't judged.
+  const judged = (await leadInputVersion(client, capture.id)) === 'bench-intake-input/7'
+  const standing = judged ? await overridesInForce(client, binding, write) : []
+  const stale = await staleBrokenReliance(client, write)
+  const exposed = judged && stale ? await overridesInForce(client, binding, write) : []
+  await tellOverrides(client, write, [...standing, ...exposed])
 }

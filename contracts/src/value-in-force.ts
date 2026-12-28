@@ -1,7 +1,7 @@
 import type { CaptureSnapshotDto } from './capture.ts'
 import { lotStockSelections, stockDefaults } from './capture-stock.ts'
 import type { LotField } from './lot-fields.ts'
-import type { LOT_VALUE_FIELDS, RELIED_VALUE_FIELDS } from './processing.ts'
+import type { ExamineFactsV1Dto, LOT_VALUE_FIELDS, RELIED_VALUE_FIELDS } from './processing.ts'
 import { heldQuantity, heldSelection, stockFactConfirm } from './records-stock.ts'
 import { sha256Hex } from './sha256.ts'
 import { keySortedJson } from './sources-summary.ts'
@@ -40,10 +40,13 @@ export interface ValueInForce {
     | null
 }
 
+/** What of an agent's field the value in force is read from. */
+export type AgentGiven = Pick<LotField, 'key' | 'step' | 'proposal_id' | 'determined' | 'value'>
+
 export interface ValueInput {
   field: ValueField
   /** The field `lotFields` selected, keyed by the field's own name; none when it has none. */
-  agent: LotField | undefined
+  agent: AgentGiven | undefined
   operator: OperatorValue | undefined
 }
 
@@ -74,7 +77,7 @@ function keptFact(field: 'packaging' | 'date_code' | 'condition', value: unknown
  * manufacturer stays the name the agent wrote: the company it resolves to depends on which are
  * observed, and would change under the same published value.
  */
-function agentValue(input: ValueInput, agent: LotField): RecordValue {
+function agentValue(input: ValueInput, agent: AgentGiven): RecordValue {
   if (!agent.determined) {
     return { unknown: true }
   }
@@ -196,4 +199,28 @@ export function operatorFactValue(
   }
   const value = values[field]()
   return value === undefined ? undefined : { via, value }
+}
+
+/**
+ * What a facts record gives for one of the lot's facts, whether or not Review uses it now: Review
+ * withdraws a quantity whose lot was counted again since, and drops a stale record, but the value
+ * stands until the lead publishes another. A value no record can hold is none, as in `lotFields`.
+ */
+export function givenFact(
+  proposalId: string,
+  facts: ExamineFactsV1Dto,
+  field: ReliedField,
+): AgentGiven | undefined {
+  const fact = facts[field]
+  if (!fact) {
+    return undefined
+  }
+  const from = { key: field, step: 'examine' as const, proposal_id: proposalId }
+  if ('determined' in fact) {
+    return { ...from, determined: false, value: null }
+  }
+  if (field !== 'quantity' && stockFactConfirm(field, fact.value) === null) {
+    return undefined
+  }
+  return { ...from, determined: true, value: fact.value }
 }

@@ -22,7 +22,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * the preparation and run reads; level 15 added which create lost the record a step needs to the run
  * reads, and that a step it ruled out was for one to the operator review and the records read;
  * level 17 added what was established about a new category's name to the Processing, session history
- * and records reads.
+ * and records reads;
+ * level 18 added the lot values a proposal used, and those in a Research brief, to the Processing read
+ * and the session history.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -87,6 +89,8 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
  */
 const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   group: { problem: 10 },
+  // A Research brief's `values` entry.
+  kind: { values: 18 },
 }
 
 /**
@@ -101,6 +105,9 @@ const RECIPE_LEVEL: Readonly<Record<string, number>> = { 'pdf-page-extract/1': 1
  */
 const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 8, set_description: 8 }
 
+/** A proposal's `relies_on` gained `values`, a name older fields of other shapes have too. */
+const RELIED_VALUES_LEVEL = 18
+
 /**
  * The read level that added each later field of an InvenTree record read into a batch. A stock
  * location has fields of the same names, one of which it can't go without, so these go by holder.
@@ -114,6 +121,7 @@ const RULED_OUT_BY_DELETION = 15
 const VOCABULARY_PATH_LEVEL = 17
 
 const LATEST = Math.max(
+  RELIED_VALUES_LEVEL,
   VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
@@ -129,6 +137,9 @@ const LATEST = Math.max(
 function levelOf(holder: object, key: string, value: unknown) {
   if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
     return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
+  if (key === 'values' && 'fields' in holder && 'sources' in holder) {
+    return RELIED_VALUES_LEVEL
   }
   if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
     return OBSERVATION_LEVEL[key]

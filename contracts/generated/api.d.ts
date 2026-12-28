@@ -11021,6 +11021,11 @@ export interface components {
                 kind: "proposal";
                 proposal_id: string;
             })[];
+            values?: {
+                lot_id: string;
+                field: "quantity" | "packaging" | "date_code" | "condition";
+                ref: string;
+            }[];
         };
         CatalogueProposal: {
             category: ({
