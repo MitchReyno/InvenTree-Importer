@@ -103,6 +103,25 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **CI at `15dfd306b`** failed one tooling test, made by this change: the sequence test's entry in `deep.yml` set a timeout, which only a moved file may, and the test counts the entries. The timeout is gone and the count is 8. The tooling suite had not been run locally.
 
+## Task 3
+
+**The live check, 2026-12-28.** One new batch of two photos on the VM agents (Codex `gpt-6.2-sol`, medium effort), approved by Mitch, with inventory writes off and the dev InvenTree as the target. The same two parts were in BI-071's live check on 2026-12-24, before this change, where Research proposed a new category for each.
+
+| Part        | Before, proposed as new | Searches (results)           | Read into the batch                                                 | Published             |
+| ----------- | ----------------------- | ---------------------------- | ------------------------------------------------------------------- | --------------------- |
+| U-197       | Rectifier Diodes        | "diode" (8)                  | Diodes/Rectifier Diodes                                             | That category, Medium |
+| DS7833J/883 | Bus Transceiver ICs     | "interface" (1), "logic" (8) | Integrated Circuits/Logic/Buffers, Drivers, Receivers, Transceivers | That category, High   |
+
+- Every search and read came before the `research/1` that cites its category. All five were answered, in 0.28 to 0.67 s.
+- Research compared what it found: it gave Rectifier Diodes as more specific than Other Diodes, and the transceiver category as more specific than Integrated Circuits/Interface.
+- No wording needs changing.
+
+**What the run doesn't show.** One run on one model shows the instructions can work, not that they always will. InvenTree was reachable throughout and a category fitted each part, so no category was proposed as new and the unchecked mark was not seen live. Tests cover both.
+
+**Seen on the way, and intended.** Match asked about both parts, because the earlier batch holds them. For the transceiver it asked before Research started, and again once Research had named its maker (`processing-match`: a decision carries forward only within the same identity revision). For U-197 it asked once, after Research had identified the part. Research still proposed both makers and the parameter templates as missing from the batch, since this change covers categories only.
+
+**Code review of task 3, round 1**, at `783bcbfb3`: one finding blocked, that the notes had Match asking before Research for both parts. Fixed above, with the second maker.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
