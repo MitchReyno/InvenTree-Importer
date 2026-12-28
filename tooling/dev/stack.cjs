@@ -124,7 +124,6 @@ function apiChildEnvironment({
     INTAKE_TARGET_PROFILE: targetKind,
     INTAKE_SECRETS_DIR: secretsDir,
     ...signInEnvironment(resolved.access, targetEnv.INTAKE_READ_ORIGIN, tailnet),
-    ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
   }
 }
 

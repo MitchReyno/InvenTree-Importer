@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
+import { convertible, templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
 import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
@@ -21,16 +21,13 @@ import {
 /** 1.5.0's API schema: `Parameter.data`. */
 const MAX_DATA_LENGTH = 500
 
-/** `template_create_units.json`: the one unit InvenTree was recorded to accept. */
-const RECORDED_UNIT = 'ohm'
-
 /**
  * The value InvenTree stores for one sent for this template, or null when it takes none or what it
  * does isn't known. `sequence_parameter_update.json` and
  * `parameter_create.json` record a template that restricts nothing. The rest isn't recorded, and is
  * read from 1.5.0's source (common/models.py): `Parameter.clean` takes a listed choice, or a value
- * `convert_physical_value` (InvenTree/conversion.py) converts, such as a plain number alone or with
- * the template's own unit; `Parameter.save` rewrites a checkbox's value to `True` or `False`.
+ * `convert_physical_value` (InvenTree/conversion.py) converts; `Parameter.save` rewrites a checkbox's
+ * value to `True` or `False`.
  */
 function storedValue(template: TemplateRow, data: unknown): string | null {
   if (!plainName(data, MAX_DATA_LENGTH)) {
@@ -42,8 +39,7 @@ function storedValue(template: TemplateRow, data: unknown): string | null {
   const taken =
     template.choices !== ''
       ? choicesOf(template).includes(data)
-      : template.units === '' ||
-        (template.units === RECORDED_UNIT && /^[0-9]{1,9}(\.[0-9]{1,9})?( ?ohm)?$/.test(data))
+      : template.units === '' || convertible(template.units, data)
   return taken ? data : null
 }
 

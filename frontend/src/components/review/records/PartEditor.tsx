@@ -186,9 +186,11 @@ export function PartEditor({
         />
       </Fieldset>
       <Small>
-        Part images come from evidence chosen in{' '}
-        <Link href={batchHref(batch.id, { tab: 'capture' })}>Capture</Link>. Changing an existing
-        InvenTree Part is not supported yet.
+        The Part’s image is confirmed in{' '}
+        <Link href={batchHref(batch.id, { tab: 'processing', step: 'images' })}>
+          Processing › Images
+        </Link>
+        .
       </Small>
     </>
   )

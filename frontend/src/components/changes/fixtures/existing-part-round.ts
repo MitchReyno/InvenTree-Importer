@@ -420,7 +420,7 @@ export const partIssues: ManualIssueDto[] = [
   ),
   issue(
     'existing_part_change_unavailable',
-    'This target can’t change what an existing Part already has: it needs the fifth effects version. Clear them in Records.',
+    'This target can’t change what an existing Part already has: it isn’t set up to write those changes. Clear them in Records.',
   ),
   issue(
     'target_choice_changed',

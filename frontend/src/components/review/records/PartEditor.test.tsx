@@ -293,6 +293,14 @@ test('a Part without parameters says so', () => {
   expect(screen.getByText('No parameters.')).toBeVisible()
 })
 
+test('where the Part’s image is confirmed is a link to that step', () => {
+  show()
+  expect(screen.getByRole('link', { name: 'Processing › Images' })).toHaveAttribute(
+    'href',
+    expect.stringContaining('/processing/images'),
+  )
+})
+
 test('a closed editor changes nothing', () => {
   show({}, { disabled: true, record: { reuse } })
   for (const name of ['Name', 'Tags']) {

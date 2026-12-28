@@ -323,25 +323,6 @@ function resolveSecretsDir(settings) {
   return settings.INTAKE_SECRETS_DIR
 }
 
-/**
- * Whether the API admits catalogue creation for a local run: only with `owned_test`, and only
- * against the mock inventory, which the server checks again at startup.
- */
-function resolveCatalogueCreation(settings, targetSettings) {
-  if (!present(settings, 'INTAKE_TEST_CATALOGUE_CREATION')) {
-    return false
-  }
-  if (
-    settings.INTAKE_TEST_CATALOGUE_CREATION !== 'owned_test' ||
-    targetSettings.INTAKE_TARGET_PROFILE !== 'fake'
-  ) {
-    throw new DevelopmentSettingsError('invalid_development_setting', [
-      { name: 'INTAKE_TEST_CATALOGUE_CREATION', hint: 'use owned_test with the mock inventory' },
-    ])
-  }
-  return true
-}
-
 /** HTTPS, or an address on this computer, as the API requires of the server users sign in to. */
 function isPrivateAddress(address) {
   const { protocol, hostname } = new URL(address)
@@ -400,7 +381,6 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   }
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
-  const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const access = resolveAccess(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const { profile, mockAgents, agentsInVm } = resolveProcessing(settings)
   const syntheticRoute = 'local'
@@ -431,7 +411,6 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     vm,
     defaulted,
     secretsDir,
-    catalogueCreation,
   }
 }
 

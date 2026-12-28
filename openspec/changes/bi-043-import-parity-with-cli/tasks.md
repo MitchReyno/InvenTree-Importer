@@ -661,18 +661,21 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: an external designated server reaches `/5` only by wiping the intake database that holds its designation and designating it again, with Mitch's go-ahead, outside this change's tasks.
 
-- [ ] 8.1 RED: add the `/5` setup and earlier-capability validation tests, and the designation tests for a new target and a target already on `/4`.
+- [x] 8.1 RED: add the `/5` setup and earlier-capability validation tests, and the designation tests for a new target and a target already on `/4`.
 
-- [ ] 8.2 GREEN: provision the mock and designation on `/5`, then designate the local stack, which BI-085's task 4 has wiped, on `/5`.
+- [x] 8.2 GREEN: provision the mock and designation on `/5`, then designate the local stack, which BI-085's task 4 has wiped, on `/5`.
+  - `pnpm dev` designated the local stack on its first writable start.
 
-- [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
+- [x] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
+  - Run on 2026-12-29 with `pnpm dev:qualify`, described in `intake-server/src/dev/qualification/README.md`: 109 checks made and passed. Not every kind is in it: the execution guide lists what isn't qualified.
   - Stock notes (BI-085): a line with notes ends with one note titled `Import notes` on its item, holding the approved text.
   - A run waits with nothing sent, saying why, while the server answers with a version `/5` doesn't support, and starts by itself once the version is right again (BI-085).
   - No template is created. A drafted parameter template is blocked before approval (`template_needs_staff`), since the writer isn't staff; the qualification uses templates the seed made (BI-085).
   - On InvenTree 1.7, as a writer that may not view one record type: its attachment list must answer empty with a 200 while the record's own read is a 403. Check it for a Part, a manufacturer part, a stock item and a company, since `send` relies on the record's read to trust an empty list (D7).
   - On InvenTree 1.7, what provenance files rely on and nobody recorded there: a file on each of the five models found again in its list ordered by `-upload_date`, a JSON file downloaded with the bytes that were sent, a second file under a taken name on a manufacturer part with a long ID, and the 404 of a deleted manufacturer part and supplier part.
 
-- [ ] 8.4 Update the documents listed above, keeping qualified and unqualified behaviour distinct.
+- [x] 8.4 Update the documents listed above, keeping qualified and unqualified behaviour distinct.
+  - `intake-server/src/execution/ARCHITECTURE.md` holds 8.3's result and what isn't qualified on 1.7.
 
 - [ ] 8.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

@@ -4,8 +4,9 @@ import { access, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { Pool } from 'pg'
 import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
-import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { selectDesignatedDeployment } from '#/execution/deployments.service.ts'
+import { loadDesignation } from '#/execution/designation.service.ts'
 import { designate } from '#/operations/designate.service.ts'
 import { refreshApplyGrants } from '#/operations/retained-apply.service.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -95,6 +96,14 @@ async function designatedDeployment(pool: Pool, targetId: string) {
   return rows.rows[0]?.deployment_id
 }
 
+/** A stack designated on an earlier effects version is never moved to this one: it is wiped. */
+async function requireCurrentDesignation(pool: Pool, deploymentId: string) {
+  const designation = await loadDesignation(pool, deploymentId)
+  if (designation?.capability !== DESIGNATED_FIFTH_EFFECTS_CAPABILITY) {
+    throw new Error('designation_exists')
+  }
+}
+
 /**
  * Makes the local stack writable for this app state: designates it once, as an operator would
  * with `pnpm apply:designate`, gives it runner and apply roles once, and writes the runner's
@@ -109,6 +118,9 @@ export async function ensureLocalWriter(
 ): Promise<LocalDevState> {
   const gateRoot = join(root, 'retained/gate')
   const designated = await designatedDeployment(pool, state.identity.target)
+  if (designated) {
+    await requireCurrentDesignation(pool, designated)
+  }
   // A designation whose activation is missing is finished by designating again.
   if (!designated || !(await exists(join(gateRoot, 'activation.json')))) {
     await designate(
@@ -153,9 +165,9 @@ export async function ensureLocalWriter(
       origin: LOCAL_DESIGNATED_ORIGIN,
       credential: input.writerToken,
       protectedOrigins: [input.publicOrigin],
-      effectsCapability: DESIGNATED_EFFECTS_CAPABILITY,
+      effectsCapability: DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
     },
-    // `/4` uploads approved photos from the app's own blob store.
+    // Approved photos and files are uploaded from the app's own blob store.
     mediaBlobRoot: state.blobRoot,
   }
   // Grants follow migrations, so they are refreshed on every start, as the retained runner's are.

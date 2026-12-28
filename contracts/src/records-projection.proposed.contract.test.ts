@@ -1636,7 +1636,7 @@ test('an existing Part offers Research’s other values as changes only where th
     ['manufacturer', 'MCU-1'],
     ['parameter', 'Frequency: 16 MHz'],
   ])
-  assert.include(earlier.unsupported?.[2]?.why, 'fifth effects version')
+  assert.include(earlier.unsupported?.[2]?.why, 'isn’t set up to write those changes')
 
   // One Match found missing is a fill, not a change.
   const filled = partOf({

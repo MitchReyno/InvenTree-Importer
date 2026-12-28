@@ -765,36 +765,6 @@ test('VM evidence delivery validates and defaults before launch', () => {
   )
 })
 
-test('catalogue creation is admitted for a local run only with owned_test and the mock inventory', () => {
-  assert.equal(resolveDevelopmentSettings({}).catalogueCreation, false)
-  assert.equal(
-    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' }).catalogueCreation,
-    true,
-  )
-  assert.equal(
-    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: '' }).catalogueCreation,
-    false,
-  )
-  assert.deepEqual(
-    refusedNames({ INTAKE_TEST_CATALOGUE_CREATION: 'true' }, 'invalid_development_setting'),
-    ['INTAKE_TEST_CATALOGUE_CREATION'],
-  )
-  assert.deepEqual(
-    refusedNames(
-      { ...EXTERNAL, INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
-      'invalid_development_setting',
-    ),
-    ['INTAKE_TEST_CATALOGUE_CREATION'],
-  )
-  assert.deepEqual(
-    refusedNames(
-      { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
-      'invalid_development_setting',
-    ),
-    ['INTAKE_TEST_CATALOGUE_CREATION'],
-  )
-})
-
 test('the drain switch is refused as unused, whatever it is set to and whichever agents are selected', () => {
   for (const value of ['true', 'false', '0', 'drain']) {
     for (const agents of [{}, REAL_VM_AGENTS]) {

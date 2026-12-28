@@ -13,8 +13,8 @@ import { escapeIdentifier } from 'pg'
 import { database } from '#/db/database.ts'
 import { readDevState } from './state.ts'
 import {
-  FOURTH_EFFECTS_BUILD,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
+  FIFTH_EFFECTS_BUILD,
+  OWNED_FIFTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
@@ -96,7 +96,7 @@ describe('setup', () => {
   }
 
   test(
-    'a new mock namespace starts on effects plan 4, with a fake that answers as InvenTree 1.5.0',
+    'a new mock namespace starts on effects plan 5, with a fake that answers as InvenTree 1.7.8',
     { timeout: 180000 },
     async (t) => {
       assert.ok(process.env.INTAKE_TEST_ADMIN_URL)
@@ -133,7 +133,7 @@ describe('setup', () => {
         assert.include(roles, new URL(url).username, 'cleanup finds every namespace role')
       }
       const profile = state.runnerConfig.profile
-      assert.strictEqual(profile.effectsCapability, OWNED_FOURTH_EFFECTS_CAPABILITY)
+      assert.strictEqual(profile.effectsCapability, OWNED_FIFTH_EFFECTS_CAPABILITY)
       assert.strictEqual(profile.attachmentCapability, MEDIA_CAPABILITY)
       assert.strictEqual(profile.credential, FAKE_WRITER_TOKEN)
       assert.strictEqual(state.readKey, FAKE_READER_TOKEN)
@@ -143,7 +143,7 @@ describe('setup', () => {
       )
       assert.deepEqual(
         [activation.build, activation.capability, activation.deploymentId],
-        [FOURTH_EFFECTS_BUILD, OWNED_FOURTH_EFFECTS_CAPABILITY, state.runnerConfig.deploymentId],
+        [FIFTH_EFFECTS_BUILD, OWNED_FIFTH_EFFECTS_CAPABILITY, state.runnerConfig.deploymentId],
       )
       const url = new URL(process.env.INTAKE_TEST_ADMIN_URL!)
       url.pathname = `/${state.databaseName}`
@@ -155,8 +155,8 @@ describe('setup', () => {
         assert.deepEqual(deployments.rows, [
           {
             id: state.runnerConfig.deploymentId,
-            build: FOURTH_EFFECTS_BUILD,
-            capability: OWNED_FOURTH_EFFECTS_CAPABILITY,
+            build: FIFTH_EFFECTS_BUILD,
+            capability: OWNED_FIFTH_EFFECTS_CAPABILITY,
           },
         ])
       } finally {
@@ -197,10 +197,21 @@ describe('setup', () => {
       assert.strictEqual(reader.status, 200)
       assert.deepEqual(await reader.json(), {
         server: 'InvenTree',
-        version: '1.5.0',
-        apiVersion: 530,
+        version: '1.7.8',
+        apiVersion: 570,
       })
-      // The earlier fake accepted any token; InvenTree 1.5.0 refuses one it doesn't know.
+      // The mock's own role reads the fake's views, which every list is.
+      const suppliers = await fetch(
+        `${profile.origin}/api/company/?is_supplier=true&limit=100&offset=0&ordering=name`,
+        { headers: { authorization: `Token ${state.readKey}` } },
+      )
+      assert.strictEqual(suppliers.status, 200)
+      const { results } = (await suppliers.json()) as { results: { name: string }[] }
+      assert.deepEqual(
+        results.map(({ name }) => name),
+        ['Company 602', 'Company 603'],
+      )
+      // The earlier fake accepted any token; InvenTree refuses one it doesn't know.
       assert.strictEqual((await apiRoot('owned-fake-token')).status, 401)
     },
   )

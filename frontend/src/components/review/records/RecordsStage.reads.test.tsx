@@ -298,7 +298,7 @@ describe('CompanyDecision', () => {
         likely={{ label: 'Global Connector Technology', reason: 'GCT is its trading name.' }}
         scope="Applies to USB-C socket, used by 1 lot."
         onUseLikely={useExisting}
-        note="This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another."
+        note="This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree. Use an existing company or pick another."
       />,
     )
     const decision = screen.getByRole('region', { name: 'Proposed new manufacturer: GCT' })

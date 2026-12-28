@@ -166,6 +166,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
   })
 
+  test('a round goes out whole to every level, so an older page refuses it rather than hide a step', () => {
+    const steps = ['create_category', 'parameter_change', 'manufacturer_datasheet', 'stock_note']
+    const value = {
+      effects: steps.map((kind) => ({ kind, existing_record: '81', refused_fields: ['name'] })),
+      catalogue: [{ kind: 'category', name: 'Memory' }],
+      catalogue_notes: [{ kind: 'similar_name', name: 'Memories' }],
+    }
+    for (const level of ['0', '9', '14']) {
+      assert.deepEqual(forReadLevel(at(level), value), value, level)
+    }
+  })
+
   test('a list holding a value an older level doesn’t know goes out whole', () => {
     const value = {
       settling: { action: 'queued', waits_for: ['match', 'notices_settling'] },

@@ -19,17 +19,20 @@ import {
   ensureLocalWriter,
   localRoleName,
   removeLocalRunnerConfig,
+  saveDevState,
   startLocalWriter,
 } from '#/dev/local-writer.ts'
+import { requireLocalApp } from '#/dev/qualification/local-app.ts'
 import { setupRefusal } from '#/dev/setup-refusal.ts'
 import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
 import { readRunnerConfig } from '#/review/runner/runner-config.ts'
+import { transaction } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 useSystemClock()
 
-describe('dev-local-writer', () => {
+describe('local-writer', () => {
   const LOCAL = 'http://127.0.0.1:4320'
   const WRITER = 'inv-synthetic0writer0aaaa-20261211'
   const ROTATED = 'inv-synthetic0writer0bbbb-20261211'
@@ -37,9 +40,9 @@ describe('dev-local-writer', () => {
   const INPUT = { writerToken: WRITER, readerToken: READER, publicOrigin: 'http://127.0.0.1:4310' }
 
   /**
-   * The local stack's identity reads as task 1 recorded them (`inventree-1.5.0/api_root.json`,
+   * The local stack's identity reads as recorded (`inventree-1.7.8/api_root.json`,
    * `user_me_writer.json`, `user_me_reader.json`, `user_me_roles_writer.json`, and 401 "Invalid
-   * token." for any other token, `sequence_invalid_token.json`). A rotated writer token is the same
+   * token." for any other token, `inventree-1.5.0/sequence_invalid_token.json`). A rotated writer token is the same
    * user, as `pnpm inventree:dev up` reissues it.
    */
   function localStack() {
@@ -51,11 +54,11 @@ describe('dev-local-writer', () => {
     }
     const roles = {
       admin: ['view'],
-      part_category: ['view', 'add', 'change', 'delete'],
-      part: ['view', 'add', 'change', 'delete'],
-      stock_location: ['view', 'add', 'change', 'delete'],
-      stock: ['view', 'add', 'change', 'delete'],
-      purchase_order: ['view', 'add', 'change', 'delete'],
+      part_category: ['view', 'add', 'change'],
+      part: ['view', 'add', 'change'],
+      stock_location: ['view', 'add', 'change'],
+      stock: ['view', 'add', 'change'],
+      purchase_order: ['view', 'add', 'change'],
       build: null,
     }
     const send: typeof fetch = async (input, init) => {
@@ -69,7 +72,7 @@ describe('dev-local-writer', () => {
         return new Response('{"detail":"Invalid token."}', { status: 401 })
       }
       if (url.pathname === '/api/') {
-        return json({ server: 'InvenTree', version: '1.5.0', apiVersion: 530 })
+        return json({ server: 'InvenTree', version: '1.7.8', apiVersion: 570 })
       }
       if (url.pathname === '/api/user/me/') {
         return json({ pk: who.pk, username: who.username, is_staff: false })
@@ -170,6 +173,7 @@ describe('dev-local-writer', () => {
       assert.strictEqual(config.deploymentId, writable.writer.deploymentId)
       assert.strictEqual(config.profile.kind, 'designated-inventree')
       assert.strictEqual(config.profile.credential, WRITER)
+      assert.strictEqual(config.profile.effectsCapability, 'inventree-effects/2')
       assert.deepEqual(config.profile.protectedOrigins, [INPUT.publicOrigin])
       assert.strictEqual((await readFile(configPath, 'utf8')).includes(READER), false)
       assert.deepEqual(
@@ -178,9 +182,19 @@ describe('dev-local-writer', () => {
           writes: 'local_inventree',
           label: 'Local development InvenTree',
           writer: 'intake-writer',
-          stockDetails: false,
+          stockDetails: true,
         },
       )
+
+      // The qualification takes what setup leaves, under the names a real namespace has.
+      const apiUrl = writable.schedulerUrl
+      const named = JSON.stringify({ ...writable, apiUrl, processingUrl: apiUrl, mediaUrl: apiUrl })
+        .replaceAll(db.name, `intake_dev_${'a'.repeat(32)}`)
+        .replaceAll('@localhost:', '@127.0.0.1:')
+      await saveDevState(root, JSON.parse(named) as LocalDevState)
+      const running = { origin: INPUT.publicOrigin, children: [{ name: 'apply', pid: 700 }] }
+      await writeFile(join(root, 'running.json'), JSON.stringify(running))
+      assert.deepEqual(await requireLocalApp(root), { origin: INPUT.publicOrigin, runnerPid: 700 })
 
       // The next start reuses the designation and roles, and writes the reissued token.
       const again = localStack()
@@ -208,6 +222,33 @@ describe('dev-local-writer', () => {
       // A read-only start leaves no writer token on disk.
       await removeLocalRunnerConfig(root)
       assert.strictEqual(await exists(configPath), false)
+    })
+  })
+
+  test('a namespace designated on the fourth effects version is refused, and left as it is', async () => {
+    await withLocalState(async ({ db, root, state, roles }) => {
+      const input = { ...INPUT, send: localStack().send }
+      const writable = await ensureLocalWriter(db.pool, root, state, input)
+      roles.push(...writerRoles(writable))
+      await removeLocalRunnerConfig(root)
+      // As a build before the fifth version recorded it; the row is otherwise immutable.
+      await transaction(db.pool, async (client) => {
+        await client.query('SET LOCAL session_replication_role = replica')
+        await client.query(
+          "UPDATE executor_deployment SET build = 'bench-effects/4', capability = 'inventree-effects/1'",
+        )
+      })
+      for (const activated of [true, false]) {
+        if (!activated) {
+          await rm(join(root, 'retained/gate/activation.json'))
+        }
+        const again = localStack()
+        await expect(
+          ensureLocalWriter(db.pool, root, writable, { ...INPUT, send: again.send }),
+        ).rejects.toThrow(/^designation_exists$/)
+        assert.deepEqual(again.calls, [])
+        assert.strictEqual(await exists(writable.writer!.runnerConfigPath), false)
+      }
     })
   })
 

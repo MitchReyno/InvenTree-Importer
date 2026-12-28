@@ -292,6 +292,7 @@ export function CompanyPartEditor({
           retry={retry}
           onSave={() => void confirm()}
         >
+          {/* TODO(#1528): still offered once a round has made the change. */}
           {chosen && (
             <Button
               size="sm"

@@ -30,6 +30,7 @@ import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local
 import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { grantRetainedRunner } from './retained-grants.ts'
+import { grantFake } from './fake-grants.ts'
 import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -63,9 +64,9 @@ async function newState(
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
   }
-  // The mock starts on `/4`, with the fake answering as InvenTree 1.5.0. A namespace from before
-  // that is refused when read, not migrated (`state.ts`).
-  const fixture = await manualFixture({ media: true, fourth: true, retainedRoot: retained })
+  // The mock starts on `/5`, with the fake answering as InvenTree 1.7.8. A namespace on an earlier
+  // version is refused when read, not migrated (`state.ts`).
+  const fixture = await manualFixture({ media: true, fifth: true, retainedRoot: retained })
   try {
     await fixture.stop()
     await grantProcessing(fixture.db.pool, fixture.api.name)
@@ -89,28 +90,7 @@ async function newState(
         await fixture.db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${name}`)
       }
       if (purpose === 'fake') {
-        const tables = await fixture.db.pool.query<{ tablename: string }>(
-          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'fake\\_%' ESCAPE '\\'",
-        )
-        for (const table of tables.rows) {
-          if (!/^fake_[a-z_]+$/.test(table.tablename)) {
-            throw new Error('invalid_fake_table')
-          }
-          await fixture.db.pool.query(
-            `GRANT SELECT,INSERT,UPDATE,DELETE ON ${table.tablename} TO ${name}`,
-          )
-        }
-        const sequences = await fixture.db.pool.query<{ sequencename: string }>(
-          "SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND sequencename LIKE 'fake\\_%' ESCAPE '\\'",
-        )
-        for (const sequence of sequences.rows) {
-          if (!/^fake_[a-z_]+$/.test(sequence.sequencename)) {
-            throw new Error('invalid_fake_sequence')
-          }
-          await fixture.db.pool.query(
-            `GRANT USAGE,SELECT ON SEQUENCE ${sequence.sequencename} TO ${name}`,
-          )
-        }
+        await grantFake(fixture.db.pool, name)
       }
       const url = new URL(fixture.api.url)
       url.username = name

@@ -70,7 +70,7 @@ async function approvedRun(fixture: Fixture, { capture, lots = ['a'] }: Approved
 }
 
 /** The run's newest dispatch, as its workflow receives it, and what the fake has served so far. */
-async function newestDispatch(fixture: Fixture, runId: string) {
+export async function newestDispatch(fixture: Fixture, runId: string) {
   const command = (
     await fixture.db.pool.query(
       'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',

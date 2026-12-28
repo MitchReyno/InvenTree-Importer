@@ -2,7 +2,9 @@ import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
+import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
+import { EXECUTOR_BUILD } from '#/execution/plan.ts'
+import { readRunnerConfig, runnerBuild, runnerReadyLine } from './runner-config.ts'
 
 describe('runner-config', () => {
   const TARGET = '00000000-0000-4000-8000-000000000011'
@@ -31,7 +33,7 @@ describe('runner-config', () => {
     kind: 'designated-inventree' as const,
     origin: 'https://inventory.example',
     protectedOrigins: ['http://127.0.0.1:4300'],
-    effectsCapability: 'inventree-effects/1' as const,
+    effectsCapability: 'inventree-effects/2' as const,
   }
 
   async function withConfig<T>(value: unknown, read: (path: string) => Promise<T>) {
@@ -73,6 +75,26 @@ describe('runner-config', () => {
         'only the database binds the origin',
       )
     }
+  })
+
+  test('a designated runner keeps the capability its configuration names', async () => {
+    const fourth = { ...DESIGNATED, effectsCapability: 'inventree-effects/1' }
+    const read = await withConfig(config(fourth), readRunnerConfig)
+    assert.strictEqual(read.profile.effectsCapability, 'inventree-effects/1')
+    assert.strictEqual(runnerBuild(read), 'bench-effects/4')
+    const fifth = await withConfig(config(DESIGNATED), readRunnerConfig)
+    assert.strictEqual(runnerBuild(fifth), 'bench-effects/5')
+  })
+
+  test('a runner without an effects capability serves media, or stock alone', async () => {
+    const owned = { ...OWNED, effectsCapability: undefined }
+    const stock = await withConfig(config(owned), readRunnerConfig)
+    assert.strictEqual(runnerBuild(stock), EXECUTOR_BUILD)
+    const media = config(
+      { ...owned, attachmentCapability: MEDIA_CAPABILITY },
+      { mediaBlobRoot: '/private/blobs' },
+    )
+    assert.strictEqual(runnerBuild(await withConfig(media, readRunnerConfig)), MEDIA_EXECUTOR_BUILD)
   })
 
   test('a runner profile that is neither owned loopback nor designated is refused', async () => {

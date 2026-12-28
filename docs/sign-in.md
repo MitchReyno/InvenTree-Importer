@@ -35,7 +35,7 @@ You need a superuser. The [local development InvenTree](development.md#signing-i
 
 3. Optionally turn on **Skip authorization**. Otherwise InvenTree asks the owner to approve Bench Intake at each sign-in.
 
-4. Give the owner's account view permission on parts, part categories, stock, stock locations and purchase orders. A server that can write also needs add and change on all of these except part categories.
+4. Give the owner's account view permission on parts, part categories, stock, stock locations and purchase orders. A server that can write also needs add on all of these, and change on all except part categories.
 
 5. Note the owner's user ID, the number in the address of their page in the admin site. A username isn't accepted, because it can change.
 

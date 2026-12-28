@@ -668,6 +668,7 @@ module.exports = {
   HISTORY_SQL,
   KEPT_TABLES,
   RESIDUE_TABLES,
+  appStateRoot,
   batchWipePlan,
   countBlobFiles,
   countSql,

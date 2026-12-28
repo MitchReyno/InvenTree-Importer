@@ -623,7 +623,7 @@ const WHY: Record<CatalogueUnsupportedReason, string> = {
     'This no longer matches what was read from InvenTree; read it again.',
 }
 
-const UNPROVISIONED = 'that needs the fifth effects version, which isn’t provisioned yet.'
+const NOT_SET_UP = 'it isn’t set up to add catalogue records to InvenTree.'
 
 /** The records a draft can create, and what a deployment without `/5` says instead. */
 const DRAFTABLE: Partial<
@@ -631,19 +631,19 @@ const DRAFTABLE: Partial<
 > = {
   new_category: {
     offer: 'category',
-    why: `This deployment can’t create categories: ${UNPROVISIONED}`,
+    why: `This deployment can’t create categories: ${NOT_SET_UP}`,
   },
   new_parameter_template: {
     offer: 'parameter',
-    why: `This deployment can’t create parameter templates: ${UNPROVISIONED}`,
+    why: `This deployment can’t create parameter templates: ${NOT_SET_UP}`,
   },
   parameter_mapping_missing: {
     offer: 'parameter',
-    why: `This deployment can’t link a template to a category: ${UNPROVISIONED}`,
+    why: `This deployment can’t link a template to a category: ${NOT_SET_UP}`,
   },
   new_manufacturer: {
     offer: 'manufacturer',
-    why: `This deployment can’t create manufacturers: ${UNPROVISIONED}`,
+    why: `This deployment can’t create manufacturers: ${NOT_SET_UP}`,
   },
 }
 
@@ -800,7 +800,7 @@ function companyDecisionDetail(
   if (catalogueCreation) {
     return clip(`Use an existing company, pick another, or create ${name} as a new manufacturer.`)
   }
-  return `This deployment can’t create manufacturers: ${UNPROVISIONED} Use an existing company or pick another.`
+  return `This deployment can’t create manufacturers: ${NOT_SET_UP} Use an existing company or pick another.`
 }
 
 /**

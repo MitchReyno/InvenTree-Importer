@@ -9,7 +9,7 @@ import {
 } from './deployments.service.ts'
 import type { Designation } from './designation.service.ts'
 import {
-  DESIGNATED_EFFECTS_BUILD,
+  FIFTH_EFFECTS_BUILD,
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
 } from './effects/effects-plan.ts'
@@ -31,19 +31,19 @@ function deployments() {
 }
 
 describe('deployments.service', () => {
-  test('a designated deployment is a new epoch of the designated build', async () => {
+  test('a designated deployment is a new epoch of the fifth effects build', async () => {
     const { client, rows } = deployments()
     const designation: Designation = {
       deploymentId: testId('b', 2),
       targetId: testId('b', 3),
       contextId: testId('b', 4),
       origin: 'https://inventree.invalid',
-      capability: 'inventree-effects/1',
+      capability: 'inventree-effects/2',
       kind: 'development',
       label: 'Workshop',
       writerUsername: 'intake',
       writerUserId: '3',
-      apiVersion: 530,
+      apiVersion: 570,
     } as unknown as Designation
 
     await insertDesignatedDeployment(client, designation)
@@ -56,7 +56,7 @@ describe('deployments.service', () => {
       origin: designation.origin,
       capability: designation.capability,
       continuity: 'designated-inventree-1',
-      build: DESIGNATED_EFFECTS_BUILD,
+      build: FIFTH_EFFECTS_BUILD,
     })
     assert.notStrictEqual(rows[0]!.epoch, rows[1]!.epoch)
   })
