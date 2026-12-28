@@ -75,6 +75,53 @@ describe('state', () => {
     return JSON.stringify(state)
   }
 
+  /** A state for an external server, as first setup writes it. */
+  function externalState(root: string, target: Record<string, unknown>) {
+    return {
+      version: 2,
+      databaseName: DATABASE,
+      identity: { actor: IDS.actor, target: IDS.target, context: IDS.context },
+      apiUrl: runtime('api'),
+      processingUrl: runtime('processing'),
+      mediaUrl: runtime('media'),
+      schedulerUrl: runtime('scheduler'),
+      blobRoot: join(root, 'retained/blobs'),
+      channelSecret: 'c'.repeat(64),
+      target: {
+        kind: 'read-only',
+        origin: 'https://inventory.example.invalid',
+        credentialRef: 'synthetic',
+        ...target,
+      },
+    }
+  }
+
+  test('only a live app may hold a writer for an external server', async () => {
+    const root = '/state/live'
+    const writer = {
+      runnerUrl: runtime('runner'),
+      applyUrl: runtime('apply'),
+      deploymentId: IDS.deployment,
+      runnerConfigPath: join(root, 'retained/runner.json'),
+    }
+    const live = externalState(root, { live: true })
+    const parse = async (state: object): Promise<object> =>
+      parseDevState(root, JSON.stringify(state))
+    assert.deepEqual(await parse({ ...live, writer }), { ...live, writer })
+    assert.deepEqual(await parse(live), live)
+    await expect(parse({ ...externalState(root, {}), writer })).rejects.toThrow(
+      /^invalid_local_writer_state$/,
+    )
+    await expect(
+      parse({ ...live, writer: { ...writer, runnerConfigPath: '/elsewhere/runner.json' } }),
+    ).rejects.toThrow(/^invalid_local_writer_state$/)
+    for (const mark of [false, 'true', 1]) {
+      await expect(parse(externalState(root, { live: mark })), String(mark)).rejects.toThrow(
+        /^invalid_readonly_dev_target$/,
+      )
+    }
+  })
+
   test('a mock state on an earlier effects capability fails validation, not accepted', async () => {
     const root = await namespace()
     try {

@@ -14,6 +14,8 @@ export type DevelopmentTarget =
       kind: 'read-only'
       origin: string
       credentialRef: string
+      /** A live app, which writes to this server. It shares no state with an app that only reads. */
+      live?: true
     }
   | {
       kind: 'local-inventree'
@@ -23,9 +25,11 @@ export type DevelopmentTarget =
 
 export function developmentTarget(env: NodeJS.ProcessEnv): DevelopmentTarget {
   const supplied = env.INTAKE_READ_ORIGIN !== undefined || env.INTAKE_CREDENTIAL_REF !== undefined
+  // Set by the launcher alone, once every live setting is right.
+  const live = env.INTAKE_LIVE_APP === '1'
   const kind = env.INTAKE_TARGET_PROFILE ?? (supplied ? 'read-only' : 'fake')
   if (kind === 'fake') {
-    if (supplied || env.INTAKE_DEV_API_KEY !== undefined) {
+    if (supplied || live || env.INTAKE_DEV_API_KEY !== undefined) {
       throw new Error('conflicting_development_target_settings')
     }
     return { kind }
@@ -34,6 +38,7 @@ export function developmentTarget(env: NodeJS.ProcessEnv): DevelopmentTarget {
     // The local stack owns its origin, key and database server; nothing may redirect them.
     if (
       supplied ||
+      live ||
       env.INTAKE_DEV_API_KEY !== undefined ||
       env.INTAKE_DEV_ADMIN_URL !== undefined
     ) {
@@ -67,11 +72,12 @@ export function developmentTarget(env: NodeJS.ProcessEnv): DevelopmentTarget {
     url.password ||
     url.search ||
     url.hash ||
-    url.pathname !== '/'
+    url.pathname !== '/' ||
+    (live && url.protocol !== 'https:')
   ) {
     throw new Error('invalid_development_target_origin')
   }
-  return { kind, origin: url.origin, credentialRef }
+  return { kind, origin: url.origin, credentialRef, ...(live ? { live } : {}) }
 }
 
 export function developmentCredential(
@@ -120,5 +126,6 @@ export function developmentStateRoot(
       ? { target, serverId: scope.serverId, instanceId: scope.instanceId }
       : { target, serverId: scope.serverId }
   const digest = createHash('sha256').update(JSON.stringify(binding)).digest('hex').slice(0, 32)
-  return join(homedir(), '.local/state/bench-intake', `${target.kind}-${digest}`)
+  const name = target.kind === 'read-only' && target.live ? 'live' : target.kind
+  return join(homedir(), '.local/state/bench-intake', `${name}-${digest}`)
 }

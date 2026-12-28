@@ -16,74 +16,37 @@ import { join } from 'node:path'
 import { assert, expect, test, describe } from 'vitest'
 import pg from 'pg'
 import {
+  designateLiveWriter,
   ensureLocalWriter,
   localRoleName,
-  removeLocalRunnerConfig,
+  refreshLiveWriter,
   saveDevState,
   startLocalWriter,
 } from '#/dev/local-writer.ts'
+import {
+  removeLocalRunnerConfig,
+  requireDesignatedApp,
+  requireUndesignatedApp,
+} from '#/dev/writer-files.ts'
 import { requireLocalApp } from '#/dev/qualification/local-app.ts'
 import { setupRefusal } from '#/dev/setup-refusal.ts'
-import type { LocalDevState } from '#/dev/state.ts'
+import type { LocalDevState, ReadOnlyDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
 import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { transaction } from '#/db/database.ts'
+import {
+  IDENTITY_READER as READER,
+  IDENTITY_REISSUED as ROTATED,
+  IDENTITY_WRITER as WRITER,
+  inventreeIdentity,
+} from '#test/support/inventree-identity.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 useSystemClock()
 
 describe('local-writer', () => {
   const LOCAL = 'http://127.0.0.1:4320'
-  const WRITER = 'inv-synthetic0writer0aaaa-20261211'
-  const ROTATED = 'inv-synthetic0writer0bbbb-20261211'
-  const READER = 'inv-synthetic0reader0aaaa-20261211'
   const INPUT = { writerToken: WRITER, readerToken: READER, publicOrigin: 'http://127.0.0.1:4310' }
-
-  /**
-   * The local stack's identity reads as recorded (`inventree-1.7.8/api_root.json`,
-   * `user_me_writer.json`, `user_me_reader.json`, `user_me_roles_writer.json`, and 401 "Invalid
-   * token." for any other token, `inventree-1.5.0/sequence_invalid_token.json`). A rotated writer token is the same
-   * user, as `pnpm inventree:dev up` reissues it.
-   */
-  function localStack() {
-    const calls: string[] = []
-    const users: Record<string, { pk: number; username: string }> = {
-      [WRITER]: { pk: 3, username: 'intake-writer' },
-      [ROTATED]: { pk: 3, username: 'intake-writer' },
-      [READER]: { pk: 2, username: 'intake-reader' },
-    }
-    const roles = {
-      admin: ['view'],
-      part_category: ['view', 'add', 'change'],
-      part: ['view', 'add', 'change'],
-      stock_location: ['view', 'add', 'change'],
-      stock: ['view', 'add', 'change'],
-      purchase_order: ['view', 'add', 'change'],
-      build: null,
-    }
-    const send: typeof fetch = async (input, init) => {
-      const url = new URL(String(input))
-      const token = new Headers(init?.headers).get('authorization')?.replace(/^Token /, '') ?? ''
-      const who = users[token]
-      calls.push(`${init?.method} ${url.pathname}`)
-      const json = (value: unknown) =>
-        new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
-      if (!who) {
-        return new Response('{"detail":"Invalid token."}', { status: 401 })
-      }
-      if (url.pathname === '/api/') {
-        return json({ server: 'InvenTree', version: '1.7.8', apiVersion: 570 })
-      }
-      if (url.pathname === '/api/user/me/') {
-        return json({ pk: who.pk, username: who.username, is_staff: false })
-      }
-      if (url.pathname === '/api/user/me/roles/') {
-        return json({ user: who.pk, username: who.username, roles })
-      }
-      return new Response('{}', { status: 404 })
-    }
-    return { calls, send }
-  }
 
   async function exists(path: string) {
     return access(path).then(
@@ -151,7 +114,7 @@ describe('local-writer', () => {
 
   test('a writable local start designates the stack once and gives only the runner the writer token', async () => {
     await withLocalState(async ({ db, root, state, roles }) => {
-      const stack = localStack()
+      const stack = inventreeIdentity()
       const writable = await ensureLocalWriter(db.pool, root, state, { ...INPUT, send: stack.send })
       assert.ok(writable.writer)
       roles.push(...writerRoles(writable))
@@ -197,7 +160,7 @@ describe('local-writer', () => {
       assert.deepEqual(await requireLocalApp(root), { origin: INPUT.publicOrigin, runnerPid: 700 })
 
       // The next start reuses the designation and roles, and writes the reissued token.
-      const again = localStack()
+      const again = inventreeIdentity()
       const next = await ensureLocalWriter(db.pool, root, writable, {
         ...INPUT,
         writerToken: ROTATED,
@@ -216,7 +179,7 @@ describe('local-writer', () => {
 
       // A designation that stopped before its activation is finished by the next start.
       await rm(join(root, 'retained/gate/activation.json'))
-      await ensureLocalWriter(db.pool, root, next, { ...INPUT, send: localStack().send })
+      await ensureLocalWriter(db.pool, root, next, { ...INPUT, send: inventreeIdentity().send })
       assert.ok(await exists(join(root, 'retained/gate/activation.json')))
 
       // A read-only start leaves no writer token on disk.
@@ -227,7 +190,7 @@ describe('local-writer', () => {
 
   test('a namespace designated on the fourth effects version is refused, and left as it is', async () => {
     await withLocalState(async ({ db, root, state, roles }) => {
-      const input = { ...INPUT, send: localStack().send }
+      const input = { ...INPUT, send: inventreeIdentity().send }
       const writable = await ensureLocalWriter(db.pool, root, state, input)
       roles.push(...writerRoles(writable))
       await removeLocalRunnerConfig(root)
@@ -242,7 +205,7 @@ describe('local-writer', () => {
         if (!activated) {
           await rm(join(root, 'retained/gate/activation.json'))
         }
-        const again = localStack()
+        const again = inventreeIdentity()
         await expect(
           ensureLocalWriter(db.pool, root, writable, { ...INPUT, send: again.send }),
         ).rejects.toThrow(/^designation_exists$/)
@@ -276,7 +239,7 @@ describe('local-writer', () => {
       await plantTemporaries(root)
       const writable = await ensureLocalWriter(db.pool, root, state, {
         ...INPUT,
-        send: localStack().send,
+        send: inventreeIdentity().send,
       })
       roles.push(...writerRoles(writable))
       assert.deepEqual(await filesHolding(root, WRITER), ['runner.json'])
@@ -295,13 +258,13 @@ describe('local-writer', () => {
     await withLocalState(async ({ db, root, state, roles }) => {
       const lost = await ensureLocalWriter(db.pool, root, state, {
         ...INPUT,
-        send: localStack().send,
+        send: inventreeIdentity().send,
       })
       roles.push(...writerRoles(lost))
       // app.json was never written, so the next start sees the state without its writer block.
       const kept = await ensureLocalWriter(db.pool, root, state, {
         ...INPUT,
-        send: localStack().send,
+        send: inventreeIdentity().send,
       })
       roles.push(...writerRoles(kept))
       assert.deepEqual(writerRoles(kept), writerRoles(lost))
@@ -340,10 +303,10 @@ describe('local-writer', () => {
         },
       })
       // The reader is the writer's own token, so designation refuses.
-      await attempt({ ...INPUT, readerToken: WRITER, send: localStack().send })
+      await attempt({ ...INPUT, readerToken: WRITER, send: inventreeIdentity().send })
       // The runner's configuration can't be written.
       await mkdir(join(root, 'retained/runner.json/held'), { recursive: true })
-      await attempt({ ...INPUT, send: localStack().send })
+      await attempt({ ...INPUT, send: inventreeIdentity().send })
 
       assert.strictEqual(failures.length, 3)
       for (const error of failures) {
@@ -385,7 +348,7 @@ describe('local-writer', () => {
             db.pool,
             root,
             state.databaseName,
-            { ...INPUT, send: localStack().send },
+            { ...INPUT, send: inventreeIdentity().send },
             store,
           ),
         ),
@@ -416,7 +379,7 @@ describe('local-writer', () => {
             db.pool,
             root,
             state.databaseName,
-            { ...INPUT, send: localStack().send },
+            { ...INPUT, send: inventreeIdentity().send },
             store,
             { lockTimeoutMs: 100 },
           ),
@@ -457,7 +420,7 @@ describe('local-writer', () => {
         },
       } as unknown as typeof db.pool
       const store = stateStore(state)
-      const input = { ...INPUT, send: localStack().send }
+      const input = { ...INPUT, send: inventreeIdentity().send }
       await startLocalWriter(failing, root, state.databaseName, input, store)
       assert.strictEqual(released.length, 1)
       assert.ok(released[0] instanceof Error)
@@ -465,6 +428,153 @@ describe('local-writer', () => {
       await startLocalWriter(db.pool, root, state.databaseName, input, store, {
         lockTimeoutMs: 1000,
       })
+    })
+  })
+
+  const LIVE = 'https://inventory.example.invalid'
+  const DESIGNATION = {
+    confirmOrigin: LIVE,
+    label: 'Workshop InvenTree',
+    writerToken: WRITER,
+    readerToken: READER,
+  }
+
+  interface LiveFixture extends Omit<LocalFixture, 'state'> {
+    state: ReadOnlyDevState
+  }
+
+  /** The same namespace as a live app's: its target is an external server, marked live. */
+  async function withLiveState(run: (fixture: LiveFixture) => Promise<void>) {
+    await withLocalState(async ({ state: local, ...fixture }) => {
+      const { instanceId: _instance, ...common } = local
+      const target = { kind: 'read-only', origin: LIVE, credentialRef: 'synthetic', live: true }
+      await run({ ...fixture, state: { ...common, version: 2, target } as ReadOnlyDevState })
+    })
+  }
+
+  async function designations(db: LocalFixture['db']) {
+    const found = await db.pool.query(
+      `SELECT d.origin, g.label, g.kind FROM deployment_designation g
+        JOIN executor_deployment d ON d.id = g.deployment_id`,
+    )
+    return found.rows
+  }
+
+  test('a live server is designated once, then each start writes the runner its current token', async () => {
+    await withLiveState(async ({ db, root, state }) => {
+      const server = inventreeIdentity()
+      const live = await designateLiveWriter(db.pool, root, state, {
+        ...DESIGNATION,
+        send: server.send,
+      })
+      assert.ok(live.writer)
+      assert.deepEqual(server.calls, [
+        'GET /api/',
+        'GET /api/user/me/',
+        'GET /api/user/me/',
+        'GET /api/user/me/roles/',
+      ])
+      assert.deepEqual(await designations(db), [
+        { origin: LIVE, label: DESIGNATION.label, kind: 'external' },
+      ])
+      assert.deepEqual(await filesHolding(root, WRITER), [], 'designating saves no token')
+      assert.strictEqual(JSON.stringify(live).includes(WRITER), false)
+
+      for (const writerToken of [WRITER, ROTATED]) {
+        await refreshLiveWriter(db.pool, root, live, {
+          writerToken,
+          publicOrigin: INPUT.publicOrigin,
+        })
+        const config = await readRunnerConfig(live.writer.runnerConfigPath)
+        assert.strictEqual(config.profile.credential, writerToken)
+        assert.strictEqual(config.profile.origin, LIVE)
+        assert.strictEqual(config.deploymentId, live.writer.deploymentId)
+      }
+      assert.deepEqual(await filesHolding(root, WRITER), [])
+      assert.deepEqual(await filesHolding(root, ROTATED), ['runner.json'])
+      const target = await applyTarget(db.pool, live.writer.deploymentId, state.identity.target)
+      assert.strictEqual(target?.label, DESIGNATION.label)
+      assert.strictEqual(target?.writer, 'intake-writer')
+    })
+  })
+
+  test('nothing is designated without the address retyped, or for an app that only reads', async () => {
+    await withLiveState(async ({ db, root, state }) => {
+      const server = inventreeIdentity()
+      const attempt = (from: ReadOnlyDevState, confirmOrigin: string) =>
+        designateLiveWriter(db.pool, root, from, {
+          ...DESIGNATION,
+          confirmOrigin,
+          send: server.send,
+        })
+      await expect(attempt(state, 'https://another.example.invalid')).rejects.toThrow(
+        /^designation_not_confirmed$/,
+      )
+      const { live: _live, ...reading } = state.target
+      await expect(attempt({ ...state, target: reading }, LIVE)).rejects.toThrow(
+        /^live_app_designation_refused$/,
+      )
+      await expect(
+        refreshLiveWriter(db.pool, root, state, {
+          writerToken: WRITER,
+          publicOrigin: INPUT.publicOrigin,
+        }),
+      ).rejects.toThrow(/^live_app_not_designated$/)
+      assert.deepEqual(server.calls, [])
+      assert.deepEqual(await designations(db), [])
+      assert.deepEqual(await filesHolding(root, WRITER), [])
+    })
+  })
+
+  test('a designation that stopped at any step is finished by running it again, and stays one', async () => {
+    const stops: Record<string, (root: string) => Promise<void>> = {
+      'after it was recorded, before its gate': (root) =>
+        rm(join(root, 'retained/gate'), { recursive: true }),
+      'after its gate, before its activation': (root) =>
+        rm(join(root, 'retained/gate/activation.json')),
+      'after its activation, before app.json': async () => {},
+    }
+    for (const [name, stop] of Object.entries(stops)) {
+      await withLiveState(async ({ db, root, state }) => {
+        await saveDevState(root, state)
+        const designating = (label: string) =>
+          designateLiveWriter(db.pool, root, state, {
+            ...DESIGNATION,
+            label,
+            send: inventreeIdentity().send,
+          })
+        const first = await designating(DESIGNATION.label)
+        // app.json is saved last, so every earlier stop leaves it without its writer.
+        await stop(root)
+        await expect(requireDesignatedApp(root), name).rejects.toThrow(/^live_app_not_designated$/)
+        await requireUndesignatedApp(root)
+        await expect(designating('Another name'), name).rejects.toThrow(/^designation_exists$/)
+
+        const finished = await designating(DESIGNATION.label)
+        assert.strictEqual(finished.writer?.deploymentId, first.writer?.deploymentId, name)
+        assert.strictEqual((await designations(db)).length, 1, name)
+        await saveDevState(root, finished)
+        await requireDesignatedApp(root)
+      })
+    }
+  })
+
+  test('a gate deleted after designation is never made again', async () => {
+    await withLiveState(async ({ db, root, state }) => {
+      const live = await designateLiveWriter(db.pool, root, state, {
+        ...DESIGNATION,
+        send: inventreeIdentity().send,
+      })
+      await saveDevState(root, live)
+      await rm(join(root, 'retained/gate'), { recursive: true })
+      await expect(requireDesignatedApp(root)).rejects.toThrow(/^live_app_gate_missing$/)
+      await expect(requireUndesignatedApp(root)).rejects.toThrow(/^live_app_gate_missing$/)
+      const server = inventreeIdentity()
+      await expect(
+        designateLiveWriter(db.pool, root, live, { ...DESIGNATION, send: server.send }),
+      ).rejects.toThrow(/^live_app_designation_refused$/)
+      assert.deepEqual(server.calls, [])
+      assert.strictEqual(await exists(join(root, 'retained/gate')), false)
     })
   })
 })

@@ -442,7 +442,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory, repository } = {
   return {
     evidenceImage,
     evidenceDelivery,
-    targetSettings,
+    targetSettings: live ? { ...targetSettings, INTAKE_LIVE_APP: '1' } : targetSettings,
     readOnly,
     live,
     access,
@@ -473,6 +473,7 @@ function resolveVmSetup(settings, { stateDirectory } = {}) {
 /** User-facing and internal target names; only the resolved internal values may reach the policy. */
 const TARGET_SETTING_NAMES = [
   'INTAKE_TARGET_PROFILE',
+  'INTAKE_LIVE_APP',
   'INTAKE_READ_ORIGIN',
   'INTAKE_CREDENTIAL_REF',
   'INTAKE_DEV_API_KEY',

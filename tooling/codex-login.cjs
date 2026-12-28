@@ -2,18 +2,11 @@
 const { spawn } = require('node:child_process')
 const { lstat, mkdir, chmod, realpath } = require('node:fs/promises')
 const { join, resolve, sep, dirname } = require('node:path')
-const { pathToFileURL } = require('node:url')
 const { developmentEnvironment } = require('./dev/environment.cjs')
-const {
-  resolveDevelopmentSettings,
-  targetEnvironment,
-  settingsRefusalLines,
-  withTargetSettingNames,
-  DevelopmentSettingsError,
-} = require('./dev/settings.cjs')
+const { settingsRefusalLines, DevelopmentSettingsError } = require('./dev/settings.cjs')
+const { appStateRoot } = require('./dev/app-state.cjs')
 
 const repository = resolve(__dirname, '..')
-const intake = join(repository, 'intake-server')
 
 const CUSTOMIZATIONS = ['config.toml', 'hooks.json', 'skills', 'plugins']
 
@@ -26,36 +19,6 @@ function codexExecutable(settings) {
     throw new Error('codex_executable_missing')
   }
   return configured
-}
-
-async function loadStateModules() {
-  const targetModule = await import(pathToFileURL(join(intake, 'src/dev/target.ts')).href)
-  const identity = await import(pathToFileURL(join(intake, 'src/dev/pg-identity.ts')).href)
-  const localInventree = await import(
-    pathToFileURL(join(intake, 'src/dev/local-inventree.ts')).href
-  )
-  return { targetModule, identity, localInventree }
-}
-
-/** The app directory `pnpm dev` retains, including an explicit INTAKE_APP_STATE. */
-async function appStateRoot(settings) {
-  const { targetModule, identity, localInventree } = await loadStateModules()
-  const { targetSettings } = resolveDevelopmentSettings(settings, {
-    stateDirectory: identity.stateDirectory(settings),
-  })
-  const values = targetEnvironment(settings, targetSettings)
-  const target = withTargetSettingNames(() => targetModule.developmentTarget(values), settings)
-  // The same credential check as `pnpm dev`, so a login never goes to a namespace dev refuses.
-  withTargetSettingNames(() => targetModule.developmentCredential(values, target), settings)
-  if (values.INTAKE_APP_STATE) {
-    return targetModule.developmentStateRoot(values, target, { serverId: '' })
-  }
-  const serverId = await identity.serverIdentity(values)
-  const scope = { serverId }
-  if (target.kind === 'local-inventree') {
-    scope.instanceId = (await localInventree.readLocalInventree(values)).instanceId
-  }
-  return targetModule.developmentStateRoot(values, target, scope)
 }
 
 function assertOutsideRepository(root) {
@@ -207,7 +170,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  appStateRoot,
   prepareCodexHome,
   runCodexLogin,
 }

@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
 const { developmentEnvironment } = require('./environment.cjs')
 const { DevelopmentSettingsError, settingsRefusalLines } = require('./settings.cjs')
-const { appStateRoot } = require('./wipe-batches.cjs')
+const { appStateRoot } = require('./app-state.cjs')
 
 const repository = resolve(__dirname, '../..')
 
