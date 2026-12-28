@@ -1,9 +1,11 @@
+import pg from 'pg'
 import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
 import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import {
   sendRecordFiles,
   type RecordFilesInput,
 } from '#/execution/record-files/record-files-apply.service.ts'
+import type { ManualDispatchApply, ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import type { manualFixture } from './manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
@@ -13,6 +15,7 @@ interface InProcessChild {
   /** The supervisor's stop signal, which makes the next health check refuse to send. */
   stopped?: () => boolean
   profile?: Partial<ApplyDependencies['profile']>
+  config?: ManualRunnerConfig
 }
 
 export interface InProcessApply extends InProcessChild {
@@ -36,20 +39,31 @@ export function sendFilesInProcess(
 
 async function asChild<T>(
   fixture: Fixture,
-  { checkpoint, stopped = () => false, profile }: InProcessChild,
+  { checkpoint, stopped = () => false, profile, config }: InProcessChild,
   work: (deps: ApplyDependencies) => Promise<T>,
 ) {
-  const gate = new ExternalGate(fixture.gateRoot)
+  const runnerConfig = config ?? fixture.runnerConfig
+  if (
+    runnerConfig.mediaBlobRoot !== undefined &&
+    runnerConfig.mediaBlobRoot !== fixture.runnerConfig.mediaBlobRoot
+  ) {
+    throw new Error('in_process_apply_media_blob_root_override_unsupported')
+  }
+  const ownPool =
+    runnerConfig.applyDatabaseUrl !== fixture.apply.url
+      ? new pg.Pool({ connectionString: runnerConfig.applyDatabaseUrl, max: 4 })
+      : undefined
+  const gate = new ExternalGate(runnerConfig.gateRoot)
   const claim = await gate.claim()
-  const writer = new WriterConnection(fixture.apply.url)
+  const writer = new WriterConnection(runnerConfig.applyDatabaseUrl)
   try {
-    await writer.acquire(fixture.runnerConfig.deploymentId)
+    await writer.acquire(runnerConfig.deploymentId)
     return await work({
-      pool: fixture.apply.pool,
+      pool: ownPool ?? fixture.apply.pool,
       writer,
       gate,
       claimToken: claim.token,
-      profile: { ...fixture.runnerConfig.profile, ...profile },
+      profile: { ...runnerConfig.profile, ...profile },
       stopped,
       mediaStore: fixture.store,
       checkpoint,
@@ -57,5 +71,18 @@ async function asChild<T>(
   } finally {
     await writer.close()
     await claim.releaseAfterReap()
+    await ownPool?.end()
   }
+}
+
+/**
+ * A `ManualDispatchApply` dependency for `executeManualDispatch` that runs `executeRun` in process
+ * with the same gate claim, writer ownership and profile the supervised apply child would take.
+ */
+export function inProcessDispatchApply(
+  fixture: Fixture,
+  options: Omit<InProcessApply, 'recoveryIds' | 'config'> = {},
+): ManualDispatchApply {
+  return (config, runId, recoveryIds) =>
+    applyInProcess(fixture, runId, { ...options, config, recoveryIds })
 }
