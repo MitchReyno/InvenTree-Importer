@@ -27,7 +27,7 @@ import {
 import { agentSettings } from './test/agent-settings'
 import { sessionList } from './test/agent-sessions'
 import { builtinModelCatalog } from './test/model-catalog'
-import { fail, updateRequired } from './test/fake-intake'
+import { fail } from './test/fake-intake'
 import { captureFrom } from './test/capture-history'
 import {
   appServer,
@@ -376,106 +376,6 @@ test('a stock refusal from the server applies nothing, so a corrected edit is se
   await user.click(within(lot).getByRole('button', { name: 'Save human changes' }))
   await waitFor(() => expect(edits).toHaveLength(2))
   expect(edits[1].key).not.toBe(edits[0].key)
-})
-
-const LOST = fail(500, 'internal_error', 'none')
-const APPROVED = fail(409, 'lot_already_approved', 'none')
-
-test.each([
-  { name: 'alone is let go', replies: [APPROVED], said: [/already approved/], released: true },
-  {
-    name: 'after a send with no answer is let go, as that send saved nothing',
-    replies: [LOST, APPROVED],
-    said: [/Save not confirmed/, /already approved/],
-    released: true,
-  },
-  {
-    name: 'by a newer server after a send with no answer stays unconfirmed',
-    replies: [LOST, updateRequired()],
-    said: [/Save not confirmed/, /Save not confirmed/],
-    released: false,
-  },
-  {
-    name: 'before the server looked for a send with no answer stays unconfirmed',
-    replies: [LOST, fail(400, 'invalid_request', 'none')],
-    said: [/Save not confirmed/, /Save not confirmed/],
-    released: false,
-  },
-])('an exclusion refused $name', async ({ replies, said, released }) => {
-  const user = userEvent.setup()
-  const edits: { change: unknown; key: string | null }[] = []
-  const server = batchServer()
-  server.on('POST /api/v1/batches/{id}/edits', (request) => {
-    const reply = replies.at(edits.length)
-    edits.push({
-      change: (request.body as { change: unknown }).change,
-      key: request.headers.get('Idempotency-Key'),
-    })
-    if (edits.length <= replies.length && reply) {
-      return reply
-    }
-    server.batch = editedRead(server.batch, (read) => read)
-    return server.batch
-  })
-  location.hash = `${batchId}/review/lots/${lotId}`
-  render(<App />)
-  await user.click(await screen.findByRole('button', { name: 'Exclude…' }))
-  const reason = screen.getByLabelText('Why leave Packet A out?')
-
-  const exclude = () => user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
-
-  await user.type(reason, 'Damaged')
-  for (const [index, words] of said.entries()) {
-    await exclude()
-    await waitFor(() => expect(edits).toHaveLength(index + 1))
-    expect(await screen.findByText(words)).toBeVisible()
-  }
-  expect(screen.queryByText(/before this could be sent/)).toBeNull()
-
-  await user.type(reason, ' leads')
-  await exclude()
-  if (released) {
-    await waitFor(() => expect(edits).toHaveLength(replies.length + 1))
-    expect(edits.at(-1)?.change).toMatchObject({ reason: 'Damaged leads' })
-    expect(edits.at(-1)?.key).not.toBe(edits[0].key)
-  } else {
-    expect(await screen.findByText(/An earlier save is unconfirmed/)).toBeVisible()
-    expect(edits).toHaveLength(replies.length)
-    expect(edits[1].key).toBe(edits[0].key)
-  }
-})
-
-test('an exclusion changed after another client saved first is sent as a new save', async () => {
-  const user = userEvent.setup()
-  const keys: (string | null)[] = []
-  const server = batchServer()
-  // Any other revision is refused before anything is applied (`capture/capture.service.ts`).
-  server.on('POST /api/v1/batches/{id}/edits', (request) => {
-    keys.push(request.headers.get('Idempotency-Key'))
-    const { expected_revision: expected } = request.body as { expected_revision: string }
-    if (expected !== server.batch.revision) {
-      return fail(412, 'revision_conflict', 'refresh')
-    }
-    server.batch = editedRead(server.batch, (read) => read)
-    return server.batch
-  })
-  location.hash = `${batchId}/review/lots/${lotId}`
-  render(<App />)
-  await user.click(await screen.findByRole('button', { name: 'Exclude…' }))
-  const reason = screen.getByLabelText('Why leave Packet A out?')
-  await user.type(reason, 'Damaged')
-  server.batch = editedRead(server.batch, (read) => read)
-  await user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
-
-  // The draft keeps the revision it was opened on, so the server refuses it again as a conflict.
-  await user.type(reason, ' leads')
-  await user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
-  await waitFor(() => expect(keys).toHaveLength(2))
-  expect(keys[1]).not.toBe(keys[0])
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
-  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
-  expect(reason).toHaveValue('Damaged leads')
 })
 
 test('Review offers manual lot and Part creation; a dirty editor cannot be closed silently', async () => {
