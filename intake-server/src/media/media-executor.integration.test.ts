@@ -1,9 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   validate,
-  type MediaReceiptDto,
   type MediaSnapshotDto,
   type ManualPreviewDto,
   type ManualRunDto,
@@ -12,22 +11,12 @@ import { manualFixture } from '#test/support/manual.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { executeManualDispatch } from '#/review/runner/runner.service.ts'
-import { decodeQueuedMedia } from '#test/support/media-decode.ts'
-import { installHostDecoder } from '#test/support/host-decoder.ts'
+import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
+import { seedReadyVersion } from '#test/support/stage-effects.ts'
 
 useSystemClock()
 
 describe('media-executor', () => {
-  let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
-
-  beforeAll(async () => {
-    hostDecoder = await installHostDecoder()
-  })
-
-  afterAll(async () => {
-    await hostDecoder.restore()
-  })
-
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
     'base64',
@@ -47,29 +36,28 @@ describe('media-executor', () => {
       fixture.runnerConfig,
       command.workflow_id,
       JSON.parse(command.payload_bytes.toString('utf8')),
+      undefined,
+      inProcessDispatchApply(fixture),
     )
   }
 
-  async function preparedAttachment(fixture: Fixture, image: string) {
+  async function preparedAttachment(fixture: Fixture) {
     assert.ok(fixture.store)
     const capture = await fixture.seedCapture()
-    const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
-    const uploaded = await repository.upload(
+    const seeded = await seedReadyVersion(
+      fixture,
       capture.batch.id,
-      randomUUID(),
-      '1',
-      'literal.png',
+      'image/png',
       png,
+      'literal.png',
     )
-    validate('MediaReceipt', uploaded)
-    const receipt = uploaded as MediaReceiptDto
-    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
+    const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
     let snapshot = await repository.snapshot(capture.batch.id)
     assert.strictEqual(snapshot.evidence[0].versions[0].state, 'ready')
     for (const change of [
       {
         kind: 'link' as const,
-        evidence_id: receipt.evidence_id,
+        evidence_id: seeded.evidenceId,
         subject_id: capture.a.id,
         linked: true,
       },
@@ -77,7 +65,7 @@ describe('media-executor', () => {
         kind: 'select_attachment' as const,
         subject_id: capture.a.id,
         mode: 'selected' as const,
-        version_id: receipt.version.id,
+        version_id: seeded.versionId,
         destination: 'lot_attachment' as const,
       },
     ]) {
@@ -143,10 +131,9 @@ describe('media-executor', () => {
   }
 
   test('attachment no-effect repair preserves original approval and performs no second stock POST', async () => {
-    const image = hostDecoder.image
     const fixture = await manualFixture({ media: true })
     try {
-      const { runId } = await preparedAttachment(fixture, image)
+      const { runId } = await preparedAttachment(fixture)
       await fixture.fake.fault('attachment_no_effect')
       const incomplete = await requestStart(fixture, runId)
       assert.deepEqual(incomplete.confirmedStockIds, ['7101'])
@@ -193,10 +180,9 @@ describe('media-executor', () => {
   })
 
   test('lost attachment ACK stays unknown until explicit hash-and-destination verification, never replacement', async () => {
-    const image = hostDecoder.image
     const fixture = await manualFixture({ media: true })
     try {
-      const { runId } = await preparedAttachment(fixture, image)
+      const { runId } = await preparedAttachment(fixture)
       await fixture.fake.fault('attachment_drop_response')
       const unknown = await requestStart(fixture, runId)
       assert.strictEqual(unknown.state, 'recovery_required')
