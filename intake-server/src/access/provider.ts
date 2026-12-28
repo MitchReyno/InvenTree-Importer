@@ -6,8 +6,8 @@ import { clock, timeoutSignal } from '#/time/clock.ts'
 import type { SessionTokens } from './keys.ts'
 
 /**
- * Who the user is and which roles they have. InvenTree 1.5.0 doesn't limit a token to its scopes
- * (GHSA-m4r7-7rrj-gfm2), so asking for more would add nothing but a longer consent page.
+ * Who the user is and which roles they have. Since 1.7.0 InvenTree refuses
+ * a token anything outside its scopes (GHSA-m4r7-7rrj-gfm2), and these cover both of those reads.
  */
 const SCOPE = 'openid g:read'
 const SIGNING_ALGORITHM = 'RS256'

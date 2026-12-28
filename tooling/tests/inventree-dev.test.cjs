@@ -11,6 +11,7 @@ const {
   access,
 } = require('node:fs/promises')
 const { join } = require('node:path')
+const { createHmac } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const lib = require('../inventree-dev/lib.cjs')
 
@@ -26,7 +27,7 @@ const validState = {
   version: 1,
   instance_id: 'e'.repeat(32),
   image:
-    'inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53',
+    'inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7',
   db_password: '1'.repeat(48),
   secret_key: '2'.repeat(64),
   admin_password: '3'.repeat(24),
@@ -40,8 +41,8 @@ const validState = {
   },
 }
 const tokens = {
-  reader: `inv-${'r'.repeat(40)}-20261106`,
-  writer: `inv-${'w'.repeat(40)}-20261106`,
+  reader: `inv-2-${'a'.repeat(20)}.${'b'.repeat(40)}-20261106`,
+  writer: `inv-2-${'c'.repeat(20)}.${'d'.repeat(40)}-20261106`,
 }
 
 async function harness(options = {}) {
@@ -54,6 +55,7 @@ async function harness(options = {}) {
   const seen = []
   const queries = []
   const log = []
+  const warnings = []
   const containers = options.containers ?? []
   const volumes = options.volumes ?? [
     { Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' },
@@ -64,6 +66,7 @@ async function harness(options = {}) {
     home: join(root, 'home'),
     composeDir: COMPOSE_DIR,
     log: (line) => log.push(line),
+    warn: (line) => warnings.push(line),
     startServices: async () => calls.push(['start-services']),
     query: async (text) => {
       queries.push(text)
@@ -94,7 +97,7 @@ async function harness(options = {}) {
       return { status: 0, stdout: '' }
     },
   }
-  return { root, stateDir, ctx, calls, seen, queries, log }
+  return { root, stateDir, ctx, calls, seen, queries, log, warnings }
 }
 
 const composeCalls = (calls) =>
@@ -417,7 +420,7 @@ test('the CLI pins the same image digest as the Compose file', async () => {
   assert(compose.includes(lib.IMAGE))
   assert.match(
     lib.IMAGE,
-    /@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53$/,
+    /@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7$/,
   )
   assert.match(
     compose,
@@ -653,8 +656,9 @@ test('a later run that still needs init uses the shorter init timeout', async ()
   }
 })
 
-// The rows mirror InvenTree 1.5.0 `users.models.ApiToken` (raw `key` on `users_apitoken`,
-// `revoked` false, `expiry` after today — the same filter as bootstrap.py) and Django's
+// The rows mirror InvenTree 1.7.8 `users.models.ApiToken` (`key` holds a token's identifier and
+// `hmac_digest` its secret's digest, `revoked` false, `expiry` after today, as bootstrap.py
+// filters) and Django's
 // `django_migrations` count. Static files are the image's `INVENTREE_STATIC_ROOT` on the data volume.
 async function readyInstance(h, overrides = {}) {
   const digest = await lib.bootstrapSha256(COMPOSE_DIR)
@@ -669,6 +673,7 @@ async function readyInstance(h, overrides = {}) {
   h.ctx.query = async (text, options) => {
     if (text.includes('users_apitoken')) {
       h.queries.push(text)
+      h.tokenValues = options.values
       if (overrides.tokens === 'throw') throw new Error('relation "users_apitoken" does not exist')
       const rows =
         overrides.tokens === 'one'
@@ -724,8 +729,19 @@ test('a current image with live tokens and a matching ready stamp skips init', a
     const tokenSql = h.queries.find((sql) => sql.includes('users_apitoken'))
     assert.match(tokenSql, /NOT token\.revoked/)
     assert.match(tokenSql, /token\.expiry > CURRENT_DATE/)
-    assert.match(tokenSql, /intake-reader' AND token\.key = \$1/)
-    assert.match(tokenSql, /intake-writer' AND token\.key = \$2/)
+    assert.match(tokenSql, /intake-reader' AND token\.key = \$1 AND token\.hmac_digest = \$2/)
+    assert.match(tokenSql, /intake-writer' AND token\.key = \$3 AND token\.hmac_digest = \$4/)
+    // `ApiToken.calculate_digest`: SHA-256 over the secret alone, keyed by the server's secret key.
+    const digest = (secret) =>
+      createHmac('sha256', validState.secret_key).update(secret).digest('hex')
+    assert.deepEqual(h.tokenValues, [
+      'a'.repeat(20),
+      digest('b'.repeat(40)),
+      'c'.repeat(20),
+      digest('d'.repeat(40)),
+    ])
+    const saved = JSON.parse(await readFile(join(h.stateDir, 'inventree-dev.json'), 'utf8'))
+    assert.deepEqual(saved.tokens, tokens, 'a second up keeps its tokens')
     const probe = h.calls.find((call) => call[0] === 'run')
     assert(probe.some((arg) => arg.includes(lib.READY_STAMP)))
     assert(probe.some((arg) => arg.includes('/data/static')))
@@ -787,6 +803,61 @@ test('a state from before the sign-in client gets one, kept only once init has c
     } finally {
       await rm(retry.root, { recursive: true })
     }
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('an instance made before 1.7 is left as it is, and up names the reset', async () => {
+  const h = await harness({
+    containers: [{ Names: 'bench-inventree-dev-inventree-server-1', Status: 'Up 3 hours' }],
+  })
+  const file = join(h.stateDir, 'inventree-dev.json')
+  const earlier = JSON.stringify({
+    ...validState,
+    image: `inventree/inventree@sha256:${'0'.repeat(64)}`,
+    tokens: {
+      reader: `inv-${'r'.repeat(40)}-20261106`,
+      writer: `inv-${'w'.repeat(40)}-20261106`,
+    },
+  })
+  try {
+    await writeFile(file, earlier, { mode: 0o600 })
+    await assert.rejects(lib.up(h.ctx), /inventree_dev_reset_required/)
+    assert.equal(await readFile(file, 'utf8'), earlier)
+    assert.deepEqual(composeCalls(h.calls), [], 'nothing is stopped or migrated')
+    assert.deepEqual(h.queries, [])
+    assert(h.warnings.some((line) => line.includes('pnpm inventree:dev reset --yes')))
+
+    // The guide has a shell evaluate what `env` prints, so the reset it names must not be there.
+    await assert.rejects(lib.envCommand(h.ctx), /inventree_dev_reset_required/)
+    assert.deepEqual(h.log, [])
+    assert(!h.warnings.join('').includes('`'))
+
+    await lib.status(h.ctx)
+    assert.match(h.log.at(-1), /needs a reset/)
+    assert.match(h.log.at(-1), /inventree-server-1: Up 3 hours/)
+
+    await lib.reset(h.ctx, { yes: true })
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).image, lib.IMAGE)
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('an instance whose first init on another image never finished is not migrated', async () => {
+  const h = await harness()
+  const unfinished = {
+    ...validState,
+    image: `inventree/inventree@sha256:${'0'.repeat(64)}`,
+    initialized: false,
+  }
+  try {
+    await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify(unfinished), {
+      mode: 0o600,
+    })
+    await assert.rejects(lib.up(h.ctx), /inventree_dev_reset_required/)
+    assert.deepEqual(composeCalls(h.calls), [])
   } finally {
     await rm(h.root, { recursive: true })
   }

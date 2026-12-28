@@ -76,6 +76,7 @@ async function context(settings) {
     home: homedir(),
     composeDir: __dirname,
     log: (line) => process.stdout.write(`${line}\n`),
+    warn: (line) => process.stderr.write(`${line}\n`),
     docker: (args, options = {}) => spawnCapture(docker, args, { ...options, env: childEnv }),
     startServices: async () => {
       const result = await spawnCapture(
