@@ -6,7 +6,7 @@ import {
   assertMediaLogoMatchOutputHeader,
   assertMediaPreviewOutputHeader,
 } from '@invimport/contracts/media'
-import { fakeImageOperations } from './fake-image-operations.ts'
+import { fakeImageOperations } from '#test/support/fake-image-operations.ts'
 
 describe('fakeImageOperations', () => {
   const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')

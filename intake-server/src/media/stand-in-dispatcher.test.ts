@@ -8,7 +8,7 @@ import {
   IN_PROCESS_DECODER_IMAGE,
   inProcessDecodePacket,
   installInProcessDispatcher,
-} from './stand-in-dispatcher.ts'
+} from '#test/support/stand-in-dispatcher.ts'
 
 useSystemClock()
 
