@@ -146,17 +146,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: WM-5. From this merge until BI-043's PR-H, a writable local InvenTree refuses to start.
 
-- [ ] 4.1 RED: add the image, token format and bootstrap tests, including that a second `up` keeps its tokens.
+- [x] 4.1 RED: add the image, token format and bootstrap tests, including that a second `up` keeps its tokens.
 
-- [ ] 4.2 GREEN: move the image, token handling, seed and proxy, and make the writer non-staff.
+- [x] 4.2 GREEN: move the image, token handling, seed and proxy, and make the writer non-staff.
 
 - [ ] 4.3 Ask Mitch, listing what the wipe deletes. Then reset the stack and seed it.
 
 - [ ] 4.4 Change the sign-in check to expect no roles for a deactivated user, not a 500. Run it, and sign in through the app once. Correct the `access-identity` scenario "InvenTree answers with an error", which gives a deactivated owner as the example of a 500.
 
-- [ ] 4.5 Update the guides, including which token `invimport` uses to create templates. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
+- [x] 4.5 Update the guides, including which token `invimport` uses to create templates. Keep the warning that a real server can't be written to yet, naming what is still missing (WM-6).
 
-- [ ] 4.6 Update BI-043's task 8 to prove `/5` on the new version. It adds notes and a run held back by an unsupported version, and replaces creating a template with showing that one is blocked.
+- [x] 4.6 Update BI-043's task 8 to prove `/5` on the new version. It adds notes and a run held back by an unsupported version, and replaces creating a template with showing that one is blocked.
 
 ## 5. Sync specs and archive
 

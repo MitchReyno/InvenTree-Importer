@@ -168,7 +168,7 @@ The claim location is bound by path, so `apply`, `apply-upgrade` and whatever la
 Designation gives one target authority to write to a real InvenTree server. Approvals write through it with `bench-effects-plan/4` (capability `inventree-effects/1`), from a runner whose configuration holds the `designated-inventree` profile, as `pnpm dev` sets up for the [local development InvenTree](../../docs/development.md#writing-to-the-local-development-inventree).
 The Apply service above still runs owned fakes only, so an external server has no packaged runner yet.
 
-1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view on part categories, and a separate reader. Only InvenTree 1.5 (API version 530) is supported.
+1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view on part categories, and a separate reader. Only InvenTree 1.5 (API version 530) is supported until designation offers `bench-effects-plan/5`, which is for 1.7.8 and later 1.7 patches (API version 570).
 
 2. Put each user's API token alone in its own file, owned by the operator and readable by nobody else (`chmod 600`).
 

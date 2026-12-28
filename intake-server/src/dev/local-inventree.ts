@@ -5,7 +5,7 @@ import { readPrivateFile, stateDirectory } from './pg-identity.ts'
 
 /** The file `pnpm inventree:dev up` keeps for the local InvenTree instance. */
 export const LOCAL_STATE_FILE = 'inventree-dev.json'
-const TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
+const TOKEN = /^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$/
 
 /** The instance ID that scopes app state, and the read-only token the app reads with. */
 export async function readLocalInventree(

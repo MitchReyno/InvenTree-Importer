@@ -9,17 +9,17 @@ import { readDevState } from '#/dev/state.ts'
 useSystemClock()
 
 describe('local-inventree', () => {
-  const token = (letter: string) => `inv-${letter.repeat(40)}-20261106`
+  const token = (digit: string) => `inv-2-${digit.repeat(20)}.${digit.repeat(40)}-20261106`
   const local = {
     version: 1,
     instance_id: '1'.repeat(32),
     image:
-      'inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53',
+      'inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7',
     db_password: '1'.repeat(48),
     secret_key: '2'.repeat(64),
     admin_password: '3'.repeat(24),
     initialized: true,
-    tokens: { reader: token('r'), writer: token('w') },
+    tokens: { reader: token('4'), writer: token('5') },
   }
 
   function directory() {
