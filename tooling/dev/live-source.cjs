@@ -1,0 +1,209 @@
+/**
+ * A live app writes to a real InvenTree, so it runs only source that is on `main`, and stops when
+ * that source changes. One list of files serves both.
+ */
+const { execFile } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const { watch } = require('node:fs')
+const { readFile, readlink, lstat } = require('node:fs/promises')
+const { join } = require('node:path')
+const { promisify } = require('node:util')
+
+const run = promisify(execFile)
+
+/** Everything the app, its packages and its tooling load. */
+const SOURCE_PATHS = [
+  'frontend',
+  'contracts',
+  'intake-server',
+  'media-decoder',
+  'tooling',
+  '.node-version',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+]
+/** No start loads these. Test support stays, because setup loads some of it. */
+const TEST_FILE = /\.(?:test|spec)\.[^./]+$/
+const MAX_NAMED_FILES = 5
+const GIT_OUTPUT_BYTES = 64 * 1024 * 1024
+
+/** A refusal with the lines that explain it. */
+class LiveSourceError extends Error {
+  /** @param {string} code @param {string[]} details */
+  constructor(code, details = []) {
+    super(code)
+    this.details = details
+  }
+}
+
+async function git(repository, args, env) {
+  const { stdout } = await run('git', ['-C', repository, ...args], {
+    env,
+    maxBuffer: GIT_OUTPUT_BYTES,
+  })
+  return stdout
+}
+
+const names = (output) => output.split('\0').filter((name) => name && !TEST_FILE.test(name))
+
+/** Tracked and untracked source, without what Git ignores: dependencies and build output. */
+async function sourceFiles(repository, env) {
+  const listed = await git(
+    repository,
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SOURCE_PATHS],
+    env,
+  )
+  return [...new Set(names(listed))].sort()
+}
+
+/** The file's own bytes, or where a link points, so a link swapped for a file is a change. */
+async function contents(path) {
+  try {
+    const stat = await lstat(path)
+    return stat.isSymbolicLink() ? `link:${await readlink(path)}` : await readFile(path)
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return 'missing'
+    }
+    throw error
+  }
+}
+
+/** One digest of every source file's name and bytes. */
+async function sourceDigest(repository, env) {
+  const hash = createHash('sha256')
+  for (const name of await sourceFiles(repository, env)) {
+    const bytes = await contents(join(repository, name))
+    hash.update(`${name}\0${bytes.length}\0`)
+    hash.update(bytes)
+  }
+  return hash.digest('hex')
+}
+
+/** Changed, staged and untracked source, as Git sees it. */
+async function changedFiles(repository, env) {
+  const status = await git(
+    repository,
+    ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', ...SOURCE_PATHS],
+    env,
+  )
+  return names(status).map((entry) => entry.slice(3))
+}
+
+async function commitOnMain(repository, commit, env) {
+  try {
+    await git(repository, ['merge-base', '--is-ancestor', commit, 'refs/remotes/origin/main'], env)
+    return true
+  } catch (error) {
+    // 1 is "not an ancestor". Anything else, such as no such ref, is not an answer.
+    if (error.code === 1) {
+      return false
+    }
+    throw error
+  }
+}
+
+/**
+ * Refuses unless the source is exactly a commit on `origin/main`, as last fetched. The digest is
+ * taken before Git is asked, so a change made during the check shows in a later comparison.
+ */
+async function requireMainSource(repository, env) {
+  let found
+  try {
+    const digest = await sourceDigest(repository, env)
+    const changed = await changedFiles(repository, env)
+    const commit = (await git(repository, ['rev-parse', '--verify', 'HEAD'], env)).trim()
+    found = { digest, changed, commit, onMain: await commitOnMain(repository, commit, env) }
+  } catch (error) {
+    throw Object.assign(
+      new LiveSourceError('live_app_source_unreadable', [
+        'Git could not say whether this checkout is on origin/main. Run `git fetch origin` in it.',
+      ]),
+      { cause: error },
+    )
+  }
+  if (found.changed.length > 0) {
+    const more = found.changed.length - MAX_NAMED_FILES
+    throw new LiveSourceError('live_app_source_changed', [
+      'A live app runs only code that is on main. These files have changes that are not:',
+      ...found.changed.slice(0, MAX_NAMED_FILES).map((name) => `  ${name}`),
+      ...(more > 0 ? [`  and ${more} more`] : []),
+    ])
+  }
+  if (!found.onMain) {
+    throw new LiveSourceError('live_app_commit_not_on_main', [
+      `A live app runs only code that is on main. This checkout is at ${found.commit.slice(0, 12)}, which is not on origin/main as last fetched.`,
+    ])
+  }
+  return { digest: found.digest, commit: found.commit }
+}
+
+/** Refuses when the source is no longer what `requireMainSource` checked. */
+async function requireSameSource(repository, digest, env) {
+  if ((await sourceDigest(repository, env)) !== digest) {
+    throw new LiveSourceError('live_app_source_changed', [
+      'Source changed while the live app was starting. Nothing was written. Start it again.',
+    ])
+  }
+}
+
+/**
+ * Calls `changed` once, when any source file differs from `digest` or can no longer be watched.
+ * Filesystem events are only hints, as for the development watcher.
+ */
+async function watchLiveSource(repository, digest, changed, { env, debounceMs = 200 } = {}) {
+  let done = false
+  let timer
+  const watchers = []
+  function close() {
+    done = true
+    clearTimeout(timer)
+    for (const watcher of watchers) {
+      watcher.close()
+    }
+  }
+  function stop(error) {
+    if (!done) {
+      close()
+      changed(error)
+    }
+  }
+  async function check() {
+    try {
+      if ((await sourceDigest(repository, env)) !== digest) {
+        stop()
+      }
+    } catch (error) {
+      stop(error)
+    }
+  }
+  try {
+    for (const path of SOURCE_PATHS) {
+      const watcher = watch(join(repository, path), { recursive: true }, (_event, name) => {
+        if (name && /(?:^|[\\/])node_modules(?:[\\/]|$)/.test(name.toString())) {
+          return
+        }
+        clearTimeout(timer)
+        timer = setTimeout(() => void check(), debounceMs)
+      })
+      watcher.on('error', stop)
+      watchers.push(watcher)
+    }
+  } catch (error) {
+    close()
+    throw error
+  }
+  // Covers what changed before the watchers were in place.
+  await check()
+  return close
+}
+
+module.exports = {
+  LiveSourceError,
+  SOURCE_PATHS,
+  requireMainSource,
+  requireSameSource,
+  sourceDigest,
+  watchLiveSource,
+}
