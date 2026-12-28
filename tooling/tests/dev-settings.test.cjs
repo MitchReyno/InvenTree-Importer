@@ -311,6 +311,22 @@ test('writing to an external server needs HTTPS, whatever else is set', () => {
       ),
     (error) => error.names.some(({ name }) => name === 'INTAKE_INVENTREE_URL'),
   )
+  for (const address of [
+    'https://inventory.example.invalid/',
+    'https://Inventory.example.invalid',
+    'https://inventory.example.invalid:443',
+  ]) {
+    const settings = {
+      ...LIVE,
+      INTAKE_INVENTREE_URL: address,
+      INTAKE_INVENTREE_WRITE_ORIGIN: address,
+    }
+    assert.throws(
+      () => resolveDevelopmentSettings(settings, REPOSITORY),
+      (error) => error.names[0].name === 'INTAKE_INVENTREE_URL',
+      address,
+    )
+  }
   const loopback = 'http://127.0.0.1:8000'
   assert.throws(
     () =>

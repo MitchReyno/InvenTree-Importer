@@ -3,6 +3,7 @@ const { execFileSync } = require('node:child_process')
 const {
   mkdirSync,
   mkdtempSync,
+  renameSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -120,6 +121,45 @@ test('changes no start loads are allowed: tests, guides and ignored output', asy
   write('intake-server/dist/main.js', 'built\n')
   await requireMainSource(root, ENV)
   await requireSameSource(root, digest, ENV)
+})
+
+test('source that Git was told to overlook is refused like any other change', async (t) => {
+  const { root, git, write } = checkout(t)
+  for (const [on, off] of [
+    ['--skip-worktree', '--no-skip-worktree'],
+    ['--assume-unchanged', '--no-assume-unchanged'],
+  ]) {
+    git('update-index', on, 'frontend/src/App.tsx')
+    await assert.rejects(requireMainSource(root, ENV), refusedWith('live_app_source_changed'), on)
+    git('update-index', off, 'frontend/src/App.tsx')
+  }
+  await requireMainSource(root, ENV)
+  write('.git/info/exclude', 'extra.ts\n')
+  write('intake-server/src/extra.ts', 'hidden\n')
+  await assert.rejects(requireMainSource(root, ENV), refusedWith('live_app_source_changed'))
+})
+
+test('a file name cannot send control characters to the terminal', async (t) => {
+  const { root, write } = checkout(t)
+  write('tooling/a\u001b]0;title\u0007.cjs', '\n')
+  await assert.rejects(requireMainSource(root, ENV), (error) => {
+    assert.ok(error.details.includes('  tooling/a?]0;title?.cjs'))
+    return true
+  })
+})
+
+test('a root file replaced by the same bytes is still watched', async (t) => {
+  const { root, write } = checkout(t)
+  const { digest } = await requireMainSource(root, ENV)
+  let seen
+  const change = new Promise((done) => (seen = done))
+  const close = await watchLiveSource(root, digest, seen, { env: ENV, debounceMs: 20 })
+  t.after(close)
+  write('package.json.new', FILES['package.json'])
+  renameSync(join(root, 'package.json.new'), join(root, 'package.json'))
+  await delay(200)
+  write('package.json', '{"changed":true}\n')
+  assert.equal(await change, undefined)
 })
 
 test('a commit that is not on main is refused by its name', async (t) => {

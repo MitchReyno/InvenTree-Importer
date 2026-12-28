@@ -483,7 +483,8 @@
       "process": true,
       "server": [
         "intake-server/src/dev/setup.functional.test.ts",
-        "intake-server/tests/dev/dev-stack.functional.serial.test.ts"
+        "intake-server/tests/dev/dev-stack.functional.serial.test.ts",
+        "intake-server/tests/dev/live-app.functional.serial.test.ts"
       ]
     },
     {

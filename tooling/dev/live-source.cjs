@@ -47,14 +47,18 @@ async function git(repository, args, env) {
 
 const names = (output) => output.split('\0').filter((name) => name && !TEST_FILE.test(name))
 
+/** Source Git doesn't track. Only the repository's own ignore files count, not this machine's. */
+async function untrackedFiles(repository, env) {
+  const list = ['ls-files', '-z', '--others', '--exclude-per-directory=.gitignore', '--']
+  return names(await git(repository, [...list, ...SOURCE_PATHS], env))
+}
+
 /** Tracked and untracked source, without what Git ignores: dependencies and build output. */
 async function sourceFiles(repository, env) {
-  const listed = await git(
-    repository,
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SOURCE_PATHS],
-    env,
+  const tracked = names(
+    await git(repository, ['ls-files', '-z', '--cached', '--', ...SOURCE_PATHS], env),
   )
-  return [...new Set(names(listed))].sort()
+  return [...new Set([...tracked, ...(await untrackedFiles(repository, env))])].sort()
 }
 
 /** The file's own bytes, or where a link points, so a link swapped for a file is a change. */
@@ -81,14 +85,20 @@ async function sourceDigest(repository, env) {
   return hash.digest('hex')
 }
 
-/** Changed, staged and untracked source, as Git sees it. */
+/**
+ * Changed, staged and untracked source, and any file Git was told not to check for changes
+ * (`assume-unchanged` shows as a lower-case tag, `skip-worktree` as `S`).
+ */
 async function changedFiles(repository, env) {
-  const status = await git(
-    repository,
-    ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', ...SOURCE_PATHS],
-    env,
-  )
-  return names(status).map((entry) => entry.slice(3))
+  const status = ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=no', '--']
+  const changed = names(await git(repository, [...status, ...SOURCE_PATHS], env))
+  const tagged = names(await git(repository, ['ls-files', '-z', '-v', '--', ...SOURCE_PATHS], env))
+  const unchecked = tagged.filter((entry) => /^[a-zS]/.test(entry))
+  return [
+    ...changed.map((entry) => entry.slice(3)),
+    ...unchecked.map((entry) => entry.slice(2)),
+    ...(await untrackedFiles(repository, env)),
+  ]
 }
 
 async function commitOnMain(repository, commit, env) {
@@ -127,7 +137,9 @@ async function requireMainSource(repository, env) {
     const more = found.changed.length - MAX_NAMED_FILES
     throw new LiveSourceError('live_app_source_changed', [
       'A live app runs only code that is on main. These files have changes that are not:',
-      ...found.changed.slice(0, MAX_NAMED_FILES).map((name) => `  ${name}`),
+      ...found.changed
+        .slice(0, MAX_NAMED_FILES)
+        .map((name) => `  ${name.replace(/\p{Cc}/gu, '?')}`),
       ...(more > 0 ? [`  and ${more} more`] : []),
     ])
   }
@@ -169,6 +181,15 @@ async function watchLiveSource(repository, digest, changed, { env, debounceMs = 
       changed(error)
     }
   }
+  function add(path, options, relevant, hint) {
+    const watcher = watch(path, options, (_event, name) => {
+      if (relevant(name?.toString())) {
+        hint()
+      }
+    })
+    watcher.on('error', stop)
+    watchers.push(watcher)
+  }
   async function check() {
     try {
       if ((await sourceDigest(repository, env)) !== digest) {
@@ -179,16 +200,16 @@ async function watchLiveSource(repository, digest, changed, { env, debounceMs = 
     }
   }
   try {
-    for (const path of SOURCE_PATHS) {
-      const watcher = watch(join(repository, path), { recursive: true }, (_event, name) => {
-        if (name && /(?:^|[\\/])node_modules(?:[\\/]|$)/.test(name.toString())) {
-          return
-        }
-        clearTimeout(timer)
-        timer = setTimeout(() => void check(), debounceMs)
-      })
-      watcher.on('error', stop)
-      watchers.push(watcher)
+    const hint = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => void check(), debounceMs)
+    }
+    // Root files are watched through their directory: a watched file is lost once it is replaced.
+    const rootFiles = SOURCE_PATHS.filter((path) => path.includes('.'))
+    add(repository, { recursive: false }, (name) => !name || rootFiles.includes(name), hint)
+    for (const path of SOURCE_PATHS.filter((entry) => !rootFiles.includes(entry))) {
+      const relevant = (name) => !name || !/(?:^|[\\/])node_modules(?:[\\/]|$)/.test(name)
+      add(join(repository, path), { recursive: true }, relevant, hint)
     }
   } catch (error) {
     close()

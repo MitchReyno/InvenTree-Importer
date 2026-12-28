@@ -188,8 +188,12 @@ function resolveLive(settings, { access, mockAgents, repository }) {
   const address = settings.INTAKE_INVENTREE_URL
   const tokenFile = settings.INTAKE_INVENTREE_WRITER_TOKEN_FILE
   const wrong = []
-  if (!URL.canParse(address) || new URL(address).protocol !== 'https:') {
-    wrong.push({ name: 'INTAKE_INVENTREE_URL', hint: 'writing needs an HTTPS address' })
+  // One spelling, so the address typed to designate the server is the one compared here.
+  if (!/^https:/.test(address) || !URL.canParse(address) || new URL(address).origin !== address) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_URL',
+      hint: 'writing needs an HTTPS address in lower case, with nothing after the host and port',
+    })
   }
   if (settings.INTAKE_INVENTREE_WRITE_ORIGIN !== address) {
     wrong.push({

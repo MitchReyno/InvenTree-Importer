@@ -77,7 +77,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: it must say plainly that the app's record of writes can be lost, and what to check before approving the same lots again.
 
-- [ ] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, and throwing an app instance away.
+- [ ] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, starting again before editing after a force-kill ([#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542)), and throwing an app instance away.
 
 - [ ] 2.2 Correct the guides that say an external server can't be written to.
 

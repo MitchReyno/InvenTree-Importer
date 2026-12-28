@@ -24,6 +24,19 @@ PR-A adds the live app: `pnpm dev:designate`, the live settings, the code check 
 - **Order:** settings, then source, then services, lock, designation check, watcher, VM, setup and runner. On the way down: processes, then `runner.json`, then the lock.
 - **Run for real** in a scratch clone against a stand-in HTTPS server and a throwaway database: undesignated, wrong address, designation, designation again, a read-only start on the live directory, a start, Ctrl-C, a frontend edit while running, an edit during startup, uncommitted code and an unmerged commit. Only the runner's process had the configuration path in its environment. The server had only identity reads from the writer.
 
+### Round 1, at `87b3d5855`
+
+Two reviewers, one for security. One blocking finding: a missing or shared token file was refused only after the database was prepared, without naming its setting. The launcher now checks the file's metadata and real path first, and never opens it.
+
+Also fixed: source hidden by `skip-worktree`, `assume-unchanged` or this machine's own ignore files; a root manifest lost to the watcher once it was replaced; a second Ctrl-C that left `runner.json`; control characters in printed file names; the token file's path reaching `codex login`; and an address with a trailing slash, which is now refused in the settings, so the address to retype has one spelling. The root architecture guide names the live app.
+
+`tests/dev/live-app.functional.serial.test.ts` now drives the real launcher from a repository of its own. The design's "prepare a run live, then start read-only" test is met another way: the two apps have different directories, and each kind refuses the other's.
+
+**Impact check of the fixes.** The canonical address only narrows what a live app accepts; reading a server is unchanged. Every caller of `guardVmStop` passes the new option or keeps its result. The two lists of untracked source, for the digest and for the refusal, are now one function. The token check runs for `agents:reap` too, which has the same settings.
+
+**Adversarial pass.** Tried a token file that is absent, shared, empty, too large, a link, a directory, in the repository, and in it through a linked folder; index flags on a tracked file; a file hidden by `.git/info/exclude`; a manifest replaced by the same bytes and then changed; and Ctrl-C twice with and without a VM.
+
 ## Open items
 
+- Introduced: [#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542), a live app keeps running with no source watcher when its launcher is force-killed. Low. The guide says to start the live app again after a crash.
 - Task 2's guide must give the live app's steps. Until then `.env.example` lists the settings.

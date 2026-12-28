@@ -1,10 +1,26 @@
 const assert = require('node:assert/strict')
-const { test } = require('node:test')
+const { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { after, test } = require('node:test')
 const { designationRequest, openLiveApp, refusalLines } = require('../dev/live-app.cjs')
 const { LiveSourceError } = require('../dev/live-source.cjs')
 
 const LIVE = { kind: 'read-only', origin: 'https://inventory.example.invalid', live: true }
 const COMMAND = ['--designate', `--confirm-origin=${LIVE.origin}`, '--label=Workshop']
+
+const FILES = mkdtempSync(join(tmpdir(), 'bench-live-app-'))
+after(() => rmSync(FILES, { recursive: true, force: true }))
+const REPOSITORY = join(FILES, 'repository')
+mkdirSync(REPOSITORY)
+
+function tokenFile(name, mode = 0o600, text = 'inv-synthetic') {
+  const path = join(FILES, name)
+  writeFileSync(path, text)
+  chmodSync(path, mode)
+  return path
+}
+const TOKEN_FILE = tokenFile('writer-token')
 
 /** The live app with each thing it asks recorded in order. */
 function opened({ target = LIVE, designation = null, ...overrides } = {}) {
@@ -33,7 +49,15 @@ function opened({ target = LIVE, designation = null, ...overrides } = {}) {
     removeLocalRunnerConfig: async (root) => calls.push(`remove:${root}`),
     ...overrides.writerFiles,
   }
-  const open = openLiveApp({ target, designation, repository: '/r', env: {}, writerFiles, source })
+  const open = openLiveApp({
+    target,
+    designation,
+    repository: REPOSITORY,
+    env: {},
+    writerFiles,
+    writerTokenFile: overrides.writerTokenFile ?? TOKEN_FILE,
+    source,
+  })
   return { calls, open }
 }
 
@@ -123,4 +147,32 @@ test('a refusal prints its code, then what to do about it', () => {
     '  tooling/dev.cjs',
   ])
   assert.deepEqual(refusalLines(new Error('other'), 'other'), ['other'])
+})
+
+test('a writer token file that setup would refuse is refused first, by its setting', async () => {
+  symlinkSync(TOKEN_FILE, join(FILES, 'link'))
+  symlinkSync(REPOSITORY, join(FILES, 'elsewhere'))
+  tokenFile('repository/token')
+  for (const writerTokenFile of [
+    join(FILES, 'absent'),
+    tokenFile('shared', 0o644),
+    tokenFile('empty', 0o600, ''),
+    tokenFile('large', 0o600, 'x'.repeat(4097)),
+    join(FILES, 'link'),
+    join(FILES, 'repository/token'),
+    join(FILES, 'elsewhere/token'),
+    REPOSITORY,
+  ]) {
+    const { calls, open } = opened({ writerTokenFile })
+    await assert.rejects(open, (error) => {
+      assert.equal(error.message, 'writer_token_file_refused')
+      assert.deepEqual(
+        error.names.map(({ name }) => name),
+        ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+      )
+      assert.equal(JSON.stringify(error.names).includes(FILES), false)
+      return true
+    })
+    assert.deepEqual(calls, [], 'not even the source was read')
+  }
 })

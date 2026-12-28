@@ -237,7 +237,14 @@ async function main() {
   )
   const designation = designationRequest(process.argv.slice(2), target)
   const writerFiles = await import(pathToFileURL(join(intake, 'src/dev/writer-files.ts')).href)
-  const live = await openLiveApp({ target, designation, repository, env: baseEnv, writerFiles })
+  const live = await openLiveApp({
+    target,
+    designation,
+    repository,
+    env: baseEnv,
+    writerFiles,
+    writerTokenFile: resolved.live?.writerTokenFile,
+  })
   // A designation starts no process of the app, so it needs no VM.
   const managedVm = designation ? null : resolved.vm
   // Printed before setup, so an overridden setting is visible even if startup later fails.
@@ -675,6 +682,7 @@ async function main() {
     }
     await publishRunning(root, publicOrigin, children)
     // A live app's own watcher has been running since before setup, and never restarts anything.
+    // TODO(#1542): it ends with a force-killed launcher, whose children keep running.
     closeWatch = live
       ? live.closeWatch
       : await watchCode(
@@ -746,8 +754,8 @@ async function main() {
     await stopped
   } finally {
     session.close()
-    // A second Ctrl-C would otherwise skip the stop of a VM this run booted.
-    const releaseVmGuard = managedVm ? guardVmStop(managedVm, vmBooted) : () => {}
+    // A second Ctrl-C would otherwise skip the stop of a VM this run booted, or a live app's cleanup.
+    const releaseVmGuard = guardVmStop(managedVm, vmBooted, { liveApp: Boolean(live) })
     closing = true
     closeWatch()
     live?.closeWatch()
