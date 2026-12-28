@@ -207,21 +207,21 @@ This replaces "Open items" above.
 **Limits with an owner**
 
 - Writing to any server but the local stack: BI-086 (WM-6). It also designates the real server.
-- `/4` stays in the code with nothing provisioning it: BI-011.
 - What isn't qualified on 1.7 is listed in the execution guide.
 
 **Limits with no owner,** each kept as it is unless someone asks for it
 
+- `/4` stays in the code with nothing provisioning it. BI-011 keeps it.
 - A server upgraded between the version read and the claim isn't caught (design V2).
 - A drafted parameter template must be created in InvenTree by hand on a designated server (WM-3).
 - Three or more line breaks in a row in a stock note become one paragraph break (design V4).
 - A local stack from before 1.7 can only be reset, not upgraded.
 
-**Open known issues, Introduced by this change:** none. Three older ones now cover something this change added:
+**Open known issues, Introduced by this change.** Each is older, and this change added one more way to reach it:
 
-- \#1339 (Low): a note can be stored on an item deleted between its last read and the send.
-- \#1480 (Low): a run waiting on the version check logs no cause.
-- \#1481 (Low): log redaction misses the 1.7 token form after a percent escape.
+- **Low:** #1339. A parameter or file could already be stored on a deleted Part. A note can now be stored on an item deleted between its last read and the send.
+- **Low:** #1480. A run waiting on the writer check already logged no cause. The version check now does the same.
+- **Low:** #1481. Log redaction already missed a token after a percent escape. The pattern for 1.7 tokens has the same gap.
 
 **Open known issues, Pre-existing:** #1489 (the two-run sequence can't finish at the deep count) and #1149 (a failed seed can't say why).
 
@@ -230,3 +230,5 @@ This replaces "Open items" above.
 - **Order.** This change syncs after BI-043, agreed with the session that archived it. BI-011, BI-050, BI-072 and BI-086 change some of the same capabilities, and none changes the same requirement.
 - **Roles.** The delta asked for only view on Part categories. BI-043 made add needed too, since `/5` creates categories, so the synced text follows `WRITE_ROLES`.
 - **"Runner write credential"** was over 500 characters once merged, so its last two sentences are shorter. The rule is the same.
+
+**Review of the archive,** on `4e2fa0e21` (Claude Opus 5.6): nothing blocks. All Introduced and fixed in the next commit: `/4` was given an owner that keeps it, the three issues above were called Pre-existing, and BI-084 stated PM-5 loosely.
