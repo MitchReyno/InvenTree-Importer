@@ -1,4 +1,4 @@
-import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useClock, useSystemClock, withClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -15,66 +15,73 @@ useSystemClock()
 
 describe('connection-health', () => {
   test('the scheduler recovers without a browser and scoped snapshots survive a saturated ordinary pool', async () => {
-    const db = await isolatedDatabase()
-    const health = database(db.url, 1)
-    const ordinary = database(db.url, 3)
-    const identity = await seedAuthority(db.pool)
-    const held = await Promise.all(Array.from({ length: 3 }, () => ordinary.pool.connect()))
-    let reachable = false
-    let probes = 0
-    const status = scopedConnectionStatus(
-      health.pool,
-      {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      },
-      'https://inventory.example.invalid',
-      async () => {
-        probes += 1
-        if (!reachable) {
-          throw new Error('synthetic offline')
-        }
-        return Response.json({})
-      },
-    )
-    try {
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const blockedAt = performance.now()
-      await expect(requireHeaderContext(ordinary.pool, binding)).rejects.toThrow(/timeout/i)
-      process.stdout.write(
-        `ordinary pool checkout under saturation: ${Math.round(performance.now() - blockedAt)} ms\n`,
+    const manual = manualClock(1_700_000_000_000)
+    await withClock(manual.clock, async () => {
+      const db = await isolatedDatabase()
+      const health = database(db.url, 1)
+      const ordinary = database(db.url, 3)
+      const identity = await seedAuthority(db.pool)
+      const held = await Promise.all(Array.from({ length: 3 }, () => ordinary.pool.connect()))
+      let reachable = false
+      let probes = 0
+      const status = scopedConnectionStatus(
+        health.pool,
+        {
+          actorId: identity.actor,
+          targetId: identity.target,
+          targetContextId: identity.context,
+        },
+        'https://inventory.example.invalid',
+        async () => {
+          probes += 1
+          if (!reachable) {
+            throw new Error('synthetic offline')
+          }
+          return Response.json({})
+        },
       )
-      status.start()
-      const start = performance.now()
-      while (probes === 0 && performance.now() - start < 2000) {
-        await delay(20)
+      try {
+        const binding = {
+          actorId: identity.actor,
+          targetId: identity.target,
+          targetContextId: identity.context,
+        }
+        const blockedAt = performance.now()
+        await expect(requireHeaderContext(ordinary.pool, binding)).rejects.toThrow(/timeout/i)
+        process.stdout.write(
+          `ordinary pool checkout under saturation: ${Math.round(performance.now() - blockedAt)} ms\n`,
+        )
+        status.start()
+        manual.advance(0)
+        const start = performance.now()
+        while (probes === 0 && performance.now() - start < 2000) {
+          await delay(20)
+        }
+        assert.strictEqual(probes, 1, 'startup probes without a browser request')
+        const readAt = performance.now()
+        const snapshots = await Promise.all(Array.from({ length: 8 }, () => status()))
+        process.stdout.write(
+          `eight scoped snapshots: ${Math.round(performance.now() - readAt)} ms\n`,
+        )
+        assert.ok(snapshots.every((snapshot) => snapshot.target.state === 'unavailable'))
+        assert.strictEqual(probes, 1)
+        reachable = true
+        manual.advance(30_000)
+        const deadline = performance.now() + 2000
+        while (performance.now() < deadline && probes < 2) {
+          await delay(20)
+        }
+        assert.strictEqual((await status()).target.state, 'reachable')
+        assert.strictEqual(probes, 2)
+      } finally {
+        status.stop()
+        for (const client of held) {
+          client.release()
+        }
+        await Promise.all([health.close(), ordinary.close()])
+        await db.dispose()
       }
-      assert.strictEqual(probes, 1, 'startup probes without a browser request')
-      const readAt = performance.now()
-      const snapshots = await Promise.all(Array.from({ length: 8 }, () => status()))
-      process.stdout.write(`eight scoped snapshots: ${Math.round(performance.now() - readAt)} ms\n`)
-      assert.ok(snapshots.every((snapshot) => snapshot.target.state === 'unavailable'))
-      assert.strictEqual(probes, 1)
-      reachable = true
-      const deadline = performance.now() + 5000
-      while (performance.now() < deadline && probes < 2) {
-        await delay(20)
-      }
-      assert.strictEqual((await status()).target.state, 'reachable')
-      assert.strictEqual(probes, 2)
-    } finally {
-      status.stop()
-      for (const client of held) {
-        client.release()
-      }
-      await Promise.all([health.close(), ordinary.close()])
-      await db.dispose()
-    }
+    })
   })
 
   test('stopping during the scope fence prevents a late outgoing check', async () => {
@@ -195,12 +202,15 @@ describe('connection-health', () => {
         await delay(20)
       }
     }
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
     testCleanup(t).after(async () => {
       status.stop()
       await health.close()
       await db.dispose()
     })
     status.start()
+    manual.advance(0)
     await waitFor(1)
     assert.deepEqual(
       scopeEvents().map((record) => record.event),
@@ -208,6 +218,7 @@ describe('connection-health', () => {
     )
     assert.match(JSON.stringify(scopeEvents()[0]!.error), /scope database unreachable/)
     down = false
+    manual.advance(30_000)
     await waitFor(2)
     assert.deepEqual(
       scopeEvents().map((record) => record.event),

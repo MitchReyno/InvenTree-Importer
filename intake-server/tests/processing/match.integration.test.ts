@@ -39,7 +39,6 @@ import {
   type SweepOptions,
 } from '#/processing/match/sweep.service.ts'
 import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
-import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import { systemClock } from '#/time/clock.ts'
 import { fastClock, useSystemClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
@@ -570,21 +569,40 @@ describe('match', () => {
     assert.strictEqual(await unsettled(fixture), 0)
   })
 
+  /**
+   * A sweep clock that suppresses timers beyond 5 s (so the 15 s fallback never fires) and
+   * resolves `quiet` once the sweep schedules that fallback — i.e., after it is listening and its
+   * catch-up pass has completed.
+   */
+  function quietSweepClock(scale: number) {
+    const base = fastClock(scale, 5_000)
+    const quiet = deferred<void>()
+    const clock: typeof base = {
+      ...base,
+      after: (ms, fn) => {
+        if (ms > 5_000) {
+          quiet.resolve()
+        }
+        return base.after(ms, fn)
+      },
+    }
+    return { clock, quiet: quiet.promise }
+  }
+
   test('a commit wakes the running sweep without its fallback', async (t) => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
-    // Real time, but no timer further ahead than 5 s fires: not the 15 s fallback.
+    // Sped-up gap, but no timer further ahead than 5 s fires: not the 15 s fallback.
     failOnWarnings(t)
-    ownSweep(own, fixture, reader, {
-      clock: fastClock(1, 5_000),
-    })
+    const { clock, quiet } = quietSweepClock(20)
+    ownSweep(own, fixture, reader, { clock })
     await until(
       'the sweep listens',
       () => listenerPids(fixture),
       (pids) => pids.length === 1,
     )
-    // A gap past the catch-up pass, so only a notification can start the next.
-    await new Promise((resolve) => setTimeout(resolve, 2 * MATCH_SWEEP_GAP_MS))
+    // Wait for the catch-up pass to finish and schedule the suppressed fallback, so only a notification can wake the next pass.
+    await quiet
     const { a } = await operatorLots(fixture, '1N4148W-7-F')
     await until(
       'the notified sweep settles the new requests',
@@ -609,13 +627,14 @@ describe('match', () => {
         return search(request)
       }
     // No timer further ahead than 5 s fires: the 2 s backoff can, the 15 s fallback can't.
-    ownSweep(own, fixture, reader, { clock: fastClock(1, 5_000) }, failOnce)
+    const { clock, quiet } = quietSweepClock(1)
+    ownSweep(own, fixture, reader, { clock }, failOnce)
     await until(
       'the sweep listens',
       () => listenerPids(fixture),
       (pids) => pids.length === 1,
     )
-    await new Promise((resolve) => setTimeout(resolve, 2 * MATCH_SWEEP_GAP_MS))
+    await quiet
     await operatorLots(fixture, '1N4148W-7-F')
     await until(
       'the failed request settles after its backoff',

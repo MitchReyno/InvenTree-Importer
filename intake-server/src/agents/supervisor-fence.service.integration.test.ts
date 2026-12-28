@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import pg from 'pg'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import {
@@ -290,22 +291,28 @@ describe('supervisor-fence', () => {
 
   test("a new supervisor's barrier outlasts the pool's statement timeout", async (t) => {
     const { fixture, defer } = await fenceFixture(t)
-    const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
-    const open = await fixture.runner.pool.connect()
+    const shortPool = new pg.Pool({
+      connectionString: fixture.runner.url,
+      max: 4,
+      statement_timeout: 500,
+    })
+    defer(() => shortPool.end())
+    const old = await lockAgentSupervisor(shortPool, fixture.config)
+    const open = await shortPool.connect()
     defer(() => open.release())
     await open.query('BEGIN')
     await requireSupervisorFence(open, old.fence, 'ownership')
     await loseLock(fixture, old)
 
-    const replacement = lockAgentSupervisor(fixture.runner.pool, fixture.config).then(
+    const replacement = lockAgentSupervisor(shortPool, fixture.config).then(
       (lock) => {
         lock.owner.release(true)
         return lock
       },
       (error: unknown) => error,
     )
-    // Longer than the worker pools' 5 s statement timeout, shorter than the barrier's bound.
-    await delay(6500)
+    // Longer than the pool's 500 ms statement timeout, shorter than the barrier's bound.
+    await delay(800)
     await open.query('COMMIT')
     const outcome = await replacement
     assert.ok(!(outcome instanceof Error), String(outcome))
@@ -443,12 +450,18 @@ describe('supervisor-fence', () => {
     const turn = runSessionTurn(deps, session.attempt, new AbortController().signal)
     await running
     // Another of the old worker's writes is still in flight, so the replacement's barrier queues.
-    const inFlight = await fixture.runner.pool.connect()
+    const shortPool = new pg.Pool({
+      connectionString: fixture.runner.url,
+      max: 4,
+      statement_timeout: 500,
+    })
+    defer(() => shortPool.end())
+    const inFlight = await shortPool.connect()
     defer(() => inFlight.release())
     await inFlight.query('BEGIN')
     await requireSupervisorFence(inFlight, old.fence, 'ownership')
     await loseLock(fixture, old)
-    const replacement = acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}).then(
+    const replacement = acquireAgentSupervisor(shortPool, fixture.config, {}).then(
       (lock) => {
         lock.owner.release(true)
         return lock
@@ -460,8 +473,8 @@ describe('supervisor-fence', () => {
     const refusedEvent = await waitFor(() =>
       log.records.some((record) => record.event === 'settlement_fence_refused'),
     )
-    // Longer than the old pool's 5 s statement timeout, inside the barrier's bound.
-    await delay(7000)
+    // Longer than the short pool's 500 ms statement timeout, inside the barrier's bound.
+    await delay(800)
     await inFlight.query('COMMIT')
     const started = await replacement
 

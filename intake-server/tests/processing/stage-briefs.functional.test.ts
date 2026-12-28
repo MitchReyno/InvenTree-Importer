@@ -48,6 +48,12 @@ describe('stage-briefs', () => {
     return root
   }
 
+  /** Test-only preload that speeds the worker's idle sweep loops without shifting wall timestamps. */
+  const FAST_CLOCK_PRELOAD = fileURLToPath(
+    new URL('../support/workers/fast-clock-preload.ts', import.meta.url),
+  )
+  const WORKER_FAST_CLOCK_SPEED = '20'
+
   /** A session worker child for the fixture's actor; `stop` sends SIGTERM and waits for its exit. */
   async function startWorker(
     fixture: Fixture,
@@ -60,6 +66,8 @@ describe('stage-briefs', () => {
       [
         '--import',
         'tsx',
+        '--import',
+        FAST_CLOCK_PRELOAD,
         fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
       ],
       {
@@ -68,6 +76,7 @@ describe('stage-briefs', () => {
           PATH: process.env.PATH,
           HOME: root,
           USER: process.env.USER,
+          INTAKE_TEST_FAST_CLOCK_SPEED: WORKER_FAST_CLOCK_SPEED,
           INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
           INTAKE_AGENT_WRITER_DATABASE_URL: fixture.writer.url,
           INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
@@ -95,7 +104,7 @@ describe('stage-briefs', () => {
       const deadline = Date.now() + WAIT_MS
       let value = await read()
       while (!done(value) && Date.now() < deadline && worker.exitCode === null) {
-        await delay(250)
+        await delay(50)
         value = await read()
       }
       assert.ok(done(value), `${label}: ${JSON.stringify(value)}\n${output}`)

@@ -730,6 +730,10 @@ describe('question-figures', () => {
           let stateCheckoutAt = 0
           let discardedAt = 0
           let stateReadsDone = false
+          let resolveStateReadsDone: (() => void) | undefined
+          const stateReadsFinished = new Promise<void>((resolve) => {
+            resolveStateReadsDone = resolve
+          })
           let sleepingBackend = 0
           let atLimit = false
           let sleepSeen = false
@@ -743,8 +747,9 @@ describe('question-figures', () => {
                   checkedOut += 1
                   const readsState = checkedOut > 1
                   if (readsState && slow === 'checkout') {
-                    await new Promise((resolve) => setTimeout(resolve, 1_500))
+                    await new Promise((resolve) => setTimeout(resolve, waitMs + 100))
                     stateReadsDone = true
+                    resolveStateReadsDone?.()
                   }
                   if (readsState && !stateCheckoutAt) {
                     stateCheckoutAt = Date.now()
@@ -806,7 +811,7 @@ describe('question-figures', () => {
                             throw failure
                           }
                         } else {
-                          await new Promise((resolve) => setTimeout(resolve, 1_500))
+                          await new Promise((resolve) => setTimeout(resolve, waitMs + 100))
                           await fixture.db.pool.query(
                             `DELETE FROM processing_figure_render WHERE id = ANY($1::uuid[])`,
                             [(args[1] as unknown[])[0]],
@@ -815,6 +820,7 @@ describe('question-figures', () => {
                         return await query(...args)
                       } finally {
                         stateReadsDone = true
+                        resolveStateReadsDone?.()
                       }
                     }
                   }
@@ -864,7 +870,8 @@ describe('question-figures', () => {
             await releaseHeld()
           }
           // The slow step ends on its own; nothing more is sent and every connection is returned.
-          await new Promise((resolve) => setTimeout(resolve, 2_500))
+          await stateReadsFinished
+          await new Promise((resolve) => setTimeout(resolve, 50))
           assert.ok(stateReadsDone, `${slow}: the slow step finished`)
           assert.deepEqual(lateStatements, [], `${slow}: no statement after the wait`)
           assert.strictEqual(released, checkedOut, `${slow}: every connection returned`)

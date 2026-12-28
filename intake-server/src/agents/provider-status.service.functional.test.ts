@@ -314,16 +314,18 @@ exec sleep 600
         sockets,
         port,
         'INTAKE_VM_CLAUDE_SUBSCRIPTION',
+        undefined,
+        { INTAKE_TEST_RELAY_PEER_START_MS: '500' },
       )
       let exited = false
       relayed.once('exit', () => {
         exited = true
       })
       let state = 'unknown'
-      for (let i = 0; i < 90 && state === 'unknown'; i++) {
+      for (let i = 0; i < 200 && state === 'unknown'; i++) {
         state = (await bridge.providerStatus()).claude.state
         if (state === 'unknown') {
-          await delay(1000)
+          await delay(100)
         }
       }
       assert.strictEqual(state, 'not_saved')
@@ -378,7 +380,7 @@ exec sleep 600
           await freePort(),
           'INTAKE_VM_CLAUDE_SUBSCRIPTION',
           'coordinator',
-          env,
+          { ...env, INTAKE_TEST_RELAY_PEER_START_MS: '500' },
         )
 
         let logged = ''
@@ -399,12 +401,12 @@ exec sleep 600
           }
         }
         let started: number[] = []
-        for (let i = 0; i < 40 && started.length < 2; i++) {
-          await delay(1000)
+        for (let i = 0; i < 200 && started.length < 2; i++) {
+          await delay(100)
           started = await pumps()
         }
         assert.ok(started.length >= 2, `the ${loop} loop retried`)
-        await delay(500)
+        await delay(200)
         assert.strictEqual(started.filter(alive).length, 1, 'only the current attempt remains')
         assert.match(logged, /"relay_peer_start_failed","peer":"coordinator","reason":"timeout"/)
       },

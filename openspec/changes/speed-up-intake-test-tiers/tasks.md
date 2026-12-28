@@ -301,11 +301,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: shortened deadlines must still outlast LISTEN/NOTIFY round trips on a loaded runner. Any doubt keeps the longer value.
 
-- [ ] 7.1 Add the configurable limits with default-unchanged tests.
+- [x] 7.1 Add the configurable limits with default-unchanged tests.
 
-- [ ] 7.2 Move the clock-reachable waits onto the test clock or awaited events.
+- [x] 7.2 Move the clock-reachable waits onto the test clock or awaited events.
 
-- [ ] 7.3 Spot-check each changed case with a temporary mutation of its rule.
+- [x] 7.3 Spot-check each changed case with a temporary mutation of its rule.
 
 - [ ] 7.4 Run the shared verification and record the speed comparison.
 

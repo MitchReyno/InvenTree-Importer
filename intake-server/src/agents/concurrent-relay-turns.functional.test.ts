@@ -116,9 +116,21 @@ exit 2
     const sessions = lots.sessions.map((session) => session.attempt)
     const lotSessions = lots.sessions
     const port = await freePort()
-    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
-      protectedHosts: [],
-    })
+    const bridge = await startSessionBridge(
+      join(root, 'bench-coordinator'),
+      port,
+      { protectedHosts: [] },
+      undefined,
+      undefined,
+      {
+        peerWaitMs: 5_000,
+        startupHoldMs: 5_000,
+        startupWaitMs: 10_000,
+        startedIdleMs: 500,
+        journalProbeMs: 500,
+        startedTeardownMs: 500,
+      },
+    )
     own(async () => {
       bridge.close()
     })
@@ -346,8 +358,8 @@ exit 2
     const { root, sessions, run, port } = await twoSessions(t, { holdMs: 0 })
     // The relay's lane is connected to the coordinator...
     await relayConnected(port)
-    // ...and long after, it has started no guest.
-    await new Promise((settle) => setTimeout(settle, 3_000))
+    // ...and after a pause, it has started no guest.
+    await new Promise((settle) => setTimeout(settle, 500))
     assert.strictEqual(await launches(root), 0)
     // The relay was connected all along: a turn gets a guest started for it.
     assert.strictEqual(await run(sessions[0]), 'finished')

@@ -1,8 +1,8 @@
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
+import { clock } from '#/time/clock.ts'
 import { HOST_DECODER_LIMITS, runDecoderChild, type DecoderChildLimits } from './decoder-child.ts'
 
 /**
@@ -56,17 +56,32 @@ function rendezvousLauncher(
   const arrival = `${process.pid}.arrived`
   return async (image, packet, signal) => {
     await writeFile(join(directory, arrival), JSON.stringify({ pid: process.pid, socket }))
-    const deadline = performance.now() + RENDEZVOUS_TIMEOUT_MS
+    const deadline = clock.now() + RENDEZVOUS_TIMEOUT_MS
     for (;;) {
       const names = await readdir(directory)
       const others = names.filter((name) => name.endsWith('.arrived') && name !== arrival)
       if (others.length > 0) {
         break
       }
-      if (performance.now() > deadline) {
+      if (clock.now() > deadline) {
         throw new Error('decoder_rendezvous_timeout')
       }
-      await delay(RENDEZVOUS_POLL_MS, undefined, { signal })
+      await new Promise<void>((resolve, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason ?? new Error('aborted'))
+          return
+        }
+        let cancel: () => void = () => {}
+        const onAbort = () => {
+          cancel()
+          reject(signal.reason ?? new Error('aborted'))
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+        cancel = clock.after(RENDEZVOUS_POLL_MS, () => {
+          signal.removeEventListener('abort', onAbort)
+          resolve()
+        })
+      })
     }
     const output = await launch(image, packet, signal)
     await writeFile(join(directory, `${process.pid}.done`), '')

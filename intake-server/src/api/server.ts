@@ -123,18 +123,24 @@ const QUIET_ROUTES: ReadonlySet<string> = new Set([
 const apiMiss = (request: FastifyRequest) =>
   request.routeOptions.url === '/*' && request.url.startsWith('/api/')
 
+export interface ServerTimeouts {
+  requestTimeout?: number
+  connectionTimeout?: number
+}
+
 /** No DB connections, workers or target requests are started by constructing the web API. */
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
   /** Sign-in mode. Its sessions replace the development key's per-start token. */
   signIn?: SignInGate,
+  timeouts?: ServerTimeouts,
 ) {
   const app = Fastify({
     ...requestLogging(),
     bodyLimit: 262144,
-    requestTimeout: 10000,
-    connectionTimeout: 10000,
+    requestTimeout: timeouts?.requestTimeout ?? 10000,
+    connectionTimeout: timeouts?.connectionTimeout ?? 10000,
     routerOptions: { maxParamLength: 128 },
   })
   // Registered, so a logged request's headers never carry it.

@@ -64,8 +64,9 @@ describe('credential-routes', () => {
     answer: (sent: Sent) => Promise<WorkerCommandAnswer | undefined>,
     profile: ProcessingConfig = processing,
     pool: Pool = noDatabase,
+    timeouts?: Parameters<typeof createServer>[3],
   ) {
-    const app = createServer(config)
+    const app = createServer(config, undefined, undefined, timeouts)
     const sent: Sent[] = []
     const worker = {
       send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {
@@ -823,11 +824,12 @@ describe('credential-routes', () => {
       const { app } = server(
         t,
         async () => {
-          await delay(11_500)
+          await delay(400)
           return { provider: 'codex', outcome: 'denied' }
         },
         fixture.config,
         fixture.api.pool,
+        { requestTimeout: 250, connectionTimeout: 250 },
       )
       const headers = await commandHeaders(app)
       await app.listen({ host: '127.0.0.1', port: 0 })
