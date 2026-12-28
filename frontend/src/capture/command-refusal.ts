@@ -1,10 +1,4 @@
-import { IntakeRequestError } from '@invimport/contracts/client'
-import {
-  classifyFailure,
-  failureMessage,
-  isDefiniteRefusal,
-  refusedForAccess,
-} from '#/operator/command-failure'
+import { classifyFailure, failureMessage } from '#/operator/command-failure'
 
 /** Refusals only the field-answer route gives; each applied nothing. */
 const ANSWER_REFUSALS: Record<string, string> = {
@@ -24,24 +18,19 @@ export function captureCommandRefusal(
   | { kind: 'question_changed' }
   | { kind: 'refused'; message: string }
   | { kind: 'unknown' } {
-  if (refusedForAccess(error)) {
-    return { kind: 'refused', message: failureMessage(classifyFailure(error)) }
-  }
-  if (!(error instanceof IntakeRequestError)) {
-    return { kind: 'unknown' }
-  }
-  if (error.status === 412) {
+  const failure = classifyFailure(error)
+  if (failure.kind === 'conflict') {
     return { kind: 'conflict' }
   }
-  if (error.code === 'field_question_changed') {
+  if (failure.kind !== 'rejected') {
+    return { kind: 'unknown' }
+  }
+  if (failure.code === 'field_question_changed') {
     return { kind: 'question_changed' }
   }
-  const answer = error.code ? ANSWER_REFUSALS[error.code] : undefined
-  if (answer) {
-    return { kind: 'refused', message: answer }
+
+  return {
+    kind: 'refused',
+    message: (failure.code && ANSWER_REFUSALS[failure.code]) || failureMessage(failure),
   }
-  if (error.code && isDefiniteRefusal(error.code)) {
-    return { kind: 'refused', message: failureMessage(classifyFailure(error)) }
-  }
-  return { kind: 'unknown' }
 }
