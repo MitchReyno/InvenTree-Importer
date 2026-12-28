@@ -11,7 +11,7 @@ Bench Intake normally runs with a development key and doesn't ask who is using i
 ## Before you start
 
 - **InvenTree version.** Before 1.7.0, InvenTree doesn't limit sign-in tokens to what they were issued for ([GHSA-m4r7-7rrj-gfm2](https://github.com/inventree/InvenTree/security/advisories/GHSA-m4r7-7rrj-gfm2)).
-  Any client registered there gets its user's full permissions. Use 1.7.0 or later for a real server; the sign-in check has passed on 1.7.8. Bench Intake can't write to a real server yet, because no packaged runner exists for one.
+  Any client registered there gets its user's full permissions. Use 1.7.0 or later for a real server; the sign-in check has passed on 1.7.8. To write to one, set up a [live app](live-app.md).
 - **Address.** InvenTree needs an HTTPS address that both the browser and the Bench Intake server can reach. Plain HTTP is accepted only on this computer.
 - **Same server.** Sign-in must use the InvenTree that the app reads. The mock inventory has no sign-in.
 
