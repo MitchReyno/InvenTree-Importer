@@ -1,0 +1,109 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { pickOption, picker } from '#/test/picker'
+import { batch as records, partA, partB, ref } from '#/test/records-stage'
+import { render } from '#/test/render'
+import { CompanyEditor } from './CompanyEditor'
+import type { Save } from './draft'
+
+const batch = records as unknown as CaptureSnapshotDto
+
+function show(saved = true) {
+  const save = vi.fn<Save>(async () => saved)
+  const report = vi.fn()
+
+  const editor = (given: CaptureSnapshotDto) => (
+    <CompanyEditor
+      batch={given}
+      role="supplier"
+      pk="12"
+      save={save}
+      disabled={false}
+      report={report}
+    />
+  )
+
+  const { rerender } = render(editor(batch))
+
+  return { report, save, update: (given: CaptureSnapshotDto) => rerender(editor(given)) }
+}
+
+const saveButton = () => screen.getByRole('button', { name: 'Save' })
+
+test('only other companies of the same role are offered', async () => {
+  show()
+  expect(saveButton()).toBeDisabled()
+  await userEvent.click(picker('Use another supplier'))
+
+  // Yageo is the one being replaced, and Vishay is only a manufacturer.
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Not chosen',
+    'DigiKey',
+  ])
+})
+
+test('the choice is saved over every Part using the company', async () => {
+  const { report, save } = show()
+  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey')
+  expect(report).toHaveBeenLastCalledWith(true)
+  await userEvent.click(saveButton())
+
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'company', role: 'supplier', pk: '12' },
+        operation: {
+          op: 'map_to_existing',
+          reference: ref(911, 'company'),
+          base_parts: [partA, partB],
+        },
+      },
+    ],
+  ])
+  expect(report).toHaveBeenLastCalledWith(false)
+  expect(saveButton()).toBeDisabled()
+})
+
+test('a Part that began using it since the choice is changed only once kept', async () => {
+  const { save, update } = show()
+  const onlyA = {
+    ...batch,
+    parts: batch.parts.map((part) =>
+      part.id === partB ? { ...part, choice: { mode: 'unset' as const } } : part,
+    ),
+  }
+  update(onlyA)
+  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey')
+  update(batch)
+  expect(saveButton()).toBeDisabled()
+  expect(
+    screen.getByRole('group', {
+      name: 'Parts using this supplier changed since you started editing',
+    }),
+  ).toHaveTextContent('now also used by Ceramic capacitor')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+  await userEvent.click(saveButton())
+  expect(save.mock.calls[0]?.[0]).toMatchObject({ operation: { base_parts: [partA, partB] } })
+})
+
+test('clearing the choice leaves nothing to save', async () => {
+  const { report } = show()
+  const user = userEvent.setup()
+  await pickOption(user, 'Use another supplier', 'DigiKey')
+  await pickOption(user, 'Use another supplier', 'Not chosen')
+
+  expect(saveButton()).toBeDisabled()
+  expect(report).toHaveBeenLastCalledWith(false)
+})
+
+test('a refused save keeps the choice', async () => {
+  const { report } = show(false)
+  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey')
+  await userEvent.click(saveButton())
+  expect(saveButton()).toBeEnabled()
+  expect(report).toHaveBeenLastCalledWith(true)
+})

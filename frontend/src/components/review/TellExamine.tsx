@@ -12,6 +12,7 @@ import { useReportDirty } from '#/navigation/useReportDirty'
 import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
 import { useAsyncAction } from '#/lifecycle/useAsyncAction'
 
+// TODO(#1439): a send refused for access was never queued.
 const NOT_CONFIRMED =
   'The instruction was not confirmed and may already be queued. It is kept here; sending it again cannot queue it twice.'
 

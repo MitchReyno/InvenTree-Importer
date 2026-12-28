@@ -10,7 +10,7 @@ type Observation = Entry<'observation'>['observation']
 /** The operator's facts the brief carries apart from corrections, which sit with their reading. */
 export type BriefFact = Entry<'answer' | 'note' | 'setting_note' | 'lot_edit'>
 
-/** An observation as the session was given it, with the operator's corrections to it, in the brief's order. */
+/** An observation as the session was given it, with each correction to it, in the brief's order. */
 export type BriefObservationRow = {
   observation: Observation
   corrections: Entry<'correction'>[]
@@ -95,11 +95,12 @@ export function briefRefSummary(ref: SessionHistoryBriefRefDto, lot?: string) {
     ref.sections.find((section) => section.name === name)?.count ?? 0
 
   const observations = count('observations')
+  // Notes, answers, lot edits, step instructions and corrections, the agent's included.
   const facts = count('human')
   const asked = count('asked')
   const parts = [
     observations > 0 ? plural(observations, 'observation') : null,
-    facts > 0 ? `${facts} of your facts` : null,
+    facts > 0 ? plural(facts, 'saved fact') : null,
     asked > 0 ? `${plural(asked, 'question')} already asked` : null,
   ]
   const from = ref.stage === 'examine' ? 'the batch' : 'Examine’s findings'

@@ -54,7 +54,7 @@
  *
  * Left out: a wheel pan doesn't move the content (2843–2846) and doesn't stop propagation (2831);
  * a test places the content itself. The order of events at the boundary with the library is
- * tested against the real 4.4.0 in `PanZoomStage.library.test.tsx`.
+ * tested against the real 4.4.0 in `media/pan-zoom-controller.library.test.tsx`.
  */
 import { act } from '@testing-library/react'
 import {

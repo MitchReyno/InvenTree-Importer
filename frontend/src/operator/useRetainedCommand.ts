@@ -1,6 +1,11 @@
 import { useRef, useState } from 'react'
 import { isBoundaryBlock, WritesBlocked } from '#/lifecycle/write-gate'
-import { classifyFailure, failureMessage, type CommandFailure } from './command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  refusedForAccess,
+  type CommandFailure,
+} from './command-failure'
 
 interface Intent<I> {
   input: I
@@ -63,7 +68,7 @@ export function useRetainedCommand<I, R>(
           current.boundary = true
           shownFailure = { kind: 'boundary', code: error.reason }
         }
-      } else {
+      } else if (!current.dispatched || !refusedForAccess(error)) {
         intent.current = null
       }
       setFailure(shownFailure)

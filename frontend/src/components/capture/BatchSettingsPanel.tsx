@@ -45,6 +45,7 @@ import {
 } from '#/capture/settings-model'
 import type { QueueState } from '#/capture/save-queue'
 import { useSaveQueue } from '#/capture/useSaveQueue'
+import { useWritesBlocked } from '#/context'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
@@ -75,6 +76,7 @@ type LogoResult = { receipt: MediaReceiptDto; draftId: string }
 const MAX_INSTRUCTION_CHARACTERS = 8192
 const RECONCILE_RETRY_MS = 2000
 const LOGO_UNCONFIRMED = 'Logo upload not confirmed. Retry the same upload or reload saved values.'
+const LOGO_HELD = 'The logo isn’t uploaded yet. It goes with Try again, once you have access.'
 const LOGO_REFUSED = 'The logo was refused. Choose a PNG or JPEG image within the size limit.'
 
 const latestInstructions = (review: OperatorReviewDto | undefined) =>
@@ -87,7 +89,7 @@ function laneState(state: QueueState, lane: string): AutosaveState {
   if (!state.connected && status !== 'saved') {
     return 'disconnected'
   }
-  return status
+  return state.blocked === 'no_access' && status === 'pending' ? 'no_access' : status
 }
 
 /**
@@ -107,6 +109,10 @@ export function BatchSettingsPanel({
 }: Props) {
   const initial = useRef(settingsValues(batch))
   const [queue, state] = useSaveQueue(batch.revision)
+  const noAccess = useWritesBlocked() === 'no_access'
+  useEffect(() => {
+    queue.setAccess(!noAccess)
+  }, [noAccess, queue])
   const { control, register, getValues, setValue, reset, watch } = useForm<SettingsValues>({
     defaultValues: initial.current,
   })
@@ -244,7 +250,9 @@ export function BatchSettingsPanel({
   const shownLogo: LogoUpload =
     state.blocked === 'unconfirmed' && state.lanes.logo === 'pending'
       ? { state: 'failed', message: LOGO_UNCONFIRMED }
-      : logo
+      : state.blocked === 'no_access' && logo.state === 'uploading'
+        ? { state: 'failed', message: LOGO_HELD }
+        : logo
 
   // Instructions can arrive after Capture. A new saved version becomes the lane's acknowledged
   // baseline; the textbox follows it until the operator types, otherwise the draft is compared again.
@@ -527,7 +535,10 @@ export function BatchSettingsPanel({
   const summary = settingsSummary(batch, values)
   const titleInvalid = !values.title.trim()
   const unsavable = unsavableSettings(values, batch)
-  const settingsStatus = laneState(state, 'settings')
+  // Whichever lane it holds, a logo's included, this line offers the way on.
+  const heldForAccess = state.connected && state.blocked === 'no_access'
+  const settingsStatus =
+    heldForAccess || (noAccess && state.dirty) ? 'no_access' : laneState(state, 'settings')
   // The server refuses a supplier draft named like a manufacturer draft; say which and what to do.
   const nameTaken =
     state.failure?.code === 'company_draft_name_taken'
@@ -567,6 +578,8 @@ export function BatchSettingsPanel({
           state={settingsStatus}
           revision={state.revision}
           messages={nameTaken ? { rejected: `Not saved · ${nameTaken}` } : undefined}
+          retryLabel="Try again"
+          onRetry={noAccess ? undefined : () => queue.tryAgain()}
         />
       </Head>
       {!ports && (
@@ -574,7 +587,8 @@ export function BatchSettingsPanel({
           <Banner tone="plain">Settings editing is unavailable in this view.</Banner>
         </div>
       )}
-      {ports && !connected && (
+      {/* Lost access has its own notice, above the page. */}
+      {ports && !connected && !noAccess && (
         <div role="status">
           <Banner tone="warn">
             Application connection unavailable. Settings are read-only until it returns; unsaved
@@ -768,6 +782,8 @@ export function BatchSettingsPanel({
                 label="Custom instructions"
                 state={laneState(state, 'instructions')}
                 revision={state.revision}
+                retryLabel="Try again"
+                onRetry={() => queue.tryAgain()}
               />
             </Instructions>
           )}

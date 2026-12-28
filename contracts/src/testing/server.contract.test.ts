@@ -1,6 +1,12 @@
 import { assert, describe, test } from 'vitest'
 import { TEST_IDS } from './ids.ts'
-import { bootstrapProblem, bootstrapReply, errorReply, healthReply } from './server.ts'
+import {
+  bootstrapProblem,
+  bootstrapReply,
+  errorReply,
+  healthReply,
+  signInBootstrapReply,
+} from './server.ts'
 
 describe('server', () => {
   test('a configured server gives a token, and its history when it has a database', () => {
@@ -24,6 +30,21 @@ describe('server', () => {
     assert.throws(
       () => bootstrapReply({ csrf_token: null }),
       'csrf_token null with status configured',
+    )
+  })
+
+  test('a sign-in server names missing permissions only with a denial, and a token only with a session', () => {
+    assert.isNull(signInBootstrapReply({ status: 'sign_in_required' }).csrf_token)
+    assert.deepEqual(signInBootstrapReply({ status: 'access_denied' }).missing_permissions, [
+      'stock.change',
+    ])
+    assert.throws(
+      () => signInBootstrapReply({ status: 'access_denied', missing_permissions: [] }),
+      '0 missing permissions with status access_denied',
+    )
+    assert.throws(
+      () => signInBootstrapReply({ status: 'access_unverified', csrf_token: null }),
+      'csrf_token null with status access_unverified',
     )
   })
 

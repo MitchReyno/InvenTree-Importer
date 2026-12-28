@@ -11,8 +11,7 @@ import { assert } from 'vitest'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/turns/guest-turn.ts'
-import { sessionLeadInputManifest } from '#/processing/session-input.ts'
-import { notedMedia } from './noted-media.ts'
+import { stageLeadInputFixture } from './processing-input.ts'
 
 export const pipeLane: LaneBinding = {
   selector: 'default',
@@ -31,25 +30,19 @@ export const pipeAgent = {
 /** What a coordinator that takes refusals and failed inbox reads adds to its packet. */
 export const asksFaults = { turn_faults: 1 }
 
-/** A command the piped guest accepts: a plain turn, unless `profile` names another. */
-export function pipeCommand(
-  profile: Parameters<typeof sessionLeadInputManifest>[2] = {
-    id: 'shared-vm-agent/1',
-    web: { public_pages: false, prefer_datasheets: false },
-    agent: pipeAgent,
-    settingsRevision: '1',
-  },
-) {
-  const { capture, descriptor } = notedMedia()
+/** A command the piped guest accepts, for a Claude subscription lead unless `manifest` is given. */
+export function pipeCommand(manifest: unknown = stageLeadInputFixture(pipeAgent)) {
   return {
     protocol,
     attemptId: randomUUID(),
     lineage: randomUUID(),
     turn: '1',
-    manifest: sessionLeadInputManifest(capture, descriptor, profile),
+    manifest,
     text: 'Opening',
     instructions: 'Rules',
     tools: [],
+    protected_hosts: [],
+    evidenceRelease: 1,
     credential: {
       route: pipeLane.route,
       version_id: pipeLane.version_id,
@@ -70,7 +63,6 @@ export async function greetedGuest(t: TestHooks, options: Partial<GuestTurnOptio
   const frames = new Frames(coordinator)
   const served = serveGuestTurn(guest as unknown as TLSSocket, {
     provider: 'claude',
-    isolated: false,
     reapProof: false,
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),

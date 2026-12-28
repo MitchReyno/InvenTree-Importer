@@ -1,0 +1,28 @@
+schema: bench-intake
+created: 2026-12-07
+x-planning:
+  # planning.json estimate: L — two state machines, a settlement retention table, one behaviour fix and three real-VM smoke scenarios, in six PRs, and task 9's two moves in a seventh.
+  type: Maintenance
+  priority: High
+  size: L
+  decision: Done
+  conditions: "BI-029 PR-A and PR-B and BI-077's host profile and bridge
+    retirement PRs have merged, so no other change is waited for. Within BI-031,
+    task 9, folded in from the cancelled BI-080, waits for PR-E."
+  intent: An agent turn's lifecycle is spread across flags, timers and call sites
+    that must agree, so recent fixes in these files took many review rounds over
+    the order of events, and relay, admission and capacity failures were found
+    only in real batches. The agent child gets one transition function over an
+    explicit state, the synthetic lead one for its saved state, and the session
+    runner one place deciding what a settled turn keeps, each refactor behind
+    characterization tests. An operator message refused by an exiting CLI stops
+    discarding the output the CLI completed. The opt-in real-VM smoke suite
+    gains relay capacity, admission and cancellation scenarios.
+  delivery:
+    mergedImplementation: "#1410"
+    acceptance: The last feature PR; the earlier ones are named in tasks.md. Each
+      refactor passed its characterization tests unchanged and the full tiers in
+      CI. A guest turn on the real VM kept its result when the CLI refused a
+      message, and the same turn without the change failed (notes.md).
+  id: BI-031
+  previousName: explicit-agent-turn-state

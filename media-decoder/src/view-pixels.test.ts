@@ -72,7 +72,7 @@ describe('view-pixels', () => {
     assert.deepEqual([at(0, 0), at(19, 0), at(19, 39)], [BLUE, RED, GREEN])
   })
 
-  test('straightening turns the content clockwise by the angle', async () => {
+  test('straightening turns the content clockwise', async () => {
     const region = { x: 14, y: 2, width: 12, height: 14 }
     const straight = await view(region)
     const turned = await view(region, { angle: VIEW_MAX_STRAIGHTEN_MILLIDEGREES })

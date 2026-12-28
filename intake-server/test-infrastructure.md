@@ -14,7 +14,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 `test:files`, `scripts/run-media-pg.cjs`, the deep workflow and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
 
 - Usage, from `intake-server`: `node scripts/run-test-files.cjs [--name-pattern=<regex>] [--concurrency=<n>] [--timeout=<ms>|none] [--no-sweep] [--checkout=<dir>] [--] <file>...`.
-  Cases get the 60-second deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
+  Cases get the two-minute deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
 - It prints one line per file, `test-file <pass|fail> <file> runner=<runner> passed=<n> failed=<n> skipped=<n>`, and exits non-zero when a file failed.
 - Every test loads `tests/support/quiet-logs.ts` first, so a record the test does not capture is written nowhere and needs no clock: every Vitest project loads it as a setup file (`tooling/test-placement/node-projects.cjs`), and `test:functional:mounted` and this runner preload it with `--import` for the files on the built-in runner.
   A test that reads records calls `captureLogs` from `tests/support/logs.ts`. A `vm-mounted` file started directly, with `npx tsx --test <file>`, has no preload and writes its records to stderr; add `--import ./tests/support/quiet-logs.ts` to match the script.
@@ -23,7 +23,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 - With `--name-pattern` the placement guard still refuses what the file's kind may not do, but a functional file is not required to start a process, because one selected case may rightly start nothing. The run fails when the pattern ran no case.
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 
-CI reports every kind under **Intake Tests**. **Unit** and **Policy** are one job each, with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts; the unit job times the same command that produces its report.
+CI reports every kind under **Intake Tests**. **Unit** and **Policy** are one job each, with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts that the **Test speed** job reads; the unit job times the same command that produces its report.
 **Integration** and **Functional** run in shards named for the kind, such as **Integration (2/4)** and **Functional (serial)**.
 Use the failed job to rerun just that kind or shard. The checks named **Integration** and **Functional** alone are the rollups, and they are the required ones.
 
@@ -32,7 +32,7 @@ An image built while those functions took a logger or a clock fails on its first
 
 ## Distinct test tiers
 
-Every intake-server test script runs with a default test-runner timeout of 60 seconds, for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name.
+Every intake-server test script runs with a default test-runner timeout of [two minutes](../docs/test-runners.md#hang-limits), for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name.
 It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started. Code that can block the event loop still needs a process deadline.
 
 Under the built-in runner, a `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's.
@@ -114,7 +114,7 @@ Generated roles are left because dev setup creates roles with the same names, an
 
 Integration tests start no child processes, so pick the lightest stand-in that matches the claim:
 
-- **SQL seeding** (`seedReadyVersion` or direct `media_decode_result` / `media_preview` rows): when a test only needs a decoded photo as setup, such as the inbox thumbnail or an attachment.
+- **SQL seeding**: `seedReadyVersion` for a ready version without a preview (such as an attachment), or direct `media_decode_result` and `media_preview` rows when the test reads a page (such as the inbox thumbnail).
 - **In-process stand-in dispatcher** (`installInProcessDispatcher()` from `tests/support/stand-in-dispatcher.ts`): when a test exercises `media-decode/1` or `media-renditions/1` logic (such as backfill, rendition routes or rollback) without testing container isolation. Rows decoded in process record `IN_PROCESS_DECODER_IMAGE` (`sha256:1a10…`) in `decoder_build`.
 - **Image-operations fake** (`fakeImageOperations()` from `tests/support/fake-image-operations.ts`): when a test exercises `SessionImageOperations` tool rules, budgets, citations or group coordination without pixel rendering.
 

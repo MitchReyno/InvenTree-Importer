@@ -33,6 +33,7 @@ import {
   requireCodexSessionVersion,
   requireClaudeSessionVersion,
 } from './session-admission.ts'
+import { requireCodexThreadPolicy } from './codex-thread-policy.ts'
 import { claudeBareMode } from './claude-auth.ts'
 import { ClaudeTurns } from './claude-turns.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -165,7 +166,7 @@ export async function runClaudeSession(
     throw new SessionResumeUnavailable()
   }
   await requireClaudeSessionVersion(host.claudeExecutable, cwd, env, signal, turn.onCliVersion)
-  const builtins = host.guestTools ? GUEST_CLAUDE_TOOLS : []
+  const builtins = host.guest ? GUEST_CLAUDE_TOOLS : []
   const mcpConfig = join(cwd, 'mcp.json')
   // The file names the variable, never the capability; the CLI expands it from the environment.
   await writeFile(
@@ -208,7 +209,7 @@ export async function runClaudeSession(
     turn.instructions,
     ...(turn.resume ? ['--resume', turn.resume] : ['--session-id', sessionId]),
   ]
-  if (claudeBareMode(selection, Boolean(host.guestTools))) {
+  if (claudeBareMode(selection, Boolean(host.guest))) {
     args.push('--bare')
   }
   const local = new AbortController()
@@ -303,18 +304,19 @@ export async function runClaudeSession(
               return false
             }
             try {
-              await child.send(userMessage(text))
-            } catch (error) {
+              await child.send(userMessage(text), { onRefusal: 'awaitExit' })
+            } catch {
+              // Not delivered, so the item stays pending, and the read reports how the CLI ended.
               // Recorded here, as the loop may already have stopped waiting for this write.
               ending.noteRefusedWrite()
-              throw error
+              return false
             }
             return true
           },
           turnSignal,
           failDelivery,
-          // No further poll once the CLI has exited, so no item is handed out that it can't take.
-          () => child.exited,
+          // No further poll once the CLI has exited or refused an item: it can take no other.
+          () => child.exited || ending.refusedWrite,
         )
       }
       if (fromFrame(() => turns.read(message)) && !ending.succeeded) {
@@ -399,7 +401,7 @@ export async function runCodexSession(
   const args = ['app-server', '--strict-config', '--listen', 'stdio://']
   const config = {
     ...CODEX_SESSION_CONFIG,
-    ...(host.guestTools
+    ...(host.guest
       ? {
           sandbox_mode: 'danger-full-access',
           'features.shell_tool': true,
@@ -451,7 +453,7 @@ export async function runCodexSession(
   const policy: CodexToolPolicy = {
     server: SESSION_MCP_SERVER,
     tools: turn.tools,
-    guestTools: host.guestTools,
+    guest: host.guest,
   }
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
@@ -567,7 +569,7 @@ export async function runCodexSession(
             cwd,
             ephemeral: false,
             approvalPolicy: 'never',
-            sandbox: host.guestTools ? 'danger-full-access' : 'read-only',
+            sandbox: host.guest ? 'danger-full-access' : 'read-only',
             baseInstructions: turn.instructions,
           })
     } catch (error) {
@@ -580,16 +582,9 @@ export async function runCodexSession(
     if (typeof threadId !== 'string' || typeof thread.model !== 'string') {
       throw new NativeSessionError('agent_protocol_invalid')
     }
-    // The effective policy: no approvals, read-only, the chosen provider.
-    if (
-      thread.approvalPolicy !== 'never' ||
-      record(thread.sandbox).type !== (host.guestTools ? 'dangerFullAccess' : 'readOnly') ||
-      thread.modelProvider !== (selection.authentication === 'api_key' ? 'bench_openai' : 'openai')
-    ) {
-      throw new NativeSessionError('agent_policy_refused')
-    }
+    requireCodexThreadPolicy(thread, selection, host.guest)
     const effective = record((await request('config/read', { includeLayers: false, cwd })).config)
-    requireCodexSessionConfig(effective, host.guestTools)
+    requireCodexSessionConfig(effective, host.guest)
     const servers = record(effective.mcp_servers ?? {})
     requireOnlyAppServer(servers, await request('mcpServerStatus/list', {}), policy)
     if (turn.resume && threadId !== turn.resume) {
@@ -637,6 +632,7 @@ export async function runCodexSession(
             input: [{ type: 'text', text, text_elements: [] }],
           })
         } catch (error) {
+          // TODO(#420): a refused steer fails the turn and loses output the CLI had completed.
           // Recorded here, as the loop may already have stopped waiting for this write.
           ending.noteRefusedWrite()
           throw error

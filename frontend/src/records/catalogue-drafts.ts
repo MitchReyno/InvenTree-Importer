@@ -1,5 +1,6 @@
 import {
   CATALOGUE_NAME_MAX_CHARACTERS,
+  DRAFT_RECORD_TYPES,
   TEMPLATE_UNITS_MAX_CHARACTERS,
   catalogueDraftTwin,
   companyDraftKey,
@@ -7,6 +8,7 @@ import {
   sameReference,
   sameValue,
   specReferenceLabel,
+  type BatchRecordDto,
   type CaptureCatalogueDraftRecordDto,
   type CaptureEditDto,
   type CaptureReferenceDraftDto,
@@ -19,9 +21,11 @@ import {
   type LinkReferenceDto,
   type RecordChangeDto,
   type RecordDraftOfferDto,
+  type RecordTypeDto,
   type TemplateReferenceDto,
 } from '@invimport/contracts'
 import { referenceChoice } from '#/capture/editor-model'
+import { batchHref } from '#/navigation/batch-route'
 import { companiesFor, mappingsFor, observed, partTemplates, referenceTo } from './model'
 
 type Draft = CaptureCatalogueDraftRecordDto
@@ -39,10 +43,42 @@ export function draftOf(batch: CaptureSnapshotDto, draftId: string) {
   return batch.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
 }
 
+const draftValue = (draftId: string) => `draft:${draftId}`
+
+/** The draft's record in Review › Records, or undefined once it is retired. */
+export function draftHref(batch: CaptureSnapshotDto, draftId: string) {
+  const draft = draftOf(batch, draftId)
+  return (
+    draft &&
+    batchHref(batch.id, {
+      tab: 'review',
+      view: 'records',
+      recordType: DRAFT_RECORD_TYPES[draft.kind],
+      recordId: draftValue(draftId),
+    })
+  )
+}
+
+/**
+ * The record of `type` a route names: by its key, or a draft by `draft:<id>`, since the key of a
+ * manufacturer or a template link holds more than its type.
+ */
+export function recordForKey(
+  records: readonly BatchRecordDto[],
+  type: RecordTypeDto,
+  key: string | null,
+) {
+  return (
+    records.find((record) => record.key === key) ??
+    records.find(
+      ({ catalogue_draft: draft }) => draft && key === `${type}:${draftValue(draft.draft_id)}`,
+    ) ??
+    null
+  )
+}
+
 /** A picker option for a catalogue record: an observation's ID, or `draft:<id>` for a draft. */
 export type CatalogueChoice<R> = { value: string; label: string; reference: R }
-
-const draftValue = (draftId: string) => `draft:${draftId}`
 
 function draftChoices<K extends Draft['kind']>(batch: CaptureSnapshotDto, kind: K) {
   return (batch.catalogue_drafts ?? [])
@@ -58,6 +94,7 @@ function draftChoices<K extends Draft['kind']>(batch: CaptureSnapshotDto, kind: 
 }
 
 /** Observed categories, then the batch's category drafts. */
+// TODO(#1407): empty for a new batch, which leaves an identity answer no category to pick.
 export function categoryChoices(
   batch: CaptureSnapshotDto,
 ): CatalogueChoice<CategoryReferenceDto>[] {

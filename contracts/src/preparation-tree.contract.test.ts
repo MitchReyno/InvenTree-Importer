@@ -32,8 +32,8 @@ describe('preparation-tree', () => {
     assert.isTrue(node({ changes: [change, { ...change, before: 'Op-amp', after: null }] }))
     assert.isFalse(node({ changes: [{ field: 'description', after: 'Dual op-amp' }] }))
     assert.isFalse(node({ changes: [{ ...change, before: '' }] }))
-    assert.isTrue(node({ changes: Array.from({ length: 50 }, () => change) }))
-    assert.isFalse(node({ changes: Array.from({ length: 51 }, () => change) }))
+    assert.isTrue(node({ changes: Array.from({ length: 60 }, () => change) }))
+    assert.isFalse(node({ changes: Array.from({ length: 61 }, () => change) }))
   })
 
   test('a tree has its nodes, or none for a plan it cannot place', () => {

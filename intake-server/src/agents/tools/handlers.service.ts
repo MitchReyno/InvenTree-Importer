@@ -236,8 +236,11 @@ function publishedProposal(
   if (foreign) {
     throw foreign
   }
-  // TODO(#1259): for a malformed source, a host session is told `web_page` is an accepted kind.
-  const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
+  const { proposal } = validated<SessionStageProposeArgsDto>(
+    'SessionStageProposeArgs',
+    args,
+    hostStageInput(principal.manifest) ? WEB_ADDRESSES : [],
+  )
   refuseUnstorableText(proposal, '/proposal')
   refuseHostWebSources(principal, proposal)
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
@@ -600,6 +603,9 @@ function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'so
     }
   })
 }
+
+/** What a stage output calls a web address: a source's kind, and the datasheet's field. */
+const WEB_ADDRESSES = ['web_page', 'url']
 
 /**
  * A host session has no web access, so an address it publishes is one it never read: any web page
@@ -1167,26 +1173,6 @@ async function requireFigures(
     throw new ToolRefusal(resolved.refusal.code, resolved.refusal.message, [resolved.refusal.issue])
   }
   return resolved.figures
-}
-
-/**
- * A preview's images need the larger evidence frame. The `shared-vm-agent/1` relay doesn't
- * negotiate it, so a preview there would break its frame; it is refused before anything renders.
- */
-function requirePreviewRelay(principal: SessionPrincipal) {
-  if (principal.manifest.profile_id === 'shared-vm-agent/1') {
-    throw new ToolRefusal(
-      'validation_failed',
-      'Previews are not available in this session. Ask without preview; the operator sees the pictures.',
-      [
-        {
-          path: '/preview',
-          rule: 'unsupported',
-          reason: 'This session cannot receive preview images.',
-        },
-      ],
-    )
-  }
 }
 
 /** Stores a preview's marked render requests, refusing when too many are already waiting. */
@@ -2063,7 +2049,6 @@ export function sessionTools(context: SessionToolContext) {
             ? await requireFigures(client, principal, ask.figures, context)
             : []
           if (ask.preview) {
-            requirePreviewRelay(principal)
             previews = {
               lotId: principal.subjectId,
               ids: await queuePreviews(client, principal, figures),

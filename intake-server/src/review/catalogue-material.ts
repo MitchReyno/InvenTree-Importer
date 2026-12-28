@@ -39,7 +39,7 @@ const KIND_NAMES: Record<CatalogueDraftKind, string> = {
 }
 
 /** Text short enough for an issue's message. */
-function shortened(text: string) {
+export function shortened(text: string) {
   const letters = [...text]
   return letters.length > 60 ? `${letters.slice(0, 59).join('')}…` : text
 }
@@ -129,6 +129,15 @@ export function neededDrafts(
     )
   }
   return [...needed.values()]
+}
+
+/** A manufacturer drafted for a part to add to an existing Part, which names nothing else. */
+export function manufacturerDraft(
+  draftId: string,
+  drafts: CaptureSnapshotDto['catalogue_drafts'] = [],
+): { record: CatalogueRecord; names: NamedObservation[] } | null {
+  const draft = drafts.find((item) => item.draft_id === draftId && item.kind === 'manufacturer')
+  return draft ? { record: plannedRecord(draft), names: [] } : null
 }
 
 /** The drafts a Part's review binds, as captured, so changing one needs that Part reviewed again. */

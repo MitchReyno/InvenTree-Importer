@@ -18,9 +18,6 @@ import { createAnswerOutcomes } from './processing/answer-outcomes'
 import { answered, choiceQuestion, fullAnswer, Q } from '#/test/answered-questions'
 import { attemptHeader, history as sessionHistory, question } from '#/test/session-history'
 
-// Each test mounts the whole Processing workspace, which a busy machine renders slowly.
-vi.setConfig({ testTimeout: 15000 })
-
 const batchId = '10000000-0000-4000-8000-000000000001'
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',

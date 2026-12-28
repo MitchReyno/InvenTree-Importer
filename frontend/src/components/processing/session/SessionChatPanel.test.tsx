@@ -267,6 +267,7 @@ test('a cancelled session takes no messages', () => {
   // The conversation is the history above; the box has no message list of its own.
   expect(screen.queryByRole('log')).toBeNull()
   expect(screen.getByLabelText('Message this session')).toBeDisabled()
+  expect(screen.getByText('This session was cancelled, so it can’t take messages.')).toBeVisible()
 })
 
 test('a retry waits while sending is unavailable, then reuses the original message and key', async () => {
@@ -896,4 +897,7 @@ test.each([
   expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
   expect(screen.queryByText(/send the session a message/i)).toBeNull()
   expect(screen.getByLabelText('Message this session')).toBeDisabled()
+  expect(
+    screen.getByText('This session is kept as history, so it can’t take messages.'),
+  ).toBeVisible()
 })

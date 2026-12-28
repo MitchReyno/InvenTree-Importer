@@ -6,6 +6,7 @@ import {
   type BatchRecordsDto,
   type RecordExistingLookupRequestDto,
   type RecordExistingValuesDto,
+  type ExistingPartHoldingsDto,
 } from '@invimport/contracts'
 import { readModelError } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
@@ -41,6 +42,7 @@ export function registerRecords(
   /** Absent where no target is configured; the route then says the values are unavailable. */
   existing?: {
     read: (records: readonly BatchRecordDto[]) => Promise<RecordExistingValuesDto>
+    part: (pk: string) => Promise<ExistingPartHoldingsDto>
     /** Refuses once the target context has rotated, before and after target traffic. */
     fence: () => Promise<void>
   },
@@ -80,6 +82,29 @@ export function registerRecords(
         const records = (await read(id)).records
         await existing.fence()
         const result = await existing.read(records)
+        await existing.fence()
+        return result
+      },
+    )
+    // Only a Part the batch maps, so the route can't read the target's others.
+    scope.get(
+      '/api/v1/batches/:id/records/existing/parts/:part_pk',
+      { schema: { response: { 200: schemas.ExistingPartHoldings } } },
+      async (request) => {
+        const id = pathId(request)
+        const pk = (request.params as { part_pk: string }).part_pk
+        if (!configured) {
+          fail('setup_required', 503)
+        }
+        if (!existing) {
+          fail('target_unavailable', 503)
+        }
+        const { records } = await read(id)
+        if (!records.some(({ mapped }) => mapped?.model === 'part' && mapped.pk === pk)) {
+          fail('existing_part_not_used', 404)
+        }
+        await existing.fence()
+        const result = await existing.part(pk)
         await existing.fence()
         return result
       },

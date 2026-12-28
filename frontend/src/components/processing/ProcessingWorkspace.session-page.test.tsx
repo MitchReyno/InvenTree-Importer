@@ -186,7 +186,7 @@ test('a /7 session opens on the brief it started from, collapsed, with your corr
   const brief = within(rows[1]).getByRole('group', { name: /^Brief at start/ })
   const summary = brief.querySelector('summary')!
   expect(summary).toHaveTextContent(
-    'Brief at start · Examine’s findings · 2 observations · 3 of your facts · 1 question already asked',
+    'Brief at start · Examine’s findings · 2 observations · 3 saved facts · 1 question already asked',
   )
   expect(rows[1].dataset.rail).toBeUndefined()
   // Collapsed, and not read until opened.
@@ -211,7 +211,7 @@ test('a /7 session opens on the brief it started from, collapsed, with your corr
   // The correction, under the reading it changed: the earlier reading struck through, the one
   // it became, marked as yours.
   const observations = within(brief).getByRole('list', { name: 'Observations' })
-  const corrections = within(observations).getByRole('list', { name: 'Your corrections' })
+  const corrections = within(observations).getByRole('list', { name: 'Corrections' })
   const earlier = within(corrections).getByText('ATMEGA328P 2338')
   expect(earlier.tagName).toBe('DEL')
   expect(corrections).toHaveTextContent(

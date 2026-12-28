@@ -640,14 +640,11 @@ describe('match', () => {
     // The sweep's searches wait for the gate, so none settles before the HTTP pool is held.
     const gate = deferred<void>()
     const gated: MatchReader = {
-      targetContextId: reader.targetContextId,
+      ...reader,
       list: async (operation, timeoutMs) => {
         await gate.promise
         return reader.list(operation, timeoutMs)
       },
-      category: (pk) => reader.category(pk),
-      part: (pk) => reader.part(pk),
-      stock: (pk) => reader.stock(pk),
     }
     await fixture.stop()
     own(async () => gate.resolve())

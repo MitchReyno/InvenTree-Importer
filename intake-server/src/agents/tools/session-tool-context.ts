@@ -9,7 +9,7 @@ export const SESSION_IMAGE_BUDGET_BYTES = 8 * 1024 * 1024
 
 export interface SessionToolContext {
   /**
-   * How a tool-capable VM guest presents images. Omitted means `file`: the guest writes
+   * How a VM guest presents images. Omitted means `file`: the guest writes
    * a path and the run's byte budget does not count or withhold the image. `inline`
    * keeps the image in the tool response and counts it. A session with no VM bridge
    * sets `inline`, because it has no guest file.

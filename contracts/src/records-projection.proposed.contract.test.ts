@@ -635,7 +635,12 @@ test('an existing-Part target shows its decision, and a confirmed Part image is 
   })
   const part = byKey(result, `part:${stockedPart}`)
   assert.strictEqual(part.state, 'exists')
-  assert.deepEqual(part.match_target, { decision: 'add_stock', part_pk: '144', name: 'RES-0144' })
+  assert.deepEqual(part.match_target, {
+    decision: 'add_stock',
+    part_pk: '144',
+    name: 'RES-0144',
+    lot_ids: [stockedLot],
+  })
   assert.deepEqual(part.fills, [
     {
       kind: 'part_image',
@@ -1388,4 +1393,155 @@ test('a gap fill shows every reading Research gave its template', () => {
     ],
   })
   assert.strictEqual(usable.proposed?.value, '8 MHz')
+})
+
+test('an existing Part offers Research’s other values as changes only where they can be applied', () => {
+  const company = {
+    choice: 'existing',
+    reference: ref(909, 'company'),
+    reason: 'The label names it',
+    sources: [note],
+  }
+  const found = research(fillLot, {
+    parameters: [
+      {
+        name: 'Frequency',
+        value: '16 MHz',
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        confidence: 'high',
+        sources: [note],
+      },
+      { name: 'Colour', value: 'Blue', template: null, category_mapping: null, sources: [note] },
+    ],
+    manufacturer: { company, mpn: 'MCU-1', sources: [note] },
+  })
+  const target = { pk: '12', name: 'MCU-0012' }
+  const lot = (missing: object[] = []) =>
+    decided(fillLot, 'fill_gaps', target, {
+      part: { ...target, has_image: true },
+      missing,
+    })
+  const input = {
+    processing: processing([job(703, fillLot, 'research', [proposal(750, found)])]),
+    match: match([lot()]),
+  }
+  const partOf = (fields: Partial<RecordsInput> = {}) =>
+    byKey(project({ ...input, ...fields }), `part:${fillPart}`)
+
+  const offered = partOf({ existingPartChanges: true })
+  assert.deepEqual(
+    offered.part_changes?.map(({ kind, state, proposed }) => [
+      kind,
+      state,
+      proposed?.value,
+      proposed?.company,
+    ]),
+    [
+      ['parameter', 'needs_confirmation', '16 MHz', undefined],
+      ['manufacturer_part', 'needs_confirmation', 'MCU-1', 'Diodes Incorporated'],
+    ],
+  )
+  // What it has no template for still can't be applied; nothing else is listed twice.
+  const colour = ['parameter', 'Colour: Blue']
+  const listed = (part: BatchRecordDto) =>
+    part.unsupported?.map(({ field, value }) => [field, value])
+  assert.deepEqual(listed(offered), [colour])
+  assert.isUndefined(offered.part_changes_unapplied)
+  assert.strictEqual(offered.part_changes?.[0]?.proposed?.confidence, 'high')
+
+  const earlier = partOf()
+  assert.isUndefined(earlier.part_changes)
+  assert.isTrue(earlier.part_changes_unapplied)
+  assert.deepEqual(listed(earlier), [
+    colour,
+    ['manufacturer', 'MCU-1'],
+    ['parameter', 'Frequency: 16 MHz'],
+  ])
+  assert.include(earlier.unsupported?.[2]?.why, 'fifth effects version')
+
+  // One Match found missing is a fill, not a change.
+  const filled = partOf({
+    match: match([lot([{ kind: 'parameter', template: '201', name: 'Frequency' }])]),
+    existingPartChanges: true,
+  })
+  assert.deepEqual(
+    filled.part_changes?.map(({ kind }) => kind),
+    ['manufacturer_part'],
+  )
+  assert.deepEqual(
+    filled.fills?.map(({ label, proposed }) => [label, proposed?.value]),
+    [['Frequency', '16 MHz']],
+  )
+  assert.deepEqual(listed(filled), [colour])
+})
+
+test('a confirmed change says what it replaces, and waits where it can’t be applied', () => {
+  const target = { pk: '144', name: 'RES-0144' }
+  const own = { lot_id: stockedLot, part_pk: '144' }
+  const input = {
+    match: match([
+      decided(stockedLot, 'add_stock', target, { part: { ...target, has_image: true } }),
+    ]),
+    changeConfirmations: [
+      {
+        ...own,
+        template_pk: '201',
+        value: '1%',
+        source: { kind: 'operator' as const },
+        expected: { row_pk: '5501', data: '5%' },
+      },
+    ],
+    companyParts: [
+      {
+        ...own,
+        role: 'supplier' as const,
+        choice: { company: ref(909, 'company'), number: 'SKU-1' },
+      },
+      // Chosen for another Part, before the lot's was changed.
+      {
+        ...own,
+        part_pk: '9',
+        role: 'manufacturer' as const,
+        choice: { company: ref(909, 'company'), number: 'MPN-1' },
+      },
+    ],
+  }
+  const changesOf = (existingPartChanges: boolean) =>
+    byKey(project({ ...input, existingPartChanges }), `part:${stockedPart}`).part_changes!
+  assert.deepEqual(changesOf(true), [
+    {
+      ...own,
+      kind: 'parameter',
+      template_pk: '201',
+      label: 'Frequency',
+      state: 'ready',
+      detail: 'One approval changes Frequency from 5% to 1% on RES-0144.',
+      confirmed: {
+        value: '1%',
+        source: { kind: 'operator' },
+        expected: { row_pk: '5501', data: '5%' },
+      },
+    },
+    {
+      ...own,
+      kind: 'supplier_part',
+      label: 'Supplier part',
+      state: 'ready',
+      detail: 'One approval adds the supplier part SKU-1 from Diodes Incorporated to RES-0144.',
+      chosen: { company: ref(909, 'company'), number: 'SKU-1' },
+    },
+  ])
+  // A template the batch hasn't read has no name to give.
+  const [confirmation] = input.changeConfirmations
+  const unread = project({
+    ...input,
+    changeConfirmations: [{ ...confirmation, template_pk: '299' }],
+    existingPartChanges: true,
+  })
+  assert.strictEqual(byKey(unread, `part:${stockedPart}`).part_changes?.[0]?.label, 'Parameter 299')
+  assert.deepEqual(
+    changesOf(false).map(({ state }) => state),
+    ['confirmed_unavailable', 'confirmed_unavailable'],
+  )
 })

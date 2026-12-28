@@ -6,18 +6,23 @@ import {
   sameValue,
   validate,
   CatalogueDraftError,
+  DEFAULT_DECISION_SETTINGS,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type CatalogueDraftUpdateDto,
+  projectRecords,
   type RecordChangeDto,
   type RecordSnapshot,
 } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import { DRAFTS, catalogueBatch } from '#/components/changes/fixtures/catalogue-round'
+import { parseBatchRoute } from '#/navigation/batch-route'
 import {
   NO_DRAFT_EDITS,
   draftConflicts,
   draftEditChange,
+  draftHref,
   draftRetireChange,
   draftText,
   draftTextWith,
@@ -25,6 +30,7 @@ import {
   keepDraftEdit,
   manufacturerClash,
   offerChange,
+  recordForKey,
   settledDraftEdits,
   takeSavedDraft,
   type DraftEdits,
@@ -504,5 +510,39 @@ describe('draft editors sharing one draft', () => {
       console.error(`draft editor seed ${seed}: ${JSON.stringify(trace)}`)
       throw error
     }
+  })
+})
+
+describe('a link to a draft', () => {
+  const { records } = projectRecords({
+    capture: catalogueBatch,
+    processing: undefined,
+    lotGroups: null,
+    catalogueCreation: true,
+    settings: DEFAULT_DECISION_SETTINGS,
+  })
+
+  it('opens that draft’s record in Review › Records, whatever its kind', () => {
+    for (const [name, label] of [
+      ['memory', 'Memory (new)'],
+      ['grade', 'Grade (new)'],
+      ['gradeLink', 'Grade in EPROM (new link)'],
+      ['maker', 'SEEQ (new)'],
+    ] as const) {
+      const parsed = parseBatchRoute(draftHref(catalogueBatch, DRAFTS[name])!)
+      const route = parsed.kind === 'route' ? parsed.route : null
+      if (route?.tab !== 'review' || route.view !== 'records') {
+        throw new Error('not a records route')
+      }
+      const type = route.recordType as Parameters<typeof recordForKey>[1]
+      const ofType = records.filter((record) => record.type === type)
+      expect(recordForKey(ofType, type, `${type}:${route.recordId}`)?.label).toBe(label)
+    }
+  })
+
+  it('is none once the draft is retired, and a key no record has opens none', () => {
+    expect(draftHref({ ...catalogueBatch, catalogue_drafts: [] }, DRAFTS.grade)).toBeUndefined()
+    expect(recordForKey(records, 'category', null)).toBeNull()
+    expect(recordForKey(records, 'category', 'category:999')).toBeNull()
   })
 })

@@ -8,13 +8,14 @@ import {
 import type { TargetModel, TargetRecord } from './deleted-records.ts'
 import type { EffectOperation, EffectsPlan, PartBinding } from './effects-plan.ts'
 
-/** The model of the catalogue record each input field names. */
+/** The model of the record each input field names. */
 const INPUT_MODELS: Readonly<Record<string, TargetModel>> = {
   parent: 'PartCategory',
   category: 'PartCategory',
   template: 'ParameterTemplate',
   manufacturer: 'Company',
   supplier: 'Company',
+  manufacturer_part: 'ManufacturerPart',
 }
 const NAMING_KINDS: readonly string[] = [
   ...Object.values(CATALOGUE_CREATES),
@@ -22,11 +23,16 @@ const NAMING_KINDS: readonly string[] = [
   'parameter',
   'manufacturer',
   'supplier',
+  'parameter_fill',
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
 ]
 
 /**
- * Every catalogue record a `/5` effect needs in InvenTree when it is sent, already there or made
- * by this run: what its input names and, for a Part, all its spec names, since its create reads each.
+ * Every record besides its Part a `/5` effect needs in InvenTree when it is sent, already there or
+ * made by this run: what its input names and, for a Part, all its spec names, since its create
+ * reads each.
  */
 export function namedCatalogueRecords(
   plan: EffectsPlan,

@@ -388,7 +388,7 @@ describe('lot-delivery.service', () => {
     })
 
     test('an acknowledgement moves its own cursor, and a lot’s only while it is held', async () => {
-      const { add, client, cursorOf, pending } = await world()
+      const { add, client, cursorOf, find, pending } = await world()
       add(GROUP.lineage, HOLD)
       add(FIRST.job)
       const acknowledge = (lane: string, holds = true) =>
@@ -402,6 +402,10 @@ describe('lot-delivery.service', () => {
       assert.strictEqual(await pending(), 1)
       assert.strictEqual(await acknowledge(FIRST.job), 'cursor')
       assert.strictEqual(cursorOf(FIRST.job), '1')
+      assert.deepEqual(
+        find('agent_session_ack', { session_lineage_id: FIRST.job }).map((row) => row.attempt_id),
+        [GROUP.attempt],
+      )
       assert.strictEqual(await pending(), 0)
     })
   })

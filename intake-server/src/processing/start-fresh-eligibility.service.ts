@@ -25,6 +25,7 @@ import {
 import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
 import { matchGate } from './match/gate.service.ts'
+import { readStageHolds, type StageHolds } from './field-questions.service.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
 import { selectJobsHoldingSlots } from './attempts/attempts.repository.ts'
 import { selectCurrentJobs } from './inputs.repository.ts'
@@ -90,6 +91,8 @@ async function currentJobs(client: PoolClient, jobIds: readonly string[]) {
 export interface EligibilityContext {
   captures?: ReadonlyMap<string, CaptureSnapshotDto>
   lotMedia?: ReadonlyMap<string, ProcessingMediaAvailability>
+  /** The holds the read has worked out, so a batch's fields are read once for all its jobs. */
+  holds?: StageHolds
 }
 
 /** One batch's capture and the media each of its replaceable jobs would be sealed with. */
@@ -158,6 +161,7 @@ export async function startFreshEligibility(
     return eligibility
   }
   const profileId = config.profileId
+  const holds = context.holds ?? readStageHolds(client)
   const jobs = await currentJobs(client, jobIds)
   // Only a stopped session can start again; nothing more is read for the rest.
   const replaceable = jobs.filter(
@@ -197,6 +201,7 @@ export async function startFreshEligibility(
         held,
         inputVersion,
         readSettings,
+        holds,
       )
       eligibility.set(job.id, result)
     }
@@ -211,6 +216,7 @@ export async function preclaimRestartRefusal(
   lotId: string,
   stage: MatchStage,
   version: SessionInputVersion,
+  holds?: StageHolds,
 ): Promise<StartFreshRefusal | undefined> {
   if (
     version !== 'bench-intake-input/7' ||
@@ -219,7 +225,7 @@ export async function preclaimRestartRefusal(
   ) {
     return 'unsupported_processing_profile'
   }
-  const gate = await matchGate(client, lotId, stage)
+  const gate = await matchGate(client, lotId, stage, undefined, undefined, holds)
   if (!gate.allowed || !gate.outcome || !gate.binding) {
     return 'match_waiting'
   }
@@ -238,6 +244,7 @@ async function jobEligibility(
   held: ReadonlySet<string>,
   inputVersion: SessionInputVersion,
   readSettings: () => Promise<AgentSettingsDto | undefined>,
+  holds: StageHolds,
 ): Promise<StartFreshEligibilityDto> {
   if (inputs.snapshot.archived) {
     return refused('batch_archived')
@@ -278,6 +285,7 @@ async function jobEligibility(
       job.subject_id,
       job.stage,
       inputVersion,
+      holds,
     )
     if (reason) {
       return refused(reason)
@@ -303,7 +311,16 @@ async function jobEligibility(
     if (
       lotStage &&
       (match?.outcome
-        ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
+        ? !(
+            await matchGate(
+              client,
+              job.subject_id!,
+              job.stage as MatchStage,
+              match,
+              undefined,
+              holds,
+            )
+          ).allowed
         : inputVersion === 'bench-intake-input/7')
     ) {
       return refused('match_waiting')

@@ -599,6 +599,72 @@ Searched `frontend`, `e2e` and the guides for `inventory` as a step or stage, `p
 - **Round 1.** Removed three leftovers: `CompareTable`, which only the Inventory step used; the Processing read that opening a location made for its ask box; and a popover test of an earlier-pipeline batch.
 - **Before round 2.** `needsAskSessions` has one caller, Records; a location has no fields, so nothing on its page used the read. Conflicting parameters and proposed fields still ask for it. Searched the frontend for other uses, comments and test names of the earlier pipeline: the rest are the fixtures left for PR-G. Review’s field question gate had no test, so one now covers its questions filter; it and the location test fail with the old code back.
 
+## PR-F derivation (task 6.1)
+
+Searched the server, the relay, the keeper, the launcher and the guides for `plain`, `builtinTools`, `toolWorker`, `isolated`, `guestTools`, `INTAKE_VM_BUILTIN_TOOLS`, `INTAKE_VM_TOOL_WORKER` and `bench-turn-<run>`, then followed the type errors.
+
+| Site                                                                                     | Outcome                                                                           |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `plain` lane offers, current and earlier                                                 | Refused: the coordinator closes the connection                                    |
+| A guest that greets without `builtinTools`                                               | Refused with `runner_lane_mismatch` and sent no command                           |
+| `shared-vm-agent/1` in the coordinator, the guest and the session worker's drivers       | Refused. The profile entry, its database row and the contract stay until PR-G     |
+| The 15 s connection wait, and `agent_login_required` for a route with no connection      | Removed. Every turn waits 45 s, then fails with `agent_vm_unavailable`            |
+| The supervisor's own provider run and provider proxy                                     | Removed. `nativeTurn` stays: the tool worker runs it                              |
+| `guestTools` on the native host and in the Codex policy                                  | Removed: a guest always has tools. `guest` alone says where the CLI runs          |
+| The preview refusal for `shared-vm-agent/1`                                              | Removed with the lane that could not carry a preview                              |
+| `INTAKE_VM_BUILTIN_TOOLS`, `INTAKE_VM_TOOL_WORKER`                                       | Removed. A relay that still gets the first ignores it                             |
+| The keeper's plain launch, its container and its key policy                              | Removed. `bench-turn launch` keeps its arguments and refuses any kind but `tools` |
+| `bench-turn-<run>` in the keeper's sweep, the installer, the launcher and the smoke runs | Removed. The launcher never started one                                           |
+| `:tools` in route keys and offers                                                        | Keep: it is the wire format, and BI-034 plans the next one                        |
+| `VM_PROFILES` in `worker-profiles.ts`                                                    | Keep `/1` until PR-G, so a host worker never claims a retained attempt            |
+
+- **RED.** The refused plain offer, a guest without `builtinTools`, a `/1` manifest and the keeper's refused kind failed first or fail with the check taken out.
+
+- **Test support.** Every VM functional test now runs a `/4` Examine lead on a tool lane. The two-provider cases that differed only by tools are gone.
+
+- **Integration fixtures.** Tests that used `/1` as “a VM configuration” now use `/4`: credential routes and cleanup, model lists, provider status and agent settings. `/1` no longer counts as a VM profile, so several failed until they moved. The refused-preview test went with its refusal.
+
+- **[#806](https://github.com/MitchReyno/InvenTree-Importer/issues/806).** Only a `/1` command could take several lanes while looking for a receipt. No guest is asked about one now, so a retained one is never confirmed reaped. The cutover to `/7` wiped the batches that had any.
+
+- **[#1229](https://github.com/MitchReyno/InvenTree-Importer/issues/1229).** Each refused greeting now lacks one capability only.
+
+- **Keeper reinstall.** The keeper's files changed, so the next `pnpm dev` or `pnpm vm:setup` reinstalls it.
+
+- **Limit.** A plain container left by an older keeper is no longer swept. Only a relay started by hand without the tools flag made one.
+
+- **New spec delta.** `development-launcher` "Launcher brings up the VM, tunnels and relays" named the tools flag. No other active change holds it.
+
+- **Other plans.** BI-036 and BI-037 no longer mention plain relays.
+
+- **Core flows: `agent-turn`, `agent-web-tools`.** `guest-route.test.ts`, `lane-offers.test.ts`, `turns/guest-turn.test.ts` and `shared-vm-lanes.functional.test.ts`.
+
+- **Before round 1.** Took out the lane-offer, guest-profile and keeper-kind checks in turn: a test failed each time. Read every reader of `vmAgentProfile` for the lost `/1`, which showed the integration fixtures above. Searched for tests that write their own offers or greetings: three wrote a `plain` offer as a working lane, and one now lacks only its provider. Traced a run an older keeper journaled as `plain`: it is cleared, without its container. Checked each launch directory, reap receipt and cleanup step for a plain branch: none is left.
+
+- **Round 1.** No behaviour finding. Fixed two guides and BI-036's draft spec that still described a plain guest, and two launcher test names that no longer matched their checks.
+
+- **Before round 2.** Searched the guides and open plans for "plain", "tool-less", "tool-capable" and "without tools". What is left is the requirements PR-Z owns. The `guest` rename reaches every reader of the Codex policy and changes no value.
+
+- **Round 2 (`bebc188e`).** 0 blocking, 4 non-blocking: an outdated PR text, a `guestTools` harness option and six comments that implied a guest without tools, all fixed; and two harmless leftovers, kept: `install.sh`'s wider `bench-t` prefix and `turnPolicy`'s second profile check.
+
+- **CI on round 2's commit.** Every functional and integration job passed. Coverage failed: unit tests ran 21 of the 39 lines written, because only functional tests reach the coordinator. The turn greeting's checks, the lane check and the reason a turn got no connection moved to `bridge/turn-peers.ts`, the tool reply to `evidence/tool-reply.ts`, and the Codex thread check to `codex-thread-policy.ts`, each with unit tests. The tool worker's own turn has one too. The coordinator otherwise keeps its order and state. BI-031 still owns its turn lanes.
+
+- **Before round 3.** Compared each moved check with the code it replaces, in order. A refused greeting now notes no abilities, and nothing reads them: its connection closes. A thread with no sandbox still fails as `agent_protocol_invalid`. Tried every pair of route flags, a lane whose route differs from its greeting's, and each way a wait can end. Took out the `builtinTools` check, the lane check, the busy case and the fetch-only release in turn: a unit test failed each time.
+
+- **Round 3 (`f2547dc1`).** 0 blocking, 4 non-blocking: the PR text, round 2's missing entry above, two tool-reply cases and a greeting that names no route. All fixed.
+
+- **Before round 4.** `main` moved most VM functional tests to the unit and integration tiers (#1309), so this branch's changes to them followed each test to its new file. Compared the lanes test names before and after: the same. `main` changed nothing inside the moved lanes tests. The sign-in refusal test, now in the integration tier, uses profile 4 and an Examine lead. Searched the merged tree for plain offers and `/1` configurations: refusal and retained-profile tests are left, the profile PR-G removes, and the usage-limit case in `session-failures.integration.test.ts`. That case still runs a `/1` turn with a replaced driver; PR-G moves it with its `native-agent/2` sibling.
+
+- **Round 4 (`ae26614e`).** 1 blocking: the sentence above left that case out. Corrected. 1 non-blocking: the PR text.
+
+- **Before round 5.** Merged `main` again after a day of changes. Its new `native-turn.test.ts` (#1423) still passed the removed tools flag, to `nativeTurn` and to its stand-in tool server, so the merge would have broken `main`. Dropped both. Searched the rest of what `main` added for the removed names, plain offers and `/1` configurations: none.
+
+New rows for the design's "Deferred spec deltas", for PR-Z:
+
+| Requirement                                                                                                             | Holder | Removed family |
+| ----------------------------------------------------------------------------------------------------------------------- | ------ | -------------- |
+| `processing-agent-sessions` "Synthetic sessions run only on the host" (its refused `none none plain` offer still holds) | None   | Plain lanes    |
+| `shared-vm-execution` "The oldest plain guest" and "Cumulative fallback on the plain route" (scenarios)                 | BI-034 | Plain lanes    |
+
 ## Open items
 
 - None. #1156, listed here before, is fixed.

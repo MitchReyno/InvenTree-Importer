@@ -10,17 +10,36 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import type { ManualRunDto, PartOutputDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  ManualRunDto,
+  PartOutputDto,
+  SupportedEffectResultDto,
+} from '@invimport/contracts'
+import {
+  effectTitle,
+  heldBack,
+  isCatalogueCreate,
+  partNeverMade,
+  stockNeverAdded,
+  written,
+} from '#/changes/catalogue-results'
+import { changedPart, isPartChange, neededPart } from '#/changes/existing-part-results'
+import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
+import { draftHref } from '#/records/catalogue-drafts'
 import { color, space } from '#/theme/generated/tokens'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
 import { PartAttachments } from './PartAttachments'
 
 interface Props {
+  batch: CaptureSnapshotDto
   run: ManualRunDto
+  /** Every round of the batch, since one can use what another made. */
+  runs: readonly ManualRunDto[]
   busy: boolean
   command: (
     run: ManualRunDto,
@@ -41,6 +60,15 @@ const IMPORT_REFERENCE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set(
   'owned-fake-effects/1',
   'owned-fake-effects/2',
   'owned-fake-effects/3',
+] as const)
+
+/**
+ * Plans since `/5` follow a deleted category, template or company to what names it
+ * (`namedCatalogueRecords`), whether or not the round creates any.
+ */
+const CATALOGUE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
+  'owned-fake-effects/5',
+  'inventree-effects/2',
 ] as const)
 
 /** Plans since `/4` have no import reference to search by, and a run that doesn't name its plan claims none. */
@@ -165,6 +193,31 @@ const stockTargetDeleted = (run: ManualRunDto, operationKey: string) =>
     (effect) => effect.operation_key === operationKey && effect.target_deleted === true,
   )
 
+/** Parts never sent, whose category or another record they need was deleted in InvenTree. */
+const partsRuledOut = (run: ManualRunDto) =>
+  (run.supported_effects ?? [])
+    .filter((effect) => effect.kind === 'create_part' && effect.target_deleted === true)
+    .map((effect) => effect.operation_key)
+
+/** Why a stock line will never be added. A result doesn't say which Part its line is of. */
+function stockRuledOut(run: ManualRunDto) {
+  const needed = partsRuledOut(run).length
+    ? 'its Part, a location it needs, or a record its Part needs,'
+    : 'its Part, or a location it needs,'
+  return `Not added: ${needed} was deleted in InvenTree.`
+}
+
+/** What a stock line with no item says, given the changed records that hold it, if any. */
+function notAdded(run: ManualRunDto, operation: StockLine, held: readonly string[] | undefined) {
+  if (stockItemDeleted(run, operation.operation_key)) {
+    return `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
+  }
+  if (stockTargetDeleted(run, operation.operation_key)) {
+    return stockRuledOut(run)
+  }
+  return held ? waitingText(held, 'Not added') : 'Not added yet'
+}
+
 /** Results not known yet, leaving out refusals and stock creates counted twice. */
 export function uncertain(run: ManualRunDto) {
   return (
@@ -186,6 +239,7 @@ export function needsAttention(run: ManualRunDto) {
     run.state === 'recovery_required' ||
     run.state === 'settled_incomplete' ||
     run.operations.some((operation) => operation.recovery_allowed) ||
+    // TODO(#1401): a confirmed record's optional check counts too, so finished rounds are listed.
     (run.supported_effects ?? []).some((effect) => Boolean(effect.recovery_action)) ||
     (run.attachments ?? []).some(
       (attachment) =>
@@ -230,13 +284,17 @@ function TargetLink({
   return base ? <Link href={`${base}${path}`}>{children}</Link> : <>{children}</>
 }
 
+/** Approved, with nothing queued for the runner yet. */
+const neverStarted = (run: ManualRunDto) =>
+  run.state === 'queued' && run.dispatch_state === 'not_requested'
+
 function partStatus(
+  run: ManualRunDto,
   output: PartOutputDto,
-  unstarted: boolean,
   base: string | null,
-  refusedPart: boolean,
+  held: readonly string[] | undefined,
 ) {
-  if (refusedPart) {
+  if (refused(run).some((effect) => effect.operation_key === output.operation_key)) {
     return 'InvenTree refused this Part, so it was not created.'
   }
   if (output.deleted) {
@@ -252,8 +310,14 @@ function partStatus(
       </>
     )
   }
+  if (partsRuledOut(run).includes(output.operation_key)) {
+    return 'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.'
+  }
+  if (output.certainty === 'none' && held) {
+    return waitingText(held, 'Not created')
+  }
   if (output.certainty === 'none') {
-    return unstarted ? 'Will be created once this round is queued' : 'Not created yet'
+    return neverStarted(run) ? 'Will be created once this round is queued' : 'Not created yet'
   }
   if (output.certainty === 'unknown') {
     return 'Its result isn’t known yet; it is never created again.'
@@ -264,8 +328,47 @@ function partStatus(
   return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. It is never created again.`
 }
 
+/** The existing Part a change is on, linked where the deployment's InvenTree address is known. */
+function partOf(effect: SupportedEffectResultDto, batch: CaptureSnapshotDto, base: string | null) {
+  const part = changedPart(effect, batch)
+  return part && { name: part.name, href: base ? `${base}web/part/${part.pk}/` : undefined }
+}
+
+/** Whether a change to an existing Part was ruled out, so what was confirmed can be looked at. */
+const changeRefused = (effect: SupportedEffectResultDto) =>
+  isPartChange(effect) && Boolean(effect.conflict || effect.dependency_conflict)
+
+/**
+ * Where a refused value is set: its Part record, draft or lot in Review, or a draft in Capture;
+ * nowhere for a catalogue draft retired since.
+ */
+// TODO(#1252): a refused gaps fill or Part image falls through to Capture.
+function fixPlace(batch: CaptureSnapshotDto, effect: SupportedEffectResultDto) {
+  if (!effect.rejected && !changeRefused(effect)) {
+    return undefined
+  }
+  if (isCatalogueCreate(effect)) {
+    const href = draftHref(batch, effect.part_subject_id)
+    return href ? { place: 'Review' as const, href } : undefined
+  }
+  if (effect.kind === 'create_stock') {
+    const lot = { tab: 'review', view: 'lots', lotId: effect.part_subject_id } as const
+    return { place: 'Review' as const, href: batchHref(batch.id, lot) }
+  }
+  if (PART_VALUES.has(effect.kind) || isPartChange(effect) || effect.kind === 'part_attachment') {
+    const href = batchHref(batch.id, {
+      tab: 'review',
+      view: 'records',
+      recordType: 'part',
+      recordId: effect.part_subject_id,
+    })
+    return { place: 'Review' as const, href }
+  }
+  return { place: 'Capture' as const, href: batchHref(batch.id, { tab: 'capture' }) }
+}
+
 /** One approval round: what it added, what isn't known yet, and its own recovery actions. */
-export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
+export function RoundOutcome({ batch, run, runs, busy, command, targetUrl, writesTo }: Props) {
   // Only a queued request: once the runner has claimed it, a cancellation is not known to stop it.
   const cancellable =
     ['queued', 'running', 'stopping'].includes(run.state) ||
@@ -274,33 +377,16 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
   const warned =
     run.state === 'recovery_required' ||
     (run.state === 'stopping' && run.dispatch_state === 'queued' && uncertain(run) > 0)
-  const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
+  const unstarted = neverStarted(run)
+  const effects = run.supported_effects ?? []
+  const others = runs.filter(({ run_id: id }) => id !== run.run_id)
+  const named = [run, ...others].flatMap((item) => item.supported_effects ?? [])
+  const held = heldRecords(run, batch, named)
 
-  /** Where a refused value is set: its Part record or lot in Review, or a draft in Capture. */
-  // TODO(#1252): a refused gaps fill or Part image falls through to Capture.
-  const fixPlace = (effect: NonNullable<ManualRunDto['supported_effects']>[number]) =>
-    !effect.rejected
-      ? undefined
-      : effect.kind === 'create_stock'
-        ? {
-            place: 'Review' as const,
-            href: batchHref(run.batch_id, {
-              tab: 'review',
-              view: 'lots',
-              lotId: effect.part_subject_id,
-            }),
-          }
-        : PART_VALUES.has(effect.kind) || effect.kind === 'part_attachment'
-          ? {
-              place: 'Review' as const,
-              href: batchHref(run.batch_id, {
-                tab: 'review',
-                view: 'records',
-                recordType: 'part',
-                recordId: effect.part_subject_id,
-              }),
-            }
-          : { place: 'Capture' as const, href: batchHref(run.batch_id, { tab: 'capture' }) }
+  function neededName(effect: SupportedEffectResultDto) {
+    const needed = neededPart(effect, effects)
+    return needed && written(needed, named, batch)
+  }
 
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
@@ -330,12 +416,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
         <Row key={output.operation_key}>
           <strong>{output.label}</strong>
           <Paragraph>
-            {partStatus(
-              output,
-              unstarted,
-              targetUrl,
-              refused(run).some((effect) => effect.operation_key === output.operation_key),
-            )}
+            {partStatus(run, output, targetUrl, held.get(output.operation_key))}
           </Paragraph>
           {!output.usable && !output.deleted && output.remote_pks.length > 0 && (
             <Small>Matched records: {output.remote_pks.join(', ')}</Small>
@@ -343,13 +424,22 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
         </Row>
       ))}
       {run.part_attachments && <PartAttachments attachments={run.part_attachments} />}
-      {run.supported_effects?.map((effect) => (
+      {effects.map((effect) => (
         <EffectOutcome
           key={effect.operation_key}
           effect={effect}
+          title={effectTitle(effect, named, batch)}
+          heldBack={heldBack(effect, effects, batch, named)}
+          waitingFor={held.get(effect.operation_key)}
+          partNeverMade={partNeverMade(effect, effects)}
+          stockNeverAdded={stockNeverAdded(effect, effects)}
+          followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
+          sending={run.dispatch_state === 'running'}
+          part={partOf(effect, batch, targetUrl)}
+          neededPart={neededName(effect)}
           busy={busy}
           unstarted={unstarted}
-          fix={fixPlace(effect)}
+          fix={fixPlace(batch, effect)}
           recover={() =>
             command(run, 'recover', {
               kind: effect.recovery_action === 'verify_effect' ? 'assessment' : 'effect',
@@ -375,12 +465,8 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
               'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
               uncertainStock(run, operation, writesTo)
-            ) : stockItemDeleted(run, operation.operation_key) ? (
-              `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
-            ) : stockTargetDeleted(run, operation.operation_key) ? (
-              'Not added: its Part, or a location it needs, was deleted in InvenTree.'
             ) : (
-              'Not added yet'
+              notAdded(run, operation, held.get(operation.operation_key))
             )}
           </Paragraph>
           {operation.certainty === 'unknown' && operation.remote_pk && (

@@ -2,6 +2,7 @@ import { finishedIn, leaveGroup } from '#/processing/lot-work.service.ts'
 import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { matchGate } from '#/processing/match/gate.service.ts'
+import type { StageHolds } from '#/processing/field-questions.service.ts'
 import {
   claimPinnedIdentity,
   lotRetired,
@@ -58,12 +59,16 @@ export async function memberBlock(
   client: PoolClient,
   attemptId: string,
   member: MemberWork,
-  { started }: { started: boolean },
+  { started, holds }: { started: boolean; holds?: StageHolds },
 ): Promise<MemberBlock | null> {
-  const gate = await matchGate(client, member.lotId, member.manifest.stage, member.manifest.match, {
-    attemptId,
-    lineageId: member.jobId,
-  })
+  const gate = await matchGate(
+    client,
+    member.lotId,
+    member.manifest.stage,
+    member.manifest.match,
+    { attemptId, lineageId: member.jobId },
+    holds,
+  )
   if (!gate.allowed) {
     return 'match'
   }
@@ -78,9 +83,9 @@ export async function memberRunnable(
   client: PoolClient,
   attemptId: string,
   member: MemberWork,
-  { started }: { started: boolean },
+  options: { started: boolean; holds?: StageHolds },
 ) {
-  return (await memberBlock(client, attemptId, member, { started })) === null
+  return (await memberBlock(client, attemptId, member, options)) === null
 }
 
 /** A pinned identity check: the claim's repairs a broken basis, a read's only looks. */
@@ -106,6 +111,7 @@ export async function memberClaim(
   member: MemberWork,
   turnCount: bigint,
   pinCheck: PinCheck,
+  holds?: StageHolds,
 ): Promise<{
   outcome: 'retired' | 'released' | 'waits' | 'runnable'
   /** What the lot waits for, with `waits`. */
@@ -121,7 +127,7 @@ export async function memberClaim(
       ? { outcome: 'released', repaired: pin.repaired }
       : { outcome: 'waits', block: 'identity', repaired: pin.repaired }
   }
-  const block = await memberBlock(client, attemptId, member, { started: false })
+  const block = await memberBlock(client, attemptId, member, { started: false, holds })
   return block
     ? { outcome: 'waits', block, repaired: pin.repaired }
     : { outcome: 'runnable', repaired: pin.repaired }

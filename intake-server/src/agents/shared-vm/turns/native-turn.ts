@@ -50,7 +50,6 @@ export async function nativeTurn(
   context: SessionDriverContext,
   opening: Pick<SessionTurn, 'resume' | 'text' | 'instructions' | 'tools'>,
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
-  guestTools = false,
   delivery: EvidenceDelivery = 'file',
   guestRoot = '/',
   proxyPort?: number,
@@ -101,11 +100,10 @@ export async function nativeTurn(
     }
     host.guestKey = { provider: selection.provider, key: registerSecret(key, 'api key') }
   }
-  const proxy = await startMcpProxy(request, guestTools, delivery, host.guestKey?.key)
+  const proxy = await startMcpProxy(request, delivery, host.guestKey?.key)
   try {
-    host.guestTools = guestTools
-    // A guest tool worker runs in its own memory-limited container.
-    host.containerOomKills = guestTools ? containerOomKills : undefined
+    // The tool worker runs in its own memory-limited container.
+    host.containerOomKills = containerOomKills
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
     if (selection.provider === 'claude') {

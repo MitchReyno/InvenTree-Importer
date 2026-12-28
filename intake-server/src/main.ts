@@ -41,6 +41,7 @@ import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
 import {
   catalogueDraftsDeployed,
+  existingPartChangesDeployed,
   stageEffectsDeployed,
   stockDetailsDeployed,
 } from './review/authority.service.ts'
@@ -48,6 +49,7 @@ import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
 import { recordsReader } from './records/reader.service.ts'
+import { partHoldingsReader } from '#/records/holdings.ts'
 import { existingValuesReader } from './records/existing.ts'
 import { requireCurrentTargetContext } from './capture/target-context.service.ts'
 import {
@@ -119,7 +121,6 @@ function startupFailureCode(error: unknown) {
     'invalid_secrets_directory',
     'secret_store_in_use',
     'unsupported_synthetic_route',
-    'sign_in_mode_unavailable',
     'invalid_access_mode',
     'invalid_sign_in_issuer',
     'invalid_sign_in_client',
@@ -153,18 +154,9 @@ function bindReadOnlyTarget(
   }
 }
 
-interface StartOptions {
-  /** Sign-in mode, which has no pages yet, may start. */
-  allowSignIn?: boolean
-}
-
-async function main(configure: typeof processingConfig, options: StartOptions) {
+async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
   const access = accessSettings(process.env, config)
-  if (access.mode === 'inventree-login' && !options.allowSignIn) {
-    // The pages for signing in don't exist yet.
-    throw new Error('sign_in_mode_unavailable')
-  }
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)
@@ -329,6 +321,7 @@ async function main(configure: typeof processingConfig, options: StartOptions) {
         stageEffects: stageEffectsDeployed(manualConfig),
         stockDetails: stockDetailsDeployed(manualConfig),
         catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
+        existingPartChanges: existingPartChangesDeployed(manualConfig),
       })
       registerAttention(
         server,
@@ -340,13 +333,15 @@ async function main(configure: typeof processingConfig, options: StartOptions) {
         server,
         config,
         readRecords,
-        targetReads && {
-          read: existingValuesReader({
-            targetContextId: config.targetContextId,
-            read: targetReads.read,
-          }),
-          fence: () => requireCurrentTargetContext(db.pool, config),
-        },
+        targetReads &&
+          reader && {
+            read: existingValuesReader({
+              targetContextId: config.targetContextId,
+              read: targetReads.read,
+            }),
+            part: partHoldingsReader(reader),
+            fence: () => requireCurrentTargetContext(db.pool, config),
+          },
       )
       registerManual(
         server,
@@ -408,11 +403,11 @@ function logConfigured() {
 }
 
 /** Starts the web process. Only a test's own entry module passes anything. */
-export function startWeb(configure = processingConfig, options: StartOptions = {}) {
+export function startWeb(configure = processingConfig) {
   if (!logConfigured()) {
     return
   }
-  main(configure, options).catch((error: unknown) => {
+  main(configure).catch((error: unknown) => {
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })

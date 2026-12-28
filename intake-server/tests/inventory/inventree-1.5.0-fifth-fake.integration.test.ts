@@ -46,7 +46,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
   // one, or gains one, fails.
   const PART_FIELDS = ['pk', 'name', 'IPN', 'description', 'category', 'image', 'active']
   const BRIEF_PART_FIELDS = ['pk', 'name', 'IPN', 'description', 'image', 'active']
-  const PARAMETER_FIELDS = ['pk', 'template', 'model_type', 'model_id', 'data']
+  const PARAMETER_FIELDS = ['pk', 'template', 'model_type', 'model_id', 'data', 'template_detail']
   const MANUFACTURER_PART_FIELDS = ['pk', 'part', 'MPN', 'manufacturer']
   const SUPPLIER_PART_FIELDS = ['pk', 'part', 'SKU', 'supplier', 'manufacturer_part']
   const LISTED_ATTACHMENT_FIELDS = [
@@ -586,11 +586,129 @@ describe('inventree-1.5.0-fifth-fake', () => {
     for (const step of sequenceNamed('sequence_parameter_update').steps) {
       const reply = await sendRecorded(step, pks)
       assert.strictEqual(reply.status, step.response.status)
+      // The recording is trimmed of its template, which `parameter_create.json` shows whole.
+      const template = (reply.body as Json).template_detail as Json
+      const recorded = (caseNamed('parameter_create').response.body as Json).template_detail as Json
+      assert.deepEqual(template, { ...recorded, pk: 3164, name: 'Tolerance 3164' })
       // Both are recorded, but the fake can't work them out for other values and users.
       assert.deepEqual(
-        reply.body,
+        without(reply.body, ['template_detail']),
         without(withPks(step.response.body, pks), ['data_numeric', 'updated_by']),
       )
+    }
+  })
+
+  test('a locked Part refuses its parameters’ writes, and takes a company part', async () => {
+    // `check_parameter_save` (part/models.py): read from 1.5.0's source, not recorded.
+    const locked = {
+      status: 400,
+      body: { non_field_errors: ['Cannot modify parameters of a locked part'] },
+    }
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 3170, name: 'Locked note' },
+        { pk: 3171, name: 'Locked grade' },
+      ],
+      companies: [{ pk: 3172, name: 'Locked maker', is_manufacturer: true, is_supplier: false }],
+    })
+    await fake.seedMatch({
+      parts: [{ pk: 3173, name: 'Locked' }],
+      parameters: [{ pk: 3174, model_type: 'part', model_id: 3173, template: 3170, data: 'old' }],
+    })
+    const lock = async () => ((await send('GET', '/api/part/3173/?tags=true')).body as Json).locked
+    const change = () => send('PATCH', '/api/parameter/3174/', { data: 'new' })
+    const add = () =>
+      send('POST', '/api/parameter/', {
+        model_type: 'part',
+        model_id: '3173',
+        template: '3171',
+        data: 'A',
+      })
+    assert.strictEqual(await lock(), false)
+    await fake.lockPart('3173')
+    assert.strictEqual(await lock(), true)
+    assert.deepEqual([await change(), await add()], [locked, locked])
+    const part = { part: '3173', manufacturer: '3172', MPN: 'LOCKED-1' }
+    assert.strictEqual((await send('POST', '/api/company/part/manufacturer/', part)).status, 201)
+    await fake.lockPart('3173', false)
+    assert.deepEqual([(await change()).status, (await add()).status], [200, 201])
+  })
+
+  test('a value outside a template’s choices, and a company without the role, are refused', async () => {
+    // `Parameter.clean` (common/models.py) and the company fields' querysets
+    // (company/serializers.py): read from 1.5.0's source, not recorded.
+    await fake.seedCatalogue({
+      templates: [{ pk: 3180, name: 'Refusing grade', choices: 'Commercial, Military' }],
+      companies: [
+        { pk: 3181, name: 'Refusing maker', is_manufacturer: true, is_supplier: false },
+        { pk: 3182, name: 'Refusing seller', is_manufacturer: false, is_supplier: true },
+      ],
+    })
+    await fake.seedMatch({
+      parts: [{ pk: 3183, name: 'Refusing' }],
+      parameters: [
+        { pk: 3184, model_type: 'part', model_id: 3183, template: 3180, data: 'Military' },
+      ],
+    })
+    assert.deepEqual(await send('PATCH', '/api/parameter/3184/', { data: 'Industrial' }), {
+      status: 400,
+      body: { data: ['Invalid choice for parameter value'] },
+    })
+    const refusal = (field: string, pk: string) => ({
+      status: 400,
+      body: { [field]: [`Invalid pk "${pk}" - object does not exist.`] },
+    })
+    const maker = { part: '3183', manufacturer: '3182', MPN: 'ROLE-M' }
+    const seller = { part: '3183', supplier: '3181', SKU: 'ROLE-S' }
+    assert.deepEqual(
+      await send('POST', '/api/company/part/manufacturer/', maker),
+      refusal('manufacturer', '3182'),
+    )
+    assert.deepEqual(await send('POST', '/api/company/part/', seller), refusal('supplier', '3181'))
+    await fake.setCompanyRoles('3181', { manufacturer: true, supplier: true })
+    assert.strictEqual((await send('POST', '/api/company/part/', seller)).status, 201)
+  })
+
+  test('a Part that isn’t purchaseable refuses its company parts, listed or created', async () => {
+    // `limit_choices_to` on both `part` fields (company/models.py): read from 1.5.0's source, not
+    // recorded.
+    await fake.seedCatalogue({
+      companies: [{ pk: 3190, name: 'Both', is_manufacturer: true, is_supplier: true }],
+    })
+    await fake.seedMatch({
+      parts: [{ pk: 3191, name: 'Made here' }],
+      manufacturerParts: [
+        { pk: 3192, part: 3191, mpn: 'M', manufacturer: 3190, manufacturer_name: 'Both' },
+      ],
+    })
+    const requests = [
+      ['/api/company/part/manufacturer/', MAKER_LIST, { manufacturer: '3190', MPN: 'N' }],
+      ['/api/company/part/', SUPPLIER_LIST, { supplier: '3190', SKU: 'N' }],
+    ] as const
+    const page = '&part=3191&limit=100&offset=0'
+    const flag = async () => ((await send('GET', '/api/part/3191/')).body as Json).purchaseable
+    await fake.setPurchaseable('3191', false)
+    assert.strictEqual(await flag(), false)
+    for (const [path, list, fields] of requests) {
+      const invalid = 'Select a valid choice. That choice is not one of the available choices.'
+      assert.deepEqual(await send('GET', `${path}?${list}${page}`), {
+        status: 400,
+        body: { part: [invalid] },
+      })
+      assert.deepEqual(await send('POST', path, { part: '3191', ...fields }), {
+        status: 400,
+        body: { part: ['Invalid pk "3191" - object does not exist.'] },
+      })
+    }
+    // A part it already had can still be read, and stock isn't limited to purchaseable Parts.
+    assert.strictEqual((await send('GET', '/api/company/part/manufacturer/3192/')).status, 200)
+    const stock = `/api/stock/?include_variants=false&part_detail=true&ordering=part${page}`
+    assert.strictEqual((await send('GET', stock)).status, 200)
+    await fake.setPurchaseable('3191', true)
+    assert.strictEqual(await flag(), true)
+    for (const [path, list, fields] of requests) {
+      assert.strictEqual((await send('GET', `${path}?${list}${page}`)).status, 200)
+      assert.strictEqual((await send('POST', path, { part: '3191', ...fields })).status, 201)
     }
   })
 
@@ -937,7 +1055,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       patch({ ...patchAll, purchase_price_currency: null }, ''),
       patch(patchAll),
 
-      ['PATCH', '/api/parameter/3502/', { data: 'Industrial' }],
       ['PATCH', '/api/parameter/3502/', { data: 'Military', template: 1 }],
       ['PATCH', '/api/parameter/3502/', { data: '' }],
     ])
@@ -1079,14 +1196,14 @@ describe('inventree-1.5.0-fifth-fake', () => {
         `${makers}?${MAKER_LIST}&MPN=LOST-M`,
         { part: 3700, manufacturer: 3708, MPN: 'LOST-M' },
         { part: 3700, manufacturer: 3710, MPN: 'LOST-M' },
-        501,
+        400,
       ),
       supplier_part_create_lost: create(
         suppliers,
         `${suppliers}?${SUPPLIER_LIST}&SKU=LOST-S`,
         { part: 3700, supplier: 3710, SKU: 'LOST-S' },
         { part: 3700, supplier: 3708, SKU: 'LOST-S' },
-        501,
+        400,
       ),
       parameter_update_lost: {
         write: () => send('PATCH', '/api/parameter/3706/', { data: 'new' }),
@@ -1325,12 +1442,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['POST', '/api/part/', []],
       maker({ MPN: 'x'.repeat(101) }),
       maker({ MPN: null }),
-      maker({ manufacturer: 3944 }),
       maker({ manufacturer: 9999 }),
       maker({ link: 'https://example.invalid' }),
       ['POST', '/api/company/part/manufacturer/', { part: 3940, manufacturer: 3943 }],
       supplier({ SKU: 'x'.repeat(101) }),
-      supplier({ supplier: 3943 }),
       supplier({ manufacturer_part: 3942 }),
       supplier({ manufacturer_part: null }),
       ['POST', '/api/company/part/', { part: 3940, supplier: 3944 }],
@@ -1343,7 +1458,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       parameter({ template: 3946, data: '1 V' }),
       parameter({ template: 3946, data: '1 bananas' }),
       parameter({ template: 3947, data: 'true' }),
-      parameter({ template: 3948, data: 'Industrial' }),
       parameter({ template: 3949, data: '1' }),
       // A second value for the template on one Part.
       parameter({ model_id: 3941, template: 3946, data: '2' }),
@@ -1372,8 +1486,15 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['PATCH', '/api/stock/99999999999999999999/', { tags: ['a'] }],
       ['GET', '/api/company/part/99999999999999999999/'],
     ])
-    // A related record InvenTree doesn't have is refused in words read from its source.
-    for (const [method, path, body] of [maker({ part: 99999 }), location({ parent: 12999 })]) {
+    // A related record InvenTree doesn't have, a company without the role and a value outside the
+    // template's choices are refused in words read from its source.
+    for (const [method, path, body] of [
+      maker({ part: 99999 }),
+      maker({ manufacturer: 3944 }),
+      supplier({ supplier: 3943 }),
+      parameter({ template: 3948, data: 'Industrial' }),
+      location({ parent: 12999 }),
+    ]) {
       assert.strictEqual((await send(method, path, body)).status, 400, path)
     }
     assert.strictEqual(await rows(), before)
@@ -1825,6 +1946,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       fields: string[],
       expected: Json,
       writeOnly: string[] = [],
+      readOnly: Json = {},
     ) => {
       const created = await send('POST', path, body)
       assert.strictEqual(created.status, 201, JSON.stringify(created.body))
@@ -1835,12 +1957,14 @@ describe('inventree-1.5.0-fifth-fake', () => {
       assert.deepEqual(Object.keys(reply).sort(), [...fields].sort(), path)
       const [collection, query = ''] = path.split('?')
       const read = await send('GET', `${collection}${pk}/${query && `?${query}`}`)
-      assert.deepEqual(read, { status: 200, body: without(reply, writeOnly) })
+      assert.deepEqual(read, { status: 200, body: { ...without(reply, writeOnly), ...readOnly } })
       return { pk, reply, path: `${collection}${pk}/` }
     }
     const listed = async (query: string) =>
       ((await send('GET', `${query}&limit=100&offset=0`)).body as { results: Json[] }).results
 
+    // `part_read.json`: a Part read by PK also says whether it is locked and purchaseable.
+    const detail = { locked: false, purchaseable: true }
     const part = await create(
       '/api/part/?tags=true',
       {
@@ -1861,9 +1985,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
         variant_of: null,
         tags: ['replayed'],
       },
+      [],
+      detail,
     )
     const untagged = without(part.reply, ['tags'])
-    assert.deepEqual((await send('GET', part.path)).body, untagged)
+    assert.deepEqual((await send('GET', part.path)).body, { ...untagged, ...detail })
     assert.deepEqual(await listed('/api/part/?search=Replayed%20part&ordering=name'), [untagged])
     for (const [file, type] of [
       [PNG, 'image/png'],
@@ -1871,8 +1997,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     ] as const) {
       const patched = await sendForm('PATCH', part.path, imageForm(file))
       const image = String((patched.body as Json).image)
-      assert.deepEqual(patched, { status: 200, body: { ...part.reply, image } })
-      assert.deepEqual((await send('GET', part.path)).body, { ...untagged, image })
+      assert.deepEqual(patched, { status: 200, body: { ...part.reply, ...detail, image } })
+      assert.deepEqual((await send('GET', part.path)).body, { ...untagged, ...detail, image })
       assert.deepEqual(await download(image), { type, bytes: file })
     }
 
@@ -1880,7 +2006,17 @@ describe('inventree-1.5.0-fifth-fake', () => {
       '/api/parameter/',
       { model_type: 'part', model_id: String(part.pk), template: '4002', data: '5%' },
       PARAMETER_FIELDS,
-      { template: 4002, model_type: 'part.part', model_id: part.pk, data: '5%' },
+      {
+        template: 4002,
+        model_type: 'part.part',
+        model_id: part.pk,
+        data: '5%',
+        template_detail: {
+          ...((caseNamed('parameter_create').response.body as Json).template_detail as Json),
+          pk: 4002,
+          name: 'Replayed',
+        },
+      },
     )
     const filled = { status: 200, body: { ...parameter.reply, data: '1%' } }
     assert.deepEqual(await send('PATCH', parameter.path, { data: '1%' }), filled)

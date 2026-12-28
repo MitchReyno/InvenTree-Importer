@@ -1,9 +1,8 @@
-import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { providerRoute } from './lane-binding.ts'
 
-/** The guests a turn can run on: one provider sign-in's, with a tool worker or without. */
+/** The guests a turn can run on: one provider sign-in's. */
 export interface GuestRoute {
-  toolWorker: boolean
   kind: {
     provider: 'claude' | 'codex'
     authentication: 'api_key' | 'subscription'
@@ -27,15 +26,14 @@ export function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }):
   }
   const kind = { provider: agent.provider, authentication: agent.authentication } as const
   return {
-    toolWorker: vmToolProfile(manifest.profile_id),
     kind,
     providerRoute: providerRoute(kind.provider, kind.authentication),
   }
 }
 
 /** The name that offers, admissions and waiters of one route share. */
-export function routeKey(route: { providerRoute: string | undefined; toolWorker: boolean }) {
-  return `${route.providerRoute}:${route.toolWorker ? 'tools' : 'plain'}`
+export function routeKey(route: { providerRoute: string | undefined }) {
+  return `${route.providerRoute}:tools`
 }
 
 /** An earlier turn's recorded command, when a guest could still answer for it. */

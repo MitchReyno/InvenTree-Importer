@@ -41,6 +41,12 @@ describe('problemActions', () => {
     ])
   })
 
+  it('routes a new record InvenTree would refuse to Records, where its draft is', () => {
+    expect(problemActions(issue('catalogue_draft_refused'), context)).toEqual([
+      { kind: 'link', label: 'Change it in Records', href: `#${b}/review/records` },
+    ])
+  })
+
   it('offers the lot’s open question first when one exists', () => {
     const actions = problemActions(issue('part_choice_required'), {
       ...context,

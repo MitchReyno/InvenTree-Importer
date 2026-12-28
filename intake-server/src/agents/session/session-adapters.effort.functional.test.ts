@@ -20,6 +20,7 @@ import {
 } from '#/agents/session/session-adapters.ts'
 import { TurnEnding, type TurnFailureSource } from './turn/turn-error.ts'
 import { AgentChild } from '#/agents/child/child.ts'
+import { INPUT_REFUSED_EXIT_WAIT_MS } from '#/agents/child/child-lifecycle.ts'
 import { holdItemWrite, loggedBlocking as blockUntilLogged } from '#test/support/held-write.ts'
 
 useSystemClock()
@@ -444,6 +445,7 @@ describe('session-effort', () => {
       reject: () => held.reject(new Error('inbox_unavailable')),
       item: (text: string) => held.resolve({ text, seq: 1n }),
       none: () => held.resolve(undefined),
+      polls: () => polls,
     }
   }
 
@@ -454,12 +456,12 @@ describe('session-effort', () => {
     testCleanup(t).after(() => {
       AgentChild.prototype.send = original
     })
-    AgentChild.prototype.send = function (this: AgentChild, frame: unknown) {
+    AgentChild.prototype.send = function (this: AgentChild, frame, options) {
       const process = (this as unknown as { child: ChildProcess }).child
       if (!started.includes(process)) {
         started.push(process)
       }
-      return original.call(this, frame)
+      return original.call(this, frame, options)
     }
     return started
   }
@@ -511,18 +513,17 @@ describe('session-effort', () => {
 
   /**
    * Plays the kernel's out-of-memory kill: SIGKILLs the CLI in the same step in which its child
-   * records `agent_input_closed`, before the app's own escalation timer can run.
+   * learns that it refused the operator's write.
    */
-  function killOnInputClosed(t: TestHooks) {
+  function killOnRefusedWrite(t: TestHooks) {
     const prototype = AgentChild.prototype as unknown as { apply(event: unknown): void }
     const original = prototype.apply
     testCleanup(t).after(() => {
       prototype.apply = original
     })
     prototype.apply = function (this: AgentChild, event: unknown) {
-      const before = this.failure
       original.call(this, event)
-      if (before === undefined && this.failure?.code === 'agent_input_closed') {
+      if ((event as { kind: string }).kind === 'inputRefused') {
         ;(this as unknown as { child: ChildProcess }).child.kill('SIGKILL')
       }
     }
@@ -651,8 +652,7 @@ describe('session-effort', () => {
     assert.strictEqual(ending.lateDelivery, true)
   })
 
-  test('claude: output written after a refused write failed the child is lost, and the write fails the delivery (RED)', async (t) => {
-    // TODO(#420): a refused write fails the child and loses what the CLI writes after it.
+  test('claude: a refusal the CLI writes after a success and a refused write is read, and fails the turn', async (t) => {
     const h = await harness(t)
     await h.useMode('output-after-refused-write')
     const held = heldTurn(h)
@@ -662,15 +662,120 @@ describe('session-effort', () => {
       await logged(h, 'stdin-closed')
       held.item(ITEM)
     })
-    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
-    // The CLI did write its success and refusal, after the failure, and the pipe took them.
-    await logged(h, 'results-written')
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_tool_refused/)
     assert.strictEqual(ending.refusedWrite, true)
-    assert.strictEqual(ending.succeeded, false)
+    assert.strictEqual(ending.succeeded, true)
+    assert.strictEqual(ending.first?.source, 'provider')
     assert.deepEqual(held.delivered, [])
   })
 
-  test('claude: a write refused after delivery stopped is agent_delivery_failed (RED)', async (t) => {
+  /*
+   * How a Claude turn ends after the CLI refused an operator item: as it would have without the
+   * write. Each case confirms the refusal before the CLI writes its last frame or exits.
+   */
+
+  /** Hands the CLI `ITEM` once it has closed its input, and lets it end once it has refused it. */
+  function refusedItem(h: Harness, ending: WatchedEnding) {
+    const held = heldTurn(h)
+    ending.onRefusedWrite = () => later(() => h.release('release-end'))
+    void held.polled.then(async () => {
+      await logged(h, 'stdin-closed')
+      held.item(ITEM)
+    })
+    return held
+  }
+
+  test('claude: a success the CLI writes after refusing an item, then a clean exit, is a successful turn', async (t) => {
+    const h = await harness(t)
+    await h.useMode('after-refused-write', { then: 'success' })
+    const ending = new WatchedEnding()
+    const held = refusedItem(h, ending)
+    await run('claude', h, held.turn, ending)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.succeeded, true)
+    assert.strictEqual(ending.first, undefined)
+    assert.strictEqual(ending.lateDelivery, false)
+    // Not acknowledged, so it stays pending.
+    assert.deepEqual(held.delivered, [])
+  })
+
+  test('claude: a failed exit after refusing an item is the process failure', async (t) => {
+    const h = await harness(t)
+    await h.useMode('after-refused-write', { then: 'crash' })
+    const ending = new WatchedEnding()
+    const held = refusedItem(h, ending)
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_process_failed/)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.first?.source, 'child')
+    assert.deepEqual(held.delivered, [])
+  })
+
+  test('claude: an authentication error written after refusing an item wins over a memory kill', async (t) => {
+    const h = await harness(t)
+    await h.useMode('after-refused-write', { then: 'login-then-kill' })
+    const oomKills = risingOomKills()
+    // A subscription turn in the guest, whose own token the CLI signs in with.
+    const host = {
+      ...h.host,
+      containerOomKills: oomKills.read,
+      guestClaudeToken: 'synthetic-only',
+    } as Harness['host']
+    const ending = new WatchedEnding()
+    const held = refusedItem(h, ending)
+    await expect(run('claude', h, held.turn, ending, host)).rejects.toThrow(/agent_login_required/)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.first?.source, 'provider')
+    assert.deepEqual(held.delivered, [])
+  })
+
+  test('claude: a CLI that keeps running after refusing an item fails the delivery once the wait passes', async (t) => {
+    const h = await harness(t)
+    await h.useMode('input-closed')
+    const ending = new WatchedEnding()
+    const held = refusedItem(h, ending)
+    let refusedAt = 0
+    ending.onRefusedWrite = () => (refusedAt = performance.now())
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
+    assert.ok(performance.now() - refusedAt >= INPUT_REFUSED_EXIT_WAIT_MS)
+    assert.strictEqual(ending.first?.source, 'child')
+    // The wait is longer than the poll interval, and no other item was asked for in it.
+    assert.strictEqual(held.polls(), 1)
+    assert.deepEqual(held.delivered, [])
+  })
+
+  test('claude: a turn cancelled while it waits for the exit after a refused item is cancelled', async (t) => {
+    const h = await harness(t)
+    await h.useMode('input-closed')
+    const cancel = new AbortController()
+    const ending = new WatchedEnding()
+    const held = refusedItem(h, ending)
+    ending.onRefusedWrite = () => later(() => cancel.abort())
+    await expect(run('claude', h, held.turn, ending, h.host, cancel.signal)).rejects.toThrow(
+      /agent_cancelled/,
+    )
+    assert.deepEqual(held.delivered, [])
+  })
+
+  test('claude: an item handed out as the CLI exits is never written', async (t) => {
+    const h = await harness(t)
+    await h.useMode('no-result')
+    const children = childProcesses(t)
+    const held = heldTurn(h)
+    let written = 0
+    holdItemWrite(t, ITEM, () => (written += 1))
+    void held.polled.then(async () => {
+      // In the exit's own step: the output hasn't closed, so delivery is still running.
+      children[0].once('exit', () => held.item(ITEM))
+      await h.release('release-exit')
+    })
+    const ending = new WatchedEnding()
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_result_missing/)
+    assert.strictEqual(written, 0)
+    assert.strictEqual(ending.refusedWrite, false)
+    assert.deepEqual(held.delivered, [])
+  })
+
+  test('claude: a write refused after the success, once delivery stopped, leaves a successful turn', async (t) => {
     const h = await harness(t)
     await h.useMode('stop-wins')
     const held = heldTurn(h)
@@ -683,7 +788,7 @@ describe('session-effort', () => {
       loggedBlocking(h, 'stdin-closed')
     }
     ending.onRefusedWrite = () => later(() => h.release('release-exit'))
-    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
+    await run('claude', h, held.turn, ending)
     // The write settled only after stopping had won: the loop never saw it.
     assert.strictEqual(ending.lateDelivery, false)
     assert.strictEqual(ending.refusedWrite, true)
@@ -825,10 +930,10 @@ describe('session-effort', () => {
     })
   }
 
-  test('claude: a refused write, then the kernel killing the CLI for memory, is memory exhaustion (characterization)', async (t) => {
+  test('claude: a refused write, then the kernel killing the CLI for memory, is memory exhaustion', async (t) => {
     const h = await harness(t)
     await h.useMode('refused-write-then-oom')
-    killOnInputClosed(t)
+    killOnRefusedWrite(t)
     const oomKills = risingOomKills()
     const host = { ...h.host, containerOomKills: oomKills.read }
     const held = heldTurn(h)
@@ -843,7 +948,7 @@ describe('session-effort', () => {
     // The write was refused first, and the CLI's exit was the kernel's kill.
     assert.strictEqual(ending.refusedWrite, true)
     assert.strictEqual(ending.first?.source, 'child')
-    assert.strictEqual(code(ending.first?.error), 'agent_input_closed')
+    assert.strictEqual(code(ending.first?.error), 'agent_memory_exhausted')
     assert.strictEqual(oomKills.reads, 2)
     assert.deepEqual(held.delivered, [])
   })

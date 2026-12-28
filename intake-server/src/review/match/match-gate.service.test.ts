@@ -1,4 +1,5 @@
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { unreadRecords } from '#test/support/unread-records.ts'
 import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -39,15 +40,7 @@ describe('match-gate-budgets', () => {
         timeouts.push(timeoutMs!)
         return { kind: 'found', count: 0, rows: [] }
       },
-      async category() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async part() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async stock() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
+      ...unreadRecords,
     }
     const deadline = manual.clock.now() + 251
     manual.stepNow(0.2)
@@ -92,15 +85,7 @@ describe('match-gate-budgets', () => {
         listCalls += 1
         return { kind: 'found', count: 0, rows: [] }
       },
-      async category() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async part() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async stock() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
+      ...unreadRecords,
     }
     const deadline = manual.clock.now() + 100
     const journal = journalledReader(fake.pool, reader, scope, deadline)
@@ -126,15 +111,7 @@ describe('match-gate-budgets', () => {
         timeouts.push(timeoutMs!)
         return { kind: 'found', count: 0, rows: [] }
       },
-      async category() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async part() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
-      async stock() {
-        return { kind: 'unavailable', reason: 'transport' }
-      },
+      ...unreadRecords,
     }
     const deadline = manual.clock.now() + 124
     manual.stepNow(0.3)

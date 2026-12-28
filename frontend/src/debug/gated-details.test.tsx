@@ -80,6 +80,8 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
     name: 'an Added round keeps its run and approval IDs for debug mode',
     ui: () => (
       <RoundOutcome
+        batch={{ id: 'batch-1' } as never}
+        runs={[]}
         run={
           {
             run_id: 'run-5d1e',

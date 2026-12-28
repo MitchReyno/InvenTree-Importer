@@ -3,10 +3,10 @@ import type { AgentSelectionDto } from '@invimport/contracts'
 
 /**
  * Bare mode keeps an API-key session off the keychain login, but offers only Bash, Edit and Read
- * of the built-in tools, so a guest tool session goes without it.
+ * of the built-in tools, so a guest session goes without it.
  */
-export function claudeBareMode(selection: AgentSelectionDto, guestTools: boolean) {
-  return selection.authentication === 'api_key' && !guestTools
+export function claudeBareMode(selection: AgentSelectionDto, guest: boolean) {
+  return selection.authentication === 'api_key' && !guest
 }
 
 /** An API-key session runs on its key, never on another sign-in the CLI found. */

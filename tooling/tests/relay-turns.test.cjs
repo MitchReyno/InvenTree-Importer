@@ -218,7 +218,6 @@ async function relay(t, port, env = {}, { container } = {}) {
       env: {
         PATH: env.PATH ?? root + ':' + process.env.PATH,
         INTAKE_VM_CLAUDE_SUBSCRIPTION: '1',
-        INTAKE_VM_BUILTIN_TOOLS: '1',
         FAKE_LANE,
         ...env,
       },
@@ -348,16 +347,12 @@ function launches(stderr) {
     .filter((entry) => entry.event === 'guest_launch')
 }
 
-test('a plain-route launch is dispatched to the turn keeper under the run it records', async (t) => {
-  const server = await coordinator(t, {
-    autoStart: true,
-    offer: 'bench-lane/2 claude subscription plain\n',
-  })
+test('a launch is dispatched to the turn keeper under the run it records', async (t) => {
+  const server = await coordinator(t, { autoStart: true })
   const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
   afterCase(t, () => rm(root, { recursive: true, force: true }))
   const argsLog = join(root, 'args.jsonl')
   const relayed = await relay(t, server.port, {
-    INTAKE_VM_BUILTIN_TOOLS: '',
     INTAKE_VM_RELAY_TURNS: '1',
     FAKE_LIMACTL_ARGS: argsLog,
   })
@@ -377,7 +372,7 @@ test('a plain-route launch is dispatched to the turn keeper under the run it rec
       .map((line) => JSON.parse(line))
       .filter((call) => call[0] === 'bench-turn' && call[1] === 'launch')
   }
-  assert.deepEqual(calls[0].slice(2, 5), [launch.run_id, 'claude', 'plain'])
+  assert.deepEqual(calls[0].slice(2, 5), [launch.run_id, 'claude', 'tools'])
   // The image, then the start line's selector, which the keeper resolves.
   assert.deepEqual(calls[0].slice(-2), ['runner:test', 'default'])
 })
@@ -400,10 +395,9 @@ async function argsRelay(t, server, env = {}) {
   return { relayed, calls: () => launchCalls(argsLog) }
 }
 
-test('a lane offers its provider, sign-in method and kind under bench-lane/2', async (t) => {
+test('a lane offers its provider, sign-in method and `tools` under bench-lane/2', async (t) => {
   for (const [env, offer] of [
     [{}, 'bench-lane/2 claude subscription tools\n'],
-    [{ INTAKE_VM_BUILTIN_TOOLS: '' }, 'bench-lane/2 claude subscription plain\n'],
     [
       { INTAKE_VM_CLAUDE_SUBSCRIPTION: '', INTAKE_VM_CODEX_SUBSCRIPTION: '1' },
       'bench-lane/2 codex subscription tools\n',
@@ -417,40 +411,32 @@ test('a lane offers its provider, sign-in method and kind under bench-lane/2', a
 })
 
 test('a relay with no provider route refuses to start and offers no lane', async (t) => {
-  for (const tools of ['', '1']) {
-    const server = await coordinator(t)
-    const relayed = await relay(t, server.port, {
-      INTAKE_VM_CLAUDE_SUBSCRIPTION: '',
-      INTAKE_VM_BUILTIN_TOOLS: tools,
-    })
-    // `close` comes after the last of its output, which `exit` may precede.
-    const [code] = await once(relayed.child, 'close', { signal: AbortSignal.timeout(10_000) })
-    assert.notEqual(code, 0)
-    assert.match(relayed.stderr(), /one provider route/)
-    assert.equal(server.sockets.length, 0)
-  }
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_CLAUDE_SUBSCRIPTION: '' })
+  // `close` comes after the last of its output, which `exit` may precede.
+  const [code] = await once(relayed.child, 'close', { signal: AbortSignal.timeout(10_000) })
+  assert.notEqual(code, 0)
+  assert.match(relayed.stderr(), /one provider route/)
+  assert.equal(server.sockets.length, 0)
 })
 
 test('API key offers reach the keeper with the method and version intact', async (t) => {
   for (const provider of ['claude', 'codex']) {
-    for (const kind of ['tools', 'plain']) {
-      const offer = 'bench-lane/2 ' + provider + ' api_key ' + kind + '\n'
-      const server = await coordinator(t, { offer })
-      const { calls } = await argsRelay(t, server, {
-        INTAKE_VM_CLAUDE_SUBSCRIPTION: '',
-        INTAKE_VM_API_KEY_PROVIDER: provider,
-        INTAKE_VM_BUILTIN_TOOLS: kind === 'tools' ? '1' : '',
-      })
-      await until(
-        () => server.open().length === 1 && server.received(server.open()[0]) === offer,
-        offer,
-      )
-      await server.start(server.open()[0], 'claim\n', VERSION)
-      await until(async () => (await calls()).length === 1, 'launch')
-      const [call] = await calls()
-      assert.deepEqual(call.slice(3, 5), [provider + '-key', kind])
-      assert.equal(call.at(-1), VERSION)
-    }
+    const offer = 'bench-lane/2 ' + provider + ' api_key tools\n'
+    const server = await coordinator(t, { offer })
+    const { calls } = await argsRelay(t, server, {
+      INTAKE_VM_CLAUDE_SUBSCRIPTION: '',
+      INTAKE_VM_API_KEY_PROVIDER: provider,
+    })
+    await until(
+      () => server.open().length === 1 && server.received(server.open()[0]) === offer,
+      offer,
+    )
+    await server.start(server.open()[0], 'claim\n', VERSION)
+    await until(async () => (await calls()).length === 1, 'launch')
+    const [call] = await calls()
+    assert.deepEqual(call.slice(3, 5), [provider + '-key', 'tools'])
+    assert.equal(call.at(-1), VERSION)
   }
 })
 

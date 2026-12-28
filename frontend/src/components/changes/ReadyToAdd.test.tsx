@@ -12,6 +12,22 @@ import { render } from '#/test/render'
 import type { ApprovalTarget } from '#/header/approval-target'
 import { deferred } from '#/test/deferred'
 import { ReadyToAdd } from './ReadyToAdd'
+import {
+  BATCH_ID,
+  DRAFTS,
+  LOT,
+  catalogueBatch,
+  catalogueNodes,
+  cataloguePreview,
+} from './fixtures/catalogue-round'
+import {
+  BATCH_ID as PART_BATCH,
+  LOT as PART_LOT,
+  PART,
+  partBatch,
+  partNodes,
+  partPreview,
+} from './fixtures/existing-part-round'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -453,7 +469,7 @@ describe('ReadyToAdd', () => {
     })
     // By type lists the change on the update and leaves the unticked lot out.
     const updates = await screen.findByRole('region', { name: 'Changes to existing records, 2' })
-    expect(updates).toHaveTextContent('Image · none → Image for CAP 100nF')
+    expect(updates).toHaveTextContent('Adds Image: Image for CAP 100nF')
     expect(screen.getByRole('region', { name: 'Stock items, 1' })).not.toHaveTextContent('Packet B')
 
     await user.click(screen.getByRole('button', { name: 'Tree' }))
@@ -467,7 +483,7 @@ describe('ReadyToAdd', () => {
       `#${batch.id}/review/lots/${left}`,
     )
     expect(within(tree).getByRole('treeitem', { name: /CAP 100nF/ })).toHaveTextContent(
-      'Image · none → Image for CAP 100nF',
+      'Adds Image: Image for CAP 100nF',
     )
     // Leaving a lot out changes nothing in InvenTree.
     await user.click(screen.getByRole('checkbox', { name: 'Only changes' }))
@@ -713,5 +729,149 @@ describe('ReadyToAdd', () => {
     expect(
       screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' }),
     ).toBeDisabled()
+  })
+})
+
+describe('ReadyToAdd for new catalogue records', () => {
+  function show() {
+    render(
+      <ReadyToAdd
+        batch={catalogueBatch}
+        workspace={
+          {
+            lots: [{ lot_id: LOT, reviewed: true, issues: [] }],
+            preparations: [cataloguePreview],
+          } as unknown as ManualWorkspaceDto
+        }
+        preview={cataloguePreview}
+        busy={false}
+        choose={vi.fn()}
+        prepareLots={vi.fn()}
+        approve={vi.fn()}
+        readTree={async () => ({
+          preparation_id: cataloguePreview.id,
+          plan_version: 'bench-effects-plan/5',
+          nodes: catalogueNodes,
+          complete: true,
+        })}
+        writesTo={OWNED}
+      />,
+    )
+  }
+
+  const recordHref = (type: string, draftId: string) =>
+    `#${BATCH_ID}/review/records/${type}/${encodeURIComponent(`draft:${draftId}`)}`
+
+  it('By type lists each kind, linked to its draft in Review', async () => {
+    show()
+    const categories = await screen.findByRole('region', { name: 'Categories, 3' })
+    expect(categories).toHaveTextContent('Under Memory (new)')
+    expect(within(categories).getByRole('link', { name: 'Memory' })).toHaveAttribute(
+      'href',
+      recordHref('category', DRAFTS.memory),
+    )
+    // The category InvenTree has is no draft of this batch.
+    expect(
+      within(categories).queryByRole('link', { name: 'Integrated circuits' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Parameter templates, 3' })).toHaveTextContent(
+      'Choices: Commercial, Industrial, Military',
+    )
+    const links = screen.getByRole('region', { name: 'Template links, 4' })
+    expect(links).toHaveTextContent('Its category is new too')
+    expect(within(links).getByRole('link', { name: 'Supply voltage in EPROM' })).toHaveAttribute(
+      'href',
+      recordHref('parameter_template', DRAFTS.supplyLink),
+    )
+    expect(document.body).not.toHaveTextContent(DRAFTS.supplyLink)
+  })
+
+  it('a name InvenTree has in another case is noted on its row, and approval isn’t held', async () => {
+    show()
+    const companies = await screen.findByRole('region', { name: 'Companies, 2' })
+    expect(companies).toHaveTextContent('InvenTree already has “Seeq”, which differs only in case')
+    expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
+  })
+
+  it('the tree nests new categories and lists new templates and companies after them', async () => {
+    show()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tree' }))
+    const tree = screen.getByRole('tree', { name: 'By category' })
+    expect(within(tree).getByRole('treeitem', { name: /^CategoryMemory/ })).toHaveAttribute(
+      'aria-level',
+      '2',
+    )
+    expect(within(tree).getByRole('treeitem', { name: /^CategoryEPROM/ })).toHaveAttribute(
+      'aria-level',
+      '3',
+    )
+    for (const name of [
+      /^Parameter templateWindowed.*Checkbox/,
+      /^CompanySEEQ.*differs only in case/,
+    ]) {
+      expect(within(tree).getByRole('treeitem', { name })).toHaveAttribute('aria-level', '1')
+    }
+  })
+})
+
+describe('ReadyToAdd for changes to an existing Part', () => {
+  it('lists each new value beside the old, and each company part, linked to the Part', async () => {
+    render(
+      <ReadyToAdd
+        batch={partBatch}
+        workspace={
+          {
+            lots: [{ lot_id: PART_LOT, reviewed: true, issues: [] }],
+            preparations: [partPreview],
+          } as unknown as ManualWorkspaceDto
+        }
+        preview={partPreview}
+        busy={false}
+        choose={vi.fn()}
+        prepareLots={vi.fn()}
+        approve={vi.fn()}
+        readTree={async () => ({
+          preparation_id: partPreview.id,
+          plan_version: 'bench-effects-plan/5',
+          nodes: partNodes,
+          complete: true,
+        })}
+        writesTo={OWNED}
+      />,
+    )
+    const updates = await screen.findByRole('region', { name: 'Changes to existing records, 2' })
+
+    const rows = (region: HTMLElement) =>
+      within(region)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+
+    expect(rows(updates)).toEqual([
+      expect.stringMatching(/UpdateTolerance5% → 1% · on RES-0144$/),
+      expect.stringMatching(/UpdateParameter 212Commercial → Military · on RES-0144$/),
+    ])
+    const makers = screen.getByRole('region', { name: 'Manufacturer parts, 1' })
+    const suppliers = screen.getByRole('region', { name: 'Supplier parts, 1' })
+    const links = [
+      within(updates).getByRole('link', { name: 'Tolerance' }),
+      within(makers).getByRole('link', { name: 'RC0603 · Yageo' }),
+      within(suppliers).getByRole('link', { name: '603-RC0603 · Mouser' }),
+    ]
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', `#${PART_BATCH}/review/records/part/${PART}`)
+    }
+    expect(rows(makers)).toEqual([expect.stringMatching(/NewRC0603 · Yageoon RES-0144$/)])
+    expect(rows(suppliers)).toEqual([expect.stringMatching(/New603-RC0603 · Mouseron RES-0144$/)])
+    expect(screen.queryByText(/none →/)).toBeNull()
+    // Each change is counted once: three new records, two values.
+    expect(screen.getAllByText(/^3 new · 2 update/)).not.toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Tree' }))
+    const part = screen.getByRole('treeitem', { name: /^PartRES-0144/ })
+    expect(part).toHaveTextContent(/PartRES-0144✓Exists$/)
+    expect(screen.getByRole('treeitem', { name: /^ParameterTolerance/ })).toHaveTextContent(
+      'ParameterTolerance5% → 1%',
+    )
+    expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
   })
 })

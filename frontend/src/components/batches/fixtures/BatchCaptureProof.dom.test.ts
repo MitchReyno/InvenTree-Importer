@@ -55,7 +55,7 @@ describe('the batch proof page with agents', () => {
     await packetQuantities()
     cleanup()
     // The first load compiles the contract validators, which outruns the default under coverage.
-  }, 30_000)
+  })
 
   afterEach(() => {
     cleanup()

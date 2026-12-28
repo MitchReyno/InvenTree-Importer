@@ -199,6 +199,9 @@ def path_checks(path: str) -> set[str]:
         or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
         # Any file under tooling/tests, whatever its name, meets the suite's inventory test.
         or (not markdown and path.startswith("tooling/tests/"))
+        # The tooling tests read these for the placement and time-limit rules.
+        or path
+        in ("e2e/package.json", "e2e/playwright.config.ts", "e2e/scripts/ci.cjs")
         # Guest egress and turn keeper tests run in the intake job.
         or (not markdown and path.startswith("tooling/deployment/"))
         or (not markdown and path.startswith("tooling/inventree-dev/"))

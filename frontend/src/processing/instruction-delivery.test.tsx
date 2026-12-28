@@ -2,6 +2,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 import { render } from '#/test/render'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -140,4 +142,36 @@ test('reconciliation cancelling the read delivery waits on keeps it pending, the
   }
   await waitFor(() => expect(screen.getByLabelText('Delivery')).toHaveTextContent('sent'))
   expect(send).toHaveBeenCalledTimes(1)
+})
+
+test('delivery waiting on a read is not sent by itself when lost access returns', async () => {
+  const reads: ReturnType<typeof deferred<string>>[] = []
+  const read = vi.fn(() => {
+    const next = deferred<string>()
+    reads.push(next)
+    return next.promise
+  })
+  const send = vi.fn(async () => ({ sessions: 1, woken: 0 }))
+  const gate = createWriteGate()
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <Owner send={send} read={read} />
+    </WriteGateContext.Provider>,
+  )
+  await act(async () => reads[0].resolve('before'))
+  act(() => freshReads(client!).noteHint())
+  act(() => {
+    void deliver!()
+  })
+  await waitFor(() => expect(reads).toHaveLength(2))
+  act(() => gate.setAccess(false))
+  act(() => gate.setAccess(true))
+  await act(async () => reads[1].resolve('after'))
+  await waitFor(() => expect(screen.getByLabelText('Delivery')).toHaveTextContent('failed'))
+  expect(send).not.toHaveBeenCalled()
+
+  act(() => gate.setAccess(false))
+  await act(async () => deliver!())
+  expect(screen.getByLabelText('Delivery')).toHaveTextContent('failed')
+  expect(reads).toHaveLength(2)
 })

@@ -67,6 +67,15 @@ export function SettingsIcon(props: IconProps) {
   )
 }
 
+export function AccountIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={1.8} {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6" />
+    </svg>
+  )
+}
+
 export function MenuIcon(props: IconProps) {
   return (
     <svg {...outline} strokeWidth={1.8} {...props}>

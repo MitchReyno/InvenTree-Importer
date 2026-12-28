@@ -1,0 +1,308 @@
+import { useId } from 'react'
+import styled from 'styled-components'
+import {
+  COMPANY_PART_NUMBER_MAX_CHARACTERS,
+  specReferenceLabel,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { Button, Small } from '#/components/ui'
+import { FieldChanged } from '#/components/capture/FieldChanged'
+import { AgentValueChip } from '#/components/operator/AgentValueChip'
+import { useRecordSaving } from '#/context'
+import { ChoicePicker, Input, Label } from '#/forms'
+import { knownSources } from '#/operator/value-evidence'
+import { valueWhy } from '#/records/outcome-words'
+import {
+  companyChoices,
+  companyChoiceValue,
+  companyIdentity,
+  companyNamed,
+  type CompanyReference,
+} from '#/records/company-choices'
+import {
+  changeStanding,
+  companyPartFound,
+  whereBlocked,
+  type Blocked,
+} from '#/records/change-standing'
+import {
+  companyPartText,
+  heldFrom,
+  type HeldCompanyPart,
+  type PartRole,
+} from '#/records/part-holdings'
+import { space } from '#/theme/generated/tokens'
+import { ChangeHead } from './ChangeHead'
+import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
+
+type PartChange = NonNullable<BatchRecordDto['part_changes']>[number]
+type Draft = { company: CompanyReference | null; number: string }
+
+type Props = {
+  batch: CaptureSnapshotDto
+  lotId: string
+  partPk: string
+  partName: string
+  role: PartRole
+  /** What Records says of this role: Research's part, the one chosen, or nothing yet. */
+  change: PartChange | undefined
+  /** The Part's company parts of this role, or null when they aren't known whole. */
+  rows: readonly HeldCompanyPart[] | null
+  /** What was read when none can be added, for a reason the section gives; null otherwise. */
+  blocked: Blocked<HeldCompanyPart> | null
+  /** False once Records no longer decides so, when what was chosen isn't added from here. */
+  current: boolean
+  save: Save
+  disabled: boolean
+  /** `rows` are from a read of this page's own that hasn't failed since. */
+  ready: boolean
+  report: (dirty: boolean) => void
+  /** The press removes its own button, and perhaps this editor. */
+  onGone: (pressed: HTMLElement) => void
+}
+
+const NONE: Draft = { company: null, number: '' }
+
+const trimmed = ({ company, number }: Draft): Draft => ({ company, number: number.trim() })
+
+const ROLES = {
+  manufacturer: { title: 'Manufacturer', noun: 'manufacturer part', code: 'MPN' },
+  supplier: { title: 'Supplier', noun: 'supplier part', code: 'SKU' },
+} as const
+
+function heldText(rows: readonly HeldCompanyPart[], noun: string) {
+  return rows.length
+    ? `InvenTree has ${rows.map(companyPartText).join(', ')}.`
+    : `InvenTree has no ${noun} for it.`
+}
+
+/** What the Part's own company parts mean for a draft; `refused` when it can't be confirmed. */
+function heldNote(
+  batch: CaptureSnapshotDto,
+  rows: readonly HeldCompanyPart[],
+  { company, number }: Draft,
+  role: PartRole,
+  partName: string,
+): { text: string; refused: boolean } | null {
+  if (!company || !number) {
+    return null
+  }
+  const held = heldFrom(rows, companyIdentity(batch, company), number)
+  if (held.kind === 'none') {
+    return null
+  }
+  const has = `${partName} already has ${companyPartText(held.row)}`
+  if (held.kind === 'other') {
+    return {
+      text: `${has}, and approval never adds another from the same company. Change it in InvenTree.`,
+      refused: true,
+    }
+  }
+  return role === 'manufacturer'
+    ? {
+        text: `${has}, so approval adds nothing here. A supplier part added with it links to it.`,
+        refused: false,
+      }
+    : { text: `${has}, so there is nothing to add.`, refused: true }
+}
+
+/**
+ * The manufacturer or supplier part one approval adds to an existing Part: a company the batch has
+ * read, or a manufacturer it drafted, and its number.
+ */
+export function CompanyPartEditor({
+  batch,
+  lotId,
+  partPk,
+  partName,
+  role,
+  change,
+  rows,
+  blocked,
+  current,
+  save,
+  disabled,
+  ready,
+  report,
+  onGone,
+}: Props) {
+  const inputId = useId()
+  const { saving } = useRecordSaving()
+  const { title, noun, code } = ROLES[role]
+  const chosen = change?.chosen
+  const proposed = change?.proposed
+  const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
+  const { value, dirty, changed } = draft
+  const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const choices = companyChoices(batch, role)
+  const picked = companyChoiceValue(value.company)
+  const known = choices.some((item) => item.value === picked)
+  const offered = companyNamed(choices, proposed?.company)
+  // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
+  const stuck = dirty && rows === null
+  const locked = disabled || busy || rows === null
+  const target = { kind: 'confirm_company_part', lot_id: lotId, part_pk: partPk, role } as const
+
+  const companyName = (company: CompanyReference) =>
+    specReferenceLabel(batch, company) ?? `a ${role} no longer in this batch`
+
+  const foundIn = (list: typeof rows, { company, number: own }: NonNullable<typeof chosen>) =>
+    companyPartFound(companyIdentity(batch, company), own, list, role, partName)
+
+  const standing =
+    chosen &&
+    changeStanding(
+      change,
+      current,
+      blocked ? whereBlocked(foundIn(blocked.rows, chosen), blocked) : foundIn(rows, chosen),
+    )
+  // The pill and its sentence speak for what is chosen, so this is only for what isn't yet.
+  const note = dirty && rows ? heldNote(batch, rows, trimmed(value), role, partName) : null
+
+  const confirm = () =>
+    draft.save(async ({ company, number }, base) =>
+      company
+        ? send({
+            ...target,
+            choice: { company, number },
+            base: base.company && { company: base.company, number: base.number },
+          })
+        : false,
+    )
+
+  async function clear(base: NonNullable<PartChange['chosen']>, pressed: HTMLElement) {
+    if (await send({ ...target, choice: null, base })) {
+      draft.reset()
+      onGone(pressed)
+    }
+  }
+
+  function discard(pressed: HTMLElement) {
+    draft.reset()
+    onGone(pressed)
+  }
+
+  return (
+    <Editor>
+      <ChangeHead title={`${title} part`} standing={standing}>
+        {rows && <span>{heldText(rows, noun)}</span>}
+      </ChangeHead>
+      {proposed && (
+        <Small>
+          Research proposes {proposed.value} from {proposed.company ?? 'a company it didn’t name'}.{' '}
+          {proposed.confidence && proposed.sources && (
+            <>
+              <AgentValueChip
+                known={knownSources(batch)}
+                field={code}
+                value={proposed.value}
+                step="research"
+                confidence={proposed.confidence}
+                sources={proposed.sources}
+                why={valueWhy(proposed.stated_reason, {})}
+              />{' '}
+            </>
+          )}
+          <Button
+            size="sm"
+            variant="link"
+            disabled={locked}
+            onClick={() => draft.setValue({ company: offered ?? null, number: proposed.value })}
+          >
+            Use Research’s part
+          </Button>
+        </Small>
+      )}
+      {proposed?.company && !offered && (
+        <Small>
+          {proposed.company} isn’t one of this batch’s {role}s under that name. Choose the company
+          yourself, or read it first under “Read another existing record”.
+        </Small>
+      )}
+      {(rows || stuck) && (
+        <>
+          <ChoicePicker
+            label={title}
+            clearable
+            noun={`${role}s`}
+            placeholder={`Choose an observed ${role}…`}
+            choices={choices.map((item) => ({ value: item.value, label: item.label }))}
+            value={picked}
+            disabled={locked}
+            onChange={(next) =>
+              draft.setValue({
+                ...value,
+                company: choices.find((item) => item.value === next)?.company ?? null,
+              })
+            }
+          />
+          <Label htmlFor={inputId}>{code}</Label>
+          <Input
+            id={inputId}
+            value={value.number}
+            maxLength={COMPANY_PART_NUMBER_MAX_CHARACTERS}
+            disabled={locked}
+            onChange={(event) => draft.setValue({ ...value, number: event.target.value })}
+          />
+        </>
+      )}
+      {note && <Small>{note.text}</Small>}
+      {changed && (
+        <FieldChanged
+          label={`${title} part`}
+          now={chosen ? `${chosen.number} from ${companyName(chosen.company)}` : 'nothing chosen'}
+          disabled={disabled || busy}
+          onKeep={draft.keep}
+          onTake={draft.reset}
+        />
+      )}
+      {(rows || chosen || stuck) && (
+        <SaveRow
+          label={chosen ? `Save ${noun}` : `Add ${noun}`}
+          disabled={
+            disabled ||
+            !ready ||
+            !rows ||
+            !dirty ||
+            changed ||
+            !known ||
+            !value.number.trim() ||
+            note?.refused === true
+          }
+          busy={busy}
+          problem={problem}
+          retry={retry}
+          onSave={() => void confirm()}
+        >
+          {chosen && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={disabled || busy || saving}
+              onClick={(event) => void clear(chosen, event.currentTarget)}
+            >
+              Clear {noun}
+            </Button>
+          )}
+          {stuck && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={(event) => discard(event.currentTarget)}
+            >
+              Discard {noun}
+            </Button>
+          )}
+        </SaveRow>
+      )}
+    </Editor>
+  )
+}
+
+const Editor = styled.div`
+  display: grid;
+  gap: ${space[2]};
+  justify-items: start;
+`

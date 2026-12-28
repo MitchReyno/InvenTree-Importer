@@ -21,6 +21,7 @@ import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKind, type EffectStep } from './effects-step.ts'
 import { isRealServerVersion } from './effects-version.ts'
+import { isCompanyPartKind } from './existing-part-changes.ts'
 
 /**
  * The body of the create a verified record came from, as journalled before it was sent: its digest
@@ -142,6 +143,9 @@ async function matchesPlan(
     )
     const destination = transfer?.part ?? part(step.partSubjectId)
     return Object.keys(body).length === 1 && destination !== null && body.model_id === destination
+  }
+  if (isCompanyPartKind(step.kind)) {
+    return sameBody(body, resolvedInput(step.input, attributed))
   }
   const destination = part(step.partSubjectId)
   const input = resolvedInput(step.input, attributed)

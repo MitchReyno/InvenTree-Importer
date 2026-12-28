@@ -196,6 +196,9 @@ export default defineConfig({
   },
   preview: { host: '127.0.0.1' },
   test: {
+    // Only stops a hung case or hook, as in tooling/test-placement/node-projects.cjs.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
     // A run measures coverage when TEST_COVERAGE_DIR names the directory its report goes in, as
     // tooling/test-coverage/config.cjs does for the Node packages. Every source file counts,
     // including those no test loads. The globs are the frontend's in
@@ -209,6 +212,7 @@ export default defineConfig({
         'src/**/*.test.{ts,tsx}',
         'src/**/*.d.ts',
         'src/test/**',
+        'src/**/fixtures/**',
         'src/test-setup.ts',
         'src/theme/generated/**',
       ],
@@ -227,6 +231,8 @@ export default defineConfig({
           include: ['src/**/*.test.ts'],
           exclude: [...configDefaults.exclude, 'src/**/*.dom.test.ts', 'src/**/*.policy.test.ts'],
           environment: 'node',
+          // Pure logic with no DOM: a fresh environment per file cost several times the tests' own time.
+          isolate: false,
           setupFiles: [PLACEMENT_GUARD],
           execArgv: GUARD_PRELOAD,
           runner: RUNNER,

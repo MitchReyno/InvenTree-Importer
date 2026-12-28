@@ -22,8 +22,7 @@ import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordina
 
 /** The coordinator's defaults (`TURN_TIMING` in `coordinator.ts`, not exported). */
 export const DEFAULT_TURN_TIMING: TurnTiming = {
-  toolWorkerPeerWaitMs: 45_000,
-  peerWaitMs: 15_000,
+  peerWaitMs: 45_000,
   startupHoldMs: 120_000,
   startupWaitMs: 180_000,
   startedIdleMs: 30_000,
@@ -52,7 +51,7 @@ export const SMOKE_ROUTE = 'claude tools'
 
 /**
  * Stands between the relays and the bridge on `INTAKE_VM_PORT`, passing bytes on unchanged, and
- * reads each connection's lane offer (the `bench-lane/2 <provider> <method> <kind>` line
+ * reads each connection's lane offer (the `bench-lane/2 <provider> <method> tools` line
  * `relay.mjs` writes first) and the bridge's start line (`laneStart` in `lane-offers.ts`), so a
  * test sees a route's open offers: offered, not started and not closed.
  */
