@@ -42,11 +42,8 @@ export async function knownRecords(writer: InventreeUser, stamp: string): Promis
   const supplier = { name: `Qualification supplier ${stamp}`, is_supplier: true }
   const made = record(await writer.send('POST', '/api/company/', supplier), 201, 'a supplier')
   return {
-    category: await seeded(
-      writer,
-      '/api/part/category/?top_level=true&limit=100&offset=0',
-      'Integrated Circuits',
-    ),
+    // A leaf: InvenTree refuses a Part in a category that only holds others.
+    category: await seeded(writer, search('part/category', 'Comparators'), 'Comparators'),
     template: await seeded(writer, search('parameter/template', 'Resistance'), 'Resistance'),
     supplier: await seeded(writer, search('company', 'Seed Supply'), 'Seed Supply'),
     location: await seeded(writer, search('stock/location', 'Seed Bench'), 'Seed Bench'),

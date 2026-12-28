@@ -4174,6 +4174,15 @@ Main at `4d7dea09f` (#1512). The only conflict was the guide's sentence on what 
 - **On 1.7.8** no parent filter still means the whole tree: `CategoryFilter`'s methods (part/api.py) run only for a filter that is sent. Read from the source, not recorded.
 - **Tried:** the program's own category read sends `top_level=true`, which the mock's new whole-tree list leaves alone. The added path and kind are optional in a batch's reads, and the program reads neither.
 
+### First run of the qualification, on InvenTree 1.7.8 (2026-12-29)
+
+On `4bb02c46e`, on a freshly seeded local stack: 2 checks passed, 2 failed and 7 were not made. Two causes:
+
+- **The program chose a structural category.** Introduced here, and fixed. It took the seed's top-level "Integrated Circuits", where InvenTree refuses a Part, so every direct check of the server was skipped. It now takes the leaf "Comparators". The stand-in accepted a Part anywhere, which hid it: it now refuses as `Part.clean` does, and the old choice fails three tests.
+- **A database deadlock interrupted the new Part's round.** Pre-existing, from the trigger in migration 0010, and fixed in its own PR. The run's supported results take the batch's lock after its stream's, the reverse of the documented order, while an agent claim takes them in order.
+
+**Filed, Pre-existing:** #1537 (Medium). The app itself never reads `structural`, so a category or location chosen in it can be refused only at the write. The Python importer leaves them out.
+
 ### Open items
 
 - Task 8.3's run, and designating the local stack (8.2).

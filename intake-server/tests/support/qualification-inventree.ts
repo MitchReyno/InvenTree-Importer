@@ -152,6 +152,11 @@ export function qualificationInventree(differences: Differences = {}) {
     if (pk) {
       return change(method, path!, pk, body)
     }
+    const category = table('part/category').find((row) => String(row.pk) === String(body.category))
+    if (path === 'part' && category?.structural) {
+      // `Part.clean` (part/models.py), and what 1.7.8 answered the first qualification.
+      return [400, { category: ['Parts cannot be assigned to structural part categories!'] }]
+    }
     const made = add(path!, body)
     // `stock_create_plain.json`: a list of the one item.
     return [201, path === 'stock' ? [made] : made]

@@ -185,6 +185,7 @@ async function decodePage(
   return { count, records }
 }
 
+// TODO(#1537): categories and locations InvenTree marks structural are offered, and refused at the write.
 const LIST_KINDS = {
   location: 'list_locations',
   supplier: 'list_supplier_companies',

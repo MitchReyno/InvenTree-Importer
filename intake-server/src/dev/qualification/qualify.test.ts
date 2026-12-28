@@ -8,7 +8,7 @@ describe('qualify', () => {
   type World = ReturnType<typeof qualificationWorld>
 
   const SEED = [
-    ['part/category', 'Integrated Circuits'],
+    ['part/category', 'Comparators'],
     ['parameter/template', 'Resistance'],
     ['company', 'Seed Supply'],
     ['company', 'Seed Passives'],
@@ -16,6 +16,8 @@ describe('qualify', () => {
   ] as const
 
   function seeded(world: World) {
+    // The seed's own parents hold only categories.
+    world.server.add('part/category', { name: 'Integrated Circuits', structural: true })
     for (const [path, name] of SEED) {
       world.server.add(path, { name })
     }
@@ -81,10 +83,10 @@ describe('qualify', () => {
   test('a seed record that is missing or there twice stops it by name', async (t) => {
     const { tools, server } = qualificationWorld(t)
     await expect(knownRecords(tools.users.writer, 'abc')).rejects.toThrow(
-      `the seed's "Integrated Circuits" was found 0 times`,
+      `the seed's "Comparators" was found 0 times`,
     )
-    server.add('part/category', { name: 'Integrated Circuits' })
-    server.add('part/category', { name: 'Integrated Circuits' })
+    server.add('part/category', { name: 'Comparators' })
+    server.add('part/category', { name: 'Comparators' })
     await expect(knownRecords(tools.users.writer, 'abc')).rejects.toThrow('was found 2 times')
   })
 })
