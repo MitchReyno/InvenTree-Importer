@@ -2,7 +2,7 @@
 
 ### Requirement: Validation before approval
 
-Preparation SHALL rerun Match's search for each selected lot with its final identifiers and import references, against its settled Match outcome (a clear verdict or a decision). The Part an earlier run made for the lot's draft SHALL be covered, but not its stock. Any other candidate Part, or a covered Part's stock with the lot's batch code, the outcome didn't cover, an approval of its original contribution, or a final identity that no longer fits SHALL block until the operator decides again.
+Preparation SHALL rerun Match's search for each selected lot with its final identifiers and import references, against its settled Match outcome (a clear verdict or a decision). The Part an earlier run made for the lot's draft SHALL be covered, but not its stock. The lot SHALL block until the operator decides again when the outcome didn't cover another candidate Part, or a covered Part's stock with its batch code; when an earlier run holds a live claim on it; or when its identity no longer fits.
 
 #### Scenario: Existing Part newly matching
 
@@ -55,3 +55,35 @@ Preparation and approval SHALL compare a lot's Match outcome with the Part its s
 - **GIVEN** a lot decided New Part with 144 among its candidates, and a round that created Part 200 from its draft and was refused its stock
 - **WHEN** the lot is corrected and prepared again
 - **THEN** its stock is added to 200, and no second Part is created.
+
+### Requirement: Import reference lookup
+
+When a lot's identity becomes stable, before any identify-mode Research, Match SHALL look up its generated import reference (`bi1:<source>:<contribution>`) in this app's approvals of that contribution. One whose run holds a live claim on the lot SHALL be a hit, whatever became of its stock. A stock read by PK SHALL report the status of any known output. The reference SHALL detect duplicates only, never as a strong identity key. A hit SHALL open the match question and hold Research and Images.
+
+#### Scenario: Stock this app created
+
+- **GIVEN** a house-numbered lot whose import reference an earlier approval already created as stock
+- **WHEN** its identity becomes stable
+- **THEN** Match records an original-contribution hit and opens its question, and identify-mode Research doesn't start.
+
+#### Scenario: Approved but no stock now
+
+- **GIVEN** a lot whose original contribution was approved in a run the operator may read, and whose stock can still be sent, is uncertain, or was later deleted
+- **WHEN** Match looks it up
+- **THEN** it is still an original-contribution hit that links the earlier run and reports its stock status, and no stage runs for the lot.
+
+#### Scenario: Stock an earlier run never made
+
+- **GIVEN** a lot whose earlier run has settled, with its stock refused by InvenTree
+- **WHEN** Match looks it up
+- **THEN** it is no hit, because that run's claim is released, and the lot is searched as any other.
+
+### Requirement: Original-contribution hits
+
+An import reference hit SHALL be an original-contribution hit, not an identity candidate. Its question SHALL offer only already imported (leave the lot out) and, when the operator may read the earlier run, inspecting or recovering it, never new Part or add stock, and no Research or Images SHALL run for the lot. The lot SHALL stay ineligible for another stock approval while that claim is live, as preparation's contribution history requires.
+
+#### Scenario: Hit on an approved contribution
+
+- **GIVEN** a lot whose original contribution an earlier round the operator may read approved, and still claims
+- **WHEN** Match's question for it opens
+- **THEN** it links the earlier run and offers already imported, and no stage is queued for the lot.

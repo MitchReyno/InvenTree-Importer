@@ -8,9 +8,10 @@ x-planning:
   decision: Done
   delivery:
     mergedImplementation: "#1524"
-    acceptance: The app writes every kind this change adds through `/5`, and all
-      109 checks of the local qualification on InvenTree 1.7.8 passed on
-      2026-12-29.
+    acceptance: The app writes every kind this change adds through `/5`. All 109
+      checks of the local qualification on InvenTree 1.7.8 passed on 2026-12-29.
+      The execution guide lists the kinds it doesn't cover, such as a template
+      or a stock item's condition.
   conditions: "BI-042 (`write-to-real-inventree`) PR-D (`/4` and manifest gating)
     before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E
     (mock on `/4`, no cutover), PR-F (local media proxy) and PR-G (local qualification) before

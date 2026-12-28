@@ -4200,28 +4200,54 @@ On `4739b6684`, which holds the deadlock fix (#1538): 109 checks made, all passe
 
 Every earlier "Open items" list above is superseded by this one.
 
-**Limits kept by design**
+**Limits with an owner**
 
-- Automatic IPN numbers (`automatic-ipn-numbers`), and duplicates between this app and the Python importer.
-- No import archive, which goes with purchase orders (BI-005, D8), and no descriptions for a new category, template or company part (BI-015).
+- Automatic IPN numbers: `automatic-ipn-numbers`.
+- The import archive, which goes with purchase orders: BI-005 (D8).
+- Descriptions for a new category, template or company part: BI-015.
+- `/4` stays in the code with nothing provisioning it: BI-011.
+- Any server but the local stack: BI-086. The execution guide lists what isn't qualified on InvenTree 1.7.
+
+**Limits with no owner,** each kept as it is unless someone asks for it (design, "Risks and open decisions")
+
+- A provenance file can't name the proposal a value was confirmed from, only those that agree with it (D7).
+- Nor can it say that an agent suggested a location, photo, document or new company the operator gave, or whether a proposal agreed with a value Records doesn't compare (D7).
+- A datasheet extract is one run of pages, not a list such as `3, 5-6`. A PDF with only an owner password is refused.
+- A Part or stock item the Python importer made isn't found by the app's own-key scan.
 - A draft of a manufacturer or template starts only from an agent's proposal (D4).
-- An external server designated on `/4` reaches `/5` only by wiping the intake database that holds its designation. `/4` stays in the code with nothing provisioning it (BI-011).
-- The execution guide lists what isn't qualified on InvenTree 1.7. No server but the local stack has been written to (BI-086).
+- An external server designated on `/4` reaches `/5` only by wiping the intake database that holds its designation.
 
-**Open known issues named in this plan**
+**Open known issues, Introduced by this change**
 
-- **High:** #1522 and #1419 come first, before a large batch or a Part InvenTree doesn't mark purchaseable. #1402 and #1403 are High too.
+- **Records and Review:** #1428, #1431, #1528, #1530.
+- **Capture:** #1435.
+- **Applying:** #1343.
+- **Changes:** #1459, #1517, #1518.
+- **Test fake:** #1329.
+
+**Open known issues, Pre-existing**
+
+- **High:** #1522 and #1419 come first, before a large batch or a Part InvenTree doesn't mark purchaseable. #1402 and #1403 are High too. This change makes catalogue drafts show #1403 as well.
 - **What InvenTree may refuse only at the write:** #1377, #1378, #1380, #1537.
-- **Applying and recovering:** #1335, #1343, #1352, #1429, #1505.
-- **Records and Review:** #1424, #1426, #1427, #1428, #1430, #1431, #1432, #1438, #1487, #1492, #1502, #1503, #1504, #1507, #1528, #1530.
-- **Capture:** #1435, #1527, #1529, #1531.
-- **Changes and what it says:** #1433, #1449, #1457, #1458, #1459, #1483, #1484, #1501.
-- **Tests and the mock:** #1329, #1532.
+- **Applying and recovering:** #1335, #1352, #1429, #1488, #1505, #1513. This change adds templates and manufacturers to what #1335 covers.
+- **Records and Review:** #1424, #1426, #1427, #1430, #1432, #1437, #1438, #1487, #1492, #1502, #1503, #1504, #1506, #1507. This change brings #1487's limit closer.
+- **Capture:** #1527, #1529, #1531.
+- **Changes and what it says:** #1433, #1449, #1457, #1458, #1483, #1484, #1501, #1510.
+- **The mock:** #1532.
 
 ## Sync and archive (2026-12-29)
 
 - **Order.** This change syncs before BI-085, agreed with the session that archives it. BI-011, BI-028, BI-048 to BI-051, BI-072, BI-086, `revalidate-stale-lots-in-session` and `load-inventory-details-on-demand` touch some of the same capabilities. None but BI-049 changes the same requirement.
 - **BI-049** also changes "Validation compares the resolved target". Its text now starts from this change's.
-- **"Validation before approval"** was over 500 characters once merged. Its text is shorter with the same rules, and no longer names `/7`, the only pipeline left (#1451).
+- **"Validation before approval"** was over 500 characters once merged. Its text is reworded with the same rules, and no longer names `/7`, the only pipeline left (#1451).
 - **Baselines.** 11.1 and part of 7.1 weren't run before the code. Their boxes cite CI on the bundle before each.
 - **Automatic IPN numbers** had no backlog item, though the plan promised one. It is now `automatic-ipn-numbers`.
+
+**Review of the archive,** on `b562eabeb`: nothing blocks. All Introduced and fixed in the next commit:
+
+- **Important: Match's older rules said an approved lot is a hit for good,** even when its stock was never made. Since D12 only a live claim is, as the code and Match's README already had it. "Import reference lookup" and "Original-contribution hits" now say so, with a scenario for a released lot, and so does the preparation spec's purpose.
+- **Important: the final open items left out limits with no owner,** and #1517 and #1518.
+- **Minor:** the issues weren't split by origin, and four said Pre-existing for faults of this change (#1517, #1518, #1528, #1530); two sentences on tags in the apply spec were older than `/5`; the delivery record claimed more than the qualification covers.
+- **Nitpicks:** the reworded requirement was hard to read, and the IPN brief left out the importer's `MISC` prefix.
+
+The review also found that the writer's roles in `inventory-target-protection` leave out adding Part categories, which task 8 needs. BI-085 changes that requirement next, so its archive corrects it.

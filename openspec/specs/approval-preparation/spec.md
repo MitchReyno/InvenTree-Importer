@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Turn reviewed capture records into a frozen, read-only preparation for exactly the selected lots, and approve that exact plan in one atomic commit. Preparation never mutates inventory, approval never widens scope, and original contributions are never approved twice.
+Turn reviewed capture records into a frozen, read-only preparation for exactly the selected lots, and approve that exact plan in one atomic commit. Preparation never mutates inventory, approval never widens scope, and an original contribution is never approved again while an earlier run's claim on it is live.
 
 ## Requirements
 
