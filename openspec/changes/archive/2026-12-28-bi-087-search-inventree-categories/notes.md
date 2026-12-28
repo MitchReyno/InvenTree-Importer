@@ -124,7 +124,7 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 ## Task 4
 
-- The overlap check gave no errors before the allowlist was added. Its warnings name other active changes to the same spec files. The only requirement shared is the read allowlist, which BI-043 also rewrites. Both now name `list_categories`, so BI-043's later sync keeps it.
+- The overlap check gave no errors before the allowlist was added. Its warnings name other active changes to the same spec files. With the allowlist in this delta it reports one error, that BI-043 rewrites the same requirement. Both now name `list_categories` in the same words, and this delivered change syncs first, so BI-043's later sync keeps it.
 
 - The allowlist edit is in this change's delta as a modified requirement, so the archive matches the main spec.
 
