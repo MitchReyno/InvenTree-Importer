@@ -7,8 +7,8 @@ x-planning:
   priority: Medium
   size: L
   decision: In progress
-  conditions: None to start. Its last delivery task needs task 4 of
-    add-test-coverage, which is not done.
+  conditions: "None. Task 4 of add-test-coverage, which its last delivery task
+    needs, merged in #1035."
   prerequisites:
     - add-test-coverage
   intent: "The testing guides say where a test goes, but nothing says which tests

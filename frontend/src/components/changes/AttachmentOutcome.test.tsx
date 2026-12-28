@@ -45,6 +45,14 @@ test.each<[Partial<Attachment>, string]>([
   expect(screen.queryByRole('button')).toBeNull()
 })
 
+test('its file is named once the batch’s files are read', () => {
+  const attachment = { certainty: 'none', lot_label: 'Packet A', kind: 'original' } as Attachment
+  const { container } = render(
+    <AttachmentOutcome attachment={attachment} file="chip.jpg" busy={false} recover={vi.fn()} />,
+  )
+  expect(container).toHaveTextContent('Packet A · original attachment: chip.jpg')
+})
+
 test('content that has since changed says so', () => {
   show({ certainty: 'confirmed', remote_pk: '7', verification: 'missing_or_changed' })
   expect(screen.getByRole('status')).toHaveTextContent('found missing or changed content')

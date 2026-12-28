@@ -11,9 +11,14 @@ import type { SupportedState } from './effects-state.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
+import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
+import { makesRecord } from './record-models.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
-/** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
+/**
+ * A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from
+ * its expected Part, stock item or manufacturer part, which `part` names or `partOperationKey` makes.
+ */
 export function fileExpectation(
   plan: EffectsPlan,
   operation: { operationKey: string; kind: string },
@@ -59,7 +64,25 @@ export function fileExpectation(
       ? { part: fill.part, partOperationKey: null, blobDigest: fill.version.blobDigest }
       : undefined
   }
+  const datasheet = datasheetStep(plan, operation)
+  if (datasheet) {
+    const { manufacturerPart, version } = datasheet
+    return {
+      part: 'pk' in manufacturerPart ? manufacturerPart.pk : null,
+      partOperationKey: 'pk' in manufacturerPart ? null : manufacturerPart.operationKey,
+      blobDigest: version.blobDigest,
+    }
+  }
   return undefined
+}
+
+/** The manufacturer part's datasheet a step uploads, if it is one. */
+export function datasheetStep(plan: EffectsPlan, step: { operationKey: string; kind: string }) {
+  return step.kind === 'manufacturer_datasheet'
+    ? plan.manufacturerDatasheets?.find(
+        (item) => manufacturerDatasheetKey(item) === step.operationKey,
+      )
+    : undefined
 }
 
 const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
@@ -72,6 +95,7 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
   create_template: 'ParameterTemplate',
   create_category_link: 'PartCategoryParameterTemplate',
   create_manufacturer: 'Company',
+  manufacturer_datasheet: 'Attachment',
 }
 
 /** The one record a create made that later effects need, or null for any other effect. */
@@ -91,7 +115,7 @@ function madeBy(states: readonly SupportedState[], key: string | null | undefine
 }
 
 /**
- * The Part or stock item an effect is written to: the one the plan names, or the one an earlier
+ * The record an effect is written to: the one the plan names, or the one an earlier
  * create of this run made. Null while that isn't known, and for a create that is written to none.
  * A link is left out: its own item read settles it as `link_item_missing`.
  */
@@ -118,7 +142,7 @@ export function writtenTo(
     const prior = plan.parts.find((item) => item.subjectId === subject)?.prior
     return part(prior?.pk ?? null, logicalEffectKey(subject, 'create_part'))
   }
-  if (state.kind === 'stock_tags') {
+  if (state.kind === 'stock_tags' || state.kind === 'stock_note') {
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
     return madeBy(states, step?.dependencies[0])
   }
@@ -128,25 +152,52 @@ export function writtenTo(
   if (change) {
     return part(change.part, null)
   }
+  const datasheet = datasheetStep(plan, state)
+  if (datasheet) {
+    const { manufacturerPart } = datasheet
+    return 'pk' in manufacturerPart
+      ? { model: 'ManufacturerPart', pk: manufacturerPart.pk }
+      : madeBy(states, manufacturerPart.operationKey)
+  }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
 }
 
 /**
- * The record an effect's body names besides the one it is written to: a supplier Part's
- * manufacturer Part, a stock line's location, or a new location's parent.
+ * The Part a datasheet's manufacturer part is on. InvenTree deletes a manufacturer part with its
+ * Part, and says so only of the Part (`company/models.py:525`).
+ */
+function ownerOfTarget(
+  plan: EffectsPlan,
+  state: SupportedState,
+  states: readonly SupportedState[],
+) {
+  const datasheet = datasheetStep(plan, state)
+  if (!datasheet) {
+    return null
+  }
+  const { part: pk, partSubjectId } = datasheet
+  return pk === null
+    ? madeBy(states, logicalEffectKey(partSubjectId, 'create_part'))
+    : { model: 'Part' as const, pk }
+}
+
+/**
+ * The record an effect needs besides the one it is written to: a supplier Part's manufacturer
+ * Part, the pages a whole document goes beside, a stock line's location, or a new location's parent.
  */
 function alsoNamed(
   plan: EffectsPlan,
   state: SupportedState,
   states: readonly SupportedState[],
 ): TargetRecord | null {
-  if (state.kind === 'supplier') {
+  if (state.kind === 'supplier' || state.kind === 'manufacturer_datasheet') {
+    const made = state.kind === 'supplier' ? 'manufacturer' : state.kind
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    const manufacturer = states.find(
-      (item) => item.kind === 'manufacturer' && effect?.dependencies.includes(item.operationKey),
+    const needed = states.find(
+      (item) => item.kind === made && effect?.dependencies.includes(item.operationKey),
     )
-    return madeBy(states, manufacturer?.operationKey)
+    return madeBy(states, needed?.operationKey)
   }
   if (state.kind === 'create_location') {
     const location = plan.locations?.find(
@@ -174,8 +225,42 @@ function catalogueNeeds(
 }
 
 /** Whether an effect was never sent and nothing settled it. */
-function waiting({ certainty, conflict }: SupportedState) {
-  return certainty === 'none' && !conflict
+function waiting({ certainty, conflict, rejected }: SupportedState) {
+  return certainty === 'none' && !conflict && !rejected
+}
+
+interface StepNeeds {
+  key: string
+  needs: readonly (string | null | undefined)[]
+}
+
+function effectNeeds({ operationKey, dependencies }: EffectsPlan['effects'][number]): StepNeeds {
+  return { key: operationKey, needs: dependencies }
+}
+
+/** Every step of a plan after the ones it needs: its effects, its stock lines, then their steps. */
+export function everyStep(plan: EffectsPlan): StepNeeds[] {
+  return [
+    ...plan.effects.filter((effect) => !isStockStepKind(effect.kind)).map(effectNeeds),
+    ...plan.operations.map((line) => ({
+      key: line.operationKey,
+      needs: [line.locationOperationKey, line.partOperationKey],
+    })),
+    ...plan.effects.filter((effect) => isStockStepKind(effect.kind)).map(effectNeeds),
+  ]
+}
+
+/** The creates a deleted record or a changed one is followed through, by plan version. */
+function followedSteps(plan: EffectsPlan): StepNeeds[] {
+  return [
+    ...plan.effects
+      .filter((effect) => plan.catalogue && !isStockStepKind(effect.kind))
+      .map(effectNeeds),
+    ...plan.operations.map((line) => ({
+      key: line.operationKey,
+      needs: [line.locationOperationKey, plan.catalogue ? line.partOperationKey : null],
+    })),
+  ]
 }
 
 /**
@@ -183,35 +268,68 @@ function waiting({ certainty, conflict }: SupportedState) {
  * `/5` plan follows every such create; before it, only a stock line's new location counts. Stock
  * steps aren't marked: their unconfirmed line already holds them (`dependencyUnconfirmed`).
  */
-function neverMade(plan: EffectsPlan, states: readonly SupportedState[]) {
-  return withDependants(
-    plan,
-    states,
-    states.filter(
-      (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
-    ),
+function withoutDeletedCreates(plan: EffectsPlan, states: readonly SupportedState[]) {
+  return withDependants(followedSteps(plan), states, deletedCreates(plan, states))
+}
+
+const deletedCreates = (plan: EffectsPlan, states: readonly SupportedState[]) =>
+  states.filter(
+    (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
   )
+
+interface Earliest {
+  at: number
+  key: string
+}
+
+/**
+ * The first create this step waits for that a deleted record rules out, or undefined when the
+ * deleted record is the step's own.
+ */
+export function deletedNeed(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, targetDeleted }: Pick<SupportedState, 'operationKey' | 'targetDeleted'>,
+) {
+  // Asked of every step of a round, most of which lost nothing.
+  if (!targetDeleted) {
+    return undefined
+  }
+  const creates = new Map(deletedCreates(plan, states).map((state) => [state.operationKey, state]))
+  /** The earliest create each deleted one waits for, or itself. */
+  const first = new Map<string, Earliest>()
+
+  const lost = (need: string | null | undefined) => {
+    if (!need || !creates.has(need)) {
+      return []
+    }
+    // A plan that follows only locations doesn't list them among its steps.
+    return first.get(need) ?? { at: -1, key: need }
+  }
+
+  // Steps come after the ones they need, so one pass follows a whole chain.
+  for (const [at, { key, needs }] of followedSteps(plan).entries()) {
+    const [found] = needs.flatMap(lost).sort((a, b) => a.at - b.at)
+    if (key === operationKey) {
+      return found && creates.get(found.key)
+    }
+    if (creates.has(key)) {
+      first.set(key, found ?? { at, key })
+    }
+  }
+  return undefined
 }
 
 /** The operations `from` names, and each one never sent that waits for them, however far on. */
 function withDependants(
-  plan: EffectsPlan,
+  steps: readonly StepNeeds[],
   states: readonly SupportedState[],
   from: readonly SupportedState[],
 ) {
   const reached = new Set(from.map((state) => state.operationKey))
   const unsent = new Set(states.flatMap((state) => (waiting(state) ? state.operationKey : [])))
-  const dependants = [
-    ...plan.effects
-      .filter((effect) => plan.catalogue && !isStockStepKind(effect.kind))
-      .map((effect) => ({ key: effect.operationKey, needs: effect.dependencies })),
-    ...plan.operations.map((line) => ({
-      key: line.operationKey,
-      needs: [line.locationOperationKey, plan.catalogue ? line.partOperationKey : null],
-    })),
-  ]
-  // Effects come after the ones they need, so one pass follows a whole chain.
-  for (const { key, needs } of dependants) {
+  // Steps come after the ones they need, so one pass follows a whole chain.
+  for (const { key, needs } of steps) {
     if (unsent.has(key) && needs.some((need) => need && reached.has(need))) {
       reached.add(key)
     }
@@ -232,64 +350,131 @@ export function withDeletedTargets(
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      return deleted.has(parent) ? { ...state, parentDeleted: true } : state
+      // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
+      // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
+      const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
+      return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [parent, alsoNamed(plan, state, states), ...catalogueNeeds(plan, state, states)]
     return waiting(state) && needs.some((record) => deleted.has(record))
       ? { ...state, targetDeleted: true }
       : state
   })
-  const ruledOut = neverMade(plan, marked)
+  const ruledOut = withoutDeletedCreates(plan, marked)
   return marked.map((state) =>
     ruledOut.has(state.operationKey) ? { ...state, targetDeleted: true } : state,
   )
+}
+
+/** Why a step will never be sent: a record it needs was never made, or was kept as found. */
+export type RuledOutBy = 'not_made' | 'kept_as_found'
+
+/**
+ * How a step settled without a record later steps may use, or null if it didn't. Any conflict on a
+ * create that names no record is one that made nothing; a deleted one is `targetDeleted`'s.
+ */
+function settledWithout({
+  kind,
+  rejected,
+  conflict,
+  remotePks,
+}: SupportedState): RuledOutBy | null {
+  if (conflict === 'record_kept_as_found') {
+    return 'kept_as_found'
+  }
+  const madeNothing = conflict && makesRecord(kind) && remotePks.length === 0
+  return rejected || madeNothing ? 'not_made' : null
+}
+
+/**
+ * Marks each step never sent that needs one which settled without a usable record. Every plan
+ * version follows every step here, stock steps included, since what they need is never sent again.
+ */
+export function withUnmadeNeeds(plan: EffectsPlan, states: SupportedState[]) {
+  const steps = everyStep(plan)
+  const ruledOut = (['not_made', 'kept_as_found'] as const).map((cause) => {
+    const from = states.filter((state) => settledWithout(state) === cause)
+    return { cause, keys: withDependants(steps, states, from) }
+  })
+  return states.map((state) => {
+    const by = ruledOut.find(({ keys }) => waiting(state) && keys.has(state.operationKey))
+    return by ? { ...state, ruledOutBy: by.cause } : state
+  })
+}
+
+/** The step whose settling ruled this one out (`ruledOutBy`), or undefined for any other step. */
+export function rulingStep(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, ruledOutBy }: Pick<SupportedState, 'operationKey' | 'ruledOutBy'>,
+) {
+  if (ruledOutBy === null) {
+    return undefined
+  }
+  const steps = everyStep(plan)
+  return states.find(
+    (state) =>
+      settledWithout(state) === ruledOutBy &&
+      withDependants(steps, states, [state]).has(operationKey),
+  )
+}
+
+/** Whether a step never sent will never be, whatever ruled it out. */
+export function neverSent(state: Pick<SupportedState, 'targetDeleted' | 'ruledOutBy'>) {
+  return state.targetDeleted || state.ruledOutBy !== null
+}
+
+/**
+ * Whether a step certainly made nothing and never will: InvenTree refused it, the operator said
+ * nothing was made, or it was never sent and something settled it or ruled it out. Each comes from
+ * the append-only journal, so it stays true, and a later run may make the record instead.
+ */
+export function neverMade(
+  state: Pick<
+    SupportedState,
+    'certainty' | 'rejected' | 'conflict' | 'createIntentId' | 'targetDeleted' | 'ruledOutBy'
+  >,
+) {
+  if (state.certainty !== 'none') {
+    return false
+  }
+  const settledUnsent = state.createIntentId === null && (state.conflict || neverSent(state))
+  return state.rejected || state.conflict === 'create_not_made' || Boolean(settledUnsent)
 }
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */
 export function resumable(
   state: Pick<
     SupportedState,
-    'certainty' | 'conflict' | 'dependencyUnconfirmed' | 'targetDeleted' | 'dependencyConflict'
+    'certainty' | 'conflict' | 'dependencyUnconfirmed' | 'targetDeleted' | 'ruledOutBy' | 'rejected'
   >,
 ) {
   return (
     state.certainty === 'none' &&
     !state.conflict &&
+    !state.rejected &&
     !state.dependencyUnconfirmed &&
-    !state.targetDeleted &&
-    !state.dependencyConflict
+    !neverSent(state)
   )
 }
 
-/** The manufacturer part a new supplier part is of, when this run adds that too. */
-function neededManufacturerPart(effect: EffectOperation, states: readonly SupportedState[]) {
-  return effect.kind === 'add_supplier_part'
-    ? states.find(
-        (item) =>
-          item.kind === 'add_manufacturer_part' && effect.dependencies.includes(item.operationKey),
-      )
-    : undefined
-}
-
 /**
- * Marks a supplier part never sent whose manufacturer part settled as a conflict, so was never
- * made. One that needs a deleted record is already ruled out for that, which says more.
+ * The steps of this run an effect can't go without: the manufacturer part a new supplier part is
+ * of, or a datasheet goes on, and the datasheet a whole document goes beside.
  */
-export function withDependencyConflicts(plan: EffectsPlan, states: SupportedState[]) {
-  return states.map((state) => {
-    if (!waiting(state) || state.targetDeleted) {
-      return state
-    }
-    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    return effect && neededManufacturerPart(effect, states)?.conflict
-      ? { ...state, dependencyConflict: true }
-      : state
-  })
+function neededSteps(effect: EffectOperation, states: readonly SupportedState[]) {
+  const needed = states.filter((item) => effect.dependencies.includes(item.operationKey))
+  if (effect.kind === 'manufacturer_datasheet') {
+    return needed
+  }
+  return effect.kind === 'add_supplier_part'
+    ? needed.filter((item) => item.kind === 'add_manufacturer_part')
+    : []
 }
 
 /**
- * A link needs its line's create, tags and stock attachments their line's create and link, and a
- * `/5` effect every catalogue create it names, and a manufacturer part it is of. Until
+ * A link needs its line's create, tags, notes and stock attachments their line's create and link,
+ * and a `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
  * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
  * still offered beside the Part.
@@ -301,15 +486,14 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
   const held = states.filter((state) => {
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
     // A step already ruled out waits for nothing.
-    if (!effect || state.dependencyConflict) {
+    if (!effect || neverSent(state)) {
       return false
     }
-    const manufacturerPart = neededManufacturerPart(effect, states)
     const needs = isStockStepKind(state.kind)
       ? effect.dependencies
       : [
           ...neededCatalogueCreates(plan, effect),
-          ...(manufacturerPart ? [manufacturerPart.operationKey] : []),
+          ...neededSteps(effect, states).map(({ operationKey }) => operationKey),
         ]
     return needs.some(
       (key) =>
@@ -321,7 +505,7 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
   })
   const keys = new Set([
     ...held.map((state) => state.operationKey),
-    ...(plan.catalogue ? withDependants(plan, states, held.filter(waiting)) : []),
+    ...(plan.catalogue ? withDependants(followedSteps(plan), states, held.filter(waiting)) : []),
   ])
   return states.map((state) =>
     keys.has(state.operationKey) ? { ...state, dependencyUnconfirmed: true } : state,
@@ -331,7 +515,7 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
 /**
  * Whether a stock step of this kind may be sent on this dependency. Apply's gates, `stepRecovery`
  * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link or
- * tags step reads what its item holds now, so it needs only attributed records; a stock
+ * tags step reads what its item holds now, so it needs only attributed records; a note or stock
  * attachment also needs them still usable (`recordUsable`).
  */
 export function dependencyMet(kind: string, dependency: CreatedRecord | undefined) {

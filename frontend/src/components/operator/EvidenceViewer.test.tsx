@@ -88,6 +88,45 @@ test('selects exact document pages, zooms and keeps that page when polling adds 
   expect(screen.getByText('100%')).toBeVisible()
 })
 
+test('cut pages are offered by the numbers they have in their document, and picked by their own', async () => {
+  const user = userEvent.setup()
+  const cut: MediaVersionDto = {
+    ...original,
+    kind: 'derived',
+    media_type: 'application/pdf',
+    recipe: {
+      version: 'pdf-page-extract/1',
+      source_version_id: replacement.id,
+      source_digest: 'a'.repeat(64),
+      first_page: 140,
+      last_page: 141,
+    },
+  }
+  const long: MediaVersionDto = {
+    ...replacement,
+    media_type: 'application/pdf',
+    state: 'limit_exceeded',
+    pages: [],
+  }
+  onTestFinished(stubLayout(680, { width: 340, height: 460 }))
+  render(<EvidenceViewer batchId="batch" evidence={[{ ...evidence, versions: [cut, long] }]} />)
+  const pages = screen.getByLabelText('Document page')
+  expect(
+    within(pages)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['Page 140', 'Page 141'])
+  await user.selectOptions(pages, 'Page 141')
+  expect(pages).toHaveValue('2')
+  expect(screen.getByRole('img', { name: 'Packing slip · pages 140–141 · page 141' })).toBeVisible()
+  await user.click(picker('Evidence source and version'))
+  expect(
+    screen.getByRole('option', {
+      name: 'Packing slip · original · too long or too large to preview',
+    }),
+  ).toBeVisible()
+})
+
 test('never substitutes a removed version, page or preview identity', async () => {
   const user = userEvent.setup()
   const { rerender } = render(<EvidenceViewer batchId="batch" evidence={[evidence]} />)

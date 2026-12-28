@@ -6,6 +6,11 @@ import { fenceTarget, journalCreate, RUN, STAGE_DEPLOYMENT } from '#test/support
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import { manualRunSnapshot } from './runs.service.ts'
+import { requirePresentPreparationEvidence } from './approve-preparation.service.ts'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import type { RecordBasis } from '#/execution/record-files/basis.ts'
+import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
+import { basisFile, recordBasis } from '#test/support/record-files.ts'
 
 useSystemClock()
 
@@ -162,6 +167,30 @@ describe('approve-preparation.service', () => {
     assert.notStrictEqual(accepted.run_id, run_id)
     assert.deepInclude(await manualRunSnapshot(batch.client, batch.config, accepted.run_id), {
       round_number: '2',
+    })
+  })
+
+  test('a photo only a provenance file names stops approval once it is removed', async () => {
+    const { plan } = everyEffectPlan()
+    const cited = basisFile(701)
+    let removed: string[] = []
+    const { pool } = fakePool([
+      { match: /advisory/, reply: () => [] },
+      {
+        match: /media_/,
+        reply: (values) =>
+          removed.filter((id) => JSON.stringify(values).includes(id)).map((id) => ({ id })),
+      },
+    ])
+    const client = await pool.connect()
+    const check = (basis: RecordBasis | null) =>
+      requirePresentPreparationEvidence(client, BATCH, plan, basis)
+
+    await check(recordBasis(plan, { files: [cited] }))
+    removed = [cited.version_id]
+    await check(null)
+    await expect(check(recordBasis(plan, { files: [cited] }))).rejects.toMatchObject({
+      code: 'approval_evidence_removed',
     })
   })
 })

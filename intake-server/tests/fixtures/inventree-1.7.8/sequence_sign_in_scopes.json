@@ -1,0 +1,216 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Requests with the access token of a user who signed in through the OpenID Connect provider with openid g:read, and who has the writer roles, sent as Authorization: Bearer. Reply bodies are trimmed.",
+  "name": "sequence_sign_in_scopes",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "server": "InvenTree",
+          "version": "1.7.8",
+          "apiVersion": 570
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/user/me/",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 6,
+          "username": "intake-owner",
+          "is_staff": false,
+          "is_superuser": false,
+          "is_active": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/user/me/roles/",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "user": 6,
+          "username": "intake-owner",
+          "roles": {
+            "admin": [
+              "view"
+            ],
+            "part_category": [
+              "view",
+              "add",
+              "change"
+            ],
+            "part": [
+              "view",
+              "add",
+              "change"
+            ],
+            "pricing": [
+              "view"
+            ],
+            "bom": [
+              "view"
+            ],
+            "stock_location": [
+              "view",
+              "add",
+              "change"
+            ],
+            "stock": [
+              "view",
+              "add",
+              "change"
+            ],
+            "build": [
+              "view"
+            ],
+            "purchase_order": [
+              "view",
+              "add",
+              "change"
+            ],
+            "sales_order": [
+              "view"
+            ],
+            "return_order": [
+              "view"
+            ],
+            "transfer_order": [
+              "view"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/?limit=1",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/?limit=1",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/attachment/?limit=1",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 10
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/template/?limit=1",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/note/?limit=1",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 31
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/location/",
+        "token": "sign_in",
+        "body": {
+          "name": "no"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "sign_in",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 30,
+          "title": "x",
+          "content": "x"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/user/me/",
+        "token": "sign_in",
+        "body": {
+          "first_name": "no"
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    }
+  ]
+}

@@ -55,6 +55,9 @@ export async function cataloguePreconditions(
   recovery: SupportedRecovery | undefined,
 ): Promise<Precondition> {
   const kind = effectStepKind(step)
+  if (kind === 'stock_note') {
+    return noteItemHeld(deps, context, transport, step, body, recovery)
+  }
   const part = await plannedPart(context, step, body)
   if (!part) {
     return UNAVAILABLE
@@ -112,6 +115,32 @@ export async function cataloguePreconditions(
     return UNAVAILABLE
   }
   return { state: 'expected' }
+}
+
+/**
+ * Whether the item a note goes on is still there. InvenTree saves a note for one that isn't
+ * (`note_create_item_missing.json`), so only this read, whose 404 rules the note out, says so.
+ */
+async function noteItemHeld(
+  ...[deps, context, transport, step, body, recovery]: Parameters<typeof cataloguePreconditions>
+): Promise<Precondition> {
+  const pk = String(body.model_id)
+  // TODO(#1339): an item deleted after this read leaves the note on nothing.
+  const item = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'read',
+    { kind: 'get_stock', step: 'before_note', pk },
+    () => transport.readSupported(context.plan, 'create_stock', pk),
+    recovery,
+  )
+  try {
+    const held = item?.status === 200 && responsePk(responseObject(item.bytes).pk) === pk
+    return held ? { state: 'expected' } : UNAVAILABLE
+  } catch {
+    return UNAVAILABLE
+  }
 }
 
 /** Whether InvenTree would take this company part, from its Part's or company's own detail. */

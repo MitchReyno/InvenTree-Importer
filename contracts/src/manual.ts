@@ -12,6 +12,8 @@ import {
 } from './capture-stock.ts'
 import { CatalogueDraftKindSchema, MAX_CATALOGUE_DRAFTS } from './capture-catalogue.ts'
 import {
+  MAX_MATCHING_STOCK,
+  MAX_PART_FILES,
   MAX_SUPPORTED_EFFECTS,
   PartOutput,
   SupportedEffectPreview,
@@ -24,7 +26,8 @@ const object = <T extends TProperties>(properties: T) =>
 const text = Type.String({ maxLength: 256 })
 /** Ten stock lines with up to eight stock attachments each, under `bench-effects-plan/3`. */
 const MAX_STOCK_ATTACHMENTS = 80
-const selected = Type.Array(Id, { minItems: 1, maxItems: 10, uniqueItems: true })
+const MAX_SELECTED_LOTS = 10
+const selected = Type.Array(Id, { minItems: 1, maxItems: MAX_SELECTED_LOTS, uniqueItems: true })
 const cursor = object({ stream_id: Id, sequence: CursorSequence })
 export const ManualScope = object({ expected_batch_revision: Revision, selected_lot_ids: selected })
 const catalogueRecord = object({ pk: PositivePk, label: text })
@@ -128,6 +131,76 @@ const capability = Type.Union([
   Type.Literal('inventree-effects/1'),
   Type.Literal('inventree-effects/2'),
 ])
+const recordFileModel = Type.Union([
+  Type.Literal('part'),
+  Type.Literal('manufacturerpart'),
+  Type.Literal('supplierpart'),
+  Type.Literal('stockitem'),
+  Type.Literal('company'),
+])
+/** Which of the runner's checks on InvenTree and its writer doesn't pass for now. */
+const writerWait = Type.Union(
+  (
+    [
+      'server_version_unsupported',
+      'server_version_unreadable',
+      'writer_identity_changed',
+      'writer_identity_unreadable',
+    ] as const
+  ).map((value) => Type.Literal(value)),
+)
+/** A round's provenance files: one for each record it wrote to, apart from its effects. */
+const recordFiles = object({
+  /**
+   * `waiting` for the round to settle, `queued` or `sending` while the runner has them to send,
+   * `stopping` once the operator asked, or `ended`.
+   */
+  state: Type.Union(
+    (['waiting', 'queued', 'sending', 'stopping', 'ended'] as const).map((value) =>
+      Type.Literal(value),
+    ),
+  ),
+  /** Why the last sending ended, for a state of `ended`. */
+  ended: Type.Union([
+    Type.Union(
+      (
+        [
+          'done',
+          'failed',
+          'stopped',
+          'cancelled',
+          'not_settled',
+          'unavailable',
+          'interrupted',
+        ] as const
+      ).map((value) => Type.Literal(value)),
+    ),
+    Type.Null(),
+  ]),
+  /** Why `queued` files aren't being sent, while the runner's check doesn't pass. */
+  waiting_on: Type.Optional(writerWait),
+  total: Type.Integer({ minimum: 0 }),
+  attached: Type.Integer({ minimum: 0 }),
+  unattached: Type.Array(
+    object({
+      model: recordFileModel,
+      pk: PositivePk,
+      reason: Type.Union(
+        (
+          ['not_sent', 'refused', 'not_allowed', 'not_known', 'changed', 'record_deleted'] as const
+        ).map((value) => Type.Literal(value)),
+      ),
+    }),
+    // Each file's record has a step of its own.
+    { maxItems: MAX_SUPPORTED_EFFECTS },
+  ),
+  can_attach: Type.Boolean(),
+  can_stop: Type.Boolean(),
+})
+/** The files a round puts on its lots' Parts, as its preview and its run both list them. */
+const partAttachments = Type.Array(ManualPartAttachment, {
+  maxItems: MAX_SELECTED_LOTS * MAX_PART_FILES,
+})
 export const ManualPreview = object({
   id: Id,
   batch_id: Id,
@@ -138,7 +211,7 @@ export const ManualPreview = object({
   target_revision: Revision,
   capability,
   attachments: Type.Optional(Type.Array(ManualAttachment, { maxItems: MAX_STOCK_ATTACHMENTS })),
-  part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
+  part_attachments: Type.Optional(partAttachments),
   evidence: Type.Optional(Type.Array(ManualMediaEvidence, { maxItems: 64 })),
   media_inputs_sha256: Type.Optional(Digest),
   supported_effects: Type.Optional(
@@ -150,6 +223,13 @@ export const ManualPreview = object({
       minItems: 1,
       maxItems: MAX_CATALOGUE_DRAFTS,
     }),
+  ),
+  /** How many records of each kind can get a provenance file; absent from plans without them. */
+  record_file_counts: Type.Optional(
+    Type.Array(
+      object({ model: recordFileModel, count: Type.String({ pattern: '^[1-9][0-9]{0,2}$' }) }),
+      { minItems: 1, maxItems: 5 },
+    ),
   ),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
@@ -184,11 +264,24 @@ export const ManualPreparationResult = Type.Union([
 export const ManualReviewResult = object({ reviewed_subject_ids: Type.Array(Id), cursor })
 export const ManualAccepted = object({ run_id: Id, approval_id: Id, preparation_id: Id })
 export const ManualRunCommand = object({ expected_run_revision: Revision })
+/** The operator's answer for one unknown effect. None sends a write. */
+export const EffectAnswer = Type.Union([
+  /** Check this record, and take it as the effect's if it equals what was sent. */
+  object({ kind: Type.Literal('name_record'), remote_pk: PositivePk }),
+  /** Nothing was made; `not_these` are the matching stock items shown, none of them the one. */
+  object({
+    kind: Type.Literal('settle_not_made'),
+    not_these: Type.Array(PositivePk, { maxItems: MAX_MATCHING_STOCK, uniqueItems: true }),
+  }),
+  /** Keep the record the latest check read, though it differs from what was sent. */
+  object({ kind: Type.Literal('keep_as_found'), remote_pk: PositivePk }),
+])
 export const ManualRecoveryCommand = Type.Union([
   object({ expected_run_revision: Revision, operation_keys: selected }),
   object({ expected_run_revision: Revision, attachment_keys: selected }),
   object({ expected_run_revision: Revision, effect_keys: selected }),
   object({ expected_run_revision: Revision, assessment_keys: selected }),
+  object({ expected_run_revision: Revision, effect_key: Id, answer: EffectAnswer }),
 ])
 export const ManualRun = object({
   run_id: Id,
@@ -216,8 +309,9 @@ export const ManualRun = object({
   effect_certainty: Type.Union(
     (['none', 'confirmed', 'unknown', 'mixed'] as const).map((value) => Type.Literal(value)),
   ),
-  part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
+  part_attachments: Type.Optional(partAttachments),
   part_outputs: Type.Optional(Type.Array(PartOutput, { maxItems: 10 })),
+  record_files: Type.Optional(recordFiles),
   supported_effects: Type.Optional(
     Type.Array(SupportedEffectResult, { maxItems: MAX_SUPPORTED_EFFECTS }),
   ),
@@ -230,13 +324,7 @@ export const ManualRun = object({
     ),
   ),
   /** Why a queued dispatch has not started yet, while the runner refuses to start it. */
-  dispatch_waiting: Type.Optional(
-    Type.Union(
-      (['writer_identity_changed', 'writer_identity_unreadable'] as const).map((value) =>
-        Type.Literal(value),
-      ),
-    ),
-  ),
+  dispatch_waiting: Type.Optional(writerWait),
   attachments: Type.Optional(
     Type.Array(
       object({
@@ -282,6 +370,11 @@ export const ManualRun = object({
       /** Where the approved line puts its stock, so a lost create can say where to look. */
       part_label: Type.Optional(text),
       location_label: Type.Optional(text),
+      /**
+       * Only when the approved line gives no location, so InvenTree puts its item in the Part's
+       * default one, if the Part has one. `location_pk` is where a confirmed item was read to be.
+       */
+      unplaced: Type.Optional(object({ location_pk: Type.Union([PositivePk, Type.Null()]) })),
     }),
   ),
   cursor,
@@ -317,6 +410,7 @@ export const manualSchemas = {
   ManualReviewResult,
   ManualAccepted,
   ManualRunCommand,
+  EffectAnswer,
   ManualRecoveryCommand,
   ManualRun,
   ManualWorkspace,
@@ -325,6 +419,7 @@ export const manualSchemas = {
 export type ManualScopeDto = Static<typeof ManualScope>
 export type ManualRunCommandDto = Static<typeof ManualRunCommand>
 export type ManualRecoveryCommandDto = Static<typeof ManualRecoveryCommand>
+export type EffectAnswerDto = Static<typeof EffectAnswer>
 export type ManualIssueDto = Static<typeof ManualIssue>
 export type ManualStockDetailsDto = Static<typeof ManualStockDetails>
 export type ManualEffectDto = Static<typeof ManualEffect>

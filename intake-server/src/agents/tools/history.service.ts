@@ -10,7 +10,7 @@ import {
   type SessionInputDto,
   type SessionOutboxItemDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
@@ -355,8 +355,7 @@ export async function readSessionHistory(
   options: { before?: string; attemptId?: string } = {},
 ): Promise<SessionHistoryDto> {
   const before = options.before === undefined ? undefined : decodeHistoryCursor(options.before)
-  return transaction(pool, async (client) => {
-    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  return readTransaction(pool, async (client) => {
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const { snapshot } = await captureInTransaction(client, config, batchId)
     const read = await historyAttempts(client, config, job)
@@ -421,8 +420,7 @@ export async function readSessionBrief(
   jobId: string,
   attemptId: string,
 ): Promise<SessionHistoryBriefDto> {
-  return transaction(pool, async (client) => {
-    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  return readTransaction(pool, async (client) => {
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const rows = await selectSessionBrief(client, attemptId, job.id)
     const row = rows.rows[0] ?? fail('session_brief_not_found', 404)

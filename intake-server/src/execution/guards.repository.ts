@@ -1,4 +1,4 @@
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorGuards } from './schema.ts'
@@ -113,6 +113,24 @@ export function selectSourceGuard(client: PoolClient, source: OriginalSource) {
         and(
           eq(executorGuards.targetId, source.targetId),
           eq(executorGuards.originalKey, source.originalSourceKey),
+        ),
+      ),
+  )
+}
+
+/** The run that holds a source, by the source key a claim keeps. */
+export function selectSourceGuardOwner(
+  client: Pool | PoolClient,
+  source: { targetId: string; originalKey: string },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ activeRun: executorGuards.activeRun })
+      .from(executorGuards)
+      .where(
+        and(
+          eq(executorGuards.targetId, source.targetId),
+          eq(executorGuards.originalKey, source.originalKey),
         ),
       ),
   )

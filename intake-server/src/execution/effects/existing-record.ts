@@ -1,3 +1,4 @@
+import { responseObject, responsePk } from '#/execution/response.ts'
 import { PARAMETER_VALUE_MAX_CHARACTERS } from '@invimport/contracts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import type { CreatedPk } from './catalogue-plan.ts'
@@ -7,7 +8,7 @@ import { existingPartChangeKey, isCompanyPartKind } from './existing-part-change
 import { changedParameter } from './parameter-change.ts'
 import { resolvedInput } from './catalogue-body.ts'
 
-/** What InvenTree already held where a change was refused. */
+/** What InvenTree already held where a change was refused, or the item a stock line may repeat. */
 export interface ExistingRecord {
   pk: string
   /** The parameter's value, or the company part's MPN or SKU; null when it has none to show. */
@@ -34,6 +35,9 @@ export function existingRecord(
 ): ExistingRecord | null {
   if (!conflict?.responseBytes) {
     return null
+  }
+  if (conflict.reason === 'earlier_stock_found') {
+    return shown(responsePk(responseObject(conflict.responseBytes).pk), null)
   }
   if (conflict.reason === 'existing_value_changed') {
     const change = plan.existingPartChanges?.find(

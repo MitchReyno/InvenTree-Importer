@@ -21,6 +21,7 @@ import {
 } from './inventree-1.5.0-fake.ts'
 import {
   admit,
+  day,
   filtered,
   id,
   is,
@@ -35,6 +36,7 @@ import { createParameter, parameterDetail, patchParameter } from './inventree-1.
 import {
   LOCATIONS,
   locationDetail,
+  CATEGORIES,
   locationList,
   SUPPLIERS,
   supplierList,
@@ -53,6 +55,7 @@ import {
   answer,
   notFoundAnswer,
   pageLinks,
+  RECORD_REFUSED,
   unmodelled,
   unmodelledAnswer,
   type Answer,
@@ -66,10 +69,11 @@ import {
   stockTags,
   storeStockDetails,
 } from './inventree-1.5.0-stock-details.ts'
+import { createNote, noteDetail } from './inventree-1.7.8-notes.ts'
 import { FIFTH_ATTACHMENT_FILE, FIFTH_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
 import { matchList } from './inventory-match-lists.ts'
 
-// The `/5` behaviour: every request it answers, one at a time.
+// The `/5` behaviour, which answers as InvenTree 1.7.8: every request it takes, one at a time.
 
 /**
  * A Match list, over the seeds and the run's own records. A row whose Part isn't held gets 501,
@@ -113,7 +117,7 @@ async function companies(turn: Turn): Promise<Answer> {
  * (`sequence_stock_patch_details.json`). A tags reply lists them in the order sent. A details
  * reply holds the stored tags too: the recording was trimmed to the details, and the field is in
  * every write's reply (`is_field_included`, InvenTree/serializers.py). Under `stock_tags_deferred`
- * the update waits for a test to commit it.
+ * the update waits for a test to commit it; `reject_stock_tags` refuses it.
  */
 async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Answer> {
   const row = await stockRow(client, pk)
@@ -121,6 +125,9 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
     return notFoundAnswer('StockItem')
   }
   if (Object.keys(body).join() === 'tags') {
+    if (fault === 'reject_stock_tags') {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const sent = sentTags(body.tags)
     const deferred = fault === 'stock_tags_deferred'
     const tags = sent && (await patchStockTags(client, pk, sent, deferred))
@@ -175,7 +182,12 @@ const NAMED = { name: text, search: text, ordering: is('name') }
 const MAKER_LIST = { manufacturer_detail: is('true'), part_detail: is('true'), ordering: is('MPN') }
 const SUPPLIER_LIST = { supplier_detail: is('true'), part_detail: is('true'), ordering: is('SKU') }
 const STOCK_LIST = { include_variants: is('false'), part_detail: is('true'), ordering: is('part') }
+const NEWEST_STOCK = { part: id, include_variants: is('false'), ordering: is('-creation_date') }
 const NEWEST_LAST = { ordering: is('upload_date') }
+/** A record's files, newest first: `AttachmentList` orders and filters by these (common/api.py:754-807). */
+const newestFiles = ['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company'].map(
+  (name) => paged({ model_type: is(name), model_id: model, ordering: is('-upload_date') }),
+)
 
 /**
  * Every request the `/5` behaviour answers. A request that no row describes in full gets 501
@@ -199,7 +211,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'part/category',
-    [filtered({ parent: id }, NAMED), filtered({ top_level: is('true') }, NAMED)],
+    [filtered({ parent: id }, NAMED), filtered({ top_level: is('true') }, NAMED), CATEGORIES],
     `category_list_*.json, D4, ${TRANSPORT}`,
     categoryList,
   ),
@@ -262,7 +274,14 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   reads('stock/location', `location_read*.json, ${TRANSPORT}`, locationDetail),
   creates('stock/location', EFFECTS, createLocation),
 
-  lists('stock', [filtered(STOCK_LIST, { part: id, batch: text, tags__name: text })], TRANSPORT),
+  lists(
+    'stock',
+    [
+      filtered(STOCK_LIST, { part: id, batch: text, tags__name: text }),
+      paged(NEWEST_STOCK, { created_after: day }),
+    ],
+    TRANSPORT,
+  ),
   reads('stock', 'stock_read.json, stock_read_tags.json, D3', undefined, TAGS),
   creates('stock', 'stock_create_*.json, sequence_stock_create_details.json, D3', undefined, {
     query: TAGS,
@@ -273,6 +292,9 @@ export const FRONT_DOOR: FrontDoorRow[] = [
     patchStock,
     { query: TAGS },
   ),
+  reads('note', `note_read.json, ${TRANSPORT}`, noteDetail),
+  creates('note', `note_create*.json, ${EFFECTS}`, createNote),
+
   creates('barcode(?:/link|/unlink)?', 'barcode_*.json'),
 
   lists(
@@ -281,6 +303,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
       paged({ model_type: is('part'), model_id: model, ...NEWEST_LAST }),
       paged({ model_type: is('manufacturerpart'), model_id: model, ...NEWEST_LAST }),
       paged({ model_type: is('stockitem'), model_id: model }, NEWEST_LAST),
+      ...newestFiles,
     ],
     `manufacturer_part_attachment_list.json, stock_attachment_list.json, ${TRANSPORT}`,
   ),
@@ -302,6 +325,7 @@ export const LOST_REPLIES: Record<string, string[]> = {
   parameter_update_lost: ['parameter_update'],
   stock_tags_lost: ['stock_tags'],
   stock_tags_deferred: ['stock_tags'],
+  stock_note_lost: ['stock_note'],
   // The effects fake's own.
   part_drop_response: ['part_create'],
   part_image_drop: ['part_image'],
@@ -322,6 +346,7 @@ const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => u
   template_malformed: { stored: 'template_create', reply: pkAlone },
   category_link_malformed: { stored: 'category_link', reply: pkAlone },
   maker_malformed: { stored: 'manufacturer_create', reply: pkAlone },
+  stock_note_malformed: { stored: 'stock_note', reply: pkAlone },
   parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
   manufacturer_malformed: { stored: 'manufacturer_part_create', reply: pkAlone },
   supplier_malformed: { stored: 'supplier_part_create', reply: pkAlone },

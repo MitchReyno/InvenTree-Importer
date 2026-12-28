@@ -30,12 +30,15 @@ export type CaptureReadOperation = CaptureObserveDto & { includeTags?: true }
 export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
   label: string
   mapping?: InventoryMappingDto
+  /** A category's place in InvenTree's tree, and whether it holds only subcategories. */
+  path?: string
+  structural?: boolean
   partIdentity?: { category_id: string; tags?: string[] }
 }>
 
 const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
   const model = (request.params as { model: string }).model
-  if (model !== 'location' && model !== 'supplier') {
+  if (model !== 'location' && model !== 'supplier' && model !== 'category') {
     fail('invalid_catalogue_model', 400)
   }
   return model
@@ -224,6 +227,8 @@ export function registerCapture(
           ...wanted,
           label: observed.label,
           ...(observed.mapping ? { mapping: observed.mapping } : {}),
+          ...(observed.path ? { path: observed.path } : {}),
+          ...(observed.structural === undefined ? {} : { structural: observed.structural }),
           target_context_id: config.targetContextId,
           observed_at: clock.wallNow().toISOString(),
         }

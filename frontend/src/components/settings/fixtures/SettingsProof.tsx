@@ -188,7 +188,7 @@ const suppliers: CatalogueRecordDto[] = [
   { kind: 'supplier', pk: '7', name: 'Mouser Electronics', description: '', manufacturer: false },
   { kind: 'supplier', pk: '8', name: 'DigiKey', description: '', manufacturer: false },
 ]
-const records = { location: locations, supplier: suppliers }
+const records = { location: locations, supplier: suppliers, category: [] as CatalogueRecordDto[] }
 
 /** In-memory catalogue for the Settings pickers. */
 const catalogue = {

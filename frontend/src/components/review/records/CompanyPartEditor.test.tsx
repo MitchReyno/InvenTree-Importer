@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { LotRoundDto } from '@invimport/contracts'
 import { SavingContext } from '#/context'
 import {
   DIGIKEY,
@@ -26,9 +27,10 @@ type View = {
   rows?: readonly HeldCompanyPart[] | null
   save?: Save
   ready?: boolean
+  claim?: LotRoundDto
 }
 
-function editor({ role = 'manufacturer', change, rows = makers, save, ready = true }: View) {
+function editor({ role = 'manufacturer', change, rows = makers, save, ready = true, claim }: View) {
   return (
     <CompanyPartEditor
       batch={partBatch}
@@ -39,6 +41,8 @@ function editor({ role = 'manufacturer', change, rows = makers, save, ready = tr
       change={change}
       rows={rows}
       blocked={null}
+      unread={null}
+      claim={claim}
       save={save ?? vi.fn()}
       disabled={false}
       ready={ready}
@@ -108,6 +112,31 @@ describe('CompanyPartEditor', () => {
     expect(screen.queryByRole('option', { name: 'SEEQ (new)' })).toBeNull()
   })
 
+  it('confirms again, unchanged, a part a round added and someone took out', async () => {
+    const save = vi.fn(async () => true)
+    const round = { round_number: '2', run_id: null, outcome: 'gone', planned: 'RC0603' } as const
+    const change = { ...chosen(YAGEO, 'RC0603'), last_planned: round }
+    const view = render(editor({ change, rows: [], save }))
+    expect(screen.getByText(/^Round 2 added RC0603, and InvenTree no longer has it/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm manufacturer part again' }))
+    const same = { company: YAGEO, number: 'RC0603' }
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      ...picked,
+      role: 'manufacturer',
+      choice: same,
+      base: same,
+    })
+
+    const claim = { round_number: '3', run_id: null, outcome: 'made', live: true } as const
+    view.rerender(editor({ change, rows: [], save, claim }))
+    expect(
+      screen.getByText(/^Round 2 added RC0603, and InvenTree no longer has it\.$/),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save manufacturer part' })).toBeDisabled()
+    expect(screen.getByLabelText('MPN')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Clear manufacturer part' })).toBeEnabled()
+  })
+
   it('refuses a second number from a company the Part already has one from', async () => {
     render(editor({}))
     await pick('Manufacturer', 'Vishay')
@@ -121,7 +150,9 @@ describe('CompanyPartEditor', () => {
     render(editor({ save }))
     await pick('Manufacturer', 'Vishay')
     await userEvent.type(screen.getByLabelText('MPN'), 'CRCW-10K')
-    expect(screen.getByText(/so approval adds nothing.*links to it/)).toBeVisible()
+    expect(
+      screen.getByText(/so approval doesn’t add it again.*links to it.*datasheet/),
+    ).toBeVisible()
     await userEvent.click(add())
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ choice: { company: VISHAY, number: 'CRCW-10K' } }),
@@ -160,11 +191,23 @@ describe('CompanyPartEditor', () => {
     expect(screen.queryByText(/One approval adds/)).toBeNull()
   })
 
+  it.each([undefined, 'manufacturer_part_present' as const])(
+    'says once which number InvenTree has from the company, after a round found %s',
+    (conflict) => {
+      const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC-OTHER' }]
+      const round = { round_number: '1', run_id: null, outcome: 'not_made' as const, conflict }
+      const change = { ...chosen(YAGEO, 'RC0603'), ...(conflict && { last_planned: round }) }
+      const { container } = render(editor({ change, rows }))
+      expect(container.textContent.match(/RC-OTHER/g)).toHaveLength(1)
+      expect(container.textContent.match(/already ha[sd]/g)).toHaveLength(1)
+    },
+  )
+
   it('has nothing left to do once the Part has the part chosen, which can still be cleared', async () => {
     const rows = [{ row_pk: '7102', company_pk: YAGEO.pk, company: 'Yageo', number: 'RC0603' }]
     render(editor({ change: chosen(YAGEO, 'RC0603'), rows }))
     expect(screen.getByText('InvenTree has this already')).toBeVisible()
-    expect(screen.getByText(/^Nothing is left to do here/)).toBeVisible()
+    expect(screen.getByText(/^Approval doesn’t add it again/)).toBeVisible()
     expect(screen.queryByText(/already has/)).toBeNull()
     expect(screen.queryByText('Confirmed')).toBeNull()
     expect(screen.queryByText(/One approval adds/)).toBeNull()

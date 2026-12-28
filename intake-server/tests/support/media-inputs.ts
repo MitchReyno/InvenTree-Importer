@@ -53,6 +53,23 @@ export function croppedFrom(source: MediaInputVersion, index: number): MediaInpu
   }
 }
 
+/** Pages cut from the PDF `source`, whose recipe names it. */
+export function pagesFrom(source: MediaInputVersion, index: number): MediaInputVersion {
+  return {
+    ...source,
+    versionId: testId('c', index),
+    kind: 'derived',
+    digest: sha256(`pages ${index}`).toString('hex'),
+    recipe: {
+      version: 'pdf-page-extract/1',
+      source_version_id: source.versionId,
+      source_digest: source.digest,
+      first_page: 3,
+      last_page: 4,
+    },
+  }
+}
+
 /** One subject's retained inputs, decoded from its own manifest so the real checks apply. */
 export function mediaInputs(
   subjectId: string,

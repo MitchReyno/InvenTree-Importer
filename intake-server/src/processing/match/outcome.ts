@@ -14,6 +14,20 @@ import type {
 import { RESEARCH_GAP_FIELDS, validate } from '@invimport/contracts'
 import { searchable } from './keys.ts'
 
+/** One manufacturer Part an existing Part lists; a blank MPN is left out. */
+export interface ListedMaker {
+  mpn?: string
+  manufacturer: { pk: string; name: string }
+}
+
+/** Every manufacturer Part an existing Part lists, as InvenTree gave them. */
+export interface PartIdentity {
+  part_pk: string
+  makers: ListedMaker[]
+  /** Whether `makers` is all of them: with any missing, the Part gives a lot no value. */
+  complete: boolean
+}
+
 /** What one settled search found, retained with its request. */
 export interface MatchResult {
   schema_version: 'bench-intake-match-result/1'
@@ -29,6 +43,8 @@ export interface MatchResult {
   chosenPartImage?: { pk: string; present: boolean }
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
+  /** What each Part found or chosen lists, which a decision for that Part gives the lot. */
+  part_identities?: PartIdentity[]
   contribution?: MatchContributionHitDto
   verdict: 'none' | 'exact' | 'possible' | 'duplicate'
   notes: MatchQuestionNoteDto[]
@@ -234,17 +250,18 @@ export function outcomeTarget(
 }
 
 /** What the outcome decided for the lot's target, as `targetAgrees` compares it. */
-export function decidedTarget(outcome: {
-  outcome: MatchOutcomeDto
-  targetPartPk: string | null
-}): DecidedTarget {
+export function decidedTarget(
+  outcome: { outcome: MatchOutcomeDto; targetPartPk: string | null },
+  /** The Parts the outcome covered. */
+  covered: Iterable<string>,
+): DecidedTarget {
   const target = outcomeTarget(outcome)
   if (target !== null) {
     return { kind: 'existing', pk: target }
   }
   const basis = outcome.outcome.basis
   return basis.kind === 'decision' && basis.decision === 'new_part'
-    ? { kind: 'new_part' }
+    ? { kind: 'new_part', declined: [...covered] }
     : { kind: 'clear' }
 }
 

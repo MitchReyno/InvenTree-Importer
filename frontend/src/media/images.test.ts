@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { coverSizes, needsFullResolution, observationImage, previewImage } from './images'
+import { photoEvidence, photoVersion } from '#/test/media-evidence'
+import {
+  coverSizes,
+  needsFullResolution,
+  observationImage,
+  previewImage,
+  shownVersion,
+} from './images'
 
 const page = (width: number, height: number) => ({ preview_id: 'p', width, height })
 
@@ -101,5 +108,37 @@ describe('needsFullResolution', () => {
     expect(needsFullResolution(large, 900, 1, 3)).toBe(true)
     expect(needsFullResolution(large, 900, 1, 2)).toBe(false)
     expect(needsFullResolution({ width: 900, height: 1200 }, 900, 3, 3)).toBe(false)
+  })
+})
+
+describe('shownVersion', () => {
+  const original = photoVersion(0x102, 2, { media_type: 'application/pdf' })
+
+  it('shows a ready crop in place of its original', () => {
+    const crop = photoVersion(0x103, 2, { kind: 'derived' })
+    const queued = photoVersion(0x104, 2, { kind: 'derived', state: 'queued', pages: [] })
+    const evidence = photoEvidence(2, 'a.jpg', { versions: [photoVersion(0x102, 2), crop, queued] })
+
+    expect(shownVersion(evidence)?.id).toBe(crop.id)
+  })
+
+  it('never shows cut pages in place of the document, even one too long to preview', () => {
+    const extract = photoVersion(0x103, 2, {
+      kind: 'derived',
+      media_type: 'application/pdf',
+      recipe: {
+        version: 'pdf-page-extract/1',
+        source_version_id: original.id,
+        source_digest: original.digest,
+        first_page: 3,
+        last_page: 5,
+      },
+    })
+    const long = { ...original, state: 'limit_exceeded' as const, pages: [] }
+
+    for (const whole of [original, long]) {
+      const evidence = photoEvidence(2, 'book.pdf', { versions: [whole, extract] })
+      expect(shownVersion(evidence)?.id).toBe(whole.id)
+    }
   })
 })

@@ -1,5 +1,6 @@
 import type {
   AskingField,
+  MediaDatasheetFetchDto,
   MediaEditDto,
   MediaReceiptDto,
   MediaRemovalImpactDto,
@@ -16,6 +17,12 @@ export interface MediaClient {
     revision: string,
     label: string,
     bytes: Blob,
+    key: string,
+  ) => Promise<MediaReceiptDto>
+  /** Keeps a copy of the datasheet Research named for a lot; absent where nothing can be fetched. */
+  fetchDatasheet?: (
+    batchId: string,
+    input: MediaDatasheetFetchDto,
     key: string,
   ) => Promise<MediaReceiptDto>
 }

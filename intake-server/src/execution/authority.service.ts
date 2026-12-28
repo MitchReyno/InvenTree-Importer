@@ -5,6 +5,7 @@ import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 import { lockTarget } from '#/db/targets.repository.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
+import { claimsReader } from './claims.service.ts'
 import { cancellationVersion } from './cancellation.service.ts'
 import { stockIndexBytes } from './effects/effects-output.service.ts'
 import { supportedStates } from './effects/effects-state.service.ts'
@@ -36,11 +37,7 @@ import {
   lockRunGuard,
   reserveGuard,
 } from './guards.repository.ts'
-import {
-  insertOperation,
-  selectApprovedContributions,
-  selectRunOperations,
-} from './operations.repository.ts'
+import { insertOperation, selectRunOperations } from './operations.repository.ts'
 import { insertCancel, insertStockRecovery, selectCancels } from './recoveries.repository.ts'
 import { insertRun, lockRunRow, selectRunAuthority, selectSourceRuns } from './runs.repository.ts'
 import {
@@ -48,11 +45,8 @@ import {
   selectApprovedSource,
   selectOriginalSourceKey,
 } from './sources.repository.ts'
-import {
-  selectFirstStockIntent,
-  selectStockCreateEffects,
-  selectStockCreates,
-} from './stock-journal.repository.ts'
+import { selectFirstStockIntent, selectStockCreates } from './stock-journal.repository.ts'
+import { journalledStock, stockOf, type StockOutcome } from './stock-outcome.service.ts'
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import type { Reservation, RunAuthority } from './model.ts'
 /** The command an approved run queues, as the worker checks it. */
@@ -165,9 +159,14 @@ export async function reserveApprovedStock(
       throw new Error('source_history_unsettled')
     }
   }
-  // A previous approved contribution blocks even when its stock no longer exists.
-  const history = await selectApprovedContributions(client, plan)
-  if (history.length) {
+  // An approved contribution blocks even when its stock no longer exists, until its run is over
+  // and certainly never made it.
+  const claims = claimsReader(client)
+  const lots = await claims.lots(
+    plan.targetId,
+    plan.operations.map((operation) => operation.contributionKey),
+  )
+  if ([...lots.values()].some((chain) => chain.live)) {
     throw new Error('original_contribution_already_approved')
   }
   const mediaBatchId =
@@ -198,10 +197,11 @@ export async function reserveApprovedStock(
   await insertRun(client, input, plan)
   for (const operation of plan.operations) {
     const bytes = stockIndexBytes(operation, stockBytes, canonicalStock)
-    await insertOperation(client, input, operation, plan, bytes)
+    const replaces = lots.get(operation.contributionKey)?.last.runId ?? null
+    await insertOperation(client, input, operation, plan, bytes, replaces)
   }
   if (isEffectsPlan(plan)) {
-    await retainSupportedIndex(client, input.runId, plan)
+    await retainSupportedIndex(client, input.runId, plan, claims)
   }
   if (plan.version !== 'bench-stock-plan/1') {
     await retainAttachmentIndex(client, input.runId, plan)
@@ -352,24 +352,14 @@ export interface StockSnapshot {
   attributedStockIds: string[]
   cancellationRequested: boolean
   attachments: AttachmentState[]
-  operations: {
-    operationKey: string
-    certainty: 'confirmed' | 'unknown' | 'none'
-    remotePk: string | null
-  }[]
+  operations: StockOutcome[]
 }
 
 export async function snapshot(client: Pool | PoolClient, runId: string): Promise<StockSnapshot> {
   const authority = await loadRun(client, runId)
   if (isEffectsPlan(authority.plan)) {
     const states = await supportedStates(client, runId, authority.plan)
-    const operations = states
-      .filter((state) => state.kind === 'create_stock')
-      .map((state) => ({
-        operationKey: state.operationKey,
-        certainty: state.certainty,
-        remotePk: state.remotePks.length === 1 ? state.remotePks[0] : null,
-      }))
+    const operations = stockOf(states)
     const attachments = await attachmentStates(client, runId, authority.plan, operations)
     const supportedRequests = await selectFirstSupportedIntent(client, runId)
     const hasRequests = supportedRequests.length
@@ -394,23 +384,7 @@ export async function snapshot(client: Pool | PoolClient, runId: string): Promis
         .flatMap((state) => state.remotePks),
     }
   }
-  const effects = await selectStockCreateEffects(client, runId)
-  const operations = authority.plan.operations.map((operation) => {
-    const rows = effects.filter((value) => value.operation_key === operation.operationKey)
-    const confirmed = rows.find((value) => value.certainty === 'confirmed')
-    const certainty: 'confirmed' | 'unknown' | 'none' = rows.some(
-      (value) => !value.certainty || value.certainty === 'unknown',
-    )
-      ? 'unknown'
-      : confirmed
-        ? 'confirmed'
-        : 'none'
-    return {
-      operationKey: operation.operationKey,
-      certainty,
-      remotePk: confirmed?.remote_pk ?? rows.find((value) => value.remote_pk)?.remote_pk ?? null,
-    }
-  })
+  const operations = await journalledStock(client, runId, authority.plan)
   const attachments = await attachmentStates(client, runId, authority.plan, operations)
   const cancelled = (await selectCancels(client, runId)).length
   const hasRequests = (await selectFirstStockIntent(client, runId)).length

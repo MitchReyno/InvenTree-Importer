@@ -16,6 +16,7 @@ import { Batch } from '#/components/batches/Batch'
 import { Main } from '#/components/AppLayout'
 import { useHashRoute } from '#/navigation/useHashRoute'
 import { ApiClientsProvider } from '#/context'
+import { category, categoryCatalogue } from '#/components/capture/fixtures/category-catalogue'
 
 /**
  * Owned browser fixture: an in-memory capture client applies record edits with the shared
@@ -292,6 +293,8 @@ const processing = {
         {
           id: id('8', 4),
           message_id: id('8', 5),
+          // InvenTree couldn't be searched when this was proposed.
+          category_check: 'unchecked',
           value: {
             schema_version: 'bench-intake-proposal/5',
             subject_id: id('a', 2),
@@ -460,22 +463,61 @@ function apply(change: CaptureEditDto['change']) {
   return current
 }
 
+/** The fixture InvenTree's categories, most of which the batch hasn't read. */
+const inventreeCategories = [
+  category('81', 'Resistors'),
+  category('82', 'Capacitors'),
+  category('83', 'Diodes'),
+  category('85', 'Capacitors/Ceramic capacitors'),
+  category('84', 'Crystals'),
+  category('90', 'Integrated circuits', true),
+  category('91', 'Integrated circuits/Memory'),
+  category('92', 'Integrated circuits/Voltage regulators'),
+  category('95', 'Modules', true),
+  category('96', 'Modules/Memory'),
+]
+
 const captureClient = {
   read: async () => current,
   edit: async (_id: string, request: CaptureEditDto) => apply(request.change),
-  observe: async () => {
-    throw new Error('fixture target reads are disabled')
+  observe: async (_id: string, { model, pk }: { model: string; pk: string }) => {
+    const found = inventreeCategories.find((item) => item.pk === pk)
+    if (model !== 'category' || !found) {
+      throw new Error('fixture target reads are disabled')
+    }
+    const observation = {
+      id: id('9', current.observations.length + 1),
+      model: 'category' as const,
+      pk,
+      target_context_id: scope.targetContextId,
+      label: found.name,
+      path: found.path,
+      structural: found.structural,
+      observed_at: '2026-11-06T09:10:00Z',
+      mapping: { kind: 'category' as const },
+    }
+    current = { ...current, observations: [...current.observations, observation] }
+    return observation
   },
   list: async () => ({ batches: [], truncated: false }),
   create: async () => current,
 }
 /** The fixture's InvenTree: each mapped record's current values, as the target would return them. */
 const records = {
-  read: async () => projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }),
+  read: async () =>
+    projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: current,
+      processing,
+      lotGroups: null,
+    }),
   existingLookup: async (_batchId: string, body: RecordExistingLookupRequestDto) => {
-    const mapped = projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }).records.filter(
-      (record) => record.mapped && body.keys.includes(record.key),
-    )
+    const mapped = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: current,
+      processing,
+      lotGroups: null,
+    }).records.filter((record) => record.mapped && body.keys.includes(record.key))
     return {
       target_context_id: current.target_context_id,
       records: mapped.map((record) => ({
@@ -518,6 +560,8 @@ const manualClient = {
   start: unsupported,
   cancel: unsupported,
   recover: unsupported,
+  attachRecordFiles: unsupported,
+  stopRecordFiles: unsupported,
 }
 const noSteps = {
   questions: 0,
@@ -545,7 +589,12 @@ const attention: BatchAttentionDto = {
     changed_after_review: 0,
     needs_answer: 0,
     to_decide: 1,
-    records: projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }).records.length,
+    records: projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: current,
+      processing,
+      lotGroups: null,
+    }).records.length,
   },
   changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
   items: [],
@@ -579,6 +628,7 @@ export function RecordsProof() {
             processing: processingClient as never,
             attention: { read: async () => attention },
             records,
+            catalogue: categoryCatalogue(inventreeCategories, scope.targetContextId),
           }}
         >
           <Batch

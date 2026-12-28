@@ -7,6 +7,7 @@ import {
   claimDispatch,
   noteDispatchWait,
   selectLatestDispatchState,
+  selectWaitingDispatch,
   settleDispatch,
 } from './dispatches.repository.ts'
 
@@ -34,6 +35,16 @@ describe('dispatches.repository', () => {
           })),
         )
 
+      const waiting = async (deploymentId = fixture.runnerConfig.deploymentId) =>
+        (
+          await selectWaitingDispatch(fixture.runner.pool, {
+            ...fixture.runnerConfig,
+            deploymentId,
+          })
+        ).length
+      assert.strictEqual(await waiting(), 1)
+      assert.strictEqual(await waiting(runId), 0, 'another deployment’s')
+
       assert.strictEqual(await noted('writer_identity_changed'), 1)
       assert.strictEqual(await noted('writer_identity_changed'), 0)
       assert.strictEqual(await noted('writer_identity_unreadable'), 1)
@@ -43,6 +54,7 @@ describe('dispatches.repository', () => {
 
       await transaction(fixture.runner.pool, (client) => claimDispatch(client, row, 'running'))
       assert.deepEqual(await dispatchRow(fixture, runId), { state: 'running', safe_code: null })
+      assert.strictEqual(await waiting(), 0)
       // A claimed dispatch is past waiting.
       assert.strictEqual(await noted('writer_identity_changed'), 0)
 

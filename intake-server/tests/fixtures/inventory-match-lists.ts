@@ -180,7 +180,7 @@ function modelScoped(table: 'parameter' | 'attachment', order: string) {
       SELECT * FROM ${tables[table]}
       WHERE ($1::text IS NULL OR model_type = $1)
         AND ($2::bigint IS NULL OR model_id = $2)
-      ORDER BY ${order}, pk`,
+      ORDER BY ${order}${query.get('ordering') === `-${order}` ? ' DESC' : ''}, pk`,
     values: [query.get('model_type'), idFilter(query, 'model_id')],
   })
 }
@@ -313,6 +313,8 @@ export async function matchRows(
       model_type: row.model_type,
       model_id: Number(row.model_id),
       attachment: row.attachment,
+      // `Attachment.basename`: the stored file's own name, or none for a link.
+      filename: (row.attachment as string | null)?.split('/').at(-1) ?? null,
       link: row.link,
       comment: row.comment,
       upload_date: (row.upload_date as Date).toISOString().slice(0, 10),

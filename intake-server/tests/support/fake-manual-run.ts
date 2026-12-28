@@ -4,7 +4,10 @@ import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/digest.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
+import { evidencePreview } from '#/review/media/media-preview.ts'
+import { recordFileCountsPreview, supportedEffectsPreview } from '#/review/effects-preview.ts'
 import { fakeExecutor, ORIGIN, RUN, STOCK_PLAN, type FakeExecutor } from './fake-executor.ts'
 import type { Row, Tables } from './fake-tables.ts'
 
@@ -40,6 +43,16 @@ export function previewOf(plan: ExecutablePlan, reviewBytes: Buffer): ManualPrev
       location_label: 'Shelf',
       barcode: line.barcode,
     })),
+    ...(isEffectsPlan(plan)
+      ? {
+          supported_effects: supportedEffectsPreview(plan),
+          part_attachments: [],
+          attachments: [],
+          evidence: plan.evidence.map(evidencePreview),
+          media_inputs_sha256: plan.mediaInputsDigest,
+          ...(plan.recordFiles ? { record_file_counts: recordFileCountsPreview(plan) } : {}),
+        }
+      : {}),
   } as ManualPreviewDto
 }
 
@@ -303,7 +316,7 @@ function absent(prefixes: string, given: Tables) {
 
 /**
  * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
- * 0053 and 0065; a result names its run through its intent, in the table given.
+ * 0053, 0065 and the record files'; a result names its run through its intent, in the table given.
  */
 const PROJECTED: Record<string, string | null> = {
   executor_intent: null,
@@ -324,6 +337,7 @@ const PROJECTED: Record<string, string | null> = {
   executor_supported_recovery: null,
   executor_supported_conflict: null,
   executor_run_retirement: null,
+  executor_record_file_request: null,
 }
 
 /**

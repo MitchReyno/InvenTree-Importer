@@ -3,6 +3,7 @@ import { reservedLauncher } from './decoder-admission.ts'
 import { requestDecode } from './dispatcher-client.ts'
 import {
   parseDecoderOutput,
+  parseExtractOutput,
   parseGridOutput,
   parseLogoMatchOutput,
   parsePreviewOutput,
@@ -10,6 +11,7 @@ import {
   parseViewOutput,
 } from './decoder-output.ts'
 import {
+  checkedExtractInput,
   checkedGridInput,
   checkedInput,
   checkedLogoMatchInput,
@@ -18,6 +20,8 @@ import {
   checkedViewInput,
   type DecodeInput,
   type DecodedMedia,
+  type ExtractInput,
+  type ExtractResult,
   type GridInput,
   type GridResult,
   type LogoMatchInput,
@@ -39,6 +43,17 @@ export async function decodeIsolated(
   checkedInput(input)
   const header = { version: input.version, digest: input.digest, recipe: input.recipe ?? null }
   return parseDecoderOutput(await runIsolated(image, header, input.bytes, dispatch))
+}
+
+/** One run of a PDF original's pages as a PDF of its own, cut in the same bounded container. */
+export async function extractIsolated(
+  image: string,
+  input: ExtractInput,
+  dispatch: DispatchOptions = {},
+): Promise<ExtractResult> {
+  checkedExtractInput(input)
+  const { bytes, ...header } = input
+  return parseExtractOutput(await runIsolated(image, header, bytes, dispatch), input)
 }
 
 /** Renditions of one retained page PNG, rendered in the same bounded container. */

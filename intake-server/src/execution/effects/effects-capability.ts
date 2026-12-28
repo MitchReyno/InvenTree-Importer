@@ -79,23 +79,31 @@ export const DESIGNATED_EFFECTS_MANIFEST = Object.freeze({
 })
 
 /**
- * `bench-effects-plan/5` on the owned fake: every `/4` effect, a stock create that carries the
- * line's details, its tags set after the barcode link and confirmed by reading them back, the
+ * `bench-effects-plan/5` on the owned fake, for InvenTree 1.7: every `/4` effect, a stock create
+ * that carries the line's details, its tags set after the barcode link and confirmed by reading
+ * them back, its notes added as a record of their own, the
  * batch's catalogue drafts created before the Parts that use them, and changes to an existing Part:
  * a populated parameter replaced while it still holds the reviewed value, and a manufacturer or
- * supplier part of a company it has none of.
+ * supplier part of a company it has none of. A datasheet goes on the Part this plan creates and on
+ * the lot's manufacturer part, when that has none. A provenance file goes on each record the round
+ * wrote to, once it has settled.
  */
 export const FIFTH_EFFECTS_MANIFEST = Object.freeze({
   ...FOURTH_EFFECTS_MANIFEST,
   version: 'bench-effects-capability/5',
   build: 'bench-effects/5',
   capability: 'owned-fake-effects/5',
-  stockDetails: 'batch_packaging_status_notes_price_on_create',
+  sourceVersion: 'InvenTree/1.7.8',
+  replyDecoding: 'inventree_1_7_8',
+  stockDetails: 'batch_packaging_status_price_on_create',
+  stockNotes: 'html_note_after_link',
   stockTags: 'read_set_after_link_read_back',
   catalogueEffectsPerPlan: '300',
   categoryTemplateCompanyCreation: true,
   catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts',
   existingPartChange: 'parameter_expected_value_or_absent_company_part',
+  manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none',
+  provenanceFiles: 'json_attachment_per_written_record_after_the_round',
 })
 
 /** The same `/5` scope on a designated InvenTree server. */
@@ -123,12 +131,17 @@ export type CapabilityKind =
   /** The detail fields of a stock create, beyond Part, quantity and location. */
   | 'stock_details'
   | 'stock_tags'
+  | 'stock_note'
   /** Categories, templates, links and manufacturers from a batch's drafts; before the Parts that use them. */
   | 'catalogue_create'
   /**
    * A populated parameter's new value, and a manufacturer or supplier part, on an existing Part.
    */
   | 'existing_part_change'
+  /** A datasheet on a manufacturer part, and the comment that says so on a new Part's. */
+  | 'manufacturer_datasheet'
+  /** A provenance file on a Part, company part, stock item or company the round wrote to. */
+  | 'record_file'
 
 export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
 
@@ -136,8 +149,6 @@ interface CapabilityGate {
   /** The only profile kind that may hold the capability. */
   holder: WritableProfileKind
   admits: readonly CapabilityKind[]
-  /** InvenTree API versions a server must report to be designated with the capability. */
-  apiVersions?: readonly number[]
 }
 
 const BASE_KINDS: readonly CapabilityKind[] = [
@@ -164,8 +175,11 @@ const FIFTH_KINDS: readonly CapabilityKind[] = [
   ...FOURTH_KINDS,
   'stock_details',
   'stock_tags',
+  'stock_note',
   'catalogue_create',
   'existing_part_change',
+  'manufacturer_datasheet',
+  'record_file',
 ]
 
 /**
@@ -182,12 +196,10 @@ export const CAPABILITY_GATES = Object.freeze({
   'inventree-effects/1': {
     holder: 'designated-inventree',
     admits: FOURTH_KINDS,
-    apiVersions: [530],
   },
   'inventree-effects/2': {
     holder: 'designated-inventree',
     admits: FIFTH_KINDS,
-    apiVersions: [530],
   },
 } satisfies Record<string, CapabilityGate>)
 
@@ -215,9 +227,11 @@ export function stageEffectsAdmitted(capability: string | undefined) {
   )
 }
 
-/** Whether stock is added with its details and tags. */
+/** Whether stock is added with its details, notes and tags. */
 export function stockDetailsAdmitted(capability: string | undefined) {
-  return capabilityAdmits(capability, 'stock_details') && capabilityAdmits(capability, 'stock_tags')
+  return (['stock_details', 'stock_note', 'stock_tags'] as const).every((kind) =>
+    capabilityAdmits(capability, kind),
+  )
 }
 
 /** Whether the deployment can create a batch's catalogue drafts, which the fifth version adds. */
@@ -226,11 +240,26 @@ export function catalogueCreationAdmitted(capability: string | undefined) {
 }
 
 /**
+ * Whether the deployment can create a drafted parameter template. InvenTree 1.7 takes one only from
+ * a staff user (`template_create_by_writer_not_staff.json`), which a designated server's writer is not.
+ */
+export function templateCreationAdmitted(capability: string | undefined) {
+  return (
+    catalogueCreationAdmitted(capability) && !capabilityHeldBy(capability, 'designated-inventree')
+  )
+}
+
+/**
  * Whether the deployment can change what an existing Part already has, which the fifth version
  * adds.
  */
 export function existingPartChangesAdmitted(capability: string | undefined) {
   return capabilityAdmits(capability, 'existing_part_change')
+}
+
+/** Whether datasheets go where the importer puts them, which the fifth version adds. */
+export function datasheetPlacementAdmitted(capability: string | undefined) {
+  return capabilityAdmits(capability, 'manufacturer_datasheet')
 }
 
 /** `/1`–`/3` have one capability per plan version; later ones a manifest per capability. */

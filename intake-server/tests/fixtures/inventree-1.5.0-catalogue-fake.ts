@@ -14,6 +14,7 @@ import {
   plainName,
   plainText,
   recorded,
+  recordedIn178,
   relatedPk,
   textLength,
   unmodelledAnswer,
@@ -47,7 +48,7 @@ const TEMPLATE_UNITS_INVALID = recorded('template_create_units_invalid')
 const TEMPLATE_CHECKBOX_UNITS = recorded('template_create_checkbox_with_units')
 const LINK_CREATED = recorded('category_parameter_create')
 const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
-const COMPANY_CREATED = recorded('manufacturer_create')
+const COMPANY_CREATED = recordedIn178('manufacturer_create')
 const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
 /** A read's reply: `company_list_by_name.json`'s row, without the counts of its parts. */
 export const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
@@ -94,7 +95,7 @@ export interface CompanyRow {
 }
 
 function firstListed(name: string): Json {
-  return (recorded(name).results as Json[])[0]!
+  return (recordedIn178(name).results as Json[])[0]!
 }
 
 /**
@@ -225,7 +226,7 @@ function refused(body: Json): Answer {
   return { status: 400, body }
 }
 
-async function categoryPath(client: Client, pk: string): Promise<CategoryRow[]> {
+export async function categoryPath(client: Client, pk: string): Promise<CategoryRow[]> {
   const result = await client.query(
     `WITH RECURSIVE lineage AS (
        SELECT pk, name, parent, 0 AS depth FROM fake_match_category WHERE pk = $1
@@ -512,7 +513,7 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
   }
 }
 
-/** `docs/InvenTree API.yaml`: `Company.description`. */
+/** 1.5.0's API schema: `Company.description`. */
 const MAX_COMPANY_DESCRIPTION = 500
 
 /** The supplier company the app sends for `/3` and `/4`, as JSON or as a form with its logo. */
@@ -563,7 +564,8 @@ export function pageOf({ request, query, fault }: Turn, rows: Json[]): Answer {
  * `category_list_*.json`: the direct children of one parent, or the top level, optionally by
  * whole name in the same case, or by a search (`CategoryList.search_fields`, part/api.py). The
  * recorded order of a case twin puts the lower-case name first; other ties are no evidence of the
- * server's order.
+ * server's order. With neither filter it is the whole tree: `CategoryFilter.filter_parent` and
+ * `filter_top_level` (part/api.py) run only for the filter given. Read from the source, not recorded.
  */
 export async function categoryList(turn: Turn): Promise<Answer> {
   const { client, query } = turn
@@ -573,9 +575,9 @@ export async function categoryList(turn: Turn): Promise<Answer> {
   }
   const result = await client.query(
     `SELECT pk FROM fake_match_category
-     WHERE parent IS NOT DISTINCT FROM $1::bigint AND ($2::text IS NULL OR name = $2)
+     WHERE ($3 OR parent IS NOT DISTINCT FROM $1::bigint) AND ($2::text IS NULL OR name = $2)
      ORDER BY lower(name), name COLLATE "C" DESC, pk`,
-    [parent, query.get('name')],
+    [parent, query.get('name'), parent === null && !query.has('top_level')],
   )
   const rows: Json[] = []
   for (const row of result.rows as { pk: string }[]) {

@@ -1,7 +1,8 @@
 import type { Pool, PoolClient } from 'pg'
+import { inventreeSupported } from '@invimport/contracts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { selectDesignation } from './deployments.repository.ts'
-import { readCurrentUser } from './server-identity.ts'
+import { IdentityReadError, readCurrentUser, readServerVersion } from './server-identity.ts'
 import type { Designation } from './model.ts'
 export type { Designation } from './model.ts'
 
@@ -38,9 +39,32 @@ export async function bindDesignatedProfile(
   return { ...profile, designatedOrigin: designation.origin }
 }
 
+type Reads = ReturnType<typeof inventoryTransport>
+
+/** The server must still run a version its capability was tested on; it may have been upgraded. */
+async function requireSupportedVersion(
+  reads: Reads,
+  profile: TargetProfile,
+  designation: Designation,
+) {
+  let server: Awaited<ReturnType<typeof readServerVersion>>
+  try {
+    server = await readServerVersion(reads, profile)
+  } catch (error) {
+    const tokenRefused = error instanceof IdentityReadError && error.tokenRefused
+    throw new Error(tokenRefused ? 'writer_identity_unreadable' : 'server_version_unreadable', {
+      cause: error,
+    })
+  }
+  if (!inventreeSupported(designation.capability, server)) {
+    throw new Error('server_version_unsupported')
+  }
+}
+
 /**
- * Before a designated run writes, its token must still authenticate as the writer bound at
- * designation. The read goes through a read-only profile; a failed read is not a match.
+ * Before a designated run writes, its server must run a supported version, and its token must
+ * still authenticate as the writer bound at designation. The reads go through a read-only profile;
+ * a failed read is not a match.
  */
 export async function requireDesignatedWriter(
   pool: Pool,
@@ -61,6 +85,7 @@ export async function requireDesignatedWriter(
     send,
     { refuseEcho: true },
   )
+  await requireSupportedVersion(reads, profile, designation)
   let user: Awaited<ReturnType<typeof readCurrentUser>>
   try {
     user = await readCurrentUser(reads, profile)

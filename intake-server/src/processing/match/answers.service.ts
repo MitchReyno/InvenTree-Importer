@@ -21,6 +21,7 @@ import { requireCurrentTargetContext } from '#/capture/target-context.service.ts
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { commandScope } from '#/processing/scope.service.ts'
 import { identityPartsCurrent, questionAmendmentCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
@@ -403,6 +404,10 @@ async function applyAnswers(
       media.get(row!.lotId),
     )
   }
+  await valueNotices(client, config, {
+    capture: snapshot,
+    lotIds: byLot.map((item) => item.question.lotId),
+  })
   if (changed) {
     await scope.publish()
   }
@@ -443,6 +448,8 @@ async function settleAnswer(
   })
   const revision = BigInt(outcome.revision)
   await updateMatchDecided(client, row.lotId, revision.toString(), 'decided', [])
+  // Before the outcome's stages end or requeue the Research whose value the decision replaced.
+  await valueNotices(client, config, { capture: snapshot, lotIds: [row.lotId] })
   // Queued first: a session already working on the lot is sent its mode as a `match` item,
   // which the plain notice below then leaves out.
   await settleOutcomeStages(

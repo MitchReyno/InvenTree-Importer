@@ -23,6 +23,7 @@ import {
   type PartEffects,
   type PartEffectsVersion,
 } from '#test/support/part-effects.ts'
+import { answerUnknowns } from '#test/support/create-answers.ts'
 
 useSystemClock()
 
@@ -287,6 +288,7 @@ describe('deleted-created-records-sequence', () => {
         assert.ok(!(await exists(f, world, kind, state.remotePks[0])), `${kind} is still there`)
       }
       if (state.rejected && kind && NEEDS[kind].some((needed) => world.deletedAt.has(needed))) {
+        assert.deepEqual([state.certainty, state.remotePks], ['none', []])
         world.reached.add('refused')
       }
     }
@@ -355,9 +357,8 @@ describe('deleted-created-records-sequence', () => {
   }
 
   /**
-   * Once faults and deletions stop, following what the run offers ends it: every effect is
-   * confirmed, settled or barred. Only an unknown with no attributed record can hold it, after a
-   * lost reply or InvenTree's refusal of a record that went after its last check (#1244).
+   * Once faults and deletions stop, following what the run offers and answering for what that can't
+   * settle ends it: every effect is confirmed, settled or barred.
    */
   async function drain(f: PartEffects, runId: string, world: World, log: string[]) {
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
@@ -379,37 +380,21 @@ describe('deleted-created-records-sequence', () => {
       await f.apply(runId, { recoveryIds: [await f.recover(runId, open.key, open.action)] })
       await invariants(f, runId, world)
     }
-    let states = await invariants(f, runId, world)
-    const moved = states.find(
-      (state) => state.certainty === 'unknown' && state.remotePks.length === 1,
-    )
-    if (moved) {
-      // TODO(#1328): a record InvenTree moved when its location went settles only once deleted.
-      const kind = world.keys.get(moved.operationKey)
-      assert.ok(
+    const given = await answerUnknowns(f, runId)
+    log.push(`answers: ${JSON.stringify(given)}`)
+    for (const { key, answer } of given) {
+      // A location that went took these with it, to the one above, so they no longer read as sent.
+      const kind = world.keys.get(key)
+      const moved =
         kind === 'create_location'
           ? world.parentDeleted
-          : kind === 'create_stock' && world.deletedAt.has('create_location'),
-      )
-      log.push(`drain: delete=${kind}`)
-      await land(f, runId, { kind: 'delete', record: kind as CreateKind }, world)
-      const check = await f.recover(runId, moved.operationKey, 'verify_effect')
-      await f.apply(runId, { recoveryIds: [check] })
-      states = await invariants(f, runId, world)
+          : kind === 'create_stock' && world.deletedAt.has('create_location')
+      assert.ok(answer.kind === 'settle_not_made' || moved, `${kind} was moved, so it is kept`)
     }
+    const states = await invariants(f, runId, world)
     log.push(`drained -> ${(await f.snapshot(runId)).state} ${describeStates(states)}`)
-    const unknown = states.find((state) => state.certainty === 'unknown')
-    assert.ok(!unknown || unknown.remotePks.length === 0, 'an attributed unknown settles')
-    assert.ok(
-      unknown || !offered(states, false).some((choice) => choice.action === 'resume_effect'),
-      'each resume offered is sent, settled or barred',
-    )
-    const refusal = await laterRun(f).then(
-      () => null,
-      (error: Error) => error.message,
-    )
-    log.push(`later round: ${refusal ?? 'accepted'}`)
-    assert.strictEqual(refusal !== null, unknown !== undefined, 'only an unknown refuses it')
+    assert.ok(!states.some((state) => state.certainty === 'unknown'), 'every effect settles')
+    await laterRun(f)
   }
 
   async function sequence(version: PartEffectsVersion, seed: number) {

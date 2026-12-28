@@ -9,7 +9,7 @@ import {
   agentSessions,
   agentSlots,
 } from '#/agents/schema.ts'
-import { deliverableInboxItem } from '#/agents/tools/inbox.repository.ts'
+import { deliverableInboxItem, wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
@@ -292,15 +292,18 @@ export function selectResumeFacts(client: PoolClient, attemptId: string) {
   )
 }
 
-export function selectQueuedScanTakes(client: PoolClient, attemptId: string) {
+export function selectQueuedScanTakes(client: PoolClient, attemptIds: readonly string[]) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db
-      .select({ takes: sql<boolean>`${attemptNotHeld(db)}` })
+      .select({
+        attemptId: agentSessions.attemptId,
+        takes: sql<boolean>`${attemptNotHeld(db)}`,
+      })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
       .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(and(eq(agentSessions.attemptId, attemptId))),
+      .where(inArray(agentSessions.attemptId, [...attemptIds])),
   )
 }
 
@@ -386,8 +389,9 @@ export function selectPendingLineages(pool: Pool, config: Scope, limit: number) 
             agentSessionInbox.seq,
             sql`COALESCE((SELECT ${agentSessionCursors.ackedSeq} FROM ${agentSessionCursors} WHERE ${agentSessionCursors.sessionLineageId} = ${agentSessions.sessionLineageId}), 0)`,
           ),
-          // A withdrawn item wakes nothing.
+          // A withdrawn item wakes nothing, nor yet a value notice still settling.
           deliverableInboxItem(agentSessions.attemptId),
+          wakingInboxItem(),
         ),
       )
       .orderBy(asc(agentSessions.sessionLineageId))
@@ -473,14 +477,16 @@ export function selectPendingGroups(
   targetId: string,
   targetContextId: string,
 ) {
-  return pool.query<{ attempt_id: string }>(
-    `SELECT s.attempt_id FROM public.agent_session s
+  return executeDatabaseQuery(
+    queryDatabase(pool).execute<{ attempt_id: string }>(
+      sql`SELECT s.attempt_id FROM public.agent_session s
      JOIN public.processing_lot_group g ON g.attempt_id=s.attempt_id
      JOIN public.processing_attempt a ON a.id=s.attempt_id
      JOIN public.command c ON c.id=a.command_id
      JOIN public.capture_batch b ON b.id=a.batch_id
      WHERE s.session_state IN ('waiting_input','finished','interrupted')
-       AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
+       AND c.actor_id=${actorId}::uuid AND c.target_id=${targetId}::uuid
+       AND c.target_context_id=${targetContextId} AND NOT b.archived
        AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)
        AND EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.attempt_id=a.id AND m.state='active')
        -- Only groups with an item past a cursor, on the group's lineage or a lot it holds, so
@@ -495,11 +501,12 @@ export function selectPendingGroups(
            THEN COALESCE(cc.acked_seq,0) ELSE COALESCE(k.acked_seq,0) END
            AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
            AND public.inbox_item_reads(x.id, x.expected_attempt_id, a.id)
+           AND ${wakingInboxItem(sql.raw('x'))}
            AND (x.session_lineage_id=g.lineage_id OR x.session_lineage_id IN (
              SELECT m.job_id FROM public.processing_attempt_lot m
              WHERE m.attempt_id=a.id AND m.state='active')))
      ORDER BY s.queued_since`,
-    [actorId, targetId, targetContextId],
+    ),
   )
 }
 

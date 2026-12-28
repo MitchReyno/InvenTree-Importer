@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import styled from 'styled-components'
 import {
   FilterChips,
@@ -15,55 +15,55 @@ import {
   groundBehindOnField,
   PageStack,
 } from '#/components/ui'
-import { leftOutLots, readyLotIds } from '#/changes/model'
-import type { CaptureSnapshotDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
-import type { RunRecoverySelection } from '#/manual/types'
+import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
+import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
+import { needsSomebody, unanswered } from '@invimport/contracts'
+import { fileNames } from '#/changes/file-effects'
+import type {
+  CaptureSnapshotDto,
+  LotRoundDto,
+  ManualRunDto,
+  ManualWorkspaceDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
+import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
-import {
-  activeRequest,
-  activeRun,
-  uncertain,
-  needsAttention,
-  refused,
-  roundSummary,
-  RoundOutcome,
-} from './RoundOutcome'
+import { waitingFor } from '#/changes/runner-waits'
+import { activeRun, uncertain, roundSummary, RoundOutcome } from './RoundOutcome'
 import type { ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
   batch: CaptureSnapshotDto
   workspace: ManualWorkspaceDto
+  /** The batch's files, which name what each round sent; absent until they are read. */
+  media?: MediaSnapshotDto
   focusedRunId?: string
   busy: boolean
-  command: (
-    run: ManualRunDto,
-    action: 'start' | 'cancel' | 'recover',
-    selection?: RunRecoverySelection,
-  ) => void
+  command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
   /** The InvenTree web address from the connection status, for links to added records. */
   targetUrl: string | null
   /** Where approvals write; undefined until the connection read has said. */
   writesTo?: ApprovalTarget
+  /** The round that had each lot and never added it. */
+  released?: ReadonlyMap<string, LotRoundDto>
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
-/** What the batch's rounds are doing now, if one is in flight: only a running round is adding. */
+/** What the batch's rounds are doing now, if one is in flight. */
 function roundsActivity(runs: ManualRunDto[]) {
   const active = runs.filter(activeRun)
   if (active.some((run) => run.state === 'running')) {
-    return 'Adding now'
-  }
-  if (active.some((run) => activeRequest(run) && run.dispatch_state === 'running')) {
     return 'Working in InvenTree'
   }
   if (active.some((run) => run.state === 'stopping')) {
     return 'Stopping'
   }
-  if (active.some((run) => run.dispatch_waiting)) {
-    return 'Waiting for the writer check'
+  const waiting = active.find((run) => run.dispatch_waiting)?.dispatch_waiting
+  if (waiting) {
+    return `Waiting for the ${waitingFor(waiting)}`
   }
   return active.length ? 'Queued' : null
 }
@@ -72,31 +72,36 @@ function roundsActivity(runs: ManualRunDto[]) {
 export function Added({
   batch,
   workspace,
+  media: files,
   focusedRunId,
   busy,
   command,
   targetUrl,
   writesTo,
+  released,
 }: Props) {
   const [filter, setFilter] = useState<'all' | 'attention'>('all')
+  const names = useMemo(() => fileNames(files ?? { evidence: [] }), [files])
   const runs = workspace.runs
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
   const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
-  const refusals = runs.reduce((total, run) => total + refused(run).length, 0)
-  // Lots neither added by a round nor waiting in a prepared selection.
+  const unmade = runs.flatMap(unanswered)
+  const refusals = unmade.filter((effect) => effect.rejected)
+  const claimed = claimedLotIds(workspace)
+  // The rest are in no prepared selection, and no round added them or still can.
   const placed = new Set([
-    ...runs.flatMap((run) => run.operations.map((value) => value.lot_id)),
+    ...claimed,
     ...workspace.preparations.flatMap((value) => value.effects.map((effect) => effect.lot_id)),
   ])
   const notIncluded = batch.lots.filter((lot) => !lot.retired && !placed.has(lot.id))
   const shown = focusedRunId ? (focused ? [focused] : []) : runs
 
-  const attention = runs.filter(needsAttention).length
+  const attention = runs.filter(needsSomebody).length
   const ordered = [...shown].sort(
-    (first, second) => Number(needsAttention(second)) - Number(needsAttention(first)),
+    (first, second) => Number(needsSomebody(second)) - Number(needsSomebody(first)),
   )
-  const rounds = filter === 'attention' ? ordered.filter(needsAttention) : ordered
+  const rounds = filter === 'attention' ? ordered.filter(needsSomebody) : ordered
   const reasons = new Map(leftOutLots(workspace).map((lot) => [lot.lotId, lot.reason]))
   const ready = readyLotIds(workspace)
 
@@ -107,8 +112,15 @@ export function Added({
     ? 'Ready, not in a preparation listed here'
     : 'Ready, not prepared yet'
 
-  const notIncludedReason = (lotId: string) =>
-    ready.includes(lotId) ? readyReason : 'Not prepared'
+  function notIncludedReason(lotId: string) {
+    if (!ready.includes(lotId)) {
+      return 'Not prepared'
+    }
+    const round = released?.get(lotId)
+    return round && stopsAgain(stoppedBy(round))
+      ? notAddedReason(round, { closed: batch.archived })
+      : readyReason
+  }
 
   return (
     <Layout>
@@ -116,7 +128,10 @@ export function Added({
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
-        <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
+        <Pill tone={unmade.length ? 'warn' : 'neutral'}>{unmade.length} not made</Pill>
+        <Pill tone={refusals.length ? 'bad' : 'neutral'}>
+          {refusals.length} refused by InvenTree
+        </Pill>
         {activity && <span>{activity}</span>}
       </Strip>
       <Columns>
@@ -152,6 +167,8 @@ export function Added({
               batch={batch}
               run={run}
               runs={runs}
+              claimed={claimed}
+              files={names}
               busy={busy}
               command={command}
               targetUrl={targetUrl}

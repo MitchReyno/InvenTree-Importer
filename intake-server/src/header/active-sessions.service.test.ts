@@ -51,6 +51,7 @@ async function listed(given: Session[], batchId?: string) {
       capability_sha256: null,
       turn_count: '1',
       startup_timeouts: 0,
+      crashed_turns: 0,
       queued_since: at(n),
     })),
     processing_attempt: table((n, session) => ({

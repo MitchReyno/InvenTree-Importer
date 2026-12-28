@@ -19,7 +19,7 @@ This is nontrivial because the helpers call each other across those groups (trac
 
 The first plan moved the proposal currentness checks into a Processing service returning `{ code, message, path? }`. Review round 1 showed that this does not earn its cost:
 
-- **Lost issue data.** The checks throw `ToolRefusal` with structured issues (`handlers.service.ts:1435`, `relianceRefusal` at `:1803`). `refusalOutput` returns these after rollback, and `examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts` assert them. A returned value either loses those issues or rebuilds `ToolRefusal` in Processing's terms.
+- **Lost issue data.** The checks throw `ToolRefusal` with structured issues (`handlers.service.ts:1435`, `relianceRefusal` at `:1803`). `refusalOutput` returns these after rollback, and `handlers.service.facts.integration.test.ts` and `currentness.service.stale-identities.integration.test.ts` assert them. A returned value either loses those issues or rebuilds `ToolRefusal` in Processing's terms.
 - **Callers outside publication.** `refuseRemovedVersions` is called from evidence fetching (`:390`), the final image checks (`:668`, `:2631`) and question evidence (`:2149`). Turning it into a returned value would need a mandatory adapter at each of those sites, and a missed site would let removed evidence through.
 - **Import direction.** Processing cannot throw the tool layer's `ToolRefusal` without importing `agents/tools/refusal.ts`.
 
@@ -56,7 +56,7 @@ All files live in `agents/tools/`. Each module imports only modules in lower lay
   - `withLeadSession`'s `stale` result from inside its transaction, which carries the pending inbox, the revision and the conflicts.
 - **Evidence fetch: an uncertain commit stays uncertain.** When it records a photo view, evidence fetch tells a known rollback from a lost commit acknowledgement. A refusal, or a failure `finishEvidenceFetch` throws, releases the inline reservation before returning or rethrowing. An `uncertain` outcome withholds the image as `outcome_uncertain` and keeps the reservation. Pinned by `session-photo-views.integration.test.ts` and the `processing-agent-sessions` spec's "Commit outcome unknown".
 - **Image tools: only a refusal releases the reservation.** `finishImageTool` returns a refusal for a `ToolRefusal`, and its caller then releases the image reservation. It rethrows any other failure, which keeps the reservation, whether the failure came before the commit or was a lost acknowledgement.
-- **Preview outcomes stay distinct.** An expired or late preview, removed evidence and a failed render give different answers. The deadline path also cancels an outstanding statement and discards its connection. Pinned by `tests/agents/question-figures.integration.test.ts`.
+- **Preview outcomes stay distinct.** An expired or late preview, removed evidence and a failed render give different answers. The deadline path also cancels an outstanding statement and discards its connection. Pinned by `src/agents/tools/handlers.service.figure-previews.integration.test.ts`.
 - **Two transaction shapes stay separate.** `withBriefRead` reads under repeatable read without row locks and keeps its result after commit. `withLeadSession` takes its row locks in its own order. They move, not merge.
 - **Worker-wide state stays in `context`.** `deliveredMedia`, `imageBudget` and the `imageToolsRunning` counter, released in `runImageTool`'s `finally`, are created once by `startSessionToolServer` in `tools/server.ts` and, in the handler modules, reached only through the `context` argument. No handler module keeps a copy.
 - **No re-exports.** External importers change their import path in the PR that moves a name.
@@ -92,8 +92,8 @@ No persisted state is added or changed, so no field lifecycle table is needed. A
 The suites that reach each moved file run unchanged; each PR's derivation lists them from the closure of the runtime import graph over test entry points, plus a search for tests that launch the moved code in a process. The obligations checker decides registrations only. These suites pin the invariants and must be among them:
 
 - `session-photo-views.integration.test.ts`, for uncertain commits and the budget;
-- `tests/agents/question-figures.integration.test.ts`, for preview outcomes;
-- `tests/processing/examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts`, for refusal issue lists;
+- `src/agents/tools/handlers.service.figure-previews.integration.test.ts`, for preview outcomes;
+- `src/agents/tools/handlers.service.facts.integration.test.ts` and `currentness.service.stale-identities.integration.test.ts`, for refusal issue lists;
 - `image-tools.service.functional.test.ts`, for the image tool counter.
 
 Each new module with pure logic gets colocated unit tests, with expected values written out by hand and each refusal beside an accepted control asserting its full issue list. The derivation names which modules have pure logic and what each test covers. A module that only wraps transactions is covered by the suites above.
@@ -109,7 +109,7 @@ Full tiers run in CI.
 Core flows touched: none in behaviour. Their flow tests are the evidence, unchanged. Each PR's derivation confirms the paths at its base:
 
 - `processing-images`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts`.
-- `processing-rework`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/processing/facts-identity-sequence.integration.test.ts`.
+- `processing-rework`: `src/agents/tools/image-tools.service.functional.test.ts`, `src/processing/facts-identity-sequence.integration.test.ts`.
 - `agent-question-answer`: `src/agents/session/sessions.service.functional.test.ts` and the session worker's functional suite. BI-077's bridge retirement PR moves it from `tests/agents/session-worker.functional.test.ts` to `src/agents/session/session-worker-main.functional.test.ts`. PR-A has no BI-077 prerequisite, so it runs whichever path its base has. PR-B and PR-C follow that PR, so they run the new path.
 - `processing-examine`: `src/agents/session/examine-lead.integration.test.ts`, `tests/processing/stage-briefs.functional.test.ts`.
 

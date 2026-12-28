@@ -34,7 +34,6 @@ import {
 import { issue, type ManualMaterial } from '#/review/model.ts'
 import { resolvedTarget } from '#/review/resolved-target.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
-import { decidedTarget } from '#/processing/match/outcome.ts'
 import { targetAgrees } from '@invimport/contracts'
 import { redactRuns } from '#/review/run-access.service.ts'
 import type { ConfirmedFillReader, StageFacts } from '#/review/stage-plan.service.ts'
@@ -404,7 +403,7 @@ async function stageFactsOf(
   }
   return {
     decision,
-    decided: decidedTarget(standing),
+    decided: standing.decided,
     target,
     outcome_revision: standing.pin.outcomeRevision.toString(),
     identity_revision: standing.pin.identityRevision.toString(),
@@ -602,9 +601,13 @@ export async function publishValidations(
         kind: 'contribution_history',
         approvals: validation.search.approvals.map((approval) => ({
           run_id: approval.runId,
-          readable: approval.readable,
-          confirmed_stock: approval.confirmedStock,
-          uncertain: approval.uncertain,
+          ...(approval.readable
+            ? {
+                readable: true,
+                confirmed_stock: approval.confirmedStock,
+                uncertain: approval.uncertain,
+              }
+            : { readable: false }),
         })),
       }),
     )

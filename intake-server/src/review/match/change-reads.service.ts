@@ -4,7 +4,9 @@ import {
   companyRoleFinding,
   partPurchaseableFinding,
 } from '#/execution/effects/company-part-target.ts'
-import { valueRefusal } from '#/inventory/parameter-values.ts'
+import { populatedValue, valueRefusal } from '#/inventory/parameter-values.ts'
+import { datasheetFinding } from '#/inventory/datasheet.ts'
+import { MANUFACTURER_PART_ATTACHMENT_MODEL } from '#/inventory/match-reads.ts'
 import type {
   MatchListResult,
   MatchPartFlags,
@@ -25,7 +27,13 @@ import type {
 export interface ChangeReads {
   part: string
   /** Each confirmed value, and the row it replaces; a fill of an empty parameter has none. */
-  parameters: { template: string; value: string; expected: { row: string; data: string } | null }[]
+  parameters: {
+    template: string
+    value: string
+    expected: { row: string; data: string } | null
+    /** A fill an earlier round of the lot made, so the Part may hold it already. */
+    made?: boolean
+  }[]
   companies: {
     role: CompanyChoice['role']
     /** Null for a manufacturer not made yet, which can have no parts. */
@@ -33,6 +41,8 @@ export interface ChangeReads {
     /** The name it was chosen by; null for one an earlier run made, which may be renamed. */
     name: string | null
     number: string
+    /** Whether to read the datasheet of the manufacturer part InvenTree has, since one is chosen. */
+    datasheet?: true
   }[]
 }
 
@@ -61,13 +71,14 @@ export async function readChangeFacts(
 
   const timeout = () => Math.max(1, Math.min(LIST_TIMEOUT_MS, Math.floor(deadline - clock.now())))
 
-  const listed = parameters.some(({ expected }) => expected !== null)
+  const listed = parameters.some(({ expected, made }) => expected !== null || made)
     ? await reader.list({ kind: 'list_part_parameters', part, ...PAGE }, timeout())
     : null
-  const read = parameters.length || companies.length ? await reader.partFlags(part) : null
+  const held = parameters.map((read) => ({ read, state: heldState(part, read, listed) }))
+  const writes = companies.length > 0 || held.some(({ state }) => state === 'expected')
+  const read = writes ? await reader.partFlags(part) : null
   const flags = read?.kind === 'found' ? read.value : null
-  const states = await eachOf(parameters, async (read) => {
-    const state = heldState(part, read, listed)
+  const states = await eachOf(held, async ({ read, state }) => {
     if (state !== 'expected') {
       return state
     }
@@ -100,16 +111,16 @@ function movedValue(
   const rows = listed?.kind === 'found' ? listed.rows : []
   const own = rows.filter((row) => row.template === template)
   const held = own.length === 1 ? own[0]!.data : ''
-  return held.trim() === '' || held === expected?.data ? {} : { held }
+  return held === '' || held === expected?.data ? {} : { held }
 }
 
 /** Whether the row a value replaces is as the confirmation expects, by the executor's own rule. */
 function heldState(
   part: string,
-  { template, value, expected }: ParameterRead,
+  { template, value, expected, made = false }: ParameterRead,
   listed: MatchListResult<MatchParameter> | null,
 ): ParameterState {
-  if (!expected) {
+  if (!expected && !made) {
     return 'expected'
   }
   if (listed?.kind !== 'found') {
@@ -118,11 +129,19 @@ function heldState(
   if (listed.rows.some((row) => row.template === template && row.data === value)) {
     return 'held'
   }
+  if (!expected) {
+    return 'expected'
+  }
   const finding = parameterFinding({ part, template, expected }, listed)
   if (finding === 'held') {
     return 'expected'
   }
-  return finding === 'unknown' ? 'unknown' : 'changed'
+  if (finding === 'unknown') {
+    return 'unknown'
+  }
+  // Records confirms a value only over one it can replace.
+  const own = listed.rows.filter((row) => row.template === template)
+  return own.some((row) => populatedValue(row.data)) ? 'changed' : 'gone'
 }
 
 async function templateState(
@@ -143,7 +162,7 @@ async function companyFact(
   reader: MatchReader,
   flags: MatchPartFlags | null,
   part: string,
-  { role, pk, name, number }: CompanyRead,
+  { role, pk, name, number, datasheet }: CompanyRead,
   timeoutMs: number,
 ): Promise<CompanyFact> {
   const none = { role, row: null, number: null }
@@ -179,7 +198,29 @@ async function companyFact(
   }
   const same = found.rows.find((row) => row.number === number)
   const row = same ?? found.rows[0]!
-  return { role, state: same ? 'held' : 'other', row: row.pk, number: row.number }
+  const fact = { role, row: row.pk, number: row.number }
+  if (!same) {
+    return { ...fact, state: 'other' }
+  }
+  return {
+    ...fact,
+    state: 'held',
+    ...(datasheet ? { datasheet: await datasheetFact(reader, row.pk, timeoutMs) } : {}),
+  }
+}
+
+async function datasheetFact(reader: MatchReader, manufacturerPart: string, timeoutMs: number) {
+  const listed = await reader.list(
+    {
+      kind: 'list_manufacturer_part_attachments',
+      manufacturer_part: manufacturerPart,
+      ...PAGE,
+    },
+    timeoutMs,
+  )
+  return listed.kind === 'found'
+    ? datasheetFinding(listed, { model: MANUFACTURER_PART_ATTACHMENT_MODEL, id: manufacturerPart })
+    : 'unknown'
 }
 
 async function companyParts(

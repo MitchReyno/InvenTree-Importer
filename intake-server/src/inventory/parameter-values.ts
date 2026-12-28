@@ -57,6 +57,26 @@ export function valueRefusal(template: TemplateValues, value: string): ValueRefu
   return template.choices.length === 0 || template.choices.includes(value) ? null : 'choices'
 }
 
+/** The words InvenTree reads as each of a checkbox's values (`str2bool`, InvenTree/helpers.py). */
+const CHECKBOX_WORDS = new Map<unknown, readonly string[]>([
+  ['True', ['1', 'y', 'yes', 't', 'true', 'ok', 'on']],
+  ['False', ['0', 'n', 'no', 'none', 'f', 'false', 'off']],
+])
+
+/**
+ * Whether a parameter InvenTree 1.5.0 answers holds the value sent. A checkbox's is stored as
+ * `True` or `False` (`Parameter.save`, common/models.py), whichever word was sent for it. It also
+ * stores `False` for a word it doesn't know, which isn't what was sent.
+ */
+export function holdsValue(parameter: Record<string, unknown>, sent: string) {
+  const { data, template_detail: template } = parameter
+  if (data === sent) {
+    return true
+  }
+  const checkbox = (template as { checkbox?: unknown } | null | undefined)?.checkbox === true
+  return checkbox && (CHECKBOX_WORDS.get(data) ?? []).includes(sent.toLowerCase())
+}
+
 /** Whether InvenTree keeps this new parameter value as it is, before its template's own rules. */
 export function validChangedValue(value: unknown): value is string {
   return validParameterFillValue(value) && storesExactly(value)

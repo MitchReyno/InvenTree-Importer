@@ -14,6 +14,8 @@ import {
 import { appendEvent } from '#/db/authority.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { fieldsSuperseded } from '#/processing/currentness.service.ts'
+import { changedLots } from '#/processing/value-notices.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail, sealed } from '#/processing/model.ts'
 import { retainedSessionQuestion } from '#/processing/retained.service.ts'
@@ -111,6 +113,10 @@ async function requireInboxPayloadFits(client: PoolClient, payload: SessionAnswe
   }
 }
 
+/** Whether an answer sets the lot's quantity: only a number step does. */
+const givesNumber = ({ steps }: SessionAnswerPayloadDto) =>
+  steps.some(({ value }) => value.kind === 'number')
+
 /**
  * What an answer changed, as a `/7` session is told (Mitch's decision): the answer itself, step by
  * step as the operator gave it, and a field change only where it changed Capture: the lot's
@@ -130,8 +136,7 @@ function answeredChanges(
     answer_id: delivered.answer_id,
     steps,
   }
-  const counted = steps.some((step) => step.value.kind === 'number')
-  if (!counted || !subjectId) {
+  if (!givesNumber(delivered) || !subjectId) {
     return [answer]
   }
 
@@ -205,6 +210,17 @@ export async function answerSessionQuestion(
     captureRevision: BigInt(snapshot.revision),
   })
   await updateQuestionState(client, 'answered', questionId)
+
+  const tellValues = () =>
+    valueNotices(client, config, {
+      capture: after.snapshot,
+      lotIds: changedLots(before.snapshot, after.snapshot),
+      origin: { by: 'operator' },
+      answered: ['quantity'],
+      asker: job.id,
+    })
+
+  await tellValues()
   await appendSessionInbox(
     client,
     {
@@ -227,6 +243,8 @@ export async function answerSessionQuestion(
     key: `answer:${questionId}`,
     except: job.id,
     changes: answeredChanges(plan.inboxPayload, subjectId, before.snapshot, after.snapshot),
+    // An answer in words says something of the quantity that no value holds.
+    changed: givesNumber(plan.inboxPayload) ? ['quantity'] : [],
     quantityUnset: !quantityIsSet(after.snapshot, subjectId),
     context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
   })
@@ -250,6 +268,7 @@ export async function answerSessionQuestion(
       })
     }
   }
+  await tellValues()
   await capture.publish()
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   return {

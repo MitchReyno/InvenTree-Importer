@@ -358,7 +358,7 @@ The guest SHALL stage the image a fetch_evidence delivery carries, and record th
 
 ### Requirement: Guest-reported provider error
 
-A guest turn that ends with a provider error SHALL send the provider's error kind, result type and HTTP status with its failure outcome, using the same fixed list as the session failure. In a tool session the provider runs in the tool worker, which passes the error to its supervisor; the supervisor and the host each accept only listed values. A turn settled from the guest journal after a lost connection SHALL settle with its outcome alone.
+A guest turn that ends with a provider error SHALL send the provider's error kind, result type and HTTP status with its failure outcome, using the same fixed list as the session failure. In a tool session the provider runs in the tool worker, which passes the error to its supervisor; the supervisor and the host each accept only listed values. A turn settled from the guest journal after a lost connection SHALL settle with the provider error the guest journalled beside its outcome, checked against the same fixed list, when that record is present and valid for the entry at the time it is read. Otherwise it SHALL settle with its outcome alone.
 
 #### Scenario: Failed provider turn in the guest
 
@@ -372,9 +372,15 @@ A guest turn that ends with a provider error SHALL send the provider's error kin
 - **WHEN** the host settles the turn
 - **THEN** the failure is retained with the provider error kind `unknown`.
 
+#### Scenario: Settled from the journal with a provider error
+
+- **GIVEN** a turn whose connection was lost, and whose guest journalled the provider error kind `rate_limit` in a valid record beside its outcome
+- **WHEN** the host settles it from the journal probe
+- **THEN** it retains `agent_turn_failed` with that provider error kind, as it would have from the final report.
+
 #### Scenario: Settled from the journal
 
-- **GIVEN** a turn whose connection was lost and whose outcome is read back from the guest journal
+- **GIVEN** a turn whose connection was lost, and either a journal entry with no valid record beside its outcome (journalled by a guest from before this change, or with a record that couldn't be written or read) or a coordinator from before this change that reads only the outcome
 - **WHEN** the host settles it
 - **THEN** it settles with the journaled outcome and no provider error, as before.
 

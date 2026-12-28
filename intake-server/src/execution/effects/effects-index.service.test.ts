@@ -110,7 +110,7 @@ describe('effects-index.service', () => {
     test('is refused for another record, create or run', async () => {
       const { client, later, records } = await reusing()
       for (const [change, code] of [
-        [{ pk: '8102' }, 'prior_part_binding_invalid'],
+        [{ pk: '8102' }, 'prior_part_unconfirmed'],
         [{ intentId: testId('9', 9) }, 'prior_part_binding_invalid'],
         [{ runId: LATER_RUN.runId }, 'prior_part_binding_invalid'],
       ] as const) {

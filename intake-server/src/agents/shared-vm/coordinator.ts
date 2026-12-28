@@ -20,7 +20,7 @@ import {
   INBOX_READ_FAILED,
   logSettledInterruption,
   probeRefusals,
-  stoppedTurnInterruption,
+  stoppedTurnFailure,
   throwRefusal,
   turnInbox,
   turnInterruption,
@@ -942,11 +942,10 @@ export async function startSessionBridge(
 
           if (answer?.terminalOutcome === 'worker_removed') {
             logSettledInterruption(context.identity.attemptId, error)
-            throw new NativeSessionError('agent_process_failed', {
-              cause: stoppedTurnInterruption(error),
-            })
+            throw stoppedTurnFailure(error)
           }
-          const end = answer && readProbeAnswer(answer, reportDrop)
+          const end =
+            answer && readProbeAnswer(answer, context.manifest.agent?.provider, reportDrop)
           if (end) {
             logSettledInterruption(context.identity.attemptId, error)
           }

@@ -17,6 +17,7 @@ import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts
 import {
   linkEffectKey,
   stockAttachmentKey,
+  noteEffectKey,
   tagsEffectKey,
 } from '#/execution/effects/stock-steps.ts'
 import {
@@ -49,13 +50,19 @@ export interface NewRecords {
   details?: StockLineDetails
   stockTags?: string[]
   /**
-   * What the plan makes: every record, only the Part with its effects and stock, only a
-   * bare Part with its file and stock, or only stock on a Part already in InvenTree. A run re-reads its whole plan at each step, so a smaller one is quicker.
+   * What the plan makes: every record; one of each kind of record, with no parameter, file or
+   * other line; only the Part with its effects and stock; only a bare Part with its file and stock;
+   * or only stock on a Part already in InvenTree. A run re-reads its whole plan at each step, so a
+   * smaller one is quicker.
    */
-  makes?: 'all' | 'part' | 'file' | 'stock'
+  makes?: 'all' | 'each' | 'part' | 'file' | 'stock'
+  /** False to attach no photo to the first line's stock. */
+  photographed?: boolean
   /** Whether the new company has a logo. */
   logo?: boolean
   tags?: string[]
+  /** The new Part's and company's description. */
+  description?: string
   /** Whether the new location is at the top level, and the other line is in no location. */
   unplaced?: boolean
   earlier?: EarlierRecords
@@ -76,12 +83,22 @@ export function newRecordsPlan({
   unplaced = false,
   earlier,
   lines = 0,
+  photographed = true,
+  description,
   details = {},
   stockTags = [],
 }: NewRecords = {}) {
   const plain = part(id(401), 'New Part', earlier?.part ?? null)
-  const bare = makes === 'file' && { parameters: [], manufacturer: null, supplier: null }
-  const spec = { ...plain.spec, ...bare, tags }
+  const bare = {
+    ...(makes === 'file' || makes === 'each' ? { parameters: [] } : {}),
+    ...(makes === 'file' ? { manufacturer: null, supplier: null } : {}),
+  }
+  const spec = {
+    ...plain.spec,
+    ...bare,
+    tags,
+    ...(description === undefined ? {} : { description }),
+  }
   const binding: PartBinding = { ...plain, spec, specDigest: recordSpecDigest(spec as never) }
   const createPart = logicalEffectKey(binding.subjectId, 'create_part')
   const image = evidence(501, 'image/png')
@@ -97,7 +114,7 @@ export function newRecordsPlan({
   const location = { name: 'Shelf C', description: 'Reels', parent: unplaced ? null : '12' }
   const company = {
     name: 'Acme Reels',
-    description: '',
+    description: description ?? '',
     isManufacturer: true,
     logo: logo ? image : null,
   }
@@ -112,12 +129,12 @@ export function newRecordsPlan({
     barcode: contributionBarcode(SOURCE, id(200 + n + lines)),
     ...(version === 5 ? { details, tags: stockTags } : {}),
   })
-  const every = <T>(records: T[]) => (makes === 'all' ? records : [])
+  const every = <T>(records: T[]) => (makes === 'all' || makes === 'each' ? records : [])
   const photo = { ...image, artifactKey: id(304 + lines), stockOperationKey: id(101 + lines) }
   const input: StageEffectsPlanInput = {
     ...SCOPE,
     parts: makes === 'stock' ? [] : [binding],
-    partAttachments: makes === 'stock' ? [] : [transfer],
+    partAttachments: makes === 'stock' || makes === 'each' ? [] : [transfer],
     locations: every([
       {
         draftId: id(601),
@@ -134,9 +151,13 @@ export function newRecordsPlan({
         prior: earlier?.company ?? null,
       },
     ]),
-    operations: [line(1, makes !== 'stock', makes === 'all'), line(2, false)],
+    operations: [
+      line(1, makes !== 'stock', makes === 'all' || makes === 'each'),
+      ...(makes === 'each' ? [] : [line(2, false)]),
+    ],
     evidence: [image],
-    attachments: version >= 4 ? [{ ...photo, destination: 'stock_attachment' }] : [],
+    attachments:
+      version >= 4 && photographed ? [{ ...photo, destination: 'stock_attachment' }] : [],
     partImages: [],
     gapsFills: [],
   }
@@ -161,6 +182,8 @@ export function newRecordsPlan({
       link: linkEffectKey(id(102 + lines)),
       newTags: tagsEffectKey(id(101 + lines)),
       tags: tagsEffectKey(id(102 + lines)),
+      newNote: noteEffectKey(id(101 + lines)),
+      note: noteEffectKey(id(102 + lines)),
       photo: stockAttachmentKey(id(304 + lines)),
     },
   }

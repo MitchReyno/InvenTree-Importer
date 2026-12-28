@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
-import { ChoicePicker, Input, Label } from '#/forms'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
+import { Input, Label } from '#/forms'
 import { categoryChoices } from '#/records/catalogue-drafts'
 import {
   forgetSent,
@@ -95,8 +96,9 @@ export function useIdentityAnswer({
   const edited = (Object.keys(draft) as (keyof Draft)[]).some(
     (name) => draft[name] !== prefilled[name],
   )
+  const [reading, setReading] = useState(false)
   // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
-  const unsaved = edited || sent?.sending === true
+  const unsaved = edited || reading || sent?.sending === true
   const held = unsaved || sent !== undefined
   useEffect(() => report(unsaved), [unsaved, report])
   useReportDirty(unsaved, report)
@@ -274,14 +276,15 @@ export function useIdentityAnswer({
                   onChange={(event) => edit({ name: event.target.value })}
                 />
               </Label>
-              <ChoicePicker
+              <CategoryPicker
+                batch={batch}
                 label="Category"
+                use="part"
+                placeholder="Search categories by name or ID"
                 clearable
-                noun="categories"
-                placeholder="Choose a category…"
-                choices={categories.map(({ value, label }) => ({ value, label }))}
                 value={draft.categoryId}
                 disabled={off}
+                onReading={setReading}
                 onChange={(categoryId) => edit({ categoryId })}
               />
             </>
@@ -302,7 +305,7 @@ export function useIdentityAnswer({
           )}
           <SaveRow
             label="Confirm identity"
-            disabled={off || !answerable || changed}
+            disabled={off || reading || !answerable || changed}
             busy={sending}
             problem={problem || saveProblem}
             retry={retry}

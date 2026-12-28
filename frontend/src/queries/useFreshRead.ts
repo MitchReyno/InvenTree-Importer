@@ -18,7 +18,8 @@ export interface FreshReadOptions<T> {
   queryKey: QueryKey
   queryFn: () => Promise<T>
   enabled?: boolean
-  refetchInterval?: number | false
+  /** Milliseconds, or how to work them out from the data as each read lands. */
+  refetchInterval?: number | false | ((data: T | undefined) => number | false)
   /** A page's own test of the data, such as a matching capture revision, for the `current` phase. */
   current?: (data: T) => boolean
   /** Display-only data restored from session storage; shown while the query has none. */
@@ -89,11 +90,14 @@ export function useFreshRead<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registry, hash, enabled, observer])
 
-  const query = useQuery({
+  const query = useQuery<T>({
     queryKey,
     queryFn: registry.track(queryKey, () => queryFn()),
     enabled,
-    refetchInterval,
+    refetchInterval:
+      typeof refetchInterval === 'function'
+        ? ({ state }) => refetchInterval(state.data)
+        : refetchInterval,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   })
   useSyncExternalStore(

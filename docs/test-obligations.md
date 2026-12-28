@@ -93,7 +93,7 @@ Migrations are not a per-file trigger: every integration test runs them when its
 
 - A test of the right kind beside the file and named for it, by the rules for a unit test above: `things.repository.integration.test.ts`, `launcher.functional.test.ts`.
   A serial functional test counts as a functional test. The test must be one a project of its package runs: a `.functional.serial.test.ts` file in a package with no serial project proves nothing.
-- A `tested-by` entry in the register naming a test of the right kind that reaches the file. Use it when the test that proves the file sits elsewhere, such as a repository proved through an assembled-app test under `tests/`.
+- A `tested-by` entry in the register naming a test of the right kind that reaches the file. Use it when the test that proves the file sits elsewhere, such as a repository proved through an assembled-app test.
   A `tested-by` entry may also name the unit test that reaches a logic file.
 
 A test **reaches** a file when the file is among its run-time imports, followed through the package's own files, generated ones and test support included.

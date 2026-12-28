@@ -216,6 +216,18 @@ export class NativeSessionError extends IntakeError {
     this.refusedTool = options?.refusedTool
   }
 }
+
+/**
+ * A turn whose VM worker is gone, with nothing to name why or only a lost connection. It reads as a
+ * stopped CLI, but nothing says the turn caused it, so it isn't counted (`crashedTurnsAfter`).
+ */
+// TODO(#1466): a turn that ends its own VM worker looks the same, so it is resumed without a limit.
+export class VmWorkerLost extends NativeSessionError {
+  constructor(options?: ErrorOptions) {
+    super('agent_process_failed', options)
+  }
+}
+
 interface Context {
   attemptId: string
   lineageId: string

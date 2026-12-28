@@ -10,8 +10,12 @@ import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
 import { withCatalogueDetails } from '#/changes/catalogue-rows'
 import { categoryTree } from '#/changes/model'
 import {
+  BARCODE_KEY,
   KEYS,
   LOST,
+  NOT_MADE,
+  contradictedStock,
+  differing,
   LOT,
   PARAMETER_KEY,
   catalogueBatch,
@@ -28,8 +32,8 @@ import {
 
 /**
  * Owned browser fixture for the catalogue records a round creates, one state under another:
- * blocked, as a Tree, rounds with a lost, a refused, a ruled-out and changed creates, then ready
- * By type.
+ * blocked, as a Tree, rounds with a lost, a refused, a ruled-out and changed creates, a stock item
+ * that may be the lost one, a named record that differs and an answered create, then ready By type.
  * Nothing reaches an API, provider or InvenTree.
  */
 const scope = {
@@ -59,6 +63,9 @@ const rounds = [
   round(2, { ...madeBefore(KEYS.accessTime), [KEYS.accessTime]: refusal('units') }),
   round(3, categoryDeleted()),
   round(4, changedBefore(PARAMETER_KEY, 'accessTime', 'maker')),
+  round(5, { ...madeBefore(BARCODE_KEY), [LOT]: contradictedStock }),
+  round(6, { ...madeBefore(KEYS.accessTime), [KEYS.accessTime]: differing }),
+  round(7, { ...madeBefore(KEYS.maker), [KEYS.maker]: NOT_MADE }),
 ]
 
 const nothing = () => undefined

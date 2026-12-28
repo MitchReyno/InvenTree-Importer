@@ -461,6 +461,7 @@ describe('session-failures', () => {
         claim: [],
         wakes: false,
         idles: false,
+        settling: false,
       },
     })
   }

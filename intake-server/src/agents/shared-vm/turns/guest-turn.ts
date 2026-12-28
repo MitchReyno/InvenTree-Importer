@@ -16,6 +16,7 @@ import {
   type TurnOutcome,
 } from '#/agents/shared-vm/journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
+import { recordDetail, withRecordedDetail } from './journal-detail.ts'
 import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import {
@@ -312,7 +313,11 @@ async function serveTurn(
       }
       throw error
     })
-    await frames.send(outcome ? probeAnswer(outcome) : { terminalOutcome: 'worker_removed' })
+    await frames.send(
+      outcome
+        ? probeAnswer(await withRecordedDetail(path, command, outcome, provider))
+        : { terminalOutcome: 'worker_removed' },
+    )
     socket.end()
     return
   }
@@ -321,7 +326,7 @@ async function serveTurn(
   laneCredential(command, lane, false)
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   const abort = new AbortController()
-  // Set only when this turn ran; a journaled replay has only the recorded outcome.
+  // Set only when this turn ran; a replay reads its end from the journal.
   let ran: TurnEnd | undefined
   // Only a turn whose coordinator asked for it keeps a record.
   const cutoff = receivedCutoff(rawOutputField, greetedAt)
@@ -391,11 +396,17 @@ async function serveTurn(
   const outcome = await journalTurn(path, command, execute, abort.signal)
   // A replayed turn has no record. Otherwise it is finalized only once the final frame is sent,
   // so nothing the record needs, the tool worker's trailer included, runs ahead of the outcome.
-  if (!ran) {
+  let end: TurnEnd
+  if (ran) {
+    end = ran
+    // Before the report: the containers can be removed as soon as the connection closes.
+    await recordDetail(path, command, end)
+  } else {
     rawOutput?.discard()
+    end = await withRecordedDetail(path, command, outcome, provider)
   }
   try {
-    await frames.send(finalFrame(ran ?? { outcome }))
+    await frames.send(finalFrame(end))
   } catch (error) {
     rawOutput?.discard()
     throw error

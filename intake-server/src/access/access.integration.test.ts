@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, assert, beforeAll, beforeEach, describe, test } from 'vitest'
 import WebSocket from 'ws'
 import { LIVE_PROTOCOL, type ManualPreviewDto } from '@invimport/contracts'
-import { testCleanup, type TestHooks } from '@invimport/test-kit'
+import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -215,6 +215,49 @@ describe('the app in sign-in mode', () => {
       )
     return { socket, subscribe }
   }
+
+  test('Fetch PDF keeps one copy when access or the session ends while it runs', async (t) => {
+    const url = 'https://maker.example/a.pdf'
+    const [asked, site] = [deferred<void>(), deferred<Buffer>()]
+    let requests = 0
+    const full = await manualFixture({
+      signIn: true,
+      media: true,
+      datasheets: {
+        researchUrl: async () => url,
+        fetch: async (address) => {
+          requests += 1
+          asked.resolve()
+          return { url: address, bytes: await site.promise }
+        },
+      },
+    })
+    testCleanup(t).after(() => full.dispose())
+    const { batch, a } = await full.seedCapture()
+    const key = randomUUID()
+    const send = () =>
+      full.http(`/batches/${batch.id}/media/datasheets`, { lot_id: a.id, url }, key)
+
+    const first = send()
+    await asked.promise
+    const { stock } = full.signIn!.issuer.roles
+    full.signIn!.issuer.roles.stock = ['view', 'change']
+    later(t, MINUTE_MS)
+    assert.deepEqual(refusal(await send()), [403, 'access_denied'])
+    await full.db.pool.query('DELETE FROM access_session')
+    assert.deepEqual(refusal(await send()), [401, 'sign_in_required'])
+    site.resolve(Buffer.from('%PDF-1.7 fetched'))
+
+    // Allowed when it was sent, so it finishes; the browser may no longer be there to hear it.
+    const kept = await first
+    assert.strictEqual(kept.status, 200, JSON.stringify(kept.value))
+    full.signIn!.issuer.roles.stock = stock
+    await full.authenticate()
+    assert.deepEqual((await send()).value, kept.value)
+    assert.strictEqual(requests, 1)
+    const { evidence } = (await full.http(`/batches/${batch.id}/media`)).value
+    assert.lengthOf(evidence, 1)
+  })
 
   test('a live connection needs its own session’s token', async () => {
     const { socket, subscribe } = await connected()

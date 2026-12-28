@@ -1,7 +1,14 @@
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 
-/** A wait on the writer check, which the queued dispatch records and its round shows. */
-export type WriterWait = 'writer_identity_changed' | 'writer_identity_unreadable'
+/**
+ * A wait on the writer check, which reads the server's version and then the token's user. The
+ * queued dispatch records it and its round shows it.
+ */
+export type WriterWait =
+  | 'server_version_unsupported'
+  | 'server_version_unreadable'
+  | 'writer_identity_changed'
+  | 'writer_identity_unreadable'
 
 /**
  * Why a dispatch is left unsettled for now. Each can pass by itself or be put right by the
@@ -17,6 +24,8 @@ export type DispatchAttempt<T> =
   { kind: 'waiting'; reason: DispatchWait } | { kind: 'decided'; result: T }
 
 const WRITER_WAITS = new Set<string>([
+  'server_version_unsupported',
+  'server_version_unreadable',
   'writer_identity_changed',
   'writer_identity_unreadable',
 ] satisfies WriterWait[])

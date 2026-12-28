@@ -42,7 +42,7 @@ function presentPart({ existing_record: found, inputs }: Effect, noun: string) {
     : `the Part already had the ${noun} “${found.value}” from this company (#${found.pk})`
 }
 
-/** Why a change to an existing Part was refused, where its kind or what was found says more. */
+/** Why a change to an existing Part was stopped, where its kind or what was found says more. */
 export function changeConflict(effect: Effect): string | null {
   const { conflict } = effect
   const added = COMPANY_PARTS[effect.kind]
@@ -74,6 +74,16 @@ export function changeMade(effect: Effect) {
     : `Changed from “${effect.inputs.expected}” to “${effect.inputs.data}”`
 }
 
+/** What a change whose result isn't known may have done, and for a value what settles it. */
+export function changeUnknown(effect: Effect) {
+  const added = addedCompanyPart(effect)
+  if (added) {
+    return `This ${added} may have been added to the Part. This round never sends it again.`
+  }
+  const { expected, data } = effect.inputs
+  return `It isn’t known whether the value changed from “${expected}” to “${data}”. An inspection reads what the parameter holds now, so entering “${data}” yourself in InvenTree settles this too. This round never sends it again.`
+}
+
 /** The InvenTree Part a change is on, by the batch's latest read of it. */
 export function changedPart(effect: Effect, batch: CaptureSnapshotDto) {
   const pk = effect.inputs.part
@@ -84,12 +94,20 @@ export function changedPart(effect: Effect, batch: CaptureSnapshotDto) {
   return { pk, name: read?.label ?? `Part ${pk}` }
 }
 
-/** The manufacturer part a new supplier part is of, when its own round adds that too. */
+/** Whether an effect puts a file on a manufacturer part, which only `/5` plans do. */
+export const isMakerFile = ({ kind }: Kind) => kind === 'manufacturer_datasheet'
+
+/**
+ * What a new supplier part or a manufacturer part's file needs from its own round: the manufacturer
+ * part, or for a whole document whose manufacturer part was made, the pages it goes beside.
+ */
 export function neededPart(effect: Effect, effects: readonly Effect[]) {
+  const needed = effects.filter((item) => effect.dependencies.includes(item.operation_key))
+  if (isMakerFile(effect)) {
+    // The manufacturer part comes before the files on it, so it is blamed first.
+    return needed.find((item) => item.certainty !== 'confirmed')
+  }
   return effect.kind === 'add_supplier_part'
-    ? effects.find(
-        (item) =>
-          item.kind === 'add_manufacturer_part' && effect.dependencies.includes(item.operation_key),
-      )
+    ? needed.find((item) => item.kind === 'add_manufacturer_part')
     : undefined
 }
