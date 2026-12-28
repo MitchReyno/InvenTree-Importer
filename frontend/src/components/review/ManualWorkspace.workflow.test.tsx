@@ -8,6 +8,7 @@ import { render } from '#/test/render'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { lostAnswers } from '#/components/changes/fixtures/catalogue-round'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -18,6 +19,7 @@ import {
   type PreparationIssuePageDto,
   type ManualPreviewDto,
   type ManualRunDto,
+  type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import type { ManualClient } from '#/manual/types'
 import { previewNodes } from '#/changes/model'
@@ -25,8 +27,11 @@ import { PreparationIssues } from './PreparationIssues'
 import { catalogueBatch, catalogueIssues } from '#/components/changes/fixtures/catalogue-round'
 import { ManualWorkspace } from './ManualWorkspace'
 import { Added } from '#/components/changes/Added'
+import { clientFixture, snapshot as processingSnapshot } from '#/test/processing-workspace'
 import { batchCommands } from '#/test/batch-commands'
-import { BatchCommandsProvider } from '#/context'
+import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
+import type { MediaClient } from '#/media/types'
+import { photoEvidence } from '#/test/media-evidence'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const partId = '20000000-0000-4000-8000-000000000002'
@@ -264,8 +269,14 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     ],
   }
   rerender(<Results runs={[uncertain]} busy={false} command={command} />)
-  expect(screen.getByText('Its result isn’t known yet; it is never created again.')).toBeVisible()
-  expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
+  expect(
+    screen.getByText('Its result isn’t known yet; this round never creates it again.'),
+  ).toBeVisible()
+  expect(
+    screen.getByText(
+      'It isn’t known whether InvenTree kept this. This round never sends it again.',
+    ),
+  ).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
   ).not.toBeInTheDocument()
@@ -403,6 +414,8 @@ function fakeClient(revision = batch.revision, previews: readonly ManualPreviewD
     start: vi.fn(async () => accepted),
     cancel: vi.fn(async () => accepted),
     recover: vi.fn(async () => accepted),
+    attachRecordFiles: vi.fn(async () => accepted),
+    stopRecordFiles: vi.fn(async () => accepted),
   }
   return client
 }
@@ -416,6 +429,7 @@ async function prepareA(client: ManualClient) {
 
 afterEach(() => {
   location.hash = ''
+  vi.useRealTimers()
   vi.restoreAllMocks()
   onlineManager.setOnline(true)
   focusManager.setFocused(true)
@@ -539,6 +553,120 @@ test('unknown results retain uncertainty without create retry', async () => {
   ).not.toBeInTheDocument()
   expect(command).not.toHaveBeenCalled()
 })
+
+/** A round whose location create lost its reply, with nothing working on it. */
+const lostRound = (lost: Parameters<typeof lostAnswers>[0] = {}) =>
+  ({
+    ...run,
+    capability: 'inventree-effects/1',
+    state: 'recovery_required',
+    dispatch_state: 'finished',
+    part_outputs: [],
+    supported_effects: [
+      {
+        operation_key: partId,
+        part_subject_id: partId,
+        kind: 'create_location',
+        label: 'Create new stock location',
+        dependencies: [],
+        inputs: { name: 'Shelf 4', description: '', parent: '' },
+        certainty: 'unknown',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        effect_answers: lostAnswers(lost),
+      },
+    ],
+  }) satisfies ManualRunDto
+
+const showResults = (client: ManualClient) =>
+  render(
+    <RetainedPollIntervalContext.Provider value={false}>
+      <ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="results" />
+    </RetainedPollIntervalContext.Provider>,
+    {
+      cache: connectedCache(),
+      commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
+    },
+  )
+
+test('an answer for a lost create goes to its run, and a refused one says what to do', async () => {
+  const lost = lostRound()
+  const client = fakeClient()
+  const workspace = await client.workspace(batchId)
+  vi.mocked(client.workspace).mockResolvedValue(
+    checked<ManualWorkspaceDto>('ManualWorkspace', { ...workspace, runs: [lost] }),
+  )
+  vi.mocked(client.recover).mockRejectedValue(
+    new IntakeRequestError(409, 'record_already_attributed'),
+  )
+  const user = userEvent.setup()
+  showResults(client)
+  expect(await screen.findByText(/Look there for the location “Shelf 4”/)).toBeVisible()
+  await user.type(
+    screen.getByRole('textbox', { name: 'ID or link of the location in InvenTree' }),
+    '43',
+  )
+  await user.click(screen.getByRole('button', { name: 'Check it' }))
+  expect(client.recover).toHaveBeenCalledWith(
+    runId,
+    {
+      expected_run_revision: run.revision,
+      effect_key: partId,
+      answer: { kind: 'name_record', remote_pk: '43' },
+    },
+    expect.any(String),
+  )
+  expect(await screen.findByText(/That record is already the result of another step/)).toBeVisible()
+})
+
+test.each([
+  ['right', 0, 3_000, false],
+  ['right, after a failed read', 0, 13_000, true],
+  ['an hour behind the server’s', -3_600_000, 61_000, false],
+  ['an hour ahead of the server’s', 3_600_000, 11_000, false],
+])(
+  '“Nothing was made” opens on its own at its time, with a browser clock %s',
+  async (_case, ahead, within, fails) => {
+    const browserNow = Date.parse('2026-12-20T11:03:15.000Z')
+    vi.useFakeTimers({ now: browserNow })
+
+    const serverNow = () => Date.now() - ahead
+
+    const from = browserNow - ahead + 105_000
+    const client = fakeClient()
+    const workspace = await client.workspace(batchId)
+    vi.mocked(client.workspace).mockClear()
+    let failing = fails
+    vi.mocked(client.workspace).mockImplementation(async () => {
+      if (failing && serverNow() >= from) {
+        failing = false
+        throw new Error('unavailable')
+      }
+      const lost = lostRound({
+        not_made_from: new Date(from).toISOString(),
+        not_made_ready: serverNow() >= from,
+      })
+      return checked<ManualWorkspaceDto>('ManualWorkspace', { ...workspace, runs: [lost] })
+    })
+
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+    const nothingMade = () => screen.getByRole('button', { name: 'Nothing was made' })
+
+    showResults(client)
+    await pass(104_000)
+    expect(nothingMade()).toBeDisabled()
+    await pass(1_000 + within)
+
+    expect(nothingMade()).toBeEnabled()
+    expect(failing).toBe(false)
+    const reads = vi.mocked(client.workspace).mock.calls.length
+    expect(reads).toBeLessThanOrEqual(13)
+    await pass(600_000)
+    expect(client.workspace).toHaveBeenCalledTimes(reads)
+  },
+)
 
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {
   const laterId = 'a0000000-0000-4000-8000-000000000002'
@@ -1013,6 +1141,59 @@ test('a cached preparation remains visible but cannot be approved before the mou
   expect(client.approve).not.toHaveBeenCalled()
 })
 
+test('Added names a sent file from the batch’s files, which Ready to add doesn’t read', async () => {
+  const file = photoEvidence(2, 'timers.pdf')
+  const media = {
+    snapshot: vi.fn(async () => ({
+      batch_id: batchId,
+      revision: '1',
+      evidence: [file],
+      attachments: [],
+      groups: [],
+      derivations: [],
+    })),
+  } as unknown as MediaClient
+
+  const client = fakeClient()
+  const workspace = await client.workspace(batchId)
+  client.workspace = async () => ({
+    ...workspace,
+    runs: [
+      {
+        ...run,
+        supported_effects: [
+          {
+            operation_key: partId,
+            part_subject_id: partId,
+            kind: 'part_attachment',
+            label: 'Attach “Datasheet” to the Part',
+            dependencies: [],
+            inputs: { version_id: file.versions[0].id, destination_key: 'existing:29' },
+            certainty: 'none',
+            remote_pks: [],
+            verification: null,
+            recovery_action: null,
+          },
+        ],
+      },
+    ],
+  })
+
+  const at = (stage: 'approve' | 'results') => (
+    <ApiClientsProvider value={{ media }}>
+      <ManualWorkspace batch={batch} client={client} stage={stage} navigate={vi.fn()} />
+    </ApiClientsProvider>
+  )
+
+  const { rerender } = render(at('approve'))
+  await screen.findByRole('heading', { name: 'Ready to add' })
+  expect(media.snapshot).not.toHaveBeenCalled()
+
+  rerender(at('results'))
+  expect(await screen.findByText('Attach “Datasheet” to the Part: timers.pdf')).toBeInTheDocument()
+  expect(screen.getByText('Part 100 Ω resistor', { exact: false })).toBeInTheDocument()
+})
+
 test('an unavailable pinned approval round never substitutes another retained round', () => {
   const command = vi.fn()
   render(<Results runs={[run]} focusedRunId="unavailable" busy={false} command={command} />)
@@ -1046,6 +1227,11 @@ const UNUSABLE_FROM_AN_EARLIER_ROUND = [
     message:
       'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
   },
+  {
+    code: 'claim_name_changed',
+    message:
+      'You said an earlier round made nothing for a new Part or record these lots need, and it has been renamed or moved since. If that answer was wrong, InvenTree would have both. Change it back, or choose another for these lots: a Part in Review › Records, a location or supplier in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
+  },
 ]
 for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
   test(`a preparation refused with ${code} says where to look and what to change`, async () => {
@@ -1067,6 +1253,66 @@ for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
     expect(navigate).not.toHaveBeenCalled()
   })
 }
+
+test.each([
+  [500, 'internal_error', 'The command outcome is not confirmed.'],
+  // An agent's flag raised after this page's read.
+  [409, 'warning_unresolved', 'The command was not accepted.'],
+])('a command answered %i %s says “%s”', async (status, code, message) => {
+  const client = fakeClient()
+  const user = userEvent.setup()
+  render(<ManualWorkspace batch={batch} client={client} navigate={vi.fn()} stage="review" />)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+  vi.mocked(client.review).mockRejectedValue(new IntakeRequestError(status, code))
+  await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+})
+
+test('a refused answer reads Processing again, and discarding it takes the current context', async () => {
+  const user = userEvent.setup()
+
+  const reading = (revision: string) =>
+    checked<ProcessingSnapshotDto>('ProcessingSnapshot', {
+      ...processingSnapshot,
+      batch_id: batchId,
+      capture_revision: revision,
+      jobs: processingSnapshot.jobs.map((job) => ({
+        ...job,
+        subject_id: a,
+        questions: job.questions.map((question) => ({ ...question, subject_id: a })),
+      })),
+    })
+
+  const moved = String(BigInt(batch.revision) + 1n)
+  const processing = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(reading(batch.revision)),
+  }
+  processing.answer.mockImplementationOnce(() => {
+    processing.read.mockResolvedValue(reading(moved))
+    return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
+  })
+  render(
+    <ManualWorkspace batch={batch} client={fakeClient()} navigate={vi.fn()} stage="review" />,
+    {
+      clients: { processing },
+    },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Show Packet A' }))
+  await user.click(await screen.findByRole('button', { name: 'Answer here' }))
+
+  const form = () => screen.getByRole('form', { name: 'Pinned application question' })
+
+  await user.type(within(form()).getByLabelText('Quantity'), '9')
+  await user.click(within(form()).getByRole('button', { name: 'Send answer' }))
+  expect(await within(form()).findByText(/Its saved context changed/)).toBeVisible()
+  expect(within(form()).getByLabelText('Quantity')).toHaveValue('9')
+
+  await user.click(within(form()).getByRole('button', { name: 'Discard unsaved answer' }))
+  // The form follows the moved revision, so a new draft isn't behind it.
+  await user.type(within(form()).getByLabelText('Quantity'), '12')
+  expect(within(form()).queryByText(/Its saved context changed/)).toBeNull()
+})
 
 test('a command refused for access says so and doesn’t wait for a read', async () => {
   const client = fakeClient()

@@ -61,6 +61,37 @@ describe('mediaDisplayLabels', () => {
   })
 })
 
+describe('cut pages', () => {
+  const pages = photoVersion(11, 1, {
+    kind: 'derived',
+    media_type: 'application/pdf',
+    recipe: {
+      version: 'pdf-page-extract/1',
+      source_version_id: mediaId(10),
+      source_digest: 'a'.repeat(64),
+      first_page: 3,
+      last_page: 5,
+    },
+  })
+
+  it('are named by their range, or as cut pages once their file is deleted', () => {
+    const versions = [photoVersion(10, 1, { media_type: 'application/pdf' }), pages]
+    const file = photoEvidence(1, 'book.pdf', { versions })
+    const { id, kind, media_type } = pages
+    const gone = {
+      ...deleted(2, 'b.pdf', 1),
+      removed_versions: [{ id: `${id}x`, kind, media_type }],
+    }
+
+    expect(names(mediaDisplayLabels([file], [gone]).versions)).toEqual([
+      'book.pdf · original',
+      'book.pdf · pages 3–5',
+      'b.pdf · cut pages',
+    ])
+    expect(mediaIdentityLabels([file]).versions.get(id)).toContain(' · pages 3–5 ')
+  })
+})
+
 describe('mediaIdentityLabels', () => {
   it('shortens each ID only as far as it stays its own', () => {
     const near = photoEvidence(1, 'a.jpg', {

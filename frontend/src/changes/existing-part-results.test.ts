@@ -10,6 +10,7 @@ import {
 import {
   changeConflict,
   changeMade,
+  changeUnknown,
   changedPart,
   isPartChange,
   neededPart,
@@ -98,6 +99,16 @@ it('says what a confirmed change did', () => {
   )
 })
 
+it('says what a change without a result may have done, and what settles a value', () => {
+  const value = 'It isn’t known whether the value changed from “5%” to “1%”.'
+  expect(changeUnknown(effectOf('tolerance'))).toBe(
+    `${value} An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. This round never sends it again.`,
+  )
+  expect(changeUnknown(effectOf('supplierPart'))).toBe(
+    'This supplier part may have been added to the Part. This round never sends it again.',
+  )
+})
+
 it('names the Part a change is on, by its number when the batch hasn’t read it', () => {
   expect(changedPart(effectOf('tolerance'), partBatch)).toEqual({ pk: '144', name: 'RES-0144' })
   expect(changedPart(effectOf('tolerance'), { ...partBatch, observations: [] })).toEqual({
@@ -108,10 +119,24 @@ it('names the Part a change is on, by its number when the batch hasn’t read it
   expect(changedPart(maker, partBatch)).toBeUndefined()
 })
 
-it('a supplier part needs only the manufacturer part of its own round', () => {
+it('a supplier part or file needs the manufacturer part of its own round, then a book its pages', () => {
   const effects = effectsOf({})
   expect(neededPart(effectOf('supplierPart'), effects)?.operation_key).toBe(KEYS.manufacturerPart)
   expect(neededPart(effectOf('manufacturerPart'), effects)).toBeUndefined()
+
+  const needs = (results: Results, key: 'pages' | 'book') => {
+    const all = partRun(results, { files: true }).supported_effects!
+    return neededPart(
+      all.find((item) => item.operation_key === KEYS[key])!,
+      all,
+    )?.operation_key
+  }
+
+  expect(needs({}, 'pages')).toBe(KEYS.manufacturerPart)
+  expect(needs({}, 'book')).toBe(KEYS.manufacturerPart)
+  expect(needs({ manufacturerPart: MADE.manufacturerPart }, 'book')).toBe(KEYS.pages)
+  expect(needs(MADE, 'book')).toBeUndefined()
+
   const linked = { ...effectOf('supplierPart'), dependencies: [] }
   expect(neededPart(linked, effects)).toBeUndefined()
 })

@@ -215,3 +215,19 @@ export function selectLatestFillConfirmations(
     [batchId, lotIds],
   )
 }
+
+/**
+ * When the operator last confirmed or cleared each value and company part of these lots, by the
+ * Part and the template or role it is for.
+ */
+export function selectConfirmationTimes(client: PoolClient, batchId: string, lotIds: string[]) {
+  return client.query<{ lot_id: string; part_pk: string; field: string; confirmed_at: Date }>(
+    `SELECT lot_id, part_pk::text, template_pk::text AS field, max(created_at) AS confirmed_at
+     FROM public.capture_fill_confirmation
+     WHERE batch_id=$1 AND lot_id = ANY($2::uuid[]) GROUP BY lot_id, part_pk, template_pk
+     UNION ALL
+     SELECT lot_id, part_pk::text, role, max(created_at) FROM public.capture_company_part_confirmation
+     WHERE batch_id=$1 AND lot_id = ANY($2::uuid[]) GROUP BY lot_id, part_pk, role`,
+    [batchId, lotIds],
+  )
+}

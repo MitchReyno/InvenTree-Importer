@@ -132,6 +132,7 @@ export interface MatchRowsByKind {
   list_stock: MatchStock
   list_part_parameters: MatchParameter
   list_part_attachments: MatchAttachment
+  list_manufacturer_part_attachments: MatchAttachment
   list_category_parameters: MatchCategoryParameter
   list_child_categories: MatchCategory
   list_top_categories: MatchCategory
@@ -177,6 +178,8 @@ export interface PartReader extends MatchReader {
 export const PART_PARAMETER_MODEL = 'part.part'
 /** InvenTree's model name for a Part's attachments. */
 export const PART_ATTACHMENT_MODEL = 'part'
+/** Its model name for a manufacturer part's (`manufacturer_part_attachment_list.json`). */
+export const MANUFACTURER_PART_ATTACHMENT_MODEL = 'manufacturerpart'
 
 /** The largest list page read, which preparation and the executor share. */
 export const LIST_BODY_MAX_BYTES = 512 * 1024
@@ -451,6 +454,7 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
   list_stock: projectStock,
   list_part_parameters: projectParameter,
   list_part_attachments: projectAttachment,
+  list_manufacturer_part_attachments: projectAttachment,
   list_category_parameters: projectCategoryParameter,
   list_child_categories: projectCategory,
   list_top_categories: projectCategory,
@@ -470,6 +474,13 @@ function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
   if (operation.kind === 'list_part_attachments') {
     const attachment = row as MatchAttachment
     return attachment.model_type === PART_ATTACHMENT_MODEL && attachment.model_id === operation.part
+  }
+  if (operation.kind === 'list_manufacturer_part_attachments') {
+    const attachment = row as MatchAttachment
+    return (
+      attachment.model_type === MANUFACTURER_PART_ATTACHMENT_MODEL &&
+      attachment.model_id === operation.manufacturer_part
+    )
   }
   if (operation.kind === 'list_stock' && operation.part !== undefined) {
     return (row as MatchStock).part === operation.part

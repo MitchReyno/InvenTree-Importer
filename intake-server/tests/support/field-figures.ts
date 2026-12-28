@@ -12,8 +12,8 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 export type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 /** The LED lot the formed batch's lead counted, with what its facts may rely on and cite. */
-export async function ledLot(batch: Batch) {
-  const lot = await batch.lot('led 0603 red')
+export async function ledLot(batch: Batch, label = 'led 0603 red') {
+  const lot = await batch.lot(label)
   const snapshot = await snapshotOf(batch.fixture, batch.batchId)
   const observation = snapshot.evidence_observations!.find(
     (item) => item.id === lot.evidence_observation_ids![0],
@@ -125,27 +125,36 @@ export async function temporaryStore(
   return BlobStore.initialize(join(root, 'blobs'), await readMediaStoreIdentity(pool))
 }
 
+/** A manufacturer company the batch has observed in the catalogue. */
+export async function observeMaker(batch: Batch, id: string, pk: string, label: string) {
+  const { fixture, batchId } = batch
+  const { targetId, targetContextId } = fixture.config
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+     VALUES ($1,$2,$3,$4,'company',$5,$6,now(),$7)`,
+    [
+      id,
+      batchId,
+      targetId,
+      targetContextId,
+      pk,
+      label,
+      { kind: 'company', manufacturer: true, supplier: false },
+    ],
+  )
+}
+
 /** A catalogue category and manufacturer, observed as Review's pickers record them. */
 export async function catalogue(batch: Batch) {
   const { fixture, batchId } = batch
   const context = fixture.config.targetContextId
   const refs = { category: randomUUID(), company: randomUUID() }
-  for (const [id, model, pk, label, mapping] of [
-    [refs.category, 'category', '81', 'LEDs', { kind: 'category' }],
-    [
-      refs.company,
-      'company',
-      '61',
-      'Lite-On',
-      { kind: 'company', manufacturer: true, supplier: false },
-    ],
-  ] as const) {
-    await fixture.db.pool.query(
-      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)`,
-      [id, batchId, fixture.config.targetId, context, model, pk, label, mapping],
-    )
-  }
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+     VALUES ($1,$2,$3,$4,'category','81','LEDs',now(),$5)`,
+    [refs.category, batchId, fixture.config.targetId, context, { kind: 'category' }],
+  )
+  await observeMaker(batch, refs.company, '61', 'Lite-On')
   const ref = (id: string, model: 'category' | 'company', pk: string) => ({
     observation_id: id,
     target_context_id: context,

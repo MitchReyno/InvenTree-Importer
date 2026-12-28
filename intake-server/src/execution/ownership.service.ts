@@ -6,9 +6,12 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { id } from './plan.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import { checkDeployment } from './authority.service.ts'
-import { selectWitnessedCreate, selectWitnessFamilies } from './stock-journal.repository.ts'
+import { selectWitnessedCreates, selectWitnessFamilies } from './stock-journal.repository.ts'
 import { lockStockWriter, pingWriterConnection } from './writer-lock.repository.ts'
 import { requireCutoverWriter, requireWriterClaimLocation } from './cutover-policy.service.ts'
+
+/** How many witnesses are read at once, which is also how many files are open at once. */
+const WITNESS_BATCH = 200
 
 async function privatePath(path: string, directory: boolean) {
   const stat = await lstat(path)
@@ -97,26 +100,35 @@ export async function requireGateRoot(root: string): Promise<void> {
  * request and plan digests.
  */
 export async function reconcileWitnesses(pool: Pick<Pool, 'query'>, root: string): Promise<void> {
-  for (const intentId of await privateWitnesses(root)) {
-    const bytes = await readFile(join(root, 'witnesses', `${intentId}.json`), 'utf8')
-    const families = await selectWitnessFamilies(pool)
-    const retained = await selectWitnessedCreate(pool, families, intentId)
-    if (retained.rows.length !== 1) {
+  const intentIds = await privateWitnesses(root)
+  const families = await selectWitnessFamilies(pool)
+  // Every request asks this again and witnesses are never deleted, so they are read together.
+  for (let start = 0; start < intentIds.length; start += WITNESS_BATCH) {
+    const batch = intentIds.slice(start, start + WITNESS_BATCH)
+    const kept = await Promise.all(
+      batch.map((intentId) => readFile(join(root, 'witnesses', `${intentId}.json`), 'utf8')),
+    )
+    const { rows } = await selectWitnessedCreates(pool, families, batch)
+    const retained = new Map(rows.map((row) => [row.id, row]))
+    // As many rows as intents, each its own, so no intent has two.
+    if (rows.length !== batch.length || retained.size !== batch.length) {
       throw new Error('restore_history_missing')
     }
-    const row = retained.rows[0]
-    if (
-      !row ||
-      bytes !==
-        canonical({
-          intentId,
-          deploymentId: row.deployment_id,
-          requestDigest: row.request_digest.toString('hex'),
-          planDigest: row.plan_digest.toString('hex'),
-        })
-    ) {
-      throw new Error('restore_history_missing')
-    }
+    batch.forEach((intentId, index) => {
+      const row = retained.get(intentId)
+      if (
+        !row ||
+        kept[index] !==
+          canonical({
+            intentId,
+            deploymentId: row.deployment_id,
+            requestDigest: row.request_digest.toString('hex'),
+            planDigest: row.plan_digest.toString('hex'),
+          })
+      ) {
+        throw new Error('restore_history_missing')
+      }
+    })
   }
 }
 

@@ -1,17 +1,28 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import type { inventoryTransport } from '#/inventory/transport.ts'
+import {
+  LIST_MAX_PAGE_SIZE,
+  NEWEST_STOCK_PAGE,
+  type inventoryTransport,
+} from '#/inventory/transport.ts'
+import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
-import { caseNamed } from './inventree-recordings.ts'
+import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { caseNamed, recordingsOf } from './inventree-recordings.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 export type Fields = Record<string, unknown>
-type Reply = { status: number; body: unknown }
+export type Reply = { status: number; body: unknown }
 /** One transport call: its method, then its arguments after the plan. */
 export type Call = [method: string, ...given: unknown[]]
 /** Replaces the reply to a call that has been carried out; `drop` loses the connection. */
 export type Instead = (call: Call) => Reply | 'drop' | undefined
+
+/** A creation time as InvenTree 1.5.0 answers one: its zone's minute (settings.py:514, 735). */
+export function createdText(at: Date) {
+  return at.toISOString().slice(0, 16).replace('T', ' ')
+}
 
 /** The PK InvenTree gives the first record of each kind. */
 export const FIRST = {
@@ -24,6 +35,7 @@ export const FIRST = {
   create_category_link: 14201,
   create_manufacturer: 14301,
   attachment: 13001,
+  stock_note: 13501,
   other: 9101,
 } as const
 
@@ -39,6 +51,9 @@ const price = ({ purchase_price: amount }: Fields) =>
 export function deletedReply(kind: string): Reply {
   if (kind === 'create_part' || kind === 'create_stock') {
     return gone(kind === 'create_part' ? 'part' : 'stock')
+  }
+  if (kind === 'stock_note') {
+    return recordingsOf('1.7.8').caseNamed('note_read_without_view_role').response
   }
   const model = {
     create_location: 'StockLocation',
@@ -86,6 +101,14 @@ const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_location: (pk) => ({ pk, name: `Location ${pk}` }),
 }
 
+/** The files `sendRecordFile` sends. */
+const JSON_FILES = {
+  filename: /^provenance-[0-9a-f]{8}-[0-9a-f]{12}\.json$/,
+  mediaTypes: ['application/json'],
+}
+
+type StockListed = { part: string; createdAfter: string; offset: number }
+
 /**
  * The inventory behind one run's transport, keeping what it is sent. A `/3` plan is answered as the
  * owned fake does (`tests/fixtures/effects-fake.ts`) and later plans as InvenTree 1.5.0 was
@@ -96,6 +119,8 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
   const calls: Call[] = []
   const records = new Map<string, Fields>()
   const files = new Map<string, Buffer>()
+  const deletedParts = new Set<string>()
+  const defaultLocations = new Map<string, string>()
   const real = isRealServerVersion(plan.version)
 
   const store = (family: keyof typeof FIRST, fields: Fields) => {
@@ -107,15 +132,20 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
   }
   const family = (kind: string) => (kind in FIRST ? kind : 'other') as keyof typeof FIRST
   const item = (pk: string) => records.get(`create_stock:${pk}`)
-  const partRow = (pk: string) =>
-    records.get(`create_part:${pk}`) ??
-    (Number(pk) < FIRST.create_part ? { pk, name: `Existing Part ${pk}`, category: '81' } : null)
+  const partRow = (pk: string) => {
+    if (deletedParts.has(pk)) {
+      return null
+    }
+    const existing = { pk, name: `Existing Part ${pk}`, category: '81' }
+    return records.get(`create_part:${pk}`) ?? (Number(pk) < FIRST.create_part ? existing : null)
+  }
 
-  const attach = (body: Buffer, contentType: string): Reply => {
-    const { modelType, modelId, comment, filename, bytes } = parseAttachmentMultipart(
-      body,
-      contentType,
-    )
+  const attach = (body: Buffer, contentType: string, uploads?: typeof JSON_FILES): Reply => {
+    const upload = parseAttachmentMultipart(body, contentType, uploads)
+    const { modelType, modelId, comment, bytes } = upload
+    const taken = files.has(`/media/attachments/${modelType}/${modelId}/${upload.filename}`)
+    // A name that is taken gets `_` and seven characters (`stock_attachment_upload_same_name.json`).
+    const filename = taken ? upload.filename.replace(/\.(\w+)$/, '_aB3dE5g.$1') : upload.filename
     const attachment = `/media/attachments/${modelType}/${modelId}/${filename}`
     files.set(attachment, bytes)
     const row = store('attachment', {
@@ -140,8 +170,31 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
       const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
       return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
+    // As `/4`'s and `/5`'s own fake lists it (`newestStock`), which has the source of each rule.
+    listNewestStock: ({ part, createdAfter, offset }: StockListed) => {
+      if (!partRow(part)) {
+        return { status: 400, body: { part: [INVALID_CHOICE] } }
+      }
+      const rows = [...records]
+        .filter(([key, row]) => key.startsWith('create_stock:') && String(row.part) === part)
+        .map(([, row]) => row)
+        .filter((row) => row.creation_date !== null && String(row.creation_date) > createdAfter)
+        .sort((a, b) => String(b.creation_date).localeCompare(String(a.creation_date)))
+      const results = rows.slice(offset, offset + NEWEST_STOCK_PAGE)
+      return found({ count: rows.length, next: null, previous: null, results })
+    },
+    // A manufacturer part's files are those sent to it (`manufacturer_part_attachment_list.json`).
     // Only the fills of a Part already in InvenTree list its rows; their test gives the page.
-    matchList: () => ({ status: 503, body: {} }),
+    matchList: ({ kind, manufacturer_part: owner }: Record<string, string>) => {
+      if (kind !== 'list_manufacturer_part_attachments') {
+        return { status: 503, body: {} }
+      }
+      const results = [...records.entries()]
+        .filter(([key]) => key.startsWith('attachment:'))
+        .filter(([, row]) => row.model_type === 'manufacturerpart' && row.model_id === owner)
+        .map(([, row]) => ({ link: null, ...row, pk: Number(row.pk), model_id: Number(owner) }))
+      return found({ count: results.length, next: null, previous: null, results })
+    },
     readSupported: (kind: string, pk: string) => {
       const row = records.get(`${family(kind)}:${pk}`)
       return row ? found(row) : deletedReply(kind)
@@ -152,13 +205,32 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
         return { status: 201, body: store(family(kind), body) }
       }
       if (kind === 'create_stock') {
+        const part = String(body.part)
+        if (!partRow(part)) {
+          return { status: 400, body: { part: 'Valid part must be supplied' } }
+        }
         const quantity = Number(body.quantity)
+        // Sent with no location, it goes to its Part's default one (1.5.0's stock/api.py:1150).
+        const location = body.location ?? defaultLocations.get(part) ?? null
         return {
           status: 201,
-          body: [store('create_stock', { ...body, ...price(body), quantity, barcode_hash: '' })],
+          body: [
+            store('create_stock', {
+              ...body,
+              ...price(body),
+              quantity,
+              location,
+              barcode_hash: '',
+              creation_date: createdText(clock.wallNow()),
+            }),
+          ],
         }
       }
-      const model = kind === 'parameter' ? { model_type: 'part.part' } : {}
+      const labels: Record<string, string> = {
+        parameter: 'part.part',
+        stock_note: 'stock.stockitem',
+      }
+      const model = kind in labels ? { model_type: labels[kind] } : {}
       return {
         status: 201,
         body: store(family(kind), { ...CREATED_FIELDS[kind], ...body, ...model }),
@@ -178,6 +250,18 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
     sendPartAttachment: attach as never,
     sendStockAttachment: attach as never,
+    sendManufacturerDatasheet: attach as never,
+    sendRecordFile: ((body: Buffer, contentType: string) =>
+      attach(body, contentType, JSON_FILES)) as never,
+    // `AttachmentList` filters by model and orders by the day of upload (common/api.py:754-807).
+    listNewestAttachments: (model: string, pk: string) => {
+      const rows = [...records.entries()]
+        .filter(([key, row]) => key.startsWith('attachment:') && row.model_type === model)
+        .map(([, row]) => ({ ...row, pk: Number(row.pk), model_id: Number(row.model_id) }))
+        .filter((row) => row.model_id === Number(pk))
+      const results = rows.reverse().slice(0, LIST_MAX_PAGE_SIZE)
+      return found({ count: rows.length, next: null, previous: null, results })
+    },
     readPartAttachmentMetadata: (pk: string) => {
       const row = records.get(`attachment:${pk}`)
       return row ? found(row) : gone('attachment')
@@ -253,6 +337,17 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     calls,
     records,
     files,
+    /** Gives a Part a default location. */
+    setDefaultLocation: (part: string, location: string) => defaultLocations.set(part, location),
+    /** Deletes a Part and its stock (`deletePart`, tests/fixtures/inventree-1.5.0-fake.ts). */
+    deletePart: (part: string) => {
+      deletedParts.add(part)
+      for (const [key, row] of records) {
+        if (key.startsWith('create_stock:') && String(row.part) === part) {
+          records.delete(key)
+        }
+      }
+    },
     /** The calls that would have written something, in order. */
     writes: () => calls.filter(([method]) => method.startsWith('send')),
   }

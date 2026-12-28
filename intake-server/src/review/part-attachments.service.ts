@@ -1,3 +1,4 @@
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -16,7 +17,12 @@ import { issue } from './model.ts'
 import { retainedEvidence } from './media/media-plan.ts'
 import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { wholeDocument } from '#/execution/effects/manufacturer-datasheets.ts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import {
+  fullDocumentArtifactKey,
   partDestinationKey,
   partTransferKey,
   type PartTransfer,
@@ -45,9 +51,11 @@ export async function selectedPartTransfers(
   material: ManualMaterial,
   parts: PartBinding[],
   stageTransfers: boolean,
+  placesDatasheets: boolean,
+  claims: ClaimsReader = claimsReader(client),
 ) {
   const evidence = retainedEvidence(material.mediaInputs ?? new Map())
-  const transfers: PartTransfer[] = []
+  const selections: PartTransfer[][] = []
   for (const [subjectId, inputs] of material.mediaInputs ?? []) {
     const selection = inputs.attachments.find(
       (selection) =>
@@ -67,45 +75,71 @@ export async function selectedPartTransfers(
     if (!version) {
       fail('part_attachment_evidence_missing', 409)
     }
-    const transfer: PartTransfer = {
-      artifactKey: selection.id,
+    const destination = {
       partSubjectId: subjectId,
       destinationKey: partDestinationKey(subjectId, part, binding),
       part,
       partOperationKey: part === null ? logicalEffectKey(subjectId, 'create_part') : null,
-      version,
       prior: null,
     }
-    try {
-      transfer.prior = await priorPartTransfer(client, source, transfer)
-    } catch (error) {
-      if (!(error instanceof TransferRefusal)) {
-        throw error
+    const files = placesDatasheets
+      ? placedFiles(selection.id, version, evidence, binding !== undefined)
+      : [{ artifactKey: selection.id, version }]
+    const transfers: PartTransfer[] = []
+    selections.push(transfers)
+    for (const file of files) {
+      const transfer: PartTransfer = { ...destination, ...file }
+      try {
+        transfer.prior = await priorPartTransfer(client, source, transfer, claims)
+      } catch (error) {
+        if (!(error instanceof TransferRefusal)) {
+          throw error
+        }
+        return { transfers: selections.flat(), issue: issue(error.code, error.message) }
       }
-      return { transfers, issue: issue(error.code, error.message) }
-    }
-    // Earlier runners verify the original subject, destination, version and digest via this key.
-    if (
-      !stageTransfers &&
-      transfer.prior &&
-      transfer.prior.operationKey !== partTransferKey(transfer)
-    ) {
-      return {
-        transfers,
-        issue: issue(
-          'part_transfer_upgrade_required',
-          'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
-        ),
+      // Earlier runners verify the original subject, destination, version and digest via this key.
+      if (
+        !stageTransfers &&
+        transfer.prior &&
+        transfer.prior.operationKey !== partTransferKey(transfer)
+      ) {
+        return {
+          transfers: selections.flat(),
+          issue: issue(
+            'part_transfer_upgrade_required',
+            'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
+          ),
+        }
       }
+      transfers.push(transfer)
     }
-    transfers.push(transfer)
   }
   return {
-    transfers: transfers.sort((left, right) =>
-      partTransferKey(left).localeCompare(partTransferKey(right)),
-    ),
+    // Pages stay before the whole document they were cut from, whichever key sorts first.
+    transfers: selections
+      .sort(([left], [right]) => partTransferKey(left!).localeCompare(partTransferKey(right!)))
+      .flat(),
     issue: null,
   }
+}
+
+/** A new Part's PDF as its datasheet, with the document it was cut from when that can be sent. */
+function placedFiles(
+  selectionId: string,
+  version: MediaPlanEvidence,
+  evidence: readonly MediaPlanEvidence[],
+  newPart: boolean,
+): Pick<PartTransfer, 'artifactKey' | 'version' | 'comment'>[] {
+  if (!newPart || version.mediaType !== 'application/pdf') {
+    return [{ artifactKey: selectionId, version, comment: null }]
+  }
+  const datasheet = { artifactKey: selectionId, version, comment: DATASHEET_COMMENT }
+  if (wholeDocument(version, evidence) !== 'beside') {
+    return [datasheet]
+  }
+  const whole = evidence.find((item) => item.versionId === version.originalVersionId)!
+  const artifactKey = fullDocumentArtifactKey(selectionId)
+  return [datasheet, { artifactKey, version: whole, comment: FULL_DATASHEET_COMMENT }]
 }
 
 /** One new upload per destination and file, including when the same approval fills a datasheet. */

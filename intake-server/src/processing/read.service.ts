@@ -4,6 +4,7 @@ import { canonicalRecord } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
+  type CategoryCheckDto,
   type ProcessingJobDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
@@ -82,6 +83,7 @@ type RetainedProposalRow = {
   messageId: string
   valueBytes: Buffer
   valueDigest: Buffer
+  categoryCheck: CategoryCheckDto | null
   jobId: string
   commandId: string
   manifestDigest: Buffer
@@ -130,6 +132,7 @@ async function proposalsByJob(
         messageId: row.message_id,
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
+        categoryCheck: row.category_check,
         jobId: row.job_id,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
@@ -206,7 +209,12 @@ async function projectProposalsForJob(
       batchLots,
       batchVersions,
     )
-    projected.push({ id: proposal.id, message_id: proposal.messageId, value })
+    projected.push({
+      id: proposal.id,
+      message_id: proposal.messageId,
+      value,
+      ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+    })
   }
   return projected
 }
@@ -643,6 +651,7 @@ export async function inboxProcessing(
   const summary = await processingSummary(client, config, capture)
   const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
+    // TODO(#1448): leaves out the batch's match and field questions.
     open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),
     active_jobs: jobs.filter((job) => job.state === 'running' || job.state === 'queued').length,
     steps: countSteps(jobs),

@@ -1,4 +1,4 @@
-import type { ProcessingQuestionDto } from '@invimport/contracts'
+import type { CategoryCheckDto, ProcessingQuestionDto } from '@invimport/contracts'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -226,6 +226,7 @@ export function selectCurrentProposalsByJob(
     message_id: string
     value_bytes: Buffer
     value_digest: Buffer
+    category_check: CategoryCheckDto | null
     job_id: string
     command_id: string
     manifest_digest: Buffer
@@ -235,7 +236,7 @@ export function selectCurrentProposalsByJob(
   }>(
     `WITH ranked AS (
          SELECT
-           p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest,
+           p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
            member.job_id, a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
@@ -249,7 +250,7 @@ export function selectCurrentProposalsByJob(
          INNER JOIN public.processing_message m ON m.id = p.message_id
          WHERE member.job_id = ANY($1::uuid[])
        )
-       SELECT id, attempt_id, message_id, value_bytes, value_digest,
+       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check,
               job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
        FROM ranked
        WHERE rn <= $2
@@ -318,7 +319,9 @@ export function selectProposalCurrentnessFacts(
          SELECT q.id FROM public.processing_question q JOIN public.processing_job qj ON qj.id=q.job_id
          WHERE q.batch_id=$1 AND q.state='open' AND q.attempt_id=qj.current_attempt_id
            AND (convert_from(q.spec_bytes,'UTF8')::jsonb->'fields')
-               ?| ARRAY(SELECT jsonb_array_elements_text(${RELIED_FIELDS}))
+               ?| (ARRAY(SELECT jsonb_array_elements_text(${RELIED_FIELDS}))
+                 || CASE WHEN p.relies_on->'values' @> '[{"field":"quantity"}]'
+                    THEN ARRAY['quantity'] ELSE '{}'::text[] END)
            AND COALESCE((convert_from(q.spec_bytes,'UTF8')::jsonb->>'subject_id')::uuid, qj.subject_id)
                = COALESCE(j.subject_id, (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)
          ORDER BY q.id
@@ -359,6 +362,19 @@ export function selectLeadInput(client: PoolClient, batchId: string) {
      JOIN public.processing_attempt a ON a.id=j.current_attempt_id
      JOIN public.processing_input i ON i.id=a.input_id
      WHERE j.batch_id=$1 AND j.stage='examine'`,
+    [batchId],
+  )
+}
+
+/** The input of one of the batch's sessions: the lead's when it has one, or else a lot's. */
+export function selectBatchInput(client: PoolClient, batchId: string) {
+  return client.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
+    `SELECT i.manifest_bytes,i.manifest_digest FROM public.processing_job j
+     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+     JOIN public.processing_input i ON i.id=a.input_id
+     WHERE j.batch_id=$1
+     ORDER BY (j.stage='examine') DESC, j.id
+     LIMIT 1`,
     [batchId],
   )
 }

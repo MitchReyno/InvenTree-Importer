@@ -11,6 +11,8 @@ import {
   SUPPLY_VALUE_KEY,
   catalogueBatch,
   catalogueRun,
+  withMakerFile,
+  MAKER_FILE_KEY,
   categoryDeleted,
   changedBefore,
   madeBefore,
@@ -71,6 +73,18 @@ describe('what holds an unsent effect', () => {
     expect(heldIn(inspected('matches')).size).toBe(0)
   })
 
+  it('is a new Part’s own manufacturer part for the files on it, and for nothing else', () => {
+    const made = madeBefore(SUPPLIER_PART_KEY)
+    const changed = { ...made[MANUFACTURER_PART_KEY], verification: 'missing_or_changed' as const }
+    // The lost value stops every offer, so nothing but the rule keeps the supplier part out.
+    const run = withMakerFile(
+      catalogueRun({ ...made, [PARAMETER_KEY]: LOST, [MANUFACTURER_PART_KEY]: changed }),
+    )
+    const held = heldRecords(run, catalogueBatch)
+    expect(held.get(MAKER_FILE_KEY)).toEqual([expect.stringContaining('manufacturer part “')])
+    expect(held.has(SUPPLIER_PART_KEY)).toBe(false)
+  })
+
   it('is left out for what never will be sent', () => {
     expect(heldIn(categoryDeleted()).size).toBe(0)
     // Another changed record holds nothing either: the barcode step isn't marked as its line is.
@@ -127,7 +141,6 @@ describe('what holds a supplier part added to an existing Part', () => {
     const ruledOut: ChangeResults = {
       maker,
       manufacturerPart: { conflict: 'company_role_missing' },
-      supplierPart: { dependency_conflict: true },
     }
     expect(held(ruledOut, true).size).toBe(0)
   })

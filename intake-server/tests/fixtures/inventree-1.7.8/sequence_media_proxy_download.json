@@ -1,0 +1,140 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Requests marked media_proxy went through a Caddy proxy with tooling/inventree-dev/proxy/Caddyfile, and those marked server straight to gunicorn. Headers are trimmed.",
+  "name": "sequence_media_proxy_download",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/attachment/",
+        "token": "writer",
+        "through": "server",
+        "body": "<multipart: model_type=stockitem, model_id=25, comment=bi085-recording, attachment=bi085-recording.png>"
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 9,
+          "attachment": "/media/attachments/stockitem/25/bi085-recording.png",
+          "thumbnail": null,
+          "filename": "bi085-recording.png",
+          "link": null,
+          "comment": "bi085-recording",
+          "is_image": false,
+          "upload_date": "2026-12-27",
+          "upload_user": 3,
+          "user_detail": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "file_size": 74,
+          "model_type": "stockitem",
+          "model_id": 25,
+          "tags": []
+        },
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "404",
+          "server": "gunicorn"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/25/bi085-recording.png",
+        "token": "writer",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGNgZz+BFTEMLQkAt7Q1gc5fswoAAAAASUVORK5CYII=",
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "74",
+          "server": "Caddy"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/25/bi085-recording.png",
+        "token": "reader",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGNgZz+BFTEMLQkAt7Q1gc5fswoAAAAASUVORK5CYII=",
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "74",
+          "server": "Caddy"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/25/bi085-recording.png",
+        "token": "none",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 401,
+        "body": null,
+        "bytes_base64": "VW5hdXRob3JpemVk",
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment",
+          "content-length": "12",
+          "server": "gunicorn"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/25/bi085-recording.png",
+        "token": "invalid",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 401,
+        "body": null,
+        "bytes_base64": "VW5hdXRob3JpemVk",
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment",
+          "content-length": "12",
+          "server": "gunicorn"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/25/bi085-recording.png",
+        "token": "writer",
+        "through": "server"
+      },
+      "response": {
+        "status": 302,
+        "body": null,
+        "bytes_base64": "",
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": "0",
+          "location": "/web",
+          "server": "gunicorn"
+        }
+      }
+    }
+  ]
+}

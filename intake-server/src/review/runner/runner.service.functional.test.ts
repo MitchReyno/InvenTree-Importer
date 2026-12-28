@@ -34,7 +34,7 @@ useSystemClock()
 
 // The runner's attempts once the writer check passes, which launch apply as a child process.
 describe('runner.service', () => {
-  test('an unreadable writer waits with nothing sent, then the run starts once it reads', async () => {
+  test('an unreadable writer, then an unsupported server, waits with nothing sent, and the run starts once both pass', async () => {
     const fixture = await manualFixture()
     try {
       const dispatch = await startedDispatch(fixture)
@@ -48,6 +48,16 @@ describe('runner.service', () => {
       assert.strictEqual(shown.state, 'queued')
       assert.strictEqual(shown.dispatch_state, 'queued')
       assert.strictEqual(shown.dispatch_waiting, 'writer_identity_unreadable')
+      const upgraded = await attemptDispatch(
+        fixture,
+        dispatch,
+        writer('server_version_unsupported'),
+      )
+      assert.deepEqual(upgraded, { kind: 'waiting', reason: 'server_version_unsupported' })
+      assert.strictEqual(
+        (await readRun(fixture, dispatch.runId)).dispatch_waiting,
+        'server_version_unsupported',
+      )
       assert.deepEqual(await sentSince(fixture, dispatch), [])
 
       const decided = await attemptDispatch(fixture, dispatch, writer('ok'))
@@ -308,6 +318,8 @@ describe('runner.service', () => {
         run: fc.constantFrom(0, 1),
         check: fc.constantFrom<Check>(
           'ok',
+          'server_version_unsupported',
+          'server_version_unreadable',
           'writer_identity_changed',
           'writer_identity_unreadable',
         ),

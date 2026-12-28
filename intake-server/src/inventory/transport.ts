@@ -10,7 +10,13 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
+import {
+  MAX_RECORD_FILE_BYTES,
+  RECORD_FILE_MODELS,
+  type RecordFileModel,
+} from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
+import { STOCK_NOTE_TITLE } from './note-html.ts'
 import { approvedTagNamesValid } from './tags.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { timeoutSignal } from '#/time/clock.ts'
@@ -80,7 +86,7 @@ export type ReadOperation = {
  * omitted limit would return the entire catalogue; every list request therefore carries one.
  */
 export type ListOperation = {
-  kind: 'list_locations' | 'list_supplier_companies'
+  kind: 'list_locations' | 'list_supplier_companies' | 'list_categories'
   limit: number
   offset: number
   search?: string
@@ -93,6 +99,8 @@ export const CONNECTION_PROBE_TIMEOUT_MS = 10_000
 const LIST_PATHS = {
   list_locations: { path: '/api/stock/location/', filters: [] },
   list_supplier_companies: { path: '/api/company/', filters: [['is_supplier', 'true']] },
+  // With no parent filter InvenTree lists its whole tree (`CategoryFilter`, part/api.py).
+  list_categories: { path: '/api/part/category/', filters: [] },
 } as const
 
 function listPath(operation: ListOperation) {
@@ -127,6 +135,57 @@ function listPath(operation: ListOperation) {
   return `${target.path}?${query.toString()}`
 }
 
+/** The page size of a Part's newest stock, small because each row carries the item's notes. */
+export const NEWEST_STOCK_PAGE = 25
+
+/**
+ * One Part's own stock created after a day began, newest first. InvenTree 1.5.0 orders by
+ * `creation_date` (stock/api.py:1344) and adds the stock of the Part's variants unless told not to
+ * (stock/api.py:631-660). The day also leaves out items with no creation date, which PostgreSQL
+ * would list before every other.
+ */
+function newestStockPath({ part, createdAfter, offset }: NewestStockRead) {
+  const dayGiven = /^\d{4}-\d{2}-\d{2}$/.test(createdAfter)
+  if (!isPk(part) || !dayGiven || !validPage({ limit: NEWEST_STOCK_PAGE, offset })) {
+    throw new Error('list_operation_refused')
+  }
+  const query = new URLSearchParams({
+    part,
+    include_variants: 'false',
+    created_after: createdAfter,
+    ordering: '-creation_date',
+    limit: String(NEWEST_STOCK_PAGE),
+    offset: String(offset),
+  })
+  return `/api/stock/?${query.toString()}`
+}
+
+interface NewestStockRead {
+  part: string
+  /** `YYYY-MM-DD`, whose midnight is the server's own (`InvenTreeDateFilter`). */
+  createdAfter: string
+  offset: number
+}
+
+/**
+ * A record's attachments, newest first. InvenTree filters by model and orders by the day of upload
+ * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
+ * unless a hundred others were too.
+ */
+function newestAttachmentsPath(model: RecordFileModel, pk: string) {
+  if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
+    throw new Error('list_operation_refused')
+  }
+  const query = new URLSearchParams({
+    model_type: model,
+    model_id: pk,
+    ordering: '-upload_date',
+    limit: String(LIST_MAX_PAGE_SIZE),
+    offset: '0',
+  })
+  return `/api/attachment/?${query.toString()}`
+}
+
 interface MatchPage {
   limit: number
   offset: number
@@ -150,6 +209,7 @@ export type MatchListOperation =
   | ({ kind: 'list_stock'; part?: string; batch?: string; nsn_tag?: string } & MatchPage)
   | ({ kind: 'list_part_parameters'; part: string } & MatchPage)
   | ({ kind: 'list_part_attachments'; part: string } & MatchPage)
+  | ({ kind: 'list_manufacturer_part_attachments'; manufacturer_part: string } & MatchPage)
   | { kind: 'list_category_parameters'; category: string }
   /** The categories directly under one parent, and those at the top level. */
   | ({ kind: 'list_child_categories'; parent: string; name?: string; search?: string } & MatchPage)
@@ -260,6 +320,16 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
     query: [
       fixed('model_type', 'part'),
       filter('part', 'model_id', 'pk', true),
+      fixed('ordering', 'upload_date'),
+    ],
+  },
+  list_manufacturer_part_attachments: {
+    path: '/api/attachment/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      fixed('model_type', 'manufacturerpart'),
+      filter('manufacturer_part', 'model_id', 'pk', true),
       fixed('ordering', 'upload_date'),
     ],
   },
@@ -765,7 +835,10 @@ export function inventoryTransport(
         signal,
       )
     },
-    /** The API root names the server's version; it is read beside, never instead of, the probe. */
+    /**
+     * The API root names the server's version. The probe reads beside it, never instead of it, and
+     * designation and the writer check read it first.
+     */
     async serverVersion(binding: TargetBinding, signal?: AbortSignal) {
       assertBinding(binding)
       return request('/api/', 'GET', undefined, {}, CONNECTION_PROBE_TIMEOUT_MS, signal)
@@ -816,6 +889,16 @@ export function inventoryTransport(
     ) {
       assertBinding(binding)
       return request(matchListPath(operation, timeoutMs), 'GET', undefined, {}, timeoutMs)
+    },
+    async listNewestStock(binding: TargetBinding, input: NewestStockRead) {
+      assertBinding(binding)
+      const path = newestStockPath(input)
+      return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
+    },
+    async listNewestAttachments(binding: TargetBinding, model: RecordFileModel, pk: string) {
+      assertBinding(binding)
+      const path = newestAttachmentsPath(model, pk)
+      return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
     },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
       assertBinding(binding)
@@ -933,6 +1016,34 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
+    /** A manufacturer part's datasheet: one multipart create naming `manufacturerpart`. */
+    async sendManufacturerDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'manufacturer_datasheet')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('manufacturer_datasheet_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** A provenance file: one multipart create naming its record's model. */
+    async sendRecordFile(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'record_file')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MAX_RECORD_FILE_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('record_file_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
@@ -1027,6 +1138,9 @@ export function inventoryTransport(
       }
       if (kind === 'create_stock') {
         requireAdmittedStock(retainedRequestBytes)
+      }
+      if (kind === 'stock_note') {
+        requireStockNote(retainedRequestBytes)
       }
       return request(
         inventoryPath(
@@ -1177,7 +1291,9 @@ export type SupportedMutationKind =
   | 'parameter_fill'
   | 'link_stock_barcode'
   | 'stock_tags'
+  | 'stock_note'
   | 'stock_attachment'
+  | 'manufacturer_datasheet'
 /** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
 type CatalogueMutationKind =
   'create_category' | 'create_template' | 'create_category_link' | 'create_manufacturer'
@@ -1204,6 +1320,23 @@ function gateOf(kind: SupportedMutationKind): CapabilityKind {
   return EXISTING_PART_KINDS.includes(kind)
     ? 'existing_part_change'
     : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind | ExistingPartMutationKind>)
+}
+
+/** A note goes on one stock item, with the one title, and names nothing else. */
+function requireStockNote(bytes: string) {
+  const note = JSON.parse(bytes) as Record<string, unknown>
+  const { model_type: model, model_id: item, title, content } = note
+  if (
+    Object.keys(note).length !== 4 ||
+    model !== 'stockitem' ||
+    !Number.isSafeInteger(item) ||
+    !isPk(String(item)) ||
+    title !== STOCK_NOTE_TITLE ||
+    typeof content !== 'string' ||
+    !content
+  ) {
+    throw new Error('stock_note_refused')
+  }
 }
 
 const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
@@ -1242,6 +1375,7 @@ const SUPPORTED_PATHS = {
   supplier: 'company/part',
   part_attachment: 'attachment',
   create_stock: 'stock',
+  stock_note: 'note',
 } as const satisfies Partial<Record<SupportedMutationKind, string>>
 
 /** Only metadata-bound same-origin local media is supported; signed/custom storage URLs fail closed. */

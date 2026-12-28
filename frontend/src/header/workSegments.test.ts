@@ -10,6 +10,7 @@ import {
   workPill,
   workState,
   processingSegments,
+  segmentSteps,
   stageCountText,
   stagePillWord,
   stageReason,
@@ -17,6 +18,7 @@ import {
   type BatchCounts,
   type StageCounts,
 } from './workSegments'
+import { importRun } from '#/test/header-work'
 
 type WorkItem = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
@@ -695,5 +697,43 @@ describe('Match within Examine and Research', () => {
         }
       }
     }
+  })
+})
+
+describe('an import run’s steps', () => {
+  const inventory = (...run: Parameters<typeof importRun>) =>
+    segmentSteps(importRun(...run)).find((step) => step.label === 'Inventory')?.state
+
+  const run = (state: 'running' | 'stopping' | 'recovery_required' | 'settled_complete') => ({
+    id: batch,
+    batch_id: batch,
+    state,
+  })
+
+  it('are working while the runner waits for an answer, whatever isn’t known yet', () => {
+    expect(inventory(run('running'), { inventory: 'unknown' })).toBe('working')
+    expect(inventory(run('stopping'), { inventory: 'mixed' })).toBe('working')
+  })
+
+  it('wait for the operator, not the runner, while an approved run is not queued', () => {
+    const approved = { id: batch, batch_id: batch, state: 'queued' } as const
+
+    const steps = (dispatch: 'not_requested' | 'queued') => {
+      const item = importRun(approved, { dispatch })
+      return [jobState(item), ...segmentSteps(item).map(({ state }) => state)]
+    }
+
+    expect(steps('not_requested')).toEqual([
+      'waiting_for_you',
+      'done',
+      'waiting_for_you',
+      'not_started',
+    ])
+    expect(steps('queued')).toEqual(['queued', 'done', 'queued', 'not_started'])
+  })
+
+  it('wait for the operator once the dispatch is over, and stay done while checked again', () => {
+    expect(inventory(run('recovery_required'))).toBe('waiting_for_you')
+    expect(inventory(run('settled_complete'), { dispatch: 'running' })).toBe('done')
   })
 })

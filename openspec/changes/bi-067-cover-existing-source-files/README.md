@@ -12,7 +12,7 @@ Not planned yet. Plan it once the gap list and the report exist, since they are 
 
 ## Limits it inherits
 
-- If `add-test-coverage` task 4 has not merged when `bi-066-test-coverage-obligations` is ready to archive, that change's task 9 (measuring the integration level for SQL, route and workflow files) moves here.
+- `bi-066-test-coverage-obligations` keeps its task 9 (measuring the integration level for SQL, route and workflow files), because `add-test-coverage` task 4 has merged.
 - Making those integration-level measures bind is this item's in any case: that change only reports them.
 - If the coverage rollup is not qualified by then, that change's task 8 (making it a required check) moves here with the known issue that explains why.
 - Holding old code's coverage where it is, once it has been brought up. `bi-066-test-coverage-obligations` gates only the lines a pull request writes.

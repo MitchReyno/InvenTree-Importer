@@ -3,6 +3,7 @@ import { fullPart } from './inventory-match-lists.ts'
 import { ownRecordExists } from './inventree-1.5.0-fake.ts'
 import {
   FIRST_PKS,
+  IMAGE_REFUSED,
   locationDeleted,
   missingPk,
   notFound,
@@ -39,7 +40,8 @@ export const UNSEEDED_NAMES = {
 /** What a catalogue detail read answers for a record no test seeded. */
 export function unseededCatalogue(family: string, pk: string): Record<string, unknown> {
   if (family === 'part/category') {
-    return { pk, name: CATEGORY_NAMES[pk] ?? 'Resistors', structural: false }
+    const name = CATEGORY_NAMES[pk] ?? 'Resistors'
+    return { pk, name, description: '', parent: null, pathstring: name, structural: false }
   }
   if (family === 'parameter/template') {
     const name = TEMPLATE_NAMES[pk] ?? 'Resistance'
@@ -59,7 +61,8 @@ export async function initializeEffectsFake(pool: Pool) {
   CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.record}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);
   CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);
-  CREATE TABLE IF NOT EXISTS fake_deleted_location(pk text PRIMARY KEY);`)
+  CREATE TABLE IF NOT EXISTS fake_deleted_location(pk text PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS fake_part_default(part text PRIMARY KEY,location text NOT NULL);`)
   await initializePartAttachmentFake(pool)
 }
 
@@ -142,7 +145,9 @@ export async function effectsFakeRequest(
     // `part_read.json`: 1.5.0 answers PKs as numbers, which Match's reads insist on.
     const unsent = { description: '', category: null, image: null, active: true, variant_of: null }
     const whole =
-      behaviour === 'inventree-1.5.0' ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk }) : {}
+      behaviour === 'inventree-1.5.0'
+        ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk })
+        : {}
     response.end(
       JSON.stringify({
         pk: row.pk,
@@ -332,6 +337,10 @@ async function updateFakeRequest(
       response.writeHead(400).end('{}')
       return true
     }
+    if (fault === 'reject_part_image') {
+      response.writeHead(400).end(JSON.stringify(IMAGE_REFUSED))
+      return true
+    }
     const digest = createHash('sha256').update(image).digest('hex').slice(0, 16)
     const url = `/media/part_images/bench-${part[1]}-${digest}.png`
     await pool.query(
@@ -362,6 +371,10 @@ async function updateFakeRequest(
   }
   const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
   if (parameter) {
+    if (fault === 'reject_parameter') {
+      response.writeHead(400).end(JSON.stringify({ data: ['Enter a valid value.'] }))
+      return true
+    }
     const { data } = JSON.parse(bytes.toString('utf8')) as { data: string }
     const updated = await pool.query('UPDATE fake_match_parameter SET data=$2 WHERE pk=$1', [
       parameter[1],

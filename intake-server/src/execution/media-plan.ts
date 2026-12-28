@@ -90,7 +90,9 @@ function validateVersionFields(version: Record<string, unknown>) {
     }
   } else if (version.kind === 'derived') {
     digest(version.recipeDigest)
-    if (version.mediaType !== 'image/png' || version.versionId === version.originalVersionId) {
+    // A crop is a PNG and a page extract is a PDF.
+    const made = version.mediaType === 'image/png' || version.mediaType === 'application/pdf'
+    if (!made || version.versionId === version.originalVersionId) {
       throw new Error('invalid_derived_attachment')
     }
   } else {

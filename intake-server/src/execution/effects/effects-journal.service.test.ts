@@ -11,7 +11,7 @@ import {
   recordSupportedAssessment,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
-import type { SupportedRecoveryKind } from '#/execution/schema.ts'
+import type { RecoverySelection } from '#/execution/effects/effects-recovery.service.ts'
 
 const CREATE = { kind: 'create_location', body: {} }
 const NOTHING = { pks: [] as string[], confirmed: false }
@@ -34,7 +34,7 @@ async function journal() {
     reply: { status: number; bytes: Buffer } | null = null,
   ) => checkpointSupportedRequest(context, step, 'create', intentId, outcome, reply, evidence)
   /** A recovery of the step as apply reads it back. */
-  const choose = async (kind: SupportedRecoveryKind) => {
+  const choose = async (kind: Extract<RecoverySelection, string>) => {
     const id = await run.recover(keys.createLocation, kind)
     const row = tables.executor_supported_recovery!.find((held) => held.id === id)!
     const recovery: SupportedRecovery = {
@@ -44,6 +44,8 @@ async function journal() {
       actorId: RUN.actorId,
       cancelVersion: BigInt(row.cancel_version as string),
       kind,
+      remotePk: null,
+      ruledOutPks: null,
     }
     return recovery
   }

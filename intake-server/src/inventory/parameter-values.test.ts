@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import {
+  holdsValue,
   populatedValue,
   storesExactly,
   templateValues,
@@ -45,6 +46,22 @@ describe('parameter-values', () => {
     for (const value of ['true', '1', 'yes']) {
       assert.strictEqual(valueRefusal(checkbox, value), 'checkbox')
     }
+  })
+
+  test('a checkbox holds a word sent for the value InvenTree stored', () => {
+    const holds = (data: unknown, sent: string, checkbox = true) =>
+      holdsValue({ data, template_detail: { checkbox } }, sent)
+
+    for (const word of ['True', 'Yes', 'on', '1']) {
+      assert.isTrue(holds('True', word), word)
+      assert.isFalse(holds('False', word), word)
+    }
+    assert.isTrue(holds('False', 'No'))
+    // InvenTree stores `False` for a word it doesn't know.
+    assert.isFalse(holds('False', 'maybe'))
+    assert.isFalse(holds('True', 'Yes', false))
+    assert.isTrue(holds('5 V', '5 V', false))
+    assert.isFalse(holdsValue({ data: 'True' }, 'Yes'))
   })
 
   test('a selection list cannot be checked, whatever the value', () => {

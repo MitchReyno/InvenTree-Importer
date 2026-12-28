@@ -35,6 +35,8 @@ import {
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { selectedChoices } from '#/execution/effects/effects-recovery.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { resumable } from '#/execution/effects/state-rules.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
@@ -147,8 +149,8 @@ async function settleCommandIfNeverRuns(pool: Pool, config: ManualRunnerConfig, 
  * that will never run (`neverRuns`) is settled, never claimed, and an attempt that sees the
  * runner's stop before its claim claims nothing. After the launch, a dispatch that can't be
  * settled also returns `waiting`, so a later attempt inspects it rather than leaving it running.
- * `checkWriter` is the designated writer's identity check; it and `work` are replaceable only by
- * controlled tests.
+ * `checkWriter` checks the designated server's version and its writer; it and `work` are
+ * replaceable only by controlled tests.
  */
 export async function attemptManualDispatch(
   pool: Pool,
@@ -294,6 +296,7 @@ async function writerWaitReason(checkWriter: () => Promise<void>) {
     if (!reason) {
       throw error
     }
+    // TODO(#1480): the cause is dropped, so the log can't tell a timeout from a refused reply.
     return reason
   }
 }
@@ -519,13 +522,12 @@ async function retainDispatch(
   }
   if (row.state !== 'queued') {
     if (row.state === 'running') {
-      const original = await snapshot(client, row.run_id)
-      // TODO(#1353): an incomplete run with nothing left to resume needs no inspection.
+      const over = await nothingLeft(client, authority)
       await settleDispatch(
         client,
         row,
-        original.state === 'settled_complete' ? 'finished' : 'interrupted',
-        original.state === 'settled_complete' ? null : INSPECTION_REQUIRED,
+        over ? 'finished' : 'interrupted',
+        over ? null : INSPECTION_REQUIRED,
       )
       await publishManualRun(client, row.run_id)
     }
@@ -547,6 +549,18 @@ async function retainDispatch(
   await claimDispatch(client, row, 'running')
   await publishManualRun(client, row.run_id)
   return { ...retained, launch: true, readOnly }
+}
+
+/**
+ * Whether a run found with its dispatch still claimed needs no inspection: it is complete, or it is
+ * settled and every step it didn't make never will be.
+ */
+async function nothingLeft(client: PoolClient, { plan, runId }: RunAuthority) {
+  const { state } = await snapshot(client, runId)
+  if (state !== 'settled_incomplete' || !isEffectsPlan(plan)) {
+    return state === 'settled_complete'
+  }
+  return !(await supportedStates(client, runId, plan)).some(resumable)
 }
 
 /**

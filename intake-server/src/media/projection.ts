@@ -1,10 +1,16 @@
-import { assertMediaLitViewRecipe, assertMediaRecipe } from '@invimport/contracts/media'
+import {
+  assertMediaLitViewRecipe,
+  assertMediaRecipe,
+  assertPdfExtractRecipe,
+  extractedPages,
+} from '@invimport/contracts/media'
 import type {
   MediaDerivedRecipeDto,
   MediaEvidenceDto,
   MediaRemovedEvidenceDto,
   MediaSnapshotDto,
   MediaVersionDto,
+  PdfExtractFailureDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
@@ -36,12 +42,13 @@ export interface DerivationRow {
   recipe_bytes: Buffer
   recipe_digest: Buffer
   state: MediaVersionDto['state'] | null
+  reason: PdfExtractFailureDto | null
   produced_version_id: string | null
 }
 
 export interface MediaRows {
   revision: string
-  evidence: { id: string; label: string }[]
+  evidence: { id: string; label: string; source_url: string | null; fetched_at: Date | null }[]
   versions: VersionRow[]
   previews: PreviewRow[]
   groups: { id: string; label: string }[]
@@ -55,24 +62,27 @@ export interface MediaRows {
   removals: { evidence_id: string; removed: boolean; revision: string; created_at: Date }[]
 }
 
-/** Checks retained recipe bytes against their digest and parses Capture's or a lit crop's recipe. */
+/** Checks retained recipe bytes against their digest and parses the recipe of a derived version. */
 export function retainedDerivedRecipe(bytes: Buffer, digest: Buffer): MediaDerivedRecipeDto {
   verifyBytes(bytes, digest)
   const recipe: unknown = strictJson(bytes.toString('utf8'))
-  if (isLitViewRecipe(recipe)) {
+  const version = recipeVersion(recipe)
+  if (version === 'bench-intake-view/2') {
     assertMediaLitViewRecipe(recipe)
+    return recipe
+  }
+  if (version === 'pdf-page-extract/1') {
+    assertPdfExtractRecipe(recipe)
     return recipe
   }
   assertMediaRecipe(recipe)
   return recipe
 }
 
-function isLitViewRecipe(recipe: unknown) {
-  return (
-    typeof recipe === 'object' &&
-    recipe !== null &&
-    (recipe as { version?: unknown }).version === 'bench-intake-view/2'
-  )
+function recipeVersion(recipe: unknown) {
+  return typeof recipe === 'object' && recipe !== null
+    ? (recipe as { version?: unknown }).version
+    : undefined
 }
 
 function decodeMediaRecipe(bytes: Buffer | null, digest: Buffer | null) {
@@ -83,6 +93,22 @@ function decodeMediaRecipe(bytes: Buffer | null, digest: Buffer | null) {
     throw new Error('recipe_authority_missing')
   }
   return retainedDerivedRecipe(bytes, digest)
+}
+
+/** Which pages of its file each of the `wanted` versions is, for those that are cut pages. */
+export function cutPages(
+  versions: readonly Pick<VersionRow, 'id' | 'recipe_bytes' | 'recipe_digest'>[],
+  wanted: readonly string[],
+) {
+  const pages = new Map<string, string>()
+  for (const version of versions.filter(({ id }) => wanted.includes(id))) {
+    const recipe = decodeMediaRecipe(version.recipe_bytes, version.recipe_digest)
+    const range = extractedPages({ recipe })
+    if (range) {
+      pages.set(version.id, range)
+    }
+  }
+  return pages
 }
 
 function projectVersion(version: VersionRow, pages: PreviewRow[]): MediaVersionDto {
@@ -137,8 +163,11 @@ function projectEvidence(rows: MediaRows): MediaEvidenceDto[] {
       subjectsByEvidence.set(link.evidence_id, subjects)
     }
   }
-  return rows.evidence.map((evidence) => ({
+  return rows.evidence.map(({ source_url, fetched_at, ...evidence }) => ({
     ...evidence,
+    ...(source_url && fetched_at
+      ? { fetched_from: { url: source_url, fetched_at: fetched_at.toISOString() } }
+      : {}),
     group_id: groupsByEvidence.get(evidence.id) ?? null,
     linked_subject_ids: subjectsByEvidence.get(evidence.id) ?? [],
     versions: versionsByEvidence.get(evidence.id) ?? [],
@@ -203,6 +232,7 @@ export function projectMediaSnapshot(batchId: string, rows: MediaRows): MediaSna
           recipe,
           state: derivation.state ?? 'queued',
           version_id: derivation.produced_version_id,
+          ...(derivation.reason ? { extract_failure: derivation.reason } : {}),
         }
       }),
   }

@@ -5,6 +5,7 @@ import {
   retainPartTransfers,
   requirePartTransfers,
 } from '#/execution/attachments/part-attachment-index.service.ts'
+import { claimsReader, type ClaimChain, type ClaimsReader } from '#/execution/claims.service.ts'
 import { selectPriorPartRunPlan, selectRunPlan } from '#/execution/runs.repository.ts'
 import {
   insertPartIdentity,
@@ -17,7 +18,6 @@ import {
   selectSupportedOperations,
 } from './identities.repository.ts'
 import { catalogueCreateKey } from './catalogue-plan.ts'
-import { selectMatchingAssessment } from './supported-assessments.repository.ts'
 import { supportedStates } from './effects-state.service.ts'
 import {
   companyCreateKey,
@@ -45,18 +45,35 @@ export function indexedSupportedOperations(plan: EffectsPlan) {
   ]
 }
 
-export async function retainSupportedIndex(client: PoolClient, runId: string, plan: EffectsPlan) {
+/**
+ * Keeps what a run is approved for, each new claim after the released one it follows. The caller
+ * holds the source's guard; a live claim here is one its approval should already have refused.
+ */
+export async function retainSupportedIndex(
+  client: PoolClient,
+  runId: string,
+  plan: EffectsPlan,
+  claims: ClaimsReader = claimsReader(client),
+) {
+  const follows = (chain: ClaimChain | null) => {
+    if (chain?.live) {
+      throw new Error('claim_live')
+    }
+    return chain?.last.runId ?? null
+  }
+
   for (const operation of indexedSupportedOperations(plan)) {
     const bytes = Buffer.from(canonical(operation.spec))
     await insertSupportedOperation(client, runId, operation, bytes)
   }
-  await retainPartTransfers(client, runId, plan)
+  await retainPartTransfers(client, runId, plan, claims)
   for (const binding of recordBindings(plan)) {
     if (binding.prior) {
       await requirePriorRecord(client, plan, binding.draftId, binding.specDigest, binding.prior)
       continue
     }
-    await insertRecordIdentity(client, plan, binding, runId)
+    const replaces = follows(await claims.record(plan, binding.draftId))
+    await insertRecordIdentity(client, plan, binding, runId, replaces)
   }
   for (const binding of plan.parts) {
     if (!binding.prior) {
@@ -66,6 +83,7 @@ export async function retainSupportedIndex(client: PoolClient, runId: string, pl
         binding,
         runId,
         logicalEffectKey(binding.subjectId, 'create_part'),
+        follows(await claims.part(plan, binding.subjectId)),
       )
     } else {
       await requirePriorPart(client, plan, binding.subjectId, binding.specDigest, binding.prior)
@@ -82,12 +100,7 @@ export async function requirePriorPart(
 ) {
   const createdParts = await selectCreatedPart(client, plan, subjectId, prior)
   const row = createdParts[0]
-  if (
-    !row ||
-    row.specDigest.toString('hex') !== specDigest ||
-    row.remotePks.length !== 1 ||
-    row.remotePks[0] !== prior.pk
-  ) {
+  if (!row || row.specDigest.toString('hex') !== specDigest) {
     throw new Error('prior_part_binding_invalid')
   }
   const approved = await selectPriorPartRunPlan(client, prior)
@@ -117,12 +130,6 @@ export async function requirePriorPart(
   ) {
     throw new Error('prior_part_unconfirmed')
   }
-  if (row.certainty !== 'confirmed') {
-    const verified = await selectMatchingAssessment(client, prior)
-    if (!verified.length) {
-      throw new Error('prior_part_unconfirmed')
-    }
-  }
 }
 
 export async function requireSupportedIndex(
@@ -151,11 +158,10 @@ export async function requireSupportedIndex(
     if (binding.prior) {
       await requirePriorPart(client, plan, binding.subjectId, binding.specDigest, binding.prior)
     } else {
-      const identities = await selectPartIdentity(client, plan, binding)
+      const identities = await selectPartIdentity(client, plan, binding, runId)
       const row = identities[0]
       if (
         !row ||
-        row.runId !== runId ||
         row.operationKey !== logicalEffectKey(binding.subjectId, 'create_part') ||
         row.specDigest.toString('hex') !== binding.specDigest
       ) {
@@ -264,11 +270,10 @@ async function requireRecordIdentities(
       )
       continue
     }
-    const rows = await selectRecordIdentity(client, plan, binding)
+    const rows = await selectRecordIdentity(client, plan, binding, runId)
     const row = rows[0]
     if (
       !row ||
-      row.runId !== runId ||
       row.kind !== binding.kind ||
       row.operationKey !== binding.key ||
       row.specDigest.toString('hex') !== binding.specDigest

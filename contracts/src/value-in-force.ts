@@ -1,8 +1,7 @@
 import type { CaptureSnapshotDto } from './capture.ts'
 import { lotStockSelections, stockDefaults } from './capture-stock.ts'
 import type { LotField } from './lot-fields.ts'
-import type { LOT_VALUE_FIELDS, RELIED_VALUE_FIELDS } from './processing.ts'
-import { observedManufacturer } from './records-proposed.ts'
+import type { ExamineFactsV1Dto, LOT_VALUE_FIELDS, RELIED_VALUE_FIELDS } from './processing.ts'
 import { heldQuantity, heldSelection, stockFactConfirm } from './records-stock.ts'
 import { sha256Hex } from './sha256.ts'
 import { keySortedJson } from './sources-summary.ts'
@@ -41,13 +40,14 @@ export interface ValueInForce {
     | null
 }
 
+/** What of an agent's field the value in force is read from. */
+export type AgentGiven = Pick<LotField, 'key' | 'step' | 'proposal_id' | 'determined' | 'value'>
+
 export interface ValueInput {
   field: ValueField
   /** The field `lotFields` selected, keyed by the field's own name; none when it has none. */
-  agent: LotField | undefined
+  agent: AgentGiven | undefined
   operator: OperatorValue | undefined
-  /** The batch's catalogue observations, which resolve an agent's manufacturer to a company. */
-  observations: CaptureSnapshotDto['observations']
 }
 
 const IDENTITY_FIELDS: readonly ValueField[] = ['mpn', 'manufacturer']
@@ -72,8 +72,12 @@ function keptFact(field: 'packaging' | 'date_code' | 'condition', value: unknown
   return value as RecordValue
 }
 
-/** The agent's selected value in the record's form, as the field's Keep option would send it. */
-function agentValue(input: ValueInput, agent: LotField): RecordValue {
+/**
+ * The agent's selected value in the record's form, as the field's Keep option would send it. A
+ * manufacturer stays the name the agent wrote: the company it resolves to depends on which are
+ * observed, and would change under the same published value.
+ */
+function agentValue(input: ValueInput, agent: AgentGiven): RecordValue {
   if (!agent.determined) {
     return { unknown: true }
   }
@@ -82,9 +86,9 @@ function agentValue(input: ValueInput, agent: LotField): RecordValue {
     return keptFact(field, agent.value)
   }
   if (field === 'manufacturer') {
-    const name = String(agent.value).trim()
-    const company = observedManufacturer(input.observations, name)
-    return company ? { company_pk: company.pk } : { name }
+    return typeof agent.value === 'string'
+      ? { name: agent.value.trim() }
+      : (agent.value as ManufacturerValue)
   }
   return agent.value as string
 }
@@ -132,7 +136,8 @@ export function overridePair(agent: RecordValue, operator: RecordValue): string 
 
 /**
  * An override (design D1): the operator gave the field, the model has an agent value for it, and
- * the two differ in their record form. Keeping or confirming the agent's value is none.
+ * the two differ in their record form. Keeping or confirming the agent's value is none. Two
+ * spellings of one part number or company differ here: the caller decides whether they agree.
  */
 export function valueOverride(
   input: ValueInput,
@@ -149,9 +154,25 @@ export function valueOverride(
   return { agent: given, operator: operator.value, pair: overridePair(given, operator.value) }
 }
 
+/**
+ * The operator's quantity for the lot. One left unset is not given: the editors offer it as
+ * "Not selected", beside "Explicitly clear", though the field model counts it as given.
+ */
+function givenQuantity(capture: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][number]) {
+  return lot.quantity.mode === 'unset' ? undefined : given(heldQuantity(capture, lot))
+}
+
 /** A held selection in the record's form. */
 function given(held: ReturnType<typeof heldSelection>): RecordValue | undefined {
   return held && 'value' in held ? (held.value as RecordValue) : held
+}
+
+/**
+ * The operator's stock detail. An unknown one is not given: no editor offers it, and merging lots
+ * that disagree leaves it for the operator to settle.
+ */
+function givenDetail(held: ReturnType<typeof heldSelection>): RecordValue | undefined {
+  return held && 'unknown' in held ? undefined : given(held)
 }
 
 /**
@@ -171,11 +192,35 @@ export function operatorFactValue(
   const own = lotStockSelections(capture.stock, lotId)
   const defaults = stockDefaults(capture.stock)
   const values = {
-    quantity: () => given(heldQuantity(capture, lot)),
-    packaging: () => given(heldSelection(own.packaging, defaults.packaging)),
-    date_code: () => given(heldSelection(own.batch, defaults.batch)),
-    condition: () => given(heldSelection(own.condition, undefined)),
+    quantity: () => givenQuantity(capture, lot),
+    packaging: () => givenDetail(heldSelection(own.packaging, defaults.packaging)),
+    date_code: () => givenDetail(heldSelection(own.batch, defaults.batch)),
+    condition: () => givenDetail(heldSelection(own.condition, undefined)),
   }
   const value = values[field]()
   return value === undefined ? undefined : { via, value }
+}
+
+/**
+ * What a facts record gives for one of the lot's facts, whether or not Review uses it now: Review
+ * withdraws a quantity whose lot was counted again since, and drops a stale record, but the value
+ * stands until the lead publishes another. A value no record can hold is none, as in `lotFields`.
+ */
+export function givenFact(
+  proposalId: string,
+  facts: ExamineFactsV1Dto,
+  field: ReliedField,
+): AgentGiven | undefined {
+  const fact = facts[field]
+  if (!fact) {
+    return undefined
+  }
+  const from = { key: field, step: 'examine' as const, proposal_id: proposalId }
+  if ('determined' in fact) {
+    return { ...from, determined: false, value: null }
+  }
+  if (field !== 'quantity' && stockFactConfirm(field, fact.value) === null) {
+    return undefined
+  }
+  return { ...from, determined: true, value: fact.value }
 }

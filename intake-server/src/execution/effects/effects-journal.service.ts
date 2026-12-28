@@ -15,12 +15,14 @@ import {
   insertSupportedEffect,
   insertSupportedIntent,
   insertSupportedResult,
+  selectIntentTimes,
   selectLatestSend,
   selectOpenWrites,
   selectPreviousSupportedIntents,
   selectSupportedCreates,
 } from './supported-journal.repository.ts'
 import { supportedStates } from './effects-state.service.ts'
+import { isCreateAnswer } from './create-answers.ts'
 import { stepRecovery } from './step-recovery.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
 import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
@@ -102,7 +104,7 @@ async function refuseUnrecoverableCreate(
   if ((await snapshot(client, runId)).state === 'recovery_required') {
     throw new Error('unknown_effect_blocks_create')
   }
-  if (recovery?.kind === 'verify_effect') {
+  if (recovery && (recovery.kind === 'verify_effect' || isCreateAnswer(recovery.kind))) {
     throw new Error('assessment_is_read_only')
   }
   const creates = await selectSupportedCreates(client, runId, effectStepKey(step))
@@ -144,17 +146,18 @@ export async function checkpointSupportedRequest(
 
 /**
  * Records the step's writes that a crash left without a result as lost, attributed to `pk`, the
- * one record they can have changed. A check's receipt needs that record of the write it is about.
+ * one record they can have changed, or to none when a create names none. A check's receipt and an
+ * answer need that record of the write they are about.
  */
 export async function closeInterruptedWrites(
   context: SupportedJournalContext,
   step: EffectStep,
-  pk: string,
+  pk: string | null,
 ) {
   const open = await selectOpenWrites(context.pool, context.runId, effectStepKey(step))
   for (const row of open) {
     await checkpointSupportedRequest(context, step, 'create', row.id, 'transport_loss', null, {
-      pks: [pk],
+      pks: pk === null ? [] : [pk],
       confirmed: false,
     })
   }
@@ -166,6 +169,16 @@ export async function latestSend(context: SupportedJournalContext, step: EffectS
   return rows[0]?.id ?? null
 }
 
+/** Whether a check may still be recorded, asked under the locks that record it. */
+export type AcceptsCheck = (
+  client: PoolClient,
+  outcome: 'matches' | 'missing_or_changed' | 'unavailable',
+) => Promise<boolean>
+
+export async function acceptsAny() {
+  return true
+}
+
 export async function recordSupportedAssessment(
   pool: Pool,
   runId: string,
@@ -174,9 +187,13 @@ export async function recordSupportedAssessment(
   createIntentId: string,
   outcome: 'matches' | 'missing_or_changed' | 'unavailable',
   remotePk: string,
+  accepts: AcceptsCheck = acceptsAny,
 ) {
   await executorTransaction(pool, async (client) => {
     await lockRun(client, runId)
+    if (!(await accepts(client, outcome))) {
+      return
+    }
     await insertSupportedAssessment(
       client,
       randomUUID(),
@@ -208,4 +225,10 @@ export async function recordSupportedConflict(
     await lockRun(client, runId)
     await insertSupportedConflict(client, readIntentId, runId, operationKey, reason)
   })
+}
+
+/** When each of these requests was about to be sent, by intent. */
+export async function sentTimes(client: Pool | PoolClient, intentIds: readonly string[]) {
+  const rows = await selectIntentTimes(client, [...intentIds])
+  return new Map(rows.map((row) => [row.id, row.sentAt]))
 }

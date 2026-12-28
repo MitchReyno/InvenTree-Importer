@@ -107,7 +107,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose outcome after the render enqueue is a returned refusal (a failed render, and an oversized image after a successful render) or a thrown delivery error answers that refusal or `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead after a lost acknowledgement answered `tool_failed` resends the observation in a later turn; given `outcome_uncertain` and reusing its checkpoint, it does not resend a `record_observation` or `propose_lot` in later turns or a replacement attempt, and does republish a lot `propose` from a replacement attempt.
 
-- Scope and approach: `intake-server/tests/agents/` with `tests/fixtures/commit-ack-proxy.ts`, as `src/agents/tools/session-photo-views.integration.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
+- Scope and approach: `intake-server/src/agents/` with `tests/fixtures/commit-ack-proxy.ts`, as `src/agents/tools/session-photo-views.integration.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
 
 - Prerequisites: None.
 
@@ -202,7 +202,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Scope and approach: `coordinator.ts` (`runTurn`, `turnConnection`, `idlePeer`, `demand`, the per-wait greeting record; `probeConnections` unchanged), `contracts/src/session-failures.ts` and `session-failure-text.ts`, `agents/failure-model.ts`, regenerated contracts, `tooling/deployment/README.md` (replace the two per-field paragraphs with the revision rule), `agents/ARCHITECTURE.md`. Log `vm_manifest_outdated` with the route key and both revisions.
 
-- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. If BI-032 has synced first, rebase this change's MODIFIED "A turn without a free VM connection goes back to the queue" onto its text and rerun `pnpm openspec:overlap`.
+- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. BI-032 synced first, and this change's MODIFIED "A turn without a free VM connection goes back to the queue" already builds on its text.
 
 - Acceptance: spec "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch", "Probes keep reaching guests that can answer them" and "An outdated agent VM is its own failure", all scenarios.
 

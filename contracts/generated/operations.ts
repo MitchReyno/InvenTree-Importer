@@ -573,6 +573,15 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/batches/{batchId}/media/datasheets",
+    {
+      "timeoutMs": 60000,
+      "errorMode": "typed",
+      "responseSchema": "MediaReceipt",
+      "requestSchema": "MediaDatasheetFetch"
+    }
+  ],
+  [
     "POST /api/v1/batches/{batchId}/media/originals",
     {
       "timeoutMs": 45000,
@@ -673,6 +682,24 @@ export const clientOperations = new Map<string, ClientOperation>([
       "errorMode": "typed",
       "responseSchema": "ManualAccepted",
       "requestSchema": "ManualRecoveryCommand"
+    }
+  ],
+  [
+    "POST /api/v1/runs/{id}/attach-record-files",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "ManualRunCommand"
+    }
+  ],
+  [
+    "POST /api/v1/runs/{id}/stop-record-files",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "ManualRunCommand"
     }
   ],
   [

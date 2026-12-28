@@ -1,0 +1,35 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "part_attachment_upload_datasheet",
+  "request": {
+    "method": "POST",
+    "path": "/api/attachment/",
+    "token": "writer",
+    "body": "<multipart: model_type=part, model_id=1, comment=Datasheet, attachment=datasheet.pdf>"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 5,
+      "attachment": "/media/attachments/part/1/datasheet.pdf",
+      "thumbnail": null,
+      "filename": "datasheet.pdf",
+      "link": null,
+      "comment": "Datasheet",
+      "is_image": false,
+      "upload_date": "2026-12-27",
+      "upload_user": 3,
+      "user_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      },
+      "file_size": 125,
+      "model_type": "part",
+      "model_id": 1,
+      "tags": []
+    }
+  }
+}

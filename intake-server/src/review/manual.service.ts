@@ -33,7 +33,13 @@ import { markReviewed } from './mark-reviewed.service.ts'
 import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
-import { labelBatchEvidence } from '#/media/reads.service.ts'
+import { cutPages } from '#/media/projection.ts'
+import { batchVersions, labelBatchEvidence } from '#/media/reads.service.ts'
+import {
+  attachRecordFiles,
+  stopRecordFiles,
+  type RecordFilesCommand,
+} from './record-files.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparation/preparations.repository.ts'
 import {
@@ -70,7 +76,7 @@ async function draftNames(
 }
 
 /**
- * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
+ * The names a plan keeps only as keys: the labels of its Parts' files, the pages cut from them, and
  * its parameter fills' and changes' templates as the batch observed them.
  */
 async function stageNames(
@@ -82,10 +88,12 @@ async function stageNames(
     return {}
   }
   const evidenceIds = [
+    ...plan.partAttachments.map((transfer) => transfer.version.evidenceId),
     ...(plan.partImages ?? []).map((image) => image.version.evidenceId),
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
+    ...(plan.manufacturerDatasheets ?? []).map((item) => item.version.evidenceId),
   ]
   const templates = [...(plan.gapsFills ?? []), ...(plan.existingPartChanges ?? [])].flatMap(
     (item) => ('template' in item ? [item.template] : []),
@@ -93,6 +101,15 @@ async function stageNames(
   const evidenceRows = evidenceIds.length
     ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])
     : []
+  const cut = plan.evidence.filter(
+    ({ kind, mediaType }) => kind === 'derived' && mediaType === 'application/pdf',
+  )
+  const pages = cut.length
+    ? cutPages(
+        await batchVersions(client, batchId),
+        cut.map(({ versionId }) => versionId),
+      )
+    : new Map<string, string>()
   const templateRows = templates.length
     ? await captureTemplateLabels(client, batchId, templates)
     : []
@@ -100,6 +117,7 @@ async function stageNames(
   const templateLabels = new Map(templateRows.map((value) => [value.pk, value.label]))
   return {
     evidence: (evidenceId) => evidenceLabels.get(evidenceId),
+    pages: (versionId) => pages.get(versionId),
     template: (pk) => templateLabels.get(pk),
   }
 }
@@ -198,6 +216,9 @@ export function manualService(
       action: Parameters<typeof runCommand>[5],
       requireFreshAccess?: () => Promise<void>,
     ) => runCommand(pool, config, runId, key, input, action, requireFreshAccess),
+    attachRecordFiles: (command: RecordFilesCommand, requireFreshAccess?: () => Promise<void>) =>
+      attachRecordFiles(pool, config, command, requireFreshAccess),
+    stopRecordFiles: (command: RecordFilesCommand) => stopRecordFiles(pool, config, command),
     async run(runId: string) {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -209,13 +230,6 @@ export function manualService(
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const capture = await captureInTransaction(client, config, batchId)
         const binding = await deploymentBinding(client, config)
-        const allMaterial = await materializeWithMedia(
-          client,
-          config,
-          capture.snapshot,
-          capture.snapshot.lots.map((value) => value.id),
-          false,
-        )
         const source = {
           targetId: config.targetId,
           sourceId: capture.sourceId,
@@ -224,7 +238,8 @@ export function manualService(
         const history = await stockSourceHistory(
           client,
           source,
-          allMaterial.effects.map((value) => value.contribution_key),
+          // A claimed lot that can't be prepared as it is now is still claimed.
+          capture.snapshot.lots.map((value) => value.contribution_key),
         )
         const blockingRun = history.runs.find(
           (value) => value.state === 'queued' || value.state === 'recovery_required',
@@ -259,16 +274,14 @@ export function manualService(
               ),
             )
           }
-          const previous = history.contributions.find(
-            (value) => value.contribution_key === lot.contribution_key,
-          )
-          if (previous) {
+          const live = history.lots.get(lot.contribution_key)?.live
+          if (live) {
             issues.push(
               issue(
                 'original_contribution_already_approved',
                 'This contribution already has an approval; inspect its original run.',
                 lot.id,
-                previous.run_id,
+                live.runId,
               ),
             )
           }
@@ -305,9 +318,7 @@ export function manualService(
           )
           const reviews = await currentReviews(client, batchId, material)
           const previouslyApproved = material.effects.some((value) =>
-            history.contributions.some(
-              (previous) => previous.contribution_key === value.contribution_key,
-            ),
+            Boolean(history.lots.get(value.contribution_key)?.live),
           )
           if (
             binding &&
@@ -338,8 +349,8 @@ export function manualService(
           preparations_truncated: truncated,
           cursor: capture.snapshot.cursor,
         }
-        // Runs are never left out or refused for size: a batch holds at most 100 subjects, and each
-        // lot is approved once.
+        // Runs are never left out or refused for size: a batch holds at most 100 subjects, and a
+        // lot is approved again only after a round that never made it.
         validate('ManualWorkspace', result)
         return result
       })

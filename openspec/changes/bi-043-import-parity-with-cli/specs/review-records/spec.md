@@ -154,3 +154,25 @@ Review's stock editor and Batch settings' stock defaults SHALL send each edited 
 - **GIVEN** a lot merged from one with tags `NOS` and one that inherits, with batch default tags `spares`
 - **WHEN** its stock record opens
 - **THEN** its tags read as undecided, not as `spares`, and choosing the batch default saves them as inherited.
+
+### Requirement: Records say what a round did with a change
+
+A change, fill or added part of an existing Part that a round planned SHALL say what that round did with it and name the round, until the operator confirms or clears it. Records SHALL NOT call a change confirmed before its own read of InvenTree, nor after that read failed. A value a round made and InvenTree no longer has SHALL be confirmable again unchanged. While a round has the lot, Records SHALL take no confirmation for it.
+
+#### Scenario: Refused value
+
+- **GIVEN** round 2 settled with Tolerance `5X` refused, and its lot can be approved again
+- **WHEN** the Part record opens
+- **THEN** Tolerance says "Not changed in round 2", that InvenTree refused `5X`, and to confirm another value.
+
+#### Scenario: Refused value of an added lot
+
+- **GIVEN** the same refusal, and round 2 added the lot
+- **WHEN** the Part record opens
+- **THEN** it says to change the value on the Part in InvenTree, and Confirm is disabled.
+
+#### Scenario: Value put back in InvenTree
+
+- **GIVEN** round 2 set Tolerance to `1%`, and someone has since put back `5%`
+- **WHEN** the Part record opens
+- **THEN** it says InvenTree now has `5%`, and confirming `1%` again needs no other change first.

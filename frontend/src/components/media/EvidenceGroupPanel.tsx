@@ -1,5 +1,5 @@
 import { GroupLocationControl } from './GroupLocationControl'
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
@@ -84,6 +84,8 @@ type Props = {
   actionsRef?: (evidenceId: string, element: HTMLButtonElement | null) => void
 }
 
+const extractKey = (evidenceId: string) => `extract:${evidenceId}`
+
 export function EvidenceGroupPanel({
   initialOpenId,
   linkedVersionId,
@@ -135,6 +137,18 @@ export function EvidenceGroupPanel({
   const [linkVisited, setLinkVisited] = useState(false)
   // Closing the viewer would unmount the note editor and lose its draft.
   const [noteDirty, setNoteDirty] = useState(false)
+  const [rangeDirty, setRangeDirty] = useState(false)
+  // Stable per file, as the form tells a replaced callback its state again.
+  const extractSource = openId ? extractKey(openId) : null
+  const reportRange = useCallback(
+    (value: boolean) => {
+      setRangeDirty(value)
+      if (extractSource) {
+        dirty(extractSource)(value)
+      }
+    },
+    [dirty, extractSource],
+  )
   if (openedLink !== link && !noteDirty) {
     setOpenedLink(link)
     setLinkVisited(false)
@@ -376,6 +390,26 @@ export function EvidenceGroupPanel({
             evidence={opened}
             disabled={blocked('crop')}
             onCrop={crop}
+            extract={{
+              derivations: snapshot.derivations.filter((item) => item.evidence_id === opened.id),
+              disabled: blocked(extractKey(opened.id)),
+              onDirtyChange: reportRange,
+              onExtract: (version, range) =>
+                edit(
+                  {
+                    kind: 'derive',
+                    evidence_id: opened.id,
+                    derivation_id: crypto.randomUUID(),
+                    recipe: {
+                      version: 'pdf-page-extract/1',
+                      source_version_id: version.id,
+                      source_digest: version.digest,
+                      ...range,
+                    },
+                  },
+                  snapshot.revision,
+                ),
+            }}
           />
           <MediaNoteSummary title="Evidence note" note={opened.note} />
           <Button disabled={blocked(`note:${opened.id}`)} onClick={() => setNoteId(opened.id)}>
@@ -405,8 +439,8 @@ export function EvidenceGroupPanel({
               }
             />
           )}
-          {noteDirty && notice && <Paragraph role="alert">{notice}</Paragraph>}
-          {noteDirty && pending && retained}
+          {(noteDirty || rangeDirty) && notice && <Paragraph role="alert">{notice}</Paragraph>}
+          {(noteDirty || rangeDirty) && pending && retained}
           <MediaEvidenceRelations
             batch={batch}
             evidence={opened}

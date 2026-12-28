@@ -1,12 +1,11 @@
 {
   "owners": {
-    "access": {
-      "tables": ["access_login", "access_session", "operator_identity"]
-    },
+    "access": { "tables": ["access_login", "access_session", "operator_identity"] },
     "agents": {
       "tables": [
         "agent_attempt_credential",
         "agent_batch_pause",
+        "agent_category_lookup",
         "agent_token_check",
         "agent_credential_check_list",
         "agent_credential_hold",
@@ -114,6 +113,11 @@
         "executor_origin_target",
         "executor_part_identity",
         "executor_part_transfer",
+        "executor_record_file",
+        "executor_record_file_check",
+        "executor_record_file_intent",
+        "executor_record_file_request",
+        "executor_record_file_result",
         "executor_record_identity",
         "executor_recovery",
         "executor_result",
@@ -248,6 +252,7 @@
         "manual_preparation_issue_page",
         "manual_preparation_lot",
         "manual_preparation_media",
+        "manual_preparation_record_basis",
         "manual_preparation_review",
         "manual_prepare_command",
         "manual_prepare_outcome",
@@ -425,14 +430,14 @@
       "consumers": [
         {
           "file": "src/agents/session/group/group-lanes.repository.ts",
-          "function": "selectLaneItems",
-          "fingerprint": "b810f3c50ca090e5",
+          "function": "selectLanePendingCount",
+          "fingerprint": "8196bcd00988ba2b",
           "count": 1
         },
         {
           "file": "src/agents/session/group/group-lanes.repository.ts",
-          "function": "selectLanePendingCount",
-          "fingerprint": "b982af28db5fb69c",
+          "function": "selectLaneItems",
+          "fingerprint": "b810f3c50ca090e5",
           "count": 1
         }
       ]
@@ -536,7 +541,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingLineages",
-          "fingerprint": "0ff55691e6f5e13c",
+          "fingerprint": "5634dfd9ae28773f",
           "count": 1
         },
         {
@@ -548,7 +553,7 @@
         {
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingCount",
-          "fingerprint": "16949ba109ef817d",
+          "fingerprint": "1d6489d16f2f0919",
           "count": 1
         },
         {
@@ -578,6 +583,64 @@
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingMatchItems",
           "fingerprint": "ed6b79345bc9080c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "agents",
+        "file": "src/agents/tools/inbox.repository.ts",
+        "name": "pendingCounts",
+        "fingerprint": "edb5ab3cfa6446ea"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/agents/session/group/group-lanes.repository.ts",
+          "function": "selectLanePendingCount",
+          "fingerprint": "8196bcd00988ba2b",
+          "count": 1
+        },
+        {
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectPendingCount",
+          "fingerprint": "1d6489d16f2f0919",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "agents",
+        "file": "src/agents/tools/inbox.repository.ts",
+        "name": "wakingInboxItem",
+        "fingerprint": "41e1759231b56d6c"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/agents/session/group/group-lanes.repository.ts",
+          "function": "selectWithdrawnOnly",
+          "fingerprint": "4bc2ce7010f5fba6",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectPendingGroups",
+          "fingerprint": "4eb806962a065215",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectPendingLineages",
+          "fingerprint": "5634dfd9ae28773f",
+          "count": 1
+        },
+        {
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "pendingCounts",
+          "fingerprint": "3fa0a1786eddc674",
           "count": 1
         }
       ]
@@ -674,7 +737,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingLineages",
-          "fingerprint": "0ff55691e6f5e13c",
+          "fingerprint": "5634dfd9ae28773f",
           "count": 1
         }
       ]
@@ -734,12 +797,6 @@
       },
       "constants": [],
       "consumers": [
-        {
-          "file": "src/execution/effects/identities.repository.ts",
-          "function": "selectPartTransfers",
-          "fingerprint": "37084ac51ad56e4b",
-          "count": 1
-        },
         {
           "file": "src/execution/effects/identities.repository.ts",
           "function": "selectRetainedPartTransfer",
@@ -824,6 +881,23 @@
           "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "deleteSweptFigureRenders",
           "fingerprint": "adde575cc66c3cdb",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "media",
+        "file": "src/media/lead-evidence.repository.ts",
+        "name": "leadEvidenceSql",
+        "fingerprint": "d75e7f48247c4213"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "readyUnobservedOriginals",
+          "fingerprint": "92afad097e41c26d",
           "count": 1
         }
       ]
@@ -947,14 +1021,14 @@
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "readyUnobservedOriginals",
-          "fingerprint": "2f58949470940352",
+          "function": "selectObservationsOnRemovedMedia",
+          "fingerprint": "5d3816f00e04385d",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "selectObservationsOnRemovedMedia",
-          "fingerprint": "5d3816f00e04385d",
+          "function": "readyUnobservedOriginals",
+          "fingerprint": "92afad097e41c26d",
           "count": 1
         },
         {
@@ -1019,6 +1093,35 @@
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectAttemptedJobs",
           "fingerprint": "08cb8285c2717cfa",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/attempts/attempt-state.repository.ts",
+        "name": "leadHasVersionSql",
+        "fingerprint": "5c48c342691dd1a5"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectUncoveredVersions",
+          "fingerprint": "b41d1f45666fb52c",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectExamineCandidates",
+          "fingerprint": "c8044766308c25de",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectEvidenceLeadKnows",
+          "fingerprint": "de44635a485ad833",
           "count": 1
         }
       ]
@@ -1108,20 +1211,20 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "readyUnobservedOriginals",
-        "fingerprint": "9c6763343a4789e8"
+        "fingerprint": "726834aba3c36991"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectUncoveredVersions",
-          "fingerprint": "96a0cb2e2268be7a",
+          "fingerprint": "b41d1f45666fb52c",
           "count": 1
         },
         {
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectExamineCandidates",
-          "fingerprint": "9f6c6909114d5df4",
+          "fingerprint": "c8044766308c25de",
           "count": 1
         },
         {
@@ -1202,7 +1305,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectQueuedScanTakes",
-          "fingerprint": "6d5bbb63abeb6db1",
+          "fingerprint": "875b55bc407d3db0",
           "count": 1
         },
         {
@@ -1540,7 +1643,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "0ff55691e6f5e13c",
+      "fingerprint": "5634dfd9ae28773f",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1553,7 +1656,7 @@
         "processing_lot_group": "processing"
       },
       "constants": ["captureBatches", "commands", "processingAttempts"],
-      "reason": "Reads the idle sessions with inbox items past their cursor, scoped through the attempt's command and limited to each job's latest attempt on a live batch, so only a resumable lineage is re-queued."
+      "reason": "Reads the idle sessions with inbox items past their cursor that may wake them now, scoped through the attempt's command and limited to each job's latest attempt on a live batch, so only a resumable lineage is re-queued."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -1657,7 +1760,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "6d5bbb63abeb6db1",
+      "fingerprint": "875b55bc407d3db0",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1666,7 +1769,7 @@
         "processing_job": "processing"
       },
       "constants": ["processingAttempts", "processingJobs"],
-      "reason": "Reads whether the wake sweep's queued scan would take the attempt past Match, using Match's held-attempt predicate over the session's attempt and job."
+      "reason": "Reads whether the wake sweep's queued scan would take each attempt past Match, using Match's held-attempt predicate over its session, attempt and job."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -1733,7 +1836,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "82cc8fbbfe2aa4f2",
+      "fingerprint": "4eb806962a065215",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1750,7 +1853,7 @@
         "processing_group_control_cursor": "agents",
         "processing_lot_group": "processing"
       },
-      "reason": "Reads the idle lot-group sessions with an undelivered item on the group's lineage or an active lot's, scoped through the attempt's command and skipping archived or paused batches, so the wake sweep checks each group once."
+      "reason": "Reads the idle lot-group sessions with an undelivered item that may wake them now on the group's lineage or an active lot's, scoped through the attempt's command and skipping archived or paused batches, so the wake sweep checks each group once."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -1897,7 +2000,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "41e04820b187267f",
+      "fingerprint": "ec5a13c929dc8453",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2008,6 +2111,20 @@
       "access": "read",
       "tables": { "executor_deployment": "execution", "target": "db" },
       "reason": "Reads the plan's deployment with its target's current context and profile in one snapshot."
+    },
+    {
+      "file": "src/execution/effects/lost-creates.repository.ts",
+      "fingerprint": "54dbfdff903ffd0f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_approval": "execution",
+        "executor_run": "execution",
+        "manual_list_read_intent": "review",
+        "manual_list_read_result": "review",
+        "manual_preparation": "review"
+      },
+      "reason": "Reads the receipts the run's own preparation kept, so a stock item it held before the run was approved is never taken for one the run made."
     },
     {
       "file": "src/execution/runs.repository.ts",
@@ -2344,34 +2461,31 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "9f6c6909114d5df4",
+      "fingerprint": "c8044766308c25de",
       "count": 1,
       "access": "read",
       "tables": {
-        "agent_session_inbox": "agents",
         "agent_settings": "agents",
         "capture_batch": "capture",
         "media_batch": "media",
-        "media_command_pin": "media",
         "media_decode_command": "media",
         "media_decode_result": "media",
         "media_version": "media",
-        "processing_attempt": "processing",
         "processing_job": "processing"
       },
-      "reason": "Reads the account's unarchived batches with quiet, ready originals the lead has not observed, been told of or pinned, with a capture, media and settings signature, in one snapshot."
+      "reason": "Reads the account's unarchived batches with quiet, ready originals that are the lead's, that it has not observed and does not have, with a capture, media and settings signature, in one snapshot."
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "96a0cb2e2268be7a",
+      "fingerprint": "de44635a485ad833",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session_inbox": "agents",
-        "media_command_pin": "media",
-        "processing_attempt": "processing"
+        "media_version": "media",
+        "processing_job": "processing"
       },
-      "reason": "Reads the batch's ready unobserved originals the lead job has neither an evidence notice for nor pinned in any attempt, so each gets one notice."
+      "reason": "Reads which of the given files the lead job has or was told were deleted, so a removal and a restore tell it of the same ones."
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
@@ -2511,6 +2625,19 @@
       "reason": "Reads each scoped proposal with each proposal it rests on that fails: stale, citing a replaced note, or keeping lots, observations or observation sets that no longer match Capture."
     },
     {
+      "file": "src/processing/inputs.repository.ts",
+      "fingerprint": "e30a520197de61af",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot_evidence_observation": "capture",
+        "processing_identity_basis": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Finds the stale outputs resting on a removed observation through a set of observations, as the lot has it now or an identity kept it, so a brief withholds them in one read of the same snapshot."
+    },
+    {
       "file": "src/processing/jobs/jobs.repository.ts",
       "fingerprint": "8b3641c8d36f5c89",
       "count": 1,
@@ -2592,23 +2719,21 @@
     },
     {
       "file": "src/processing/match/local-reads.repository.ts",
-      "fingerprint": "783d9ac0a9182709",
+      "fingerprint": "0a098080347fae2e",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_lot": "capture",
         "executor_approval": "execution",
-        "executor_effect": "execution",
         "executor_operation": "execution",
         "executor_run": "execution",
-        "executor_supported_effect": "execution",
         "manual_preparation": "review"
       },
-      "reason": "Reads the executor runs that applied the lot's contribution, with their approvals' preparations and confirmed effects, so Match finds Parts the lot already created."
+      "reason": "Reads the executor runs approved for the lot's contribution with their approvals' preparations and its contribution key, so Match can ask which of them still claims the lot."
     },
     {
       "file": "src/processing/match/local-reads.repository.ts",
-      "fingerprint": "995a73db3733bad2",
+      "fingerprint": "57f6d7712db3c76d",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2621,7 +2746,7 @@
         "processing_match_search": "processing/match",
         "processing_proposal_stale": "processing"
       },
-      "reason": "Reads other batches' live, unapplied lots with their current Match search, Capture labels and batch titles, skipping stale Examine identities, so a search can name lots competing for the same keys."
+      "reason": "Reads other batches' live lots, with whether any run was approved for them, and their current Match search, Capture labels and batch titles, skipping stale Examine identities, so a search can name lots competing for the same keys."
     },
     {
       "file": "src/processing/match/match.repository.ts",
@@ -2681,7 +2806,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "8f674f6feebd6c80",
+      "fingerprint": "853f36fd81e3d769",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2691,9 +2816,10 @@
         "capture_lot_retirement": "capture",
         "capture_selection": "capture",
         "processing_match": "processing/match",
-        "processing_match_own_part": "processing/match"
+        "processing_match_own_part": "processing/match",
+        "processing_match_question": "processing/match"
       },
-      "reason": "Compares Match's binding with Capture's current lots in one statement, so the drift page is consistent."
+      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval, so the drift page is consistent."
     },
     {
       "file": "src/processing/match/match.repository.ts",
@@ -2768,6 +2894,21 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "f56a107365bcb923",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_match": "processing/match",
+        "processing_message": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
       "fingerprint": "084f846891b0d011",
       "count": 1,
       "access": "read",
@@ -2805,6 +2946,20 @@
         "processing_proposal_figure": "processing"
       },
       "reason": "Reads the batch's field question figures with their version, evidence label, page size and view render state, so each question shows its figures' rendering and removal at one snapshot."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "e3f6f0939ba7c754",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_job": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing",
+        "ui_stream": "db"
+      },
+      "reason": "Finds the live batches whose current Examine records leave a field in doubt, each with its event stream's head, in one statement, so the header works out field questions only for those and knows when a count it remembers no longer stands."
     },
     {
       "file": "src/processing/proposals.repository.ts",
@@ -2934,6 +3089,22 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "bbb117d8fbeae91c",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review",
+        "outbox": "db"
+      },
+      "constants": ["outbox"],
+      "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
@@ -2957,6 +3128,22 @@
       "access": "read",
       "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" },
       "reason": "Reads an issue page only within its batch's actor and target context, so the scope check and read are one statement."
+    },
+    {
+      "file": "src/review/record-file-rounds.repository.ts",
+      "fingerprint": "04e2390acd30dcf3",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_record_file_request": "execution",
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_preparation_record_basis": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "reason": "Picks the next settled round whose provenance files are due by its latest dispatch and its newest request for them. Asked twice a second, so it can't read every round to compare the two."
     }
   ]
 }

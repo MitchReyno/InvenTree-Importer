@@ -124,6 +124,11 @@ describe('runner.service', () => {
         await attemptDispatch(fixture, dispatch, writer('writer_identity_changed'), restarted.pool)
         // The same reason again is not news: the run's revision stays put.
         assert.strictEqual((await readRun(fixture, dispatch.runId)).revision, revision)
+        // The server was upgraded since: the new reason is stored and shown too.
+        for (const reason of ['server_version_unsupported', 'server_version_unreadable'] as const) {
+          await attemptDispatch(fixture, dispatch, writer(reason), restarted.pool)
+          assert.strictEqual((await readRun(fixture, dispatch.runId)).dispatch_waiting, reason)
+        }
       } finally {
         await restarted.close()
       }

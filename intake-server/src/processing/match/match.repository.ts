@@ -30,7 +30,9 @@ export async function driftedLots(
      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
        AND m.search_generation=m.settled_generation
        AND NOT EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=m.lot_id)
-       AND public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
+       AND (public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
+            OR EXISTS (SELECT 1 FROM public.processing_match_question q
+                       WHERE q.id=m.question_id AND q.state='open' AND q.kind='contribution'))
        AND l.skip IS NOT TRUE
      ORDER BY GREATEST(l.looked_at, m.updated_at), m.lot_id
      LIMIT $4`,

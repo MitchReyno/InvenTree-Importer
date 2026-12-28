@@ -1,6 +1,8 @@
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto, MediaEditDto, MediaSnapshotDto } from '@invimport/contracts'
+import { smallerFileAdvice, TOO_LARGE_FOR_INVENTREE } from '@invimport/contracts'
+import { isUsableVersion, overInvenTreeLimit } from '@invimport/contracts/media'
 import { mediaIdentityLabels } from '#/media/identity-labels'
 import { ChoicePicker } from '#/forms'
 
@@ -27,6 +29,12 @@ export function SubjectAttachmentChoice({ batch, subjectId, snapshot, disabled, 
   if (selection?.version_id) {
     description =
       labels.versions.get(selection.version_id) ?? `Saved version ${selection.version_id}`
+    const version = snapshot.evidence
+      .flatMap((evidence) => evidence.versions)
+      .find((item) => item.id === selection.version_id)
+    if (version && overInvenTreeLimit(version.byte_size)) {
+      description += `. It is ${TOO_LARGE_FOR_INVENTREE}. ${smallerFileAdvice(version)}`
+    }
   } else if (selection?.mode === 'declined') {
     description = `No attachment for this ${noun}`
   }
@@ -41,7 +49,7 @@ export function SubjectAttachmentChoice({ batch, subjectId, snapshot, disabled, 
           { value: 'declined', label: `No attachment for this ${noun}` },
           ...snapshot.evidence.flatMap((evidence) =>
             evidence.versions
-              .filter((version) => version.state === 'ready')
+              .filter((version) => isUsableVersion(version))
               .map((version) => ({
                 value: version.id,
                 label: labels.versions.get(version.id) ?? version.id,

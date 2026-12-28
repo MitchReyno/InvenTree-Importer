@@ -11,6 +11,7 @@ export function insertSupportedRecovery(
   actorId: string,
   version: string,
   kind: SupportedRecoveryKind,
+  named: { remotePk: string | null; ruledOutPks: string[] | null },
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -22,6 +23,7 @@ export function insertSupportedRecovery(
         actorId,
         cancelVersion: BigInt(version),
         kind,
+        ...named,
       }),
   )
 }
@@ -58,6 +60,21 @@ export function selectRunSupportedRecoveryKinds(
           eq(supportedRecoveries.runId, runId),
           inArray(supportedRecoveries.id, [...recoveryIds]),
         ),
+      ),
+  )
+}
+
+/** The records the operator named for a run's lost creates. */
+export function selectNamedRecords(client: Pool | PoolClient, runId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        operationKey: supportedRecoveries.operationKey,
+        remotePk: supportedRecoveries.remotePk,
+      })
+      .from(supportedRecoveries)
+      .where(
+        and(eq(supportedRecoveries.runId, runId), eq(supportedRecoveries.kind, 'name_record')),
       ),
   )
 }

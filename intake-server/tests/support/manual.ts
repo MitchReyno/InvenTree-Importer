@@ -28,12 +28,14 @@ import {
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
   FIFTH_EFFECTS_BUILD,
+  DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
   OWNED_FIFTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
+import type { DatasheetSources } from '#/media/fetch/datasheet-fetch.service.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
 import { randomUUID } from 'node:crypto'
@@ -68,6 +70,8 @@ import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
+import { insertDeploymentDesignation } from '#/execution/deployments.service.ts'
+import { transaction } from '#/db/database.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { clientLevel } from './client-level.ts'
 import type { Own } from '@invimport/test-kit/owned'
@@ -82,9 +86,13 @@ function effectsDeployment(options: {
   stage?: boolean
   fourth?: boolean
   fifth?: boolean
+  designated?: boolean
 }) {
   if (options.fifth) {
-    return { capability: OWNED_FIFTH_EFFECTS_CAPABILITY, build: FIFTH_EFFECTS_BUILD } as const
+    const capability = options.designated
+      ? DESIGNATED_FIFTH_EFFECTS_CAPABILITY
+      : OWNED_FIFTH_EFFECTS_CAPABILITY
+    return { capability, build: FIFTH_EFFECTS_BUILD } as const
   }
   if (options.fourth) {
     return { capability: OWNED_FOURTH_EFFECTS_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
@@ -123,6 +131,8 @@ function processingProfile(options: { match?: boolean }): {
 export async function manualFixture(
   options: {
     media?: boolean
+    /** Offers Fetch PDF over these, with `media`. */
+    datasheets?: DatasheetSources
     effects?: boolean
     records?: boolean
     /** A `/3` deployment: every `/2` effect plus Part images and gaps fills. */
@@ -138,6 +148,11 @@ export async function manualFixture(
      * fake also answering what only `/5` sends.
      */
     fifth?: boolean
+    /**
+     * With `fifth`, names a designated server's capability, for what preparation says of one.
+     * Nothing can be applied: only a designated profile may hold it.
+     */
+    designated?: boolean
     /**
      * Also serves synthetic Processing on the same disposable database, for connected journeys:
      * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
@@ -190,7 +205,10 @@ export async function manualFixture(
   if (options.retainedIpv6) {
     await migrateBefore(db.pool, '0065_effects_cutover.sql')
   }
-  const identity = await seedAuthority(db.pool)
+  const identity = await seedAuthority(
+    db.pool,
+    options.designated ? { profile: 'designated-inventree' } : {},
+  )
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
@@ -228,19 +246,37 @@ export async function manualFixture(
     fakeBehaviour,
   )
   own?.(() => fake.close())
-  const origin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
+  // The app reads through the fake's own origin, so nothing contacts the designated one.
+  const fakeOrigin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
+  const origin = options.designated ? 'https://inventory.example' : fakeOrigin
   const deploymentId = randomUUID()
   const epoch = randomUUID()
-  await db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
-    deploymentId,
-    epoch,
-    identity.target,
-    identity.context,
-    origin,
-    'manual-owned-fake-1',
-    build,
-    capability,
-  ])
+  await transaction(db.pool, async (client) => {
+    await client.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+      deploymentId,
+      epoch,
+      identity.target,
+      identity.context,
+      origin,
+      'manual-owned-fake-1',
+      build,
+      capability,
+    ])
+    if (options.designated) {
+      await insertDeploymentDesignation(client, {
+        deploymentId,
+        targetId: identity.target,
+        contextId: identity.context,
+        kind: 'external',
+        label: 'Test server',
+        origin,
+        capability,
+        writerUsername: 'intake-writer',
+        writerUserId: '3',
+        apiVersion: 570,
+      })
+    }
+  })
   if (options.retainedIpv6) {
     // The deployment was provisioned before 0065; the rest of the migrations come after it.
     await migrate(db.pool)
@@ -286,7 +322,8 @@ export async function manualFixture(
       if (options.media) {
         await grantMedia(db.pool, name, 'api')
       }
-      if (options.processing) {
+      // Preparing a `/5` plan reads who gave each value, as every deployment's API role may.
+      if (options.processing || options.fifth) {
         await grantProcessing(db.pool, name, 'api')
       }
     }
@@ -349,6 +386,7 @@ export async function manualFixture(
   }
   const transport = inventoryTransport({
     ...profile,
+    origin: fakeOrigin,
     kind: 'protected-read-only',
     credential: readerToken,
   })
@@ -409,7 +447,7 @@ export async function manualFixture(
       served?.gate.requireFreshAccess,
     )
     if (store) {
-      registerMediaRoutes(app, api.pool, config, store)
+      registerMediaRoutes(app, api.pool, config, store, undefined, options.datasheets)
     }
     const readRecords = recordsReader(
       api.pool,

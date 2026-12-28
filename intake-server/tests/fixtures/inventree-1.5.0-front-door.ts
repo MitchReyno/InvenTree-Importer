@@ -43,6 +43,7 @@ export const is =
   (value) =>
     value === expected
 export const text: Check = (value) => value !== '' && !/\p{Cc}/u.test(value)
+export const day: Check = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value)
 export const id: Check = (value) => relatedPk(value) !== null
 export const model: Check = (value) => modelId(value) !== null
 

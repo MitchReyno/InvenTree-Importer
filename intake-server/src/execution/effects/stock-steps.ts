@@ -1,14 +1,13 @@
 import { canonical } from '@invimport/contracts/json'
+import { overInvenTreeLimit } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
+import { STOCK_NOTE_TITLE, noteHtml } from '#/inventory/note-html.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { logicalEffectKey } from './effects-keys.ts'
 
-/** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags. */
-export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_attachment'
-
-/** InvenTree 1.5.0 refuses an attachment or image over 10 MiB (`attachment_over_upload_limit.json`). */
-export const SERVER_UPLOAD_LIMIT_BYTES = 10 * 1024 * 1024
+/** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags or notes. */
+export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_note' | 'stock_attachment'
 
 export function linkEffectKey(stockOperationKey: string) {
   return logicalEffectKey(stockOperationKey, 'link_stock_barcode')
@@ -16,6 +15,10 @@ export function linkEffectKey(stockOperationKey: string) {
 
 export function tagsEffectKey(stockOperationKey: string) {
   return logicalEffectKey(stockOperationKey, 'stock_tags')
+}
+
+export function noteEffectKey(stockOperationKey: string) {
+  return logicalEffectKey(stockOperationKey, 'stock_note')
 }
 
 export function stockAttachmentKey(artifactKey: string) {
@@ -34,6 +37,7 @@ interface StockLine {
   operationKey: string
   barcode: string
   tags?: readonly string[]
+  details?: { notes?: string }
 }
 
 /** The step names its tags by digest; the stock line holds them. */
@@ -50,9 +54,21 @@ function tagsStep(line: StockLine, tags: readonly string[]): StockStep {
   }
 }
 
+/** The note is named by the digest of the HTML it sends; the stock line holds the text. */
+function noteStep(line: StockLine, notes: string): StockStep {
+  return {
+    operationKey: noteEffectKey(line.operationKey),
+    partSubjectId: line.operationKey,
+    kind: 'stock_note',
+    dependencies: [line.operationKey, linkEffectKey(line.operationKey)],
+    input: { title: STOCK_NOTE_TITLE, content_sha256: sha256(noteHtml(notes)).toString('hex') },
+  }
+}
+
 /**
- * Per stock line, in plan order: its barcode link, which needs the confirmed create, then its tags
- * and its attachments, which also need the link, so neither ever names an unattributed item.
+ * Per stock line, in plan order: its barcode link, which needs the confirmed create, then its
+ * tags, its note and its attachments, which also need the link, so none ever names an
+ * unattributed item.
  */
 export function stockSteps(
   lines: readonly StockLine[],
@@ -75,23 +91,41 @@ export function stockSteps(
         dependencies: [line.operationKey, link.operationKey],
         input: { artifact: attachment.artifactKey, version: attachment.versionId },
       }))
-    return [link, ...(line.tags?.length ? [tagsStep(line, line.tags)] : []), ...uploads]
+    return [
+      link,
+      ...(line.tags?.length ? [tagsStep(line, line.tags)] : []),
+      ...(line.details?.notes ? [noteStep(line, line.details.notes)] : []),
+      ...uploads,
+    ]
   })
 }
 
+const STOCK_STEP_KINDS = [
+  'link_stock_barcode',
+  'stock_tags',
+  'stock_note',
+  'stock_attachment',
+] as const satisfies readonly StockStepKind[]
+
 /** Steps derived from stock lines; they do not count against the catalogue effect budget. */
 export function isStockStepKind(kind: string): kind is StockStepKind {
-  return kind === 'link_stock_barcode' || kind === 'stock_tags' || kind === 'stock_attachment'
+  return (STOCK_STEP_KINDS as readonly string[]).includes(kind)
 }
 
 /**
- * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock attachments, Part
- * attachments, Part images, datasheets and new suppliers' logos. A stock attachment names its lot.
+ * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock and Part
+ * attachments, Part images, datasheets (a manufacturer part's included) and new suppliers' logos.
+ * A stock attachment names its lot.
  */
 export function uploadsOverServerLimit(
   plan: Pick<
     EffectsPlan,
-    'attachments' | 'partAttachments' | 'partImages' | 'gapsFills' | 'companies'
+    | 'attachments'
+    | 'partAttachments'
+    | 'partImages'
+    | 'gapsFills'
+    | 'companies'
+    | 'manufacturerDatasheets'
   >,
 ) {
   const files = [
@@ -101,9 +135,16 @@ export function uploadsOverServerLimit(
     ...(plan.gapsFills ?? []).flatMap((fill) =>
       fill.kind === 'datasheet' ? [{ version: fill.version, lotId: null }] : [],
     ),
+    // A file that also goes on the Part is named once.
+    ...(plan.manufacturerDatasheets ?? [])
+      .filter(
+        ({ version }) =>
+          !plan.partAttachments.some((item) => item.version.versionId === version.versionId),
+      )
+      .map((item) => ({ version: item.version, lotId: null })),
     ...(plan.companies ?? []).flatMap((company) =>
       company.spec.logo ? [{ version: company.spec.logo, lotId: null }] : [],
     ),
   ]
-  return files.filter((file) => Number(file.version.byteSize) > SERVER_UPLOAD_LIMIT_BYTES)
+  return files.filter((file) => overInvenTreeLimit(file.version.byteSize))
 }
