@@ -122,6 +122,12 @@ Each option now carries every name and path it is known by, from the draft, the 
 
 **Code review of task 3, round 1**, at `783bcbfb3`: one finding blocked, that the notes had Match asking before Research for both parts. Fixed above, with the second maker.
 
+## Task 4
+
+- The overlap check gave no errors before the allowlist was added. Its warnings name other active changes to the same spec files. The only requirement shared is the read allowlist, which BI-043 also rewrites. Both now name `list_categories`, so BI-043's later sync keeps it.
+
+- The allowlist edit is in this change's delta as a modified requirement, so the archive matches the main spec.
+
 ## Open items
 
 - \#1514 (Medium, introduced): the arrow keys' place returns to the first option when the search answers. It needs the answer to land between the arrow and Enter, the pick shows before it is saved, and the location picker does the same. The obvious fix, stable option objects, would keep a weak first option highlighted when a better one arrives, which is round 2's fault again.
