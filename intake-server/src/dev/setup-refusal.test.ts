@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
+import { DesignationRefusal } from '#/operations/designate.service.ts'
 import { setupRefusal } from './setup-refusal.ts'
 
 useSystemClock()
@@ -13,6 +14,15 @@ describe('setup-refusal', () => {
     assert.strictEqual(
       setupRefusal(new Error('connect to postgres://u:secret@host failed')),
       'Development setup refused; inspect owned state and PostgreSQL. No retained data was removed.\n',
+    )
+  })
+
+  test('a writer without enough permissions is told which it lacks', () => {
+    assert.match(
+      setupRefusal(
+        new DesignationRefusal('designation_permission_missing', ['part.add', 'stock.add']),
+      ),
+      /^Development setup refused \(designation_permission_missing: part\.add, stock\.add\);/,
     )
   })
 })

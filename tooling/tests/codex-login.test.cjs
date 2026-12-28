@@ -14,7 +14,8 @@ const {
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { appStateRoot, prepareCodexHome, runCodexLogin } = require('../codex-login.cjs')
+const { prepareCodexHome, runCodexLogin } = require('../codex-login.cjs')
+const { appStateRoot } = require('../dev/app-state.cjs')
 
 const repository = join(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -343,4 +344,44 @@ test('an empty app-state override counts as unset', async () => {
     await appStateRoot(settings),
   )
   await rm(stateDir, { recursive: true })
+})
+
+test('live settings lead every command to the live app, and never to the one that only reads', async () => {
+  const stateDir = await tempDirectory()
+  await chmod(stateDir, 0o700)
+  await writeFile(join(stateDir, 'inventree-db.json'), serverState('0123456789abcdef'.repeat(2)), {
+    mode: 0o600,
+  })
+  const reading = {
+    INTAKE_DEV_STATE: stateDir,
+    INTAKE_INVENTREE_URL: 'https://inventory.example.invalid',
+    INTAKE_INVENTREE_TOKEN: 'synthetic-read-token',
+  }
+  const live = {
+    ...reading,
+    INTAKE_INVENTREE_READ_ONLY: 'false',
+    INTAKE_INVENTREE_WRITE_ORIGIN: reading.INTAKE_INVENTREE_URL,
+    INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+    INTAKE_ACCESS_MODE: 'inventree-login',
+    INTAKE_USE_MOCK_AI_AGENTS: 'false',
+  }
+  try {
+    assert.match(await appStateRoot(live), /\/live-[a-f0-9]{32}$/)
+    assert.match(await appStateRoot(reading), /\/read-only-[a-f0-9]{32}$/)
+    for (const [kind, matching, other] of [
+      [true, live, reading],
+      [undefined, reading, live],
+    ]) {
+      const root = await tempDirectory()
+      await writeFile(join(root, 'app.json'), JSON.stringify({ target: { live: kind } }))
+      const named = { INTAKE_APP_STATE: root }
+      assert.equal(await appStateRoot({ ...matching, ...named }), root)
+      await assert.rejects(appStateRoot({ ...other, ...named }), {
+        message: 'development_target_binding_changed',
+      })
+      await rm(root, { recursive: true })
+    }
+  } finally {
+    await rm(stateDir, { recursive: true })
+  }
 })

@@ -6,7 +6,8 @@ import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
 import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { LOCAL_STATE_FILE, readLocalWriter } from '../local-inventree.ts'
 import { readPrivateFile, stateDirectory } from '../pg-identity.ts'
-import { localRunnerConfigPath, readDevState } from '../state.ts'
+import { readDevState } from '../state.ts'
+import { localRunnerConfigPath } from '../writer-files.ts'
 
 /** The running `pnpm dev`, once it is known to write to the local InvenTree. */
 export interface LocalApp {

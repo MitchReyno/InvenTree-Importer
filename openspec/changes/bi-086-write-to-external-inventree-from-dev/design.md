@@ -20,11 +20,11 @@ In this plan, the **live app** is `pnpm dev` with writes to a designated externa
 
 **Decision.** The live app needs all of these. Anything missing or different refuses to start, before any service or state is touched.
 
-| Setting                              | Rule                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| `INTAKE_INVENTREE_READ_ONLY=false`   | As for the local InvenTree                                                          |
-| `INTAKE_INVENTREE_WRITE_ORIGIN`      | Must equal `INTAKE_INVENTREE_URL` exactly                                           |
-| `INTAKE_INVENTREE_WRITER_TOKEN_FILE` | An absolute path outside the repository to a private file that holds only the token |
+| Setting                              | Rule                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `INTAKE_INVENTREE_READ_ONLY=false`   | As for the local InvenTree                                                                                          |
+| `INTAKE_INVENTREE_WRITE_ORIGIN`      | Must equal `INTAKE_INVENTREE_URL` exactly, which must be a plain HTTPS address with nothing after the host and port |
+| `INTAKE_INVENTREE_WRITER_TOKEN_FILE` | An absolute path outside the repository to a private file that holds only the token                                 |
 
 It also needs `INTAKE_ACCESS_MODE=inventree-login` (EW-1) and real agents.
 

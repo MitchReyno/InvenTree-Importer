@@ -49,15 +49,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: EW-1. Nothing here may be pointed at a real server.
 
-- [ ] 1.1 RED: add the settings table, code check, change during startup, designation and each interruption of it, missing gate, live then read-only, start, source change and stop tests.
+- [x] 1.1 RED: add the settings table, code check, change during startup, designation and each interruption of it, missing gate, live then read-only, start, source change and stop tests.
 
-- [ ] 1.2 GREEN: resolve the settings, add the code check, give the live app its own state, and make the local writer code general.
+- [x] 1.2 GREEN: resolve the settings, add the code check, give the live app its own state, and make the local writer code general.
 
-- [ ] 1.3 GREEN: add `dev:designate` and the startup lines.
+- [x] 1.3 GREEN: add `dev:designate` and the startup lines.
 
-- [ ] 1.4 Check that the writer token reaches only setup, designation and the runner.
+- [x] 1.4 Check that the writer token reaches only setup, designation and the runner.
 
-- [ ] 1.5 Check every place that branches on the target kind or on writer state, including `agents:reap`, which runs setup too. `tooling/codex-login.cjs` and `tooling/dev/wipe-batches.cjs` work out the state directory themselves, so give all three one helper; otherwise a wipe with live settings would act on the read-only app.
+- [x] 1.5 Check every place that branches on the target kind or on writer state, including `agents:reap`, which runs setup too. `tooling/codex-login.cjs` and `tooling/dev/wipe-batches.cjs` work out the state directory themselves, so give all three one helper; otherwise a wipe with live settings would act on the read-only app.
 
 ## 2. Write the live app guide
 
@@ -77,7 +77,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: it must say plainly that the app's record of writes can be lost, and what to check before approving the same lots again.
 
-- [ ] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, and throwing an app instance away.
+- [ ] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, starting again before editing after a force-kill ([#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542)), and throwing an app instance away.
 
 - [ ] 2.2 Correct the guides that say an external server can't be written to.
 

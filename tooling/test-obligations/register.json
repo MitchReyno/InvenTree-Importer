@@ -481,7 +481,11 @@
       "name": "`pnpm dev` brings up the stack and the agent VM, and stops what it started",
       "specs": ["development-launcher"],
       "process": true,
-      "server": ["intake-server/tests/dev/dev-stack.functional.serial.test.ts"]
+      "server": [
+        "intake-server/src/dev/setup.functional.test.ts",
+        "intake-server/tests/dev/dev-stack.functional.serial.test.ts",
+        "intake-server/tests/dev/live-app.functional.serial.test.ts"
+      ]
     },
     {
       "id": "live-updates",
@@ -643,11 +647,12 @@
     },
     {
       "id": "target-protection",
-      "name": "Writes go only to an owned loopback target, sent once, with reads on the allowlist",
+      "name": "Writes go only to an owned loopback target or a designated server, sent once, with reads on the allowlist",
       "specs": ["inventory-target-protection"],
       "process": false,
       "server": [
         "intake-server/src/capture/capture-catalogue.integration.test.ts",
+        "intake-server/src/dev/local-writer.integration.test.ts",
         "intake-server/src/review/manual.functional.test.ts",
         "intake-server/src/review/manual.integration.test.ts"
       ]
