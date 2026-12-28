@@ -4217,22 +4217,23 @@ Every earlier "Open items" list above is superseded by this one.
 - A draft of a manufacturer or template starts only from an agent's proposal (D4).
 - An external server designated on `/4` reaches `/5` only by wiping the intake database that holds its designation.
 
-**Open known issues, Introduced by this change**
+**Open known issues, Introduced by this change,** which includes older ones it made worse or newly reachable. Each says which part is older.
 
-- **Records and Review:** #1428, #1431, #1528, #1530.
+- **High:** #1403.
+- **Records and Review:** #1428, #1431, #1487, #1528, #1530.
 - **Capture:** #1435.
-- **Applying:** #1343.
-- **Changes:** #1459, #1517, #1518.
+- **Applying and recovering:** #1335, #1343, #1488, #1505.
+- **Changes:** #1458, #1459, #1517, #1518.
 - **Test fake:** #1329.
 
 **Open known issues, Pre-existing**
 
-- **High:** #1522 and #1419 come first, before a large batch or a Part InvenTree doesn't mark purchaseable. #1402 and #1403 are High too. This change makes catalogue drafts show #1403 as well.
+- **High:** #1522 and #1419 come first, before a large batch or a Part InvenTree doesn't mark purchaseable. #1402 is High too.
 - **What InvenTree may refuse only at the write:** #1377, #1378, #1380, #1537.
-- **Applying and recovering:** #1335, #1352, #1429, #1488, #1505, #1513. This change adds templates and manufacturers to what #1335 covers.
-- **Records and Review:** #1424, #1426, #1427, #1430, #1432, #1437, #1438, #1487, #1492, #1502, #1503, #1504, #1506, #1507. This change brings #1487's limit closer.
+- **Applying and recovering:** #1352, #1429, #1513.
+- **Records and Review:** #1424, #1426, #1427, #1430, #1432, #1437, #1438, #1492, #1502, #1503, #1504, #1506, #1507.
 - **Capture:** #1527, #1529, #1531.
-- **Changes and what it says:** #1433, #1449, #1457, #1458, #1483, #1484, #1501, #1510.
+- **Changes and what it says:** #1433, #1449, #1457, #1483, #1484, #1501, #1510.
 - **The mock:** #1532.
 
 ## Sync and archive (2026-12-29)
@@ -4251,3 +4252,5 @@ Every earlier "Open items" list above is superseded by this one.
 - **Nitpicks:** the reworded requirement was hard to read, and the IPN brief left out the importer's `MISC` prefix.
 
 The review also found that the writer's roles in `inventory-target-protection` leave out adding Part categories, which task 8 needs. BI-085 changes that requirement next, so its archive corrects it.
+
+**Round 2,** on `d89224e32`: all of it resolved, nothing blocks. One Minor finding, Introduced: six issues said Pre-existing though this change made them worse or newly reachable (#1335, #1403, #1458, #1487, #1488, #1505). They now say Introduced, with what is older.
