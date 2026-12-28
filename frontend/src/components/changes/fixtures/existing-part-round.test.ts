@@ -1,7 +1,15 @@
 import { expect, test } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { LOST, kept, refusal } from './catalogue-round'
-import { KEYS, MADE, partIssues, partNodes, partPreview, partRun, type Results } from './existing-part-round'
+import {
+  KEYS,
+  MADE,
+  partIssues,
+  partNodes,
+  partPreview,
+  partRun,
+  type Results,
+} from './existing-part-round'
 
 test('the existing Part round’s fixtures are shapes the server can send', () => {
   const read = {

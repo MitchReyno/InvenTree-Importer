@@ -6,7 +6,9 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { matchListPath } from '#/inventory/transport.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { remoteCandidates } from './search.service.ts'
+import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { BATCH } from '#test/support/fake-lot-group.ts'
+import { matchSearch, remoteCandidates } from './search.service.ts'
 import type { MatchRequest } from './state.service.ts'
 
 useSystemClock()
@@ -73,5 +75,102 @@ describe('match-search-budgets', () => {
     const result = await remoteCandidates(fakePool([]).pool, config, reader, request, deadline)
     assert.equal(result, 'unavailable')
     assert.equal(listCalls, 0)
+  })
+
+  describe('the identity of each Part', () => {
+    const PART = {
+      pk: '415',
+      name: 'Red LED',
+      IPN: null,
+      description: '',
+      category: null,
+      has_image: false,
+      active: true,
+    }
+    const listed = (MPN: string | null, manufacturer_name: string, manufacturer: string) => ({
+      pk: `${manufacturer}0`,
+      part: PART.pk,
+      MPN,
+      manufacturer,
+      manufacturer_name,
+      part_detail: PART,
+    })
+
+    /** An InvenTree holding one Part, with these manufacturer Parts, and nothing else. */
+    const holding = (makers: ReturnType<typeof listed>[] | 'down') =>
+      ({
+        targetContextId: config.targetContextId,
+        list: async (operation: { kind: string; limit?: number }) => {
+          if (operation.kind !== 'list_manufacturer_parts') {
+            return { kind: 'found', count: 0, rows: [] }
+          }
+          return makers === 'down'
+            ? { kind: 'unavailable', reason: 'transport' }
+            : {
+                kind: 'found',
+                count: makers.length,
+                rows: makers.slice(0, operation.limit ?? makers.length),
+              }
+        },
+        category: async () => ({ kind: 'missing' }),
+        part: async () => ({ kind: 'found', value: PART }),
+        stock: async () => ({ kind: 'missing' }),
+      }) as unknown as MatchReader
+
+    /** A database holding no other lot, note or approval. */
+    const empty = () => fakePool([{ match: '', reply: () => [] }]).pool
+
+    const byMpn: MatchRequest = {
+      ...request,
+      keys: [{ kind: 'mpn', mpn: 'LTST-C190', manufacturer: 'Lite-On' }],
+    }
+
+    const reads = (rows: ReturnType<typeof listed>[], complete = true) => ({
+      part_pk: PART.pk,
+      makers: rows.map((row) => ({
+        ...(row.MPN ? { mpn: row.MPN.trim() } : {}),
+        manufacturer: { pk: row.manufacturer, name: row.manufacturer_name },
+      })),
+      complete,
+    })
+
+    test('is every manufacturer Part a found Part lists, once each', async () => {
+      const makers = [listed('LTST-C190', 'Vishay', '7'), listed('LTST-C190', 'Lite-On', '61')]
+      const world = fakeLotClaim()
+      const found = await remoteCandidates(
+        world.pool,
+        { ...config, ...world.config },
+        { ...holding(makers), targetContextId: world.config.targetContextId },
+        { ...byMpn, batch_id: BATCH },
+        Date.now() + 60_000,
+      )
+      assert.ok(found !== 'unavailable')
+      // Both were hits for the MPN too.
+      assert.deepEqual(found.identities, [reads(makers)])
+      const [candidate] = found.candidates
+      assert.ok(candidate.kind === 'part')
+      assert.ok(!candidate.missing.some((item) => item.kind === 'manufacturer_part'))
+    })
+
+    test('of a chosen Part is read, and one InvenTree can’t give leaves the choice standing', async () => {
+      const chosen: MatchRequest = {
+        ...request,
+        reason: 'operator_choice',
+        identity: { kind: 'operator', revision: '1' },
+        chosen_part_pk: PART.pk,
+      }
+      const settled = async (makers: Parameters<typeof holding>[0]) => {
+        const result = await matchSearch(empty(), config, holding(makers))(chosen)
+        assert.equal(result.searched, 'remote')
+        return result.part_identities
+      }
+      const rows = [listed(' LTST-C190 ', 'Lite-On', '61'), listed(null, 'Vishay', '7')]
+      assert.deepEqual(await settled(rows), [reads(rows)])
+      assert.deepEqual(await settled([]), [reads([])])
+      assert.deepEqual(await settled('down'), [])
+      // One page of more than it holds.
+      const many = Array.from({ length: 101 }, (_, index) => listed('X', 'Maker', String(index)))
+      assert.deepEqual(await settled(many), [reads(many.slice(0, 100), false)])
+    })
   })
 })

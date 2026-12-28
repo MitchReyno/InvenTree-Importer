@@ -102,6 +102,11 @@
       "test": "intake-server/src/access/routes.integration.test.ts"
     },
     {
+      "file": "intake-server/src/agents/category-lookup/lookups.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/category-lookup/serve.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/agents/session/lot-delivery.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/session-continuation-groups.integration.test.ts"
@@ -190,6 +195,11 @@
       "file": "intake-server/src/review/approve-preparation.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/access/access.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/record-files.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/runner/record-files-pass.service.integration.test.ts"
     },
     {
       "file": "intake-server/src/review/run-commands.service.ts",
@@ -310,6 +320,7 @@
       "process": true,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
+        "intake-server/src/execution/apply.service.stock-notes.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
         "intake-server/src/review/manual.functional.test.ts"
       ],
@@ -324,7 +335,8 @@
         "e2e/journeys/review-apply.spec.ts",
         "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
-        "intake-server/src/review/manual.functional.test.ts"
+        "intake-server/src/review/manual.functional.test.ts",
+        "intake-server/src/review/prepare-selection.service.integration.test.ts"
       ],
       "ui": ["e2e/journeys/review-apply.spec.ts"]
     },
@@ -337,6 +349,7 @@
         "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/review/manual.functional.test.ts",
         "intake-server/src/review/manual.integration.test.ts",
+        "intake-server/src/review/prepare-selection.service.catalogue.integration.test.ts",
         "intake-server/src/review/routes.preparation-tree.integration.test.ts",
         "intake-server/src/review/stage-preparation.integration.test.ts"
       ],
@@ -395,7 +408,8 @@
       "process": false,
       "server": [
         "intake-server/src/capture/capture.integration.test.ts",
-        "intake-server/src/operator-review/operator-review.integration.test.ts"
+        "intake-server/src/operator-review/operator-review.integration.test.ts",
+        "intake-server/src/processing/value-notices.service.integration.test.ts"
       ],
       "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
     },
@@ -495,6 +509,7 @@
       "server": [
         "intake-server/src/agents/session/examine-lead.integration.test.ts",
         "intake-server/src/agents/session/examine-lead.media-removal.integration.test.ts",
+        "intake-server/src/agents/session/lot-delivery.service.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
@@ -529,7 +544,8 @@
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
         "intake-server/src/processing/facts-identity-sequence.integration.test.ts",
-        "intake-server/src/processing/field-outcomes-sequence.integration.test.ts"
+        "intake-server/src/processing/field-outcomes-sequence.integration.test.ts",
+        "intake-server/src/processing/value-notices-sequence.integration.test.ts"
       ],
       "ui": []
     },
@@ -538,7 +554,10 @@
       "name": "Examine hands on to the later stages, which run in parallel on a stable identity",
       "specs": ["processing-stage-pipeline"],
       "process": true,
-      "server": ["intake-server/tests/processing/stage-briefs.functional.test.ts"],
+      "server": [
+        "intake-server/src/agents/category-lookup/serve.service.integration.test.ts",
+        "intake-server/tests/processing/stage-briefs.functional.test.ts"
+      ],
       "ui": []
     },
     {

@@ -10,6 +10,7 @@ import {
   StockDetailError,
   conditionFromText,
   effectiveLotStock,
+  hasMarkings,
   lotStockSelections,
   normaliseStockTag,
   packagingFits,
@@ -584,9 +585,7 @@ function notesCandidate(
   const sources: { step: ProposingStep; proposalId?: string }[] = [
     ...(noted.length ? [{ step: 'context' as const }] : []),
     ...(researched.length ? [{ step: 'research' as const, proposalId: research?.id }] : []),
-    ...(rendered.includes('### Markings')
-      ? [{ step: 'examine' as const, proposalId: examine?.id }]
-      : []),
+    ...(markings.some(hasMarkings) ? [{ step: 'examine' as const, proposalId: examine?.id }] : []),
   ]
   // Notes from one step name its proposal; notes combining several name none.
   const proposalId = sources.length === 1 ? sources[0].proposalId : undefined

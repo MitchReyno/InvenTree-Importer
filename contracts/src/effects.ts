@@ -87,15 +87,16 @@ export const SupportedEffectKind = Type.Union(
       'manufacturer_datasheet',
       'link_stock_barcode',
       'stock_tags',
+      'stock_note',
       'stock_attachment',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
 /**
- * A `/5` plan's catalogue effects (300), plus the create, link, tags and up to eight stock
+ * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
  * attachments of each of its ten stock lines.
  */
-export const MAX_SUPPORTED_EFFECTS = 410
+export const MAX_SUPPORTED_EFFECTS = 420
 /** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
 export const MAX_PART_FILES = 2
 /**
@@ -276,6 +277,8 @@ export const SupportedEffectResult = object({
   attribution_unreadable: Type.Optional(Type.Literal(true)),
   /** Never sent, and a record it was for or names is deleted, so it never will be. */
   target_deleted: Type.Optional(Type.Literal(true)),
+  /** With `target_deleted`: the create of its round it waits for, when that is what a record is gone for. */
+  deleted_need: Type.Optional(Id),
   /** Never sent, and a create it needs made nothing or was kept as found, so it never will be. */
   not_sent_because: Type.Optional(
     Type.Union([Type.Literal('not_made'), Type.Literal('kept_as_found')]),

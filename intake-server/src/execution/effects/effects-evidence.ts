@@ -41,7 +41,7 @@ export function replyRules(version: string, kind: string, verification = false):
 }
 
 /** InvenTree's content-type label for each model such a create names. */
-const MODEL_LABELS: Record<string, string> = { part: 'part.part' }
+const MODEL_LABELS: Record<string, string> = { part: 'part.part', stockitem: 'stock.stockitem' }
 
 /** A plan quantity and a reply's number name the same decimal; anything unclear does not. */
 export function sameDecimal(observed: unknown, expected: string) {

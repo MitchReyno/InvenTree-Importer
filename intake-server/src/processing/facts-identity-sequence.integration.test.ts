@@ -342,7 +342,7 @@ async function run(
   const { fixture, batchId } = batch
   const session = tools(batch)
   const lead = await running(fixture, batch.leadAttempt)
-  const responding = sessionResponses(batch, LABELS, lead)
+  const responding = sessionResponses(batch, LABELS, () => lead)
   const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
   await grantMedia(fixture.db.pool, fixture.api.name, 'api')
   // No facts cite the photo's own note, so only the last read can show it changed.

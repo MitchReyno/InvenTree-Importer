@@ -78,6 +78,8 @@ export interface StageEffectsPlanInput {
   existingPartChanges?: ExistingPartChange[]
   /** `/5` only: the datasheets its Parts' manufacturer parts get. */
   manufacturerDatasheets?: ManufacturerDatasheet[]
+  /** `/5` only: the basis of its provenance files. None was kept for a plan that leaves it out. */
+  recordFiles?: EffectsPlan['recordFiles']
 }
 
 /**
@@ -117,7 +119,13 @@ export function buildRealServerPlan(
 ) {
   const version = effectsVersionFor(capability)
   const fifth = version === FIFTH_EFFECTS_VERSION
-  const { catalogue = [], existingPartChanges = [], manufacturerDatasheets = [], ...fields } = input
+  const {
+    catalogue = [],
+    existingPartChanges = [],
+    manufacturerDatasheets = [],
+    recordFiles = { basisDigest: sha256('').toString('hex') },
+    ...fields
+  } = input
   const partAttachments = input.partAttachments.map((transfer) =>
     fifth ? { ...transfer, comment: transfer.comment ?? null } : transfer,
   )
@@ -128,7 +136,7 @@ export function buildRealServerPlan(
   }))
   const plan: EffectsPlan = {
     ...fields,
-    ...(fifth ? { catalogue, existingPartChanges, manufacturerDatasheets } : {}),
+    ...(fifth ? { catalogue, existingPartChanges, manufacturerDatasheets, recordFiles } : {}),
     partAttachments,
     version,
     build: EFFECTS_VERSIONS[version].build,

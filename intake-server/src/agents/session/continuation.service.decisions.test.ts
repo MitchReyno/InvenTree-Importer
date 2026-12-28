@@ -52,7 +52,13 @@ describe('session-continuation', () => {
   }
 
   /** Gates that pass: the inbox takes the lot's send and nothing parks it. */
-  const OPEN: ContinuationGates = { lots: [lot('a')], claim: [], wakes: false, idles: false }
+  const OPEN: ContinuationGates = {
+    lots: [lot('a')],
+    claim: [],
+    wakes: false,
+    idles: false,
+    settling: false,
+  }
 
   function lot(jobId: string, change: Partial<LotGate> = {}): LotGate {
     return { jobId, lotId: `lot-${jobId}`, reads: true, waits: [], ...change }
@@ -200,6 +206,7 @@ describe('session-continuation', () => {
         claim: [],
         wakes: false,
         idles: false,
+        settling: false,
       },
     })
     const active = member('a')
@@ -278,6 +285,7 @@ describe('session-continuation', () => {
           claim: ['identity'],
           wakes: false,
           idles: false,
+          settling: false,
         },
       }),
     )
@@ -299,6 +307,7 @@ describe('session-continuation', () => {
             claim: [],
             wakes: false,
             idles: false,
+            settling: false,
           },
         }),
       ),
@@ -314,14 +323,22 @@ describe('session-continuation', () => {
     assert.deepEqual(
       decideContinuation(
         facts('queued', {
-          gates: { lots: [], claim: ['match', 'identity'], wakes: false, idles: false },
+          gates: {
+            lots: [],
+            claim: ['match', 'identity'],
+            wakes: false,
+            idles: false,
+            settling: false,
+          },
         }),
       ),
       { action: 'queued', needs: [], waits_for: ['match', 'identity'] },
     )
     assert.deepEqual(
       decideContinuation(
-        facts('queued', { gates: { lots: [], claim: 'settles', wakes: false, idles: false } }),
+        facts('queued', {
+          gates: { lots: [], claim: 'settles', wakes: false, idles: false, settling: false },
+        }),
       ),
       {
         action: 'history',
@@ -343,6 +360,7 @@ describe('session-continuation', () => {
             claim: [],
             wakes: false,
             idles: false,
+            settling: false,
           },
         }),
       ),
@@ -355,7 +373,7 @@ describe('session-continuation', () => {
   })
 
   test('a queued resume with nothing left to do reads as the idle session its claim leaves', () => {
-    const idles = { lots: [lot('a')], claim: [], wakes: false, idles: true }
+    const idles = { lots: [lot('a')], claim: [], wakes: false, idles: true, settling: false }
     assert.deepEqual(decideContinuation(facts('queued', { gates: idles })), {
       action: 'message',
       needs: [],
@@ -371,12 +389,36 @@ describe('session-continuation', () => {
     )
   })
 
+  test('a session holding only young value notices waits for them to settle, idle or put back idle', () => {
+    const settling = { lots: [lot('a')], claim: [], wakes: false, idles: false, settling: true }
+    const waiting: SessionContinuationDto = {
+      action: 'queued',
+      needs: [],
+      waits_for: ['notices_settling'],
+    }
+    assert.deepEqual(decideContinuation(facts('finished', { gates: settling })), waiting)
+    assert.deepEqual(
+      decideContinuation(facts('queued', { gates: { ...settling, idles: true } })),
+      waiting,
+    )
+    // What else would hold the turn is said first.
+    assert.deepEqual(
+      decideContinuation(facts('finished', { gates: { ...settling, claim: ['match'] } })),
+      { ...waiting, waits_for: ['match', 'notices_settling'] },
+    )
+    // The control: any item that may wake it now does.
+    assert.deepEqual(
+      decideContinuation(facts('finished', { gates: { ...settling, wakes: true } })),
+      { action: 'queued', needs: [] },
+    )
+  })
+
   test('an idle session the sweep wakes with no new message reads as queued', () => {
     assert.deepEqual(
       decideContinuation(
         facts('finished', {
           paused: true,
-          gates: { lots: [lot('a')], claim: [], wakes: true, idles: false },
+          gates: { lots: [lot('a')], claim: [], wakes: true, idles: false, settling: false },
         }),
       ),
       { action: 'queued', needs: ['resume_agents'] },

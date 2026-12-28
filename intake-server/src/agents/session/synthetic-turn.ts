@@ -4,7 +4,8 @@ import { syntheticLeadTurn } from './synthetic-lead/synthetic-lead.ts'
 import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
-import type { ProcessingInputV7Dto } from '@invimport/contracts'
+import type { MatchOutcomeDto, ProcessingInputV7Dto } from '@invimport/contracts'
+import { stageModeOf } from '#/processing/match/modes.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
 export interface SyntheticResult {
@@ -113,6 +114,27 @@ async function syntheticFigures(
   ]
 }
 
+/** What a brief read gives the turn: its first status line, and what the lot's entries say now. */
+interface BriefRead {
+  text: string
+  /** The reference of the lot's quantity. */
+  quantityRef?: string
+  /** The mode Match's decision gives Research. */
+  mode?: string
+}
+
+/** What the `values` and `match` entries on one page of the brief give, where it has them. */
+function lotNow(entries: readonly unknown[]): Omit<BriefRead, 'text'> {
+  const quantity = (entries as { kind?: string; values?: { field: string; ref: string }[] }[])
+    .find((entry) => entry.kind === 'values')
+    ?.values?.find((value) => value.field === 'quantity')
+  const outcome = (entries as { kind?: string; match?: { outcome?: MatchOutcomeDto } }[]).find(
+    (entry) => entry.kind === 'match',
+  )?.match?.outcome
+  const mode = outcome && stageModeOf(outcome, 'research')?.mode
+  return { ...(quantity ? { quantityRef: quantity.ref } : {}), ...(mode ? { mode } : {}) }
+}
+
 /**
  * A lot session reads its lot's current brief to the last page, and says what it read in its
  * first status line.
@@ -120,22 +142,24 @@ async function syntheticFigures(
 async function syntheticBriefRead(
   manifest: SessionDriverContext['manifest'],
   call: (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>,
-) {
+): Promise<BriefRead | undefined> {
   if (!manifest.subject_id) {
     return undefined
   }
   let args: Record<string, unknown> = { lot_id: manifest.subject_id }
   let entries = 0
   let revision = ''
+  let now: Omit<BriefRead, 'text'> = {}
   for (;;) {
     const read = await call('read_lot', args)
     if (!read.ok || !read.brief) {
-      return 'Could not read the brief'
+      return { text: 'Could not read the brief' }
     }
     revision = read.brief.revision
     entries += read.brief.entries.length
+    now = { ...now, ...lotNow(read.brief.entries) }
     if (!read.brief.next_page_token) {
-      return `Read the brief at revision ${revision}: ${entries} entries`
+      return { text: `Read the brief at revision ${revision}: ${entries} entries`, ...now }
     }
     args = { lot_id: manifest.subject_id, page_token: read.brief.next_page_token }
   }
@@ -200,8 +224,15 @@ async function publishStageOutput(
   note: { id: string; text: string },
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
-  /** A mode a `match` item gave the session, which it has acknowledged. */
-  delivered?: string,
+  {
+    delivered,
+    brief,
+  }: {
+    /** A mode a `match` item gave the session, which it has acknowledged. */
+    delivered?: string
+    /** The lot's current brief, whose quantity the note's text may state. */
+    brief?: BriefRead
+  },
 ) {
   if (manifest.stage !== 'research') {
     return
@@ -223,7 +254,8 @@ async function publishStageOutput(
     ],
   }
   const base = { subject_id: lot.subject_id, sources, relies_on }
-  const mode = delivered ?? lot.match.mode.mode
+  // A resumed session works in the mode an earlier turn acknowledged, which its brief still gives.
+  const mode = delivered ?? brief?.mode ?? lot.match.mode.mode
   if (mode === 'identify') {
     // Any delivered note may script the identity, such as the photo's.
     const script =
@@ -285,15 +317,30 @@ async function publishStageOutput(
           },
         }
       : {}
-  const published = await call('propose', {
-    proposal: {
-      schema_version: 'research/1',
-      ...base,
-      summary: 'Synthetic research from the delivered note.',
-      ...values,
-      notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
-    },
-  })
+
+  const publish = (ref: string | undefined) =>
+    call('propose', {
+      proposal: {
+        schema_version: 'research/1',
+        ...base,
+        relies_on: ref
+          ? {
+              ...relies_on,
+              fields: ['identity', 'quantity'],
+              values: [{ lot_id: lot.subject_id, field: 'quantity', ref }],
+            }
+          : relies_on,
+        summary: 'Synthetic research from the delivered note.',
+        ...values,
+        notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
+      },
+    })
+
+  let published = await publish(brief?.quantityRef)
+  // The quantity may have changed since the brief was read: read it again, once.
+  if (brief?.quantityRef && published.error === 'stale') {
+    published = await publish((await syntheticBriefRead(manifest, call))?.quantityRef)
+  }
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
     throw new SyntheticRefusal('synthetic_research_refused', published.error)
@@ -438,16 +485,18 @@ async function syntheticGroupTurn(
   lots: NonNullable<SessionDriverContext['lots']>,
   call: Call,
 ) {
-  const briefs: string[] = []
+  const briefs = new Map<string, BriefRead>()
   for (const lot of lots) {
-    briefs.push((await syntheticBriefRead(lot.manifest, call)) ?? 'Could not read the brief')
+    const read = await syntheticBriefRead(lot.manifest, call)
+    briefs.set(lot.lotId, read ?? { text: 'Could not read the brief' })
   }
+  const [first] = [...briefs.values()].map((brief) => brief.text)
   await call('status', {
     text: turn.resume
       ? 'Reading new inbox items'
-      : briefs.length === 1
-        ? briefs[0]
-        : `${briefs.length} lots: ${briefs[0]}`,
+      : briefs.size === 1
+        ? first
+        : `${briefs.size} lots: ${first}`,
   })
   // Every page the group has pending, each read acknowledging the one before, all handled below.
   const items: NonNullable<SyntheticResult['items']> = []
@@ -490,7 +539,10 @@ async function syntheticGroupTurn(
           ? call(name, { ...args, lot_id: lot.lotId })
           : call(name, args)
 
-      await lotWork(turn, lot.manifest, own, callForLot, modes.get(lot.lotId))
+      await lotWork(turn, lot.manifest, own, callForLot, {
+        delivered: modes.get(lot.lotId),
+        brief: briefs.get(lot.lotId),
+      })
     } catch (error) {
       if (error instanceof SyntheticRefusal) {
         if (error.toolError === 'stale') {
@@ -522,9 +574,9 @@ async function lotWork(
   manifest: SessionDriverContext['manifest'],
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
-  delivered?: string,
+  given: { delivered?: string; brief?: BriefRead },
 ) {
-  await publishOutput(manifest, items, call, delivered)
+  await publishOutput(manifest, items, call, given)
   await askFirstQuestion(turn, manifest, items, call)
 }
 
@@ -532,13 +584,13 @@ async function publishOutput(
   manifest: SessionDriverContext['manifest'],
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
-  delivered?: string,
+  given: { delivered?: string; brief?: BriefRead },
 ) {
   const note = evidenceNotes(manifest.notes, manifest.batch_id)[0]
   if (manifest.stage === 'images') {
     await publishImages(manifest, items, call)
   } else if (note) {
-    await publishStageOutput(manifest, note, items, call, delivered)
+    await publishStageOutput(manifest, note, items, call, given)
   }
 }
 
@@ -565,7 +617,7 @@ async function syntheticLotTurn(
 ) {
   const brief = await syntheticBriefRead(manifest, call)
   await call('status', {
-    text: brief ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),
+    text: brief?.text ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),
   })
   const read = await call('read_inbox', { after_seq: '0' })
   const items = read.items ?? []
@@ -574,7 +626,7 @@ async function syntheticLotTurn(
   if (delivered) {
     await call('read_inbox', { after_seq: delivered.seq })
   }
-  await publishOutput(manifest, items, call, delivered?.mode)
+  await publishOutput(manifest, items, call, { delivered: delivered?.mode, brief })
   for (const item of items.filter((entry) => entry.kind === 'chat')) {
     await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })
   }

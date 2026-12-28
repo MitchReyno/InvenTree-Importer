@@ -93,6 +93,33 @@ export function selectObservationsOnRemovedMedia(client: PoolClient, batchId: st
   )
 }
 
+/**
+ * Of these proposals, the stale ones resting on a set of observations that holds one of these: a
+ * set they cite, as its lot has it now, or the lot an identity was published for, as it kept it.
+ * A lot keeps an observation whose photo is removed, and the removal makes what rested on it stale,
+ * so one still current was published from what was left.
+ * TODO(#1525): misses an observation that left the lot before its photo was removed.
+ */
+export function selectProposalsOnSetsHolding(
+  client: PoolClient,
+  proposalIds: readonly string[],
+  observationIds: readonly string[],
+) {
+  return client.query<{ id: string }>(
+    `SELECT p.id FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
+       AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+       AND (EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') source
+               JOIN public.capture_lot_evidence_observation m ON m.lot_id::text=source->>'lot_id'
+               WHERE source->>'kind'='observation_set' AND m.status='active'
+                 AND m.evidence_observation_id=ANY($2::uuid[]))
+       OR EXISTS (SELECT 1 FROM public.processing_identity_basis b
+                  CROSS JOIN LATERAL jsonb_each(b.members) kept
+                  CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
+                  WHERE b.proposal_id=p.id AND member->>'id'=ANY($2::text[])))`,
+    [[...proposalIds], [...observationIds]],
+  )
+}
+
 export function selectLineagesPinningProposals(
   client: PoolClient,
   batchId: string,

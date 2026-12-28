@@ -70,6 +70,13 @@ describe('records-rounds', () => {
     )
   })
 
+  test('a lot its round may still give back speaks for the Part before one added later', () => {
+    const waiting = { ...claimed('2'), outcome: 'waiting' as const }
+    const lots = [rounds(A, '3', '3', []), { ...rounds(B, '2', '2', []), claimed_by: waiting }]
+    const [fill] = withRounds([image], [target(A), target(B)], lots)
+    assert.deepEqual(fill!.claimed_by, waiting)
+  })
+
   test('a lot that only adds stock can’t bring the datasheet', () => {
     const targets = [target(A), target(B, 'add_stock')]
     const [sheet, picture] = withRounds([datasheet, image], targets, [

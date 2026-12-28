@@ -2,11 +2,12 @@ import { canonical } from '@invimport/contracts/json'
 import { overInvenTreeLimit } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
+import { STOCK_NOTE_TITLE, noteHtml } from '#/inventory/note-html.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { logicalEffectKey } from './effects-keys.ts'
 
-/** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags. */
-export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_attachment'
+/** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags or notes. */
+export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_note' | 'stock_attachment'
 
 export function linkEffectKey(stockOperationKey: string) {
   return logicalEffectKey(stockOperationKey, 'link_stock_barcode')
@@ -14,6 +15,10 @@ export function linkEffectKey(stockOperationKey: string) {
 
 export function tagsEffectKey(stockOperationKey: string) {
   return logicalEffectKey(stockOperationKey, 'stock_tags')
+}
+
+export function noteEffectKey(stockOperationKey: string) {
+  return logicalEffectKey(stockOperationKey, 'stock_note')
 }
 
 export function stockAttachmentKey(artifactKey: string) {
@@ -32,6 +37,7 @@ interface StockLine {
   operationKey: string
   barcode: string
   tags?: readonly string[]
+  details?: { notes?: string }
 }
 
 /** The step names its tags by digest; the stock line holds them. */
@@ -48,9 +54,21 @@ function tagsStep(line: StockLine, tags: readonly string[]): StockStep {
   }
 }
 
+/** The note is named by the digest of the HTML it sends; the stock line holds the text. */
+function noteStep(line: StockLine, notes: string): StockStep {
+  return {
+    operationKey: noteEffectKey(line.operationKey),
+    partSubjectId: line.operationKey,
+    kind: 'stock_note',
+    dependencies: [line.operationKey, linkEffectKey(line.operationKey)],
+    input: { title: STOCK_NOTE_TITLE, content_sha256: sha256(noteHtml(notes)).toString('hex') },
+  }
+}
+
 /**
- * Per stock line, in plan order: its barcode link, which needs the confirmed create, then its tags
- * and its attachments, which also need the link, so neither ever names an unattributed item.
+ * Per stock line, in plan order: its barcode link, which needs the confirmed create, then its
+ * tags, its note and its attachments, which also need the link, so none ever names an
+ * unattributed item.
  */
 export function stockSteps(
   lines: readonly StockLine[],
@@ -73,13 +91,25 @@ export function stockSteps(
         dependencies: [line.operationKey, link.operationKey],
         input: { artifact: attachment.artifactKey, version: attachment.versionId },
       }))
-    return [link, ...(line.tags?.length ? [tagsStep(line, line.tags)] : []), ...uploads]
+    return [
+      link,
+      ...(line.tags?.length ? [tagsStep(line, line.tags)] : []),
+      ...(line.details?.notes ? [noteStep(line, line.details.notes)] : []),
+      ...uploads,
+    ]
   })
 }
 
+const STOCK_STEP_KINDS = [
+  'link_stock_barcode',
+  'stock_tags',
+  'stock_note',
+  'stock_attachment',
+] as const satisfies readonly StockStepKind[]
+
 /** Steps derived from stock lines; they do not count against the catalogue effect budget. */
 export function isStockStepKind(kind: string): kind is StockStepKind {
-  return kind === 'link_stock_barcode' || kind === 'stock_tags' || kind === 'stock_attachment'
+  return (STOCK_STEP_KINDS as readonly string[]).includes(kind)
 }
 
 /**

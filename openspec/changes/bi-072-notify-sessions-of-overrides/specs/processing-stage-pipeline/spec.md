@@ -24,7 +24,7 @@ For `/7` work, a Research output SHALL name each of its lot's quantity, packagin
 
 ### Requirement: Publishing checks the values relied on
 
-A `/7` Research output SHALL be refused as stale when a value it names has changed since the reference it cites. It SHALL be refused as correctable when it names `quantity` among its fields without naming a value, or cites a facts record as a source. Examine and Images outputs SHALL NOT name values.
+A `/7` Research output SHALL be refused as stale when a value it names has changed since the reference it cites. It SHALL be refused as correctable when it names `quantity` among its fields without naming a value, names another lot's value, or cites a facts record as a source. No other output, an identity amendment included, SHALL name values.
 
 #### Scenario: Changed between a read and a publish
 
@@ -83,6 +83,12 @@ When a lot's quantity, packaging, date code or condition changes, every current 
 - **GIVEN** a lot whose operator quantity 10 was confirmed from the lead's facts and equals its count, and a Research output naming the quantity
 - **WHEN** the operator marks two of its observations as the same item
 - **THEN** the operator's quantity follows to 9, the lead gets an `override` (10, 9), and the Research output goes stale with one `value` notice, in that write
+
+#### Scenario: The output also cites the marked observation
+
+- **GIVEN** the same lot, and a Research output naming the quantity that also relies on one of the two observations
+- **WHEN** the operator marks them as the same item
+- **THEN** its session still gets one `value` notice naming 9, and had the operator's quantity not followed the count, the output would be stale for the observation, with no `value` notice
 
 ### Requirement: A corrected count reaches the facts, not the identity
 

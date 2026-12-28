@@ -3,6 +3,7 @@ import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
   CATALOGUE_SEARCH_PAGE_SIZE,
+  CATEGORY_PATH_MAX_CHARACTERS,
   validate,
   type CatalogueCandidatesDto,
   type CatalogueModelDto,
@@ -25,7 +26,7 @@ export type CatalogueRecordLookup =
   | { status: 'unavailable' }
 
 export interface CatalogueReader {
-  search(model: CatalogueModelDto, query: string): Promise<CatalogueSearchDto>
+  search(model: CatalogueModelDto, query: string, limit?: number): Promise<CatalogueSearchDto>
   candidates(model: CatalogueModelDto): Promise<CatalogueCandidatesDto>
   /** One record by PK, for saved defaults: a missing or unreachable record is a status, not an error. */
   record(model: CatalogueModelDto, pk: string): Promise<CatalogueRecordLookup>
@@ -98,20 +99,22 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
   const pk = exactPk(row.pk)
   const name = boundedText(row.name, { required: true })
   const description = boundedText(row.description ?? null, { required: false })
-  if (model === 'location') {
+  if (model === 'location' || model === 'category') {
     const parent = row.parent === null ? null : exactPk(row.parent)
     if (typeof row.structural !== 'boolean') {
       invalid()
     }
-    return {
-      kind: 'location',
-      pk,
-      name,
-      description,
-      path: boundedText(row.pathstring, { required: false }),
-      parent_pk: parent,
-      structural: row.structural,
+    const placed = { parent_pk: parent, structural: row.structural }
+    if (model === 'category') {
+      // As for a location, a blank path is allowed; the name alone then places it.
+      const path = boundedText(row.pathstring, { required: false }) || name
+      if ([...path].length > CATEGORY_PATH_MAX_CHARACTERS) {
+        invalid()
+      }
+      return { kind: 'category', pk, name, description, path, ...placed }
     }
+    const path = boundedText(row.pathstring, { required: false })
+    return { kind: 'location', pk, name, description, path, ...placed }
   }
   if (typeof row.is_supplier !== 'boolean' || typeof row.is_manufacturer !== 'boolean') {
     invalid()
@@ -182,13 +185,17 @@ async function decodePage(
   return { count, records }
 }
 
-function listKind(model: CatalogueModelDto): ListOperation['kind'] {
-  return model === 'location' ? 'list_locations' : 'list_supplier_companies'
-}
+const LIST_KINDS = {
+  location: 'list_locations',
+  supplier: 'list_supplier_companies',
+  category: 'list_categories',
+} as const satisfies Record<CatalogueModelDto, ListOperation['kind']>
 
-function detailKind(model: CatalogueModelDto): ReadOperation['kind'] {
-  return model === 'location' ? 'get_location' : 'get_company'
-}
+const DETAIL_KINDS = {
+  location: 'get_location',
+  supplier: 'get_company',
+  category: 'get_category',
+} as const satisfies Record<CatalogueModelDto, ReadOperation['kind']>
 
 function requireQuery(query: string) {
   const valid =
@@ -234,7 +241,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   }
 
   async function exactId(model: CatalogueModelDto, pk: string) {
-    const response = await target.read({ kind: detailKind(model), pk })
+    const response = await target.read({ kind: DETAIL_KINDS[model], pk })
     if (response.status === 404) {
       await response.body?.cancel().catch(() => undefined)
       return { status: 'not_found' as const }
@@ -273,12 +280,16 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     }
   }
 
-  async function search(model: CatalogueModelDto, query: string): Promise<CatalogueSearchDto> {
+  async function search(
+    model: CatalogueModelDto,
+    query: string,
+    limit = CATALOGUE_SEARCH_PAGE_SIZE,
+  ): Promise<CatalogueSearchDto> {
     requireQuery(query)
     const result = await bounded(async () => {
       const operation = {
-        kind: listKind(model),
-        limit: CATALOGUE_SEARCH_PAGE_SIZE,
+        kind: LIST_KINDS[model],
+        limit,
         offset: 0,
         search: query,
       }
@@ -311,7 +322,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
       let exhausted = false
       for (let offset = 0; offset < CATALOGUE_CANDIDATE_LIMIT; offset += SNAPSHOT_PAGE_SIZE) {
         const limit = Math.min(SNAPSHOT_PAGE_SIZE, CATALOGUE_CANDIDATE_LIMIT - offset)
-        const operation = { kind: listKind(model), limit, offset }
+        const operation = { kind: LIST_KINDS[model], limit, offset }
         // Every request and body read gets only what remains of the whole snapshot budget.
         const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - clock.now()))
         if (requestBudget < 1) {

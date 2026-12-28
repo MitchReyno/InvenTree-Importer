@@ -19,6 +19,7 @@ describe('continuation', () => {
     claim: [],
     wakes: false,
     idles: false,
+    settling: false,
   }
 
   function factsOf(view: ContinuationVectorView): ContinuationFacts {

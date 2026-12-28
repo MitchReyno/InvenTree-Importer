@@ -48,4 +48,21 @@ describe('vocabulary', () => {
     )
     assert.ok(entries.every((entry) => entry.reference.target_context_id === context))
   })
+
+  test('a category keeps its path, and one last read as parent-only is left out', () => {
+    const read = (id: number, pk: string, structural: boolean) => ({
+      ...observation(id, 'category', 'Memory'),
+      pk,
+      path: `ICs/Memory ${pk}`,
+      structural,
+    })
+    const entries = catalogueVocabulary(
+      [read(20, '1', false), read(21, '2', false), read(22, '2', true), read(23, '3', true)],
+      context,
+    )
+    assert.deepEqual(
+      entries.map((entry) => [entry.reference.pk, entry.path]),
+      [['1', 'ICs/Memory 1']],
+    )
+  })
 })

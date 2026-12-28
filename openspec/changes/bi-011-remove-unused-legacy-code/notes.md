@@ -687,7 +687,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **RED.** Start with `inventory`, a proposal without a version, and each case the migration refuses.
 
-- **Migration `0103`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
+- **Migration `0111`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
 
 - **Client level.** Start's request no longer allows three stages, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
 
@@ -776,6 +776,13 @@ Searched the packages, guides, specs and open plans for the version, profile and
 - **Round 14** (`9ea36312c`, the same reviewer, on the merges only). No fault in code, tests or the migration, and nothing lost in the split. The note above named the wrong slow case and left out #1471. Both are put right.
 
 - **Before round 15.** Merged `main` for #1485 (releasing claims). It took migration `0102`, so this change's is now `0103`; the two alter different tables. The only conflict was a comment in `approve-preparation.service.ts`. In each of the 19 files both sides changed, this change's edits are line for line what they were before the merge. This change moves the client level to 7 and #1485 the read level to 13, so neither replaces the other. #1485 names no input, profile or stage this change removes.
+
+- **Round 15** (`f6b3ef997`, the same reviewer). No findings. CI passed. Coveralls marked three levels as failed for falling by 0.3% or less; Mitch approved merging with them red.
+
+- **Before round 16.** Merged `main` for eleven more commits: #1469, #1495, #1496, #1500, #1508, #1509, #1512, #1515, #1520, #1521 and #1523. Migrations `0103` to `0110` are theirs, so this change's is now `0111`. Eighteen files conflicted. What #1469, #1520 and #1523 add is kept, with its version checks removed:
+  - `valueNotices` asked whether the lead's input was `/7`, which also skipped a batch with no lead. It now asks `leadInputProfile` whether the batch has a lead, so a batch without one is still skipped (`TODO(#1490)`).
+  - `read_vocabulary` and the relied-value checks no longer check the input or accept the untyped proposal. The case that an earlier input's output names no values is gone with that input.
+  - Every edit this change makes to a file was compared before and after the merge, and every test title counted.
 
 New row for the design's "Deferred spec deltas", for PR-Z:
 

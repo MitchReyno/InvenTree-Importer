@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
-import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
+import { caseNamed, recordingsOf, sequenceNamed } from '../support/inventree-recordings.ts'
 
-// What the InvenTree 1.5.0 fakes share: replies built from the recordings, request parsing, paging
+// What the InvenTree fakes share: replies built from the recordings, request parsing, paging
 // and the refusal of anything the recordings don't cover.
 
 /**
  * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
  * follows the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` uses, and
- * `inventree-1.5.0-fifth` adds those `/5` uses.
+ * `inventree-1.5.0-fifth` adds those `/5` uses and answers as the recorded 1.7.8 server.
  */
 export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0' | 'inventree-1.5.0-fifth'
 
@@ -50,6 +50,11 @@ export interface Turn {
 export function recorded(name: string, step?: number): Json {
   const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
   return entry.response.body as Json
+}
+
+/** The same from the 1.7.8 recordings, which `/5`'s behaviour follows. */
+export function recordedIn178(name: string): Json {
+  return recordingsOf('1.7.8').caseNamed(name).response.body as Json
 }
 
 export function recordedRow(name: string): Json {
@@ -151,6 +156,7 @@ const NOT_FOUND = {
   StockItem: recorded('stock_read_deleted'),
   Part: recorded('part_read_deleted'),
   Attachment: recorded('attachment_read_deleted'),
+  Note: recordedIn178('note_read_without_view_role'),
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
   // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
   Parameter: { detail: 'No Parameter matches the given query.' },

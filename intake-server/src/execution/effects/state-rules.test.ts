@@ -10,6 +10,7 @@ import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import {
   createdRecord,
+  deletedNeed,
   dependencyMet,
   neverMade,
   neverSent,
@@ -185,6 +186,12 @@ describe('state-rules', () => {
     )
   })
 
+  test('an earlier plan’s stock line names the new location that lost its parent', () => {
+    const states = withDeletedTargets(plan, run(), deleted({ model: 'StockLocation', pk: '12' }))
+    const needs = states.map((state) => deletedNeed(plan, states, state)?.operationKey)
+    assert.deepEqual([...new Set(needs)], [undefined, keys.createLocation])
+  })
+
   test('nothing is marked while no record is proven deleted', () => {
     const states = run({ [keys.createPart]: madePart, [keys.createdStock]: madeItem })
     assert.deepEqual(withDeletedTargets(plan, states, deleted()), states)
@@ -249,17 +256,19 @@ describe('state-rules', () => {
     }
   })
 
-  test('a link and tags need their records attributed; a stock attachment needs it usable too', () => {
+  test('a link and tags need their records attributed; a note and a stock attachment need it usable too', () => {
     for (const [name, dependency] of UNATTRIBUTED) {
       assert.ok(!dependencyMet('link_stock_barcode', dependency), name)
       assert.ok(!dependencyMet('stock_tags', dependency), name)
       assert.ok(!dependencyMet('stock_attachment', dependency), name)
+      assert.ok(!dependencyMet('stock_note', dependency), name)
     }
     for (const fields of UNUSABLE) {
       const line = supportedState({ ...madeItem, ...fields })
       assert.ok(dependencyMet('link_stock_barcode', line), JSON.stringify(fields))
       assert.ok(dependencyMet('stock_tags', line), JSON.stringify(fields))
       assert.ok(!dependencyMet('stock_attachment', line), JSON.stringify(fields))
+      assert.ok(!dependencyMet('stock_note', line), JSON.stringify(fields))
     }
   })
 

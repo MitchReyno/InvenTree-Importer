@@ -12,6 +12,7 @@ import { object } from './capture-primitives.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
 import { AskingFieldName } from './asking-fields.ts'
 import { LotRound, PlannedRound } from './round-steps.ts'
+import { CategoryCheck } from './category-check.ts'
 import {
   CapturePartSpec,
   CatalogueDraft,
@@ -369,6 +370,8 @@ export const RecordDraftOffer = object({
   template: Type.Optional(mappedReference('parameter_template')),
   /** A manufacturer's proposed part number. */
   number: Type.Optional(text),
+  /** What Research's searches established about a new category's name, when known. */
+  category_check: Type.Optional(CategoryCheck),
 })
 /** A proposed value the executor cannot apply, kept with why and the agent's reason. */
 export const RecordUnsupported = object({
@@ -378,6 +381,8 @@ export const RecordUnsupported = object({
   reason: Type.Union([reasonText, Type.Null()]),
   /** The nearest choice the app supports instead, when there is one. */
   nearest: Type.Optional(reasonText),
+  /** What Research's searches established about a new category's name, when known. */
+  category_check: Type.Optional(CategoryCheck),
 })
 
 /**
@@ -605,7 +610,10 @@ export const RecordFill = object({
    * from any lot that uses the Part, and what it did.
    */
   last_planned: Type.Optional(PlannedRound),
-  /** Set when no lot it could go with can be approved again: the round that has the lot. */
+  /**
+   * Set when no lot it could go with can be approved again: the round that has the lot. Of several
+   * lots, one a round may still give back speaks for all, so an added one means every lot is.
+   */
   claimed_by: Type.Optional(LotRound),
 })
 

@@ -103,11 +103,15 @@ export function recordingScheduler() {
   return { enqueued, scheduler: scheduler as never }
 }
 
-export async function captureRevision(fixture: Fixture, batchId: string) {
+export async function captureRevision(fixture: Pick<Fixture, 'http'>, batchId: string) {
   return ((await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto).revision
 }
 
-export async function setArchived(fixture: Fixture, batchId: string, archived: boolean) {
+export async function setArchived(
+  fixture: Pick<Fixture, 'http'>,
+  batchId: string,
+  archived: boolean,
+) {
   const edited = await fixture.http(`/batches/${batchId}/edits`, {
     expected_revision: await captureRevision(fixture, batchId),
     change: { kind: 'batch', archived },

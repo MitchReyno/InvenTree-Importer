@@ -203,8 +203,17 @@ export function mostPressing(states: WorkState[]): WorkState | undefined {
   return PRESSING.find((state) => states.includes(state))
 }
 
-/** A Processing job's state, whatever slot its session holds. */
+/** An approved import nobody has queued: it starts only when the operator asks. */
+const neverQueued = (item: WorkItem) =>
+  item.kind === 'import' &&
+  item.state === 'queued' &&
+  item.steps.some((step) => stepName(step) === 'dispatch' && step.state === 'not_requested')
+
+/** A job's or an import's state, whatever slot its session holds. */
 export function jobState(item: WorkItem): WorkState {
+  if (neverQueued(item)) {
+    return 'waiting_for_you'
+  }
   // A parked job waits for Match or its group's continuation, not for the operator.
   if (item.kind === 'processing' && item.parked) {
     return 'queued'
@@ -225,11 +234,26 @@ function stepName(step: WorkItem['steps'][number]) {
   return 'stage' in step ? step.stage : step.name
 }
 
-/** An import run's own steps, in the shared state words. */
+/**
+ * An import run's own steps, in the shared state words. While the runner works on an unfinished
+ * run, its inventory step is working too: what isn't known yet may still be answered.
+ */
 export function segmentSteps(item: WorkItem): ProgressStep[] {
+  const dispatched = item.steps.some(
+    (step) => stepName(step) === 'dispatch' && step.state === 'running',
+  )
+  const working = dispatched && item.state !== 'settled_complete'
+
+  const own = (name: string, state: RetainedState) => {
+    if (name === 'dispatch' && neverQueued(item)) {
+      return 'waiting_for_you'
+    }
+    return name === 'inventory' && working ? 'working' : workState(state)
+  }
+
   return item.steps.map((step) => ({
     label: capitalised(stepName(step)),
-    state: workState(step.state),
+    state: own(stepName(step), step.state),
   }))
 }
 

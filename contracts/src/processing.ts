@@ -1,6 +1,7 @@
 import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
+import { CategoryCheck } from './category-check.ts'
 import { mappedReference } from './effects.ts'
 import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
@@ -221,6 +222,8 @@ export const ProcessingAnswerV2 = object({
 })
 /** The answer the answer route takes: the one version questions are asked in. */
 export const ProcessingAnswer = ProcessingAnswerV2
+/** One of a lot's values an output used, by the reference that changes only when the value does. */
+export const ReliedValue = object({ lot_id: Id, field: ReliedValueField, ref: Digest })
 /** What a session proposal relies on; it stays current while every source is current. */
 export const ProcessingReliance = object({
   fields: ProcessingFields,
@@ -237,6 +240,14 @@ export const ProcessingReliance = object({
       object({ kind: Type.Literal('proposal'), proposal_id: Id }),
     ]),
     { minItems: 1, maxItems: 200, uniqueItems: true },
+  ),
+  /** The lot values a Research output used, each by the reference its brief gave. */
+  values: Type.Optional(
+    Type.Array(ReliedValue, {
+      minItems: 1,
+      maxItems: RELIED_VALUE_FIELDS.length,
+      uniqueItems: true,
+    }),
   ),
 })
 const catalogueSources = Type.Array(ProcessingSource, {
@@ -1002,6 +1013,8 @@ export const ProcessingJob = object({
       id: Id,
       message_id: Id,
       value: StageProposal,
+      /** Research's new category only; absent on one published before this was recorded. */
+      category_check: Type.Optional(CategoryCheck),
       /**
        * Session proposals only. Stale when a source it relies on changed; provisional while a
        * question about one of its fields is open.

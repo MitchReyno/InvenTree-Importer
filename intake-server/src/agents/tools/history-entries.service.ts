@@ -1,6 +1,7 @@
 import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
+  type CategoryCheckDto,
   questionView,
   type CaptureSnapshotDto,
   type ProcessingInputV7Dto,
@@ -153,6 +154,7 @@ interface RetainedProposal {
   attemptId: string
   entryId: string
   value: StageProposalDto
+  categoryCheck: CategoryCheckDto | null
 }
 
 /**
@@ -206,6 +208,7 @@ async function proposalsOfAttempts(
       attemptId: row.attempt_id,
       entryId: `outbox:${row.attempt_id}:${row.seq}`,
       value,
+      categoryCheck: row.category_check,
     })
   }
   return byId
@@ -650,6 +653,7 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       kind: 'proposal',
       proposal_id: proposal.id,
       proposal: proposal.value,
+      ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
       currentness,
       cited_observations: citedObservations(resolved, proposal.value),
     },

@@ -57,7 +57,7 @@ import {
   relabelSubject,
   selectSubjectLabel,
 } from './subjects.repository.ts'
-import { lockCaptureForAgentWrite } from './capture.service.ts'
+import { captureInTransaction, lockCaptureForAgentWrite } from './capture.service.ts'
 import { fail, type CaptureBinding } from './model.ts'
 
 /** The Examine lead session writing on its batch. */
@@ -433,6 +433,8 @@ export async function recordObservation(
       revision: next,
     })
   }
+  const lotId = await observationLot(client, writer.batchId, id)
+  await tellValues(client, writer, lotId ? [lotId] : [], locked.nextRevision)
   const revision = await locked.finish(
     { tool: 'record_observation', ...args, id },
     writer.sessionId,
@@ -608,6 +610,7 @@ export async function proposeLot(
     })
     // Relinking an identified lot to another Part changes what it is.
     if (partSubjectId !== undefined && partSubjectId !== target.partSubjectId) {
+      await tellValues(client, writer, [lotId], locked.nextRevision)
       await partRelinked(client, writer, lotId, target.partSubjectId, partSubjectId, next)
     }
     if (args.label) {
@@ -681,6 +684,7 @@ export async function proposeLot(
     }
   }
   await requireLotRoom(client, lotId)
+  await tellValues(client, writer, [lotId, ...currentLots], locked.nextRevision)
   const revision = await locked.finish(
     { tool: 'propose_lot', ...args, id: lotId },
     writer.sessionId,
@@ -772,6 +776,7 @@ export async function regroup(
   for (const target of targets) {
     await requireLotRoom(client, target)
   }
+  await tellValues(client, writer, [...lots.keys()], locked.nextRevision)
   const revision = await locked.finish({ tool: 'regroup', ...args }, writer.sessionId)
   const suggested = moves.some((move) => move.outcome === 'suggested')
   return { ok: true, revision, id: targets[0], suggested, moves }
@@ -874,14 +879,15 @@ async function lockActiveObservation(client: PoolClient, batchId: string, id: st
 /**
  * Marks an observation as showing the same physical item as another of its lot, or clears the mark.
  * Groups stay flat: every mark names the group's first observation. Both rows become operator-edited,
- * so the lead session cannot move either out from under the mark.
+ * so the lead session cannot move either out from under the mark. Gives what tells the sessions, for
+ * the edit to run once it has told the values the lot's new count changes.
  */
 async function markSameItem(
   client: PoolClient,
   batchId: string,
   change: Extract<ObservationChange, { kind: 'observation_same_item' }>,
   revision: bigint,
-) {
+): Promise<LaterNotice | undefined> {
   if (change.same_as === change.observation_id) {
     fail('same_item_self', 400)
   }
@@ -908,7 +914,7 @@ async function markSameItem(
   if (!target) {
     // Clearing a mark that isn't set changes nothing, so the observation keeps its revision.
     if (row.sameItemAs === null) {
-      return
+      return undefined
     }
     await edited([row.id], null)
     marked.push({ id: row.id, before: row.sameItemAs, after: null })
@@ -919,7 +925,7 @@ async function markSameItem(
     const root = target.sameItemAs ?? target.id
     // Marking it the same as the group it is already in, either way round, changes nothing.
     if (row.sameItemAs === root || root === row.id) {
-      return
+      return undefined
     }
     if (root !== row.id) {
       const followers = await selectSameItemFollowers(client, batchId, row.id)
@@ -931,13 +937,36 @@ async function markSameItem(
     }
     await edited([target.id])
   }
-  await sameItemChanged(client, batchId, marked, target?.id, revision)
   if (row.lotId) {
     await markLotEdited(client, row.lotId, revision)
     // The lot's count changed, so the lead session re-estimates it counting the item once.
     await setReexamine(client, row.lotId, true)
     await recordReexamine(client, batchId, row.lotId, revision, 'same_item_changed', row.id)
   }
+  return () => sameItemChanged(client, batchId, marked, target?.id, revision)
+}
+
+/**
+ * Tells the sessions whose values the operator's now replace on lots a lead session's write
+ * changed, before `finish` takes the stream head.
+ */
+async function tellValues(
+  client: PoolClient,
+  writer: LeadWriter,
+  lotIds: readonly string[],
+  revision: string,
+) {
+  if (!lotIds.length) {
+    return
+  }
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { valueNotices } = await import('#/processing/value-notices.service.ts')
+  const { snapshot } = await captureInTransaction(client, writer.config, writer.batchId)
+  await valueNotices(client, writer.config, {
+    capture: snapshot,
+    lotIds,
+    briefRevision: revision,
+  })
 }
 
 /**
@@ -1111,21 +1140,33 @@ async function retainCorrection(
   })
 }
 
-/** Operator observation edits; each marks the observation and the lots it touches as edited. */
+/** A notice an edit leaves for its caller to send, after those of the values it changed. */
+export type LaterNotice = () => Promise<void>
+
+/**
+ * Operator observation edits; each marks the observation and the lots it touches as edited. Gives
+ * the notice of a same-item mark, which can move a value too.
+ */
 export async function applyObservationEdit(
   client: PoolClient,
   batchId: string,
   change: ObservationChange,
   nextRevision: string,
 ) {
+  if (change.kind === 'observation_same_item') {
+    const later = await markSameItem(client, batchId, change, BigInt(nextRevision))
+    await dropBrokenSameItems(client, batchId)
+    return later
+  }
   await applyOneObservationEdit(client, batchId, change, nextRevision)
   await dropBrokenSameItems(client, batchId)
+  return undefined
 }
 
 async function applyOneObservationEdit(
   client: PoolClient,
   batchId: string,
-  change: ObservationChange,
+  change: Exclude<ObservationChange, { kind: 'observation_same_item' }>,
   nextRevision: string,
 ) {
   const revision = BigInt(nextRevision)
@@ -1183,10 +1224,6 @@ async function applyOneObservationEdit(
     if (change.lot_id !== undefined) {
       await moveByOperator(client, batchId, id, from, change.lot_id, revision)
     }
-    return
-  }
-  if (change.kind === 'observation_same_item') {
-    await markSameItem(client, batchId, change, revision)
     return
   }
   if (change.kind === 'observation_move') {

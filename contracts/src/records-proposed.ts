@@ -274,7 +274,7 @@ export function mergedOf(lot: MatchLotDto | undefined) {
 }
 
 /** The observed manufacturer a merged maker names, by Match's company rule. */
-export function observedManufacturer(
+function observedManufacturer(
   observations: readonly Observation[],
   name: string,
 ): CompanyReference | null {
@@ -1152,7 +1152,6 @@ export type PartAttachments = ReadonlyMap<string, 'selected' | 'declined'>
  * confirmed per lot, so each fill lot lists its own, with its own Research. Each is ready once
  * confirmed; until then it says what the operator still has to do.
  */
-// TODO(#1432): a fill still says what approval will do after a round applied it.
 export function existingPartFills(
   found: readonly ExistingTarget[],
   partId: string,

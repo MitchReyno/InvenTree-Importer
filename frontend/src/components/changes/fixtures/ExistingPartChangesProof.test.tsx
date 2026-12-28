@@ -14,4 +14,6 @@ test('the page shows each state of a round’s changes to an existing Part', asy
   expect(screen.getByRole('region', { name: 'Round 4' })).toHaveTextContent('refused the new value')
   expect(screen.getByRole('region', { name: 'Round 5' })).toHaveTextContent('nothing was made')
   expect(screen.getByRole('region', { name: 'Round 6' })).toHaveTextContent('You kept #8101')
+  expect(screen.getAllByText(/provenance files attached/)).toHaveLength(4)
+  expect(screen.getByText(/^Also attaches up to 4 provenance files/)).toBeVisible()
 })

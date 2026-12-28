@@ -238,7 +238,7 @@ export interface EffectsStockOperation {
   locationOperationKey?: string | null
   quantity: string
   barcode: string
-  /** `/5` only: what the create sends besides Part, quantity and location. */
+  /** `/5` only: what the create sends besides Part, quantity and location, and its note's text. */
   details?: StockLineDetails
   /** `/5` only: the tags set after the link; none derives no step. */
   tags?: string[]
@@ -273,6 +273,8 @@ export interface EffectsPlan extends Omit<
   existingPartChanges?: ExistingPartChange[]
   /** `/5` only: each datasheet, with the whole document it was cut from after it. */
   manufacturerDatasheets?: ManufacturerDatasheet[]
+  /** `/5` only: what the round's provenance files rest on, which the preparation keeps. */
+  recordFiles?: { basisDigest: string }
 }
 
 export function partSpecDigest(spec: CapturePartSpecDto) {
@@ -407,12 +409,12 @@ export function maxCatalogueEffects(version: EffectsVersion) {
 
 export const MAX_PLAN_OPERATIONS = 10
 
-/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags. */
+/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags and note. */
 function maxStockSteps(version: EffectsVersion) {
   if (!isRealServerVersion(version)) {
     return 0
   }
-  const own = version === FIFTH_EFFECTS_VERSION ? 2 : 1
+  const own = version === FIFTH_EFFECTS_VERSION ? 3 : 1
   return MAX_PLAN_OPERATIONS * (own + MAX_STOCK_ATTACHMENTS_PER_STOCK)
 }
 
@@ -437,7 +439,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
     ...(stage ? ['partImages', 'gapsFills'] : []),
-    ...(detailed ? ['catalogue', 'existingPartChanges', 'manufacturerDatasheets'] : []),
+    ...(detailed
+      ? ['catalogue', 'existingPartChanges', 'manufacturerDatasheets', 'recordFiles']
+      : []),
     'version',
     'deploymentId',
     'targetId',
@@ -774,6 +778,10 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     })
     expectedEffects.push(...existingPartEffects(changes, catalogue))
     if (detailed) {
+      const { basisDigest } = record(value.recordFiles, ['basisDigest'])
+      if (typeof basisDigest !== 'string' || !/^[a-f0-9]{64}$/.test(basisDigest)) {
+        throw new Error('invalid_effects_plan')
+      }
       const datasheets = decodeManufacturerDatasheets(value.manufacturerDatasheets, {
         versions,
         parts: value.parts as PartBinding[],
@@ -828,7 +836,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     artifactKeys.add(artifactKey)
   }
   if (real) {
-    // Links, tags and uploads derive from the stock lines and attachments checked above.
+    // Links, tags, notes and uploads derive from the stock lines and attachments checked above.
     expectedEffects.push(
       ...stockSteps(
         value.operations as EffectsStockOperation[],

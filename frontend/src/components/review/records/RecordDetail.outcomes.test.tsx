@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import type { BatchRecordDto, CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { batchCommands } from '#/test/batch-commands'
 import { flagsClient, problemFlag } from '#/test/lot-flags'
@@ -75,10 +75,7 @@ const estimate = (used: 'accepted' | 'provisional') => ({
   },
 })
 
-function show(
-  record: BatchRecordDto,
-  extra: { questions?: FieldQuestionDto[]; records?: BatchRecordDto[] } = {},
-) {
+function show(record: BatchRecordDto, extra: Partial<Parameters<typeof RecordDetail>[0]> = {}) {
   const commands = batchCommands({ answerField: vi.fn<FieldAnswerCommand>(async () => false) })
   const save = vi.fn(async () => true)
   render(
@@ -265,6 +262,24 @@ describe('starting the Part an agent-made lot proposes', () => {
 })
 
 describe('what agents flagged on the lot', () => {
+  it('says on the lot’s own record what its last round did', () => {
+    const round = {
+      round_number: '1',
+      run_id: null,
+      outcome: 'not_made',
+      rejected: true,
+      refused_fields: ['purchase_price_currency'],
+      live: false,
+    } satisfies LotRoundDto
+    show(lot({}), { rounds: new Map([[lotId, round]]) })
+
+    const said = (_: string, element: Element | null) =>
+      element?.textContent ===
+      'Round 1 didn’t add this lot: InvenTree refused its currency. Correct it in Records, then prepare again.'
+
+    expect(screen.getAllByText(said).length).toBeGreaterThan(0)
+  })
+
   it('shows on the lot’s own record, and on no other', async () => {
     const { processing } = flagsClient(batch.id, [problemFlag(lotId)])
 

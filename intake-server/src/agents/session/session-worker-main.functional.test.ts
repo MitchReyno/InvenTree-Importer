@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { ledLot } from '#test/support/field-figures.ts'
+import { edit } from '#test/support/stage-outputs.ts'
+import { ageNotices, publishFacts } from '#test/support/value-notices.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -233,6 +236,68 @@ describe('session-worker', () => {
         waiting.attempt_id,
       ])
       assert.deepEqual(session.rows[0], { session_state: 'finished', capability_sha256: null })
+    },
+  )
+
+  test(
+    'a finished lead is woken by an override only once the edits have settled',
+    { timeout: 120000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const batch = await formedBatch(t)
+      const { fixture } = batch
+      const led = await ledLot(batch)
+      await publishFacts(batch, led, { quantity: '500' })
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='finished' WHERE attempt_id=$1",
+        [batch.leadAttempt],
+      )
+      const root = await mkdtemp(join(tmpdir(), 'session-settling-'))
+      own(() => rm(root, { recursive: true, force: true }))
+      // The lead's own working directory, as its earlier turns left it.
+      const worker = syntheticWorker(fixture, root, batch.deps.host.stateRoot)
+      let output = ''
+      worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      own(stoppable(worker))
+
+      /** The lead's state, and how many of its override items it has yet to acknowledge. */
+      const read = async () =>
+        (
+          await fixture.db.pool.query<{ state: string; unread: number }>(
+            `SELECT s.session_state AS state, (
+               SELECT count(*)::int FROM agent_session_inbox i
+               WHERE i.session_lineage_id=$2 AND i.idempotency_key LIKE 'override:%'
+                 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor
+                   WHERE session_lineage_id=$2), 0)) AS unread
+             FROM agent_session s WHERE s.attempt_id=$1`,
+            [batch.leadAttempt, batch.leadJob],
+          )
+        ).rows[0]
+      const until = async (done: (lead: Awaited<ReturnType<typeof read>>) => boolean) => {
+        const deadline = Date.now() + 40000
+        let lead = await read()
+        while (!done(lead) && Date.now() < deadline && worker.exitCode === null) {
+          await delay(200)
+          lead = await read()
+        }
+        assert.ok(done(lead), `${JSON.stringify(lead)}\n${output}`)
+      }
+
+      // It first reads what forming the batch left it, so only the override is pending below.
+      await until(() => output.includes('session supervisor ready'))
+      await until((lead) => lead.state === 'finished')
+      await edit(fixture, batch.batchId, {
+        kind: 'lot',
+        id: led.lot.id,
+        quantity: { mode: 'set', value: '480' },
+      })
+      assert.strictEqual((await read()).unread, 1)
+      // Several of the worker's passes, one a second.
+      await delay(4000)
+      assert.deepEqual(await read(), { state: 'finished', unread: 1 })
+      await ageNotices(batch, batch.leadJob, 61)
+      await until((lead) => lead.state === 'finished' && lead.unread === 0)
     },
   )
 

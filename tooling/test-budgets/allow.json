@@ -48,8 +48,24 @@
     "issue": 643
   },
   {
+    "file": "intake-server/src/execution/attachments/manufacturer-datasheet-apply.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.notes.test.ts",
+    "issue": 1101
+  },
+  {
     "file": "intake-server/src/redaction/log-redaction.planted-credentials.test.ts",
     "issue": 643
+  },
+  {
+    "file": "intake-server/src/review/record-basis.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/review/runner/record-files-pass.service.sequence.test.ts",
+    "issue": 1101
   },
   {
     "file": "media-decoder/src/lit-crop.lit-view.test.ts",

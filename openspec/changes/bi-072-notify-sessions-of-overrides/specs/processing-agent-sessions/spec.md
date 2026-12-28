@@ -60,6 +60,34 @@ When the operator's value for a lot's MPN, manufacturer, quantity, packaging, da
 - **WHEN** the operator sets lot A's quantity to 480
 - **THEN** the edit is applied and no notice is sent
 
+### Requirement: An override names only what was published and what was sent
+
+An `override` notice SHALL name a value only as the told session's own output gave it for that lot, and the operator's value only as they gave it. Another lot's value and a detail a merge left undecided SHALL NOT be told. Where the lot's InvenTree Part lists several manufacturer Parts, a value one of them has SHALL NOT be told as replaced, nor one of their several values as the operator's. A part number or manufacturer that Match compares as the same SHALL NOT be an override.
+
+#### Scenario: Two lots on one Part
+
+- **GIVEN** the lead named an MPN for lot A and none for lot B
+- **WHEN** the operator starts one Part for both lots with another MPN
+- **THEN** the lead's `override` notice names lot A alone
+
+#### Scenario: Merged lots that disagree
+
+- **GIVEN** lots A and B with different packaging set by the operator
+- **WHEN** the operator merges them and the lead publishes the merged lot's packaging
+- **THEN** no `override` notice is sent for its packaging
+
+#### Scenario: A Part that lists several manufacturer Parts
+
+- **GIVEN** a lot named LM358 from ST, and an InvenTree Part named LM358 that lists LM358AP from Texas Instruments and LM358DT from ST
+- **WHEN** the operator adds the lot's stock to that Part
+- **THEN** no `override` notice is sent, nor when the lead later publishes it as LM358AP from Texas Instruments
+
+#### Scenario: A manufacturer whose name starts another's
+
+- **GIVEN** the lead named Vishay as the manufacturer, and the batch holds the company Vishay Dale
+- **WHEN** the operator confirms Lite-On
+- **THEN** the lead is told Lite-On replaced Vishay
+
 ### Requirement: An override is told once for each pair of values
 
 An `override` notice SHALL be sent once for each session, lot, field and pair of agent and operator values, however many writes, retries or republishes reach it, and one write SHALL give each session at most one override item and one value item for each time it works out notices, apart from the parts of a long item. A session that publishes the same value again after its notice SHALL NOT be told again, and a new value on either side SHALL be told once.
@@ -84,13 +112,19 @@ An `override` notice SHALL be sent once for each session, lot, field and pair of
 
 ### Requirement: Override and value notices wait for a quiet period before waking a session
 
-An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them pending for it is a minute old, or the oldest is five minutes old. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
+An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them on any lot it holds was written a minute ago, or the oldest five minutes ago. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
 
 #### Scenario: Several edits in Review
 
 - **GIVEN** a finished lead
 - **WHEN** the operator overrides three lots' quantities over 40 seconds
 - **THEN** the lead is resumed once, a minute after the third edit, and receives the three notices in that turn
+
+#### Scenario: Edits to several lots of one session
+
+- **GIVEN** a finished session holding lots A and B, with a notice on lot A a minute old
+- **WHEN** a notice on lot B is 20 seconds old
+- **THEN** the session is not resumed until lot B's is a minute old, or lot A's five
 
 #### Scenario: Edits without a pause
 
@@ -225,6 +259,18 @@ A `/7` Research brief SHALL give, for each of its lots, the quantity, packaging,
 - **GIVEN** a Research session sealed when lot A's packaging was Examine's "cut tape"
 - **WHEN** the operator sets lot A's packaging to a sealed reel, and the session reads lot A's current view
 - **THEN** the current view gives "reel, sealed" from the operator with a new reference, and the sealed brief still gives "cut tape" from Examine
+
+#### Scenario: A quantity left "Not selected"
+
+- **GIVEN** a lot the operator added by hand, its quantity "Not selected", and Examine's facts giving 4 for it or saying it could not tell
+- **WHEN** Research's session is claimed and reads the lot
+- **THEN** the entry gives Examine's answer as blank, which the app doesn't use, with its reference
+
+#### Scenario: The evidence behind the values is removed
+
+- **GIVEN** Examine's facts citing lot A's observation set, which held an observation on photo P
+- **WHEN** the operator removes P
+- **THEN** the brief gives none of the values, facts and identity read from that set until Examine publishes them again
 
 ## MODIFIED Requirements
 

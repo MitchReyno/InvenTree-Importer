@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { READ_LEVEL_HEADER } from '@invimport/contracts'
+import { READ_LEVEL, READ_LEVEL_HEADER } from '@invimport/contracts'
 import { forReadLevel } from './read-level.ts'
 
 const at = (level: string | string[]) => ({ [READ_LEVEL_HEADER]: level })
@@ -15,6 +15,9 @@ function read() {
     extract_failure: 'pdf_encrypted',
     fetched_from: { url: 'https://maker.example/a.pdf' },
     datasheet_fetch: { lot_id: 'lot', url: 'https://maker.example/a.pdf' },
+    last_round: { round_number: '1' },
+    record_files: { state: 'ended' },
+    record_file_counts: [{ model: 'part', count: '1' }],
     batch_archived: true,
     waiting_truncated: true,
     undelivered: 'unconfirmed',
@@ -33,17 +36,21 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
+    const { record_files: _files, record_file_counts: _counts, ...thirteen } = read()
+    assert.deepEqual(forReadLevel(at('13'), read()) as unknown, thirteen)
+    const { last_round: _round, ...twelve } = thirteen
+    assert.deepEqual(forReadLevel(at('12'), read()) as unknown, twelve)
     const {
       extract_failure: _failure,
       fetched_from: _fetched,
       datasheet_fetch: _datasheet,
       ...ten
-    } = read()
+    } = twelve
     assert.deepEqual(forReadLevel(at('11'), read()) as unknown, ten)
     assert.deepEqual(forReadLevel(at('10'), read()) as unknown, ten)
     const { blocks_approval: _blocks, ...nine } = ten
@@ -120,12 +127,30 @@ describe('read-level', () => {
         { certainty: 'none', conflict: 'earlier_stock_found' },
       ],
     }
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.deepEqual(forReadLevel(at('13'), value), value)
     const none = { certainty: 'none' }
     assert.deepEqual(forReadLevel(at('12'), value) as unknown, {
       lots: [{ approved: false }],
       fills: [{ kind: 'part_image' }],
       effects: [none, none, none],
+    })
+  })
+
+  test('a level before a create that lost its record gets what the step itself says of it', () => {
+    const deleted = { target_deleted: true }
+    const round = { round_number: '1', run_id: 'r', outcome: 'not_made' }
+    const value = {
+      lots: [
+        { last_round: { ...round, ...deleted, ruled_out_by: { kind: 'create_part', ...deleted } } },
+        { last_round: { ...round, ruled_out_by: { kind: 'create_part', rejected: true } } },
+      ],
+      effects: [{ certainty: 'none', ...deleted, deleted_need: 'create' }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('15'), value), value)
+    assert.deepEqual(forReadLevel(at('14'), value) as unknown, {
+      lots: [{ last_round: { ...round, ...deleted } }, value.lots[1]],
+      effects: [{ certainty: 'none', ...deleted }],
     })
   })
 
@@ -137,8 +162,20 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('13'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
+  })
+
+  test('a list holding a value an older level doesn’t know goes out whole', () => {
+    const value = {
+      settling: { action: 'queued', waits_for: ['match', 'notices_settling'] },
+      waiting: { action: 'queued', waits_for: ['match'] },
+    }
+    assert.deepEqual(forReadLevel(at('4'), value), value)
+    assert.deepEqual(forReadLevel(at('3'), value) as unknown, {
+      settling: { action: 'queued' },
+      waiting: value.waiting,
+    })
   })
 
   test('an older level gets no version or request of a recipe it doesn’t know', () => {
@@ -147,6 +184,7 @@ describe('read-level', () => {
     const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
     const value = { versions: [original, crop, extract], derivations: [extract] }
 
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('12'), value), value)
     assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })
@@ -195,6 +233,32 @@ describe('read-level', () => {
     ])
   })
 
+  test('where a read category sits is taken out for an older level, and a location keeps its path', () => {
+    const read = {
+      observations: [
+        { id: 'a', model: 'category', path: 'ICs/Memory', structural: false, observed_at: 'now' },
+      ],
+      results: [{ kind: 'location', path: 'Shelf/Bin', structural: true }],
+    }
+    assert.deepEqual(forReadLevel(at('16'), read), read)
+    assert.deepEqual(forReadLevel(at('15'), read) as unknown, {
+      observations: [{ id: 'a', model: 'category', observed_at: 'now' }],
+      results: read.results,
+    })
+  })
+
+  test('a new category’s check, and a brief category’s path, are taken out for an older level', () => {
+    const read = {
+      draft_offers: [{ field: 'category', name: 'Diodes', category_check: 'checked' }],
+      entries: [{ kind: 'vocabulary', label: 'Memory', path: 'ICs/Memory' }],
+    }
+    assert.deepEqual(forReadLevel(at('17'), read), read)
+    assert.deepEqual(forReadLevel(at('16'), read) as unknown, {
+      draft_offers: [{ field: 'category', name: 'Diodes' }],
+      entries: [{ kind: 'vocabulary', label: 'Memory' }],
+    })
+  })
+
   test('a missing or unreadable level is a build from before levels', () => {
     const oldest = forReadLevel(at('0'), read())
     for (const headers of [{}, at(''), at('-1'), at('3.0'), at('12345'), at('three'), at(['3'])]) {
@@ -214,5 +278,22 @@ describe('read-level', () => {
     // A date serialises itself, so it must not be rebuilt from its entries.
     const dated = { at: new Date(0) }
     assert.strictEqual(forReadLevel(at('0'), dated).at, dated.at)
+  })
+
+  test('a build before level 18 reads neither the values a proposal used nor a brief’s', () => {
+    const reliance = { fields: ['quantity'], sources: [{ kind: 'note' }] }
+    const entries = [{ kind: 'facts' }]
+    const value = {
+      relies_on: { ...reliance, values: [{ field: 'quantity' }] },
+      // The same name, on another shape an older build reads.
+      conflict: { values: ['500', '480'] },
+      entries: [...entries, { kind: 'values', lot_id: 'lot', values: [] }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('17'), value) as unknown, {
+      relies_on: reliance,
+      conflict: value.conflict,
+      entries,
+    })
   })
 })

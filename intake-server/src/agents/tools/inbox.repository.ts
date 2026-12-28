@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, gt, sql, type SQLWrapper } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { NOTICE_PERIODS, type NoticePeriods } from './notice-periods.ts'
 import type { DeliveryRow } from '#/processing/model.ts'
 
 type InboxRow = typeof agentSessionInbox.$inferInsert
@@ -14,6 +15,38 @@ type InboxRow = typeof agentSessionInbox.$inferInsert
 export function deliverableInboxItem(reader: string | SQLWrapper) {
   return sql`(NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id = ${agentSessionInbox.id})
     AND public.inbox_item_reads(${agentSessionInbox.id}, ${agentSessionInbox.expectedAttemptId}, ${reader}::uuid))`
+}
+
+const periodAgo = (ms: number) => sql`now() - ${ms}::double precision * interval '1 millisecond'`
+
+/** A value notice (`valueNotices`), by its key, so a long one's every part is one too. */
+function valueNotice(item: SQL) {
+  return sql`(${item}.idempotency_key LIKE 'override:%' OR ${item}.idempotency_key LIKE 'value:%')`
+}
+
+/**
+ * Holds for an inbox item that may wake an idle session: any but a value notice, and a value
+ * notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`, so a
+ * run of the operator's edits wakes the session once. A lot group reads several lineages, and must
+ * give them all: the item's own alone is only enough to pick out groups that may be woken. `item`
+ * names the inbox row in the query. Only the decisions to wake a session apply it; a running
+ * session is given every item at once.
+ */
+export function wakingInboxItem(
+  item: SQL = sql.raw('"agent_session_inbox"'),
+  lineages?: readonly string[],
+  { quietMs, maxWaitMs }: NoticePeriods = NOTICE_PERIODS,
+) {
+  const together = lineages
+    ? sql`newer.session_lineage_id IN ${[...lineages]}`
+    : sql`newer.session_lineage_id = ${item}.session_lineage_id`
+  return sql`(NOT ${valueNotice(item)}
+    OR ${item}.created_at <= ${periodAgo(maxWaitMs)}
+    OR NOT EXISTS (
+      SELECT 1 FROM public.agent_session_inbox newer
+       WHERE ${together}
+         AND ${valueNotice(sql.raw('newer'))}
+         AND newer.created_at > ${periodAgo(quietMs)}))`
 }
 
 export function selectDeliverableAfter(
@@ -118,6 +151,17 @@ export function selectCursor(client: PoolClient, sessionLineageId: string) {
   )
 }
 
+/**
+ * How many items a query's rows hold, and how many of them may wake an idle session now. Asked in
+ * one statement, so a browser's read that needs both asks once (`readTransaction`).
+ */
+export function pendingCounts(lineages?: readonly string[]) {
+  return {
+    pending: count(),
+    waking: sql`count(*) FILTER (WHERE ${wakingInboxItem(undefined, lineages)})`.mapWith(Number),
+  }
+}
+
 export function selectPendingCount(
   client: PoolClient,
   sessionLineageId: string,
@@ -126,7 +170,7 @@ export function selectPendingCount(
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ pending: count() })
+      .select(pendingCounts())
       .from(agentSessionInbox)
       .where(
         and(
@@ -295,6 +339,24 @@ export function selectAnswerDeliveries(client: PoolClient, jobIds: readonly stri
       WHERE i.session_lineage_id=ANY($1::uuid[]) AND i.kind='answer'
         AND i.idempotency_key LIKE 'answer:%'`,
     [[...jobIds]],
+  )
+}
+
+/** The overrides a lineage's items already name for these lots. */
+export function selectToldOverrides(
+  client: PoolClient,
+  lineageId: string,
+  lotIds: readonly string[],
+) {
+  return client.query<{ lot_id: string; field: string; pair: string }>(
+    `SELECT c.change->>'lot_id' AS lot_id, c.change->>'field' AS field, c.change->>'pair' AS pair
+     FROM public.agent_session_inbox i
+     CROSS JOIN LATERAL jsonb_array_elements(
+       CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
+     ) AS c(change)
+     WHERE i.session_lineage_id=$1 AND i.kind='revision'
+       AND c.change->>'kind'='override' AND c.change->>'lot_id' = ANY($2::text[])`,
+    [lineageId, [...lotIds]],
   )
 }
 

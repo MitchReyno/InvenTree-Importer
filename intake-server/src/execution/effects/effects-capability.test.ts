@@ -118,13 +118,17 @@ describe('effects-capability', () => {
     const added = {
       version: 'bench-effects-capability/5',
       build: 'bench-effects/5',
-      stockDetails: 'batch_packaging_status_notes_price_on_create',
+      sourceVersion: 'InvenTree/1.7.8',
+      replyDecoding: 'inventree_1_7_8',
+      stockDetails: 'batch_packaging_status_price_on_create',
+      stockNotes: 'html_note_after_link',
       stockTags: 'read_set_after_link_read_back',
       catalogueEffectsPerPlan: '300',
       categoryTemplateCompanyCreation: true as const,
       catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts' as const,
       existingPartChange: 'parameter_expected_value_or_absent_company_part' as const,
       manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none' as const,
+      provenanceFiles: 'json_attachment_per_written_record_after_the_round' as const,
     }
     assert.deepEqual(FIFTH_EFFECTS_MANIFEST, {
       ...FOURTH_EFFECTS_MANIFEST,

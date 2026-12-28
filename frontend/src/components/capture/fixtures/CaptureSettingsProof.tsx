@@ -82,6 +82,7 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
     location('43', 'Resistor drawer', 'Store/Resistor drawer'),
   ],
   supplier: [supplier('7', 'Mouser Electronics'), supplier('8', 'Digi-Key')],
+  category: [],
 }
 
 const coverage = (model: CatalogueModelDto) => ({

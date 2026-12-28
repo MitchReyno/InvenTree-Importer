@@ -9,6 +9,7 @@ import { fenceTarget, journalCreate, ORIGIN, RUN } from '#test/support/fake-exec
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
+import { recordFilesRound } from '#test/support/record-files-round.ts'
 import {
   attemptManualDispatch,
   dispatchManualCommands,
@@ -222,6 +223,32 @@ describe('runner.service', () => {
         assert.deepInclude(latest(), expected)
         assert.lengthOf(events(), 1)
         assert.deepEqual(released, [RUN.runId], 'its apply may have ended before its own release')
+      }
+    })
+
+    test('is finished when every step it didn’t make never will be', async () => {
+      for (const [status, expected] of [
+        [400, { state: 'finished', safe_code: null }],
+        [500, { state: 'interrupted', safe_code: 'original_run_inspection_required' }],
+      ] as const) {
+        const round = await recordFilesRound({
+          firstStock: { status, body: {} },
+          dispatch: { state: 'running' },
+        })
+        const [command] = round.tables.command!
+
+        const outcome = await attemptManualDispatch(
+          round.pool,
+          round.pass.config,
+          command!.workflow_id as string,
+          JSON.parse(String(command!.payload_bytes)),
+          async () => undefined,
+          () => false,
+          { apply: refusing('apply_unexpected'), release: async () => undefined },
+        )
+
+        assert.strictEqual(outcome.kind, 'decided')
+        assert.deepInclude(round.dispatches()[0], expected, String(status))
       }
     })
 

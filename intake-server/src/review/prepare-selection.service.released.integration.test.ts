@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
+import type { ManualRunDto } from '@invimport/contracts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
@@ -24,6 +25,25 @@ describe('preparing again what a settled round never made', () => {
     const second = await round()
     assert.strictEqual(second.result.state, 'settled_complete', JSON.stringify(second.result))
     assert.strictEqual(await made(), held + 1)
+    assert.strictEqual((await review()).value.code, CLAIMED)
+  })
+
+  test('a refused note on stock that was made can’t be prepared again', async (t) => {
+    const { fixture, accepted, round, made, review, a } = await releasedBatch(t)
+    const notes = { mode: 'set', value: 'Bent lead' }
+    await accepted({ kind: 'lot', id: a, stock: { notes, base: { notes: { mode: 'inherit' } } } })
+    const held = await made()
+
+    await fixture.fake.fault('reject_stock_note')
+    const { runId } = await round()
+    await fixture.fake.fault('')
+
+    assert.strictEqual(await made(), held + 1)
+    const { value } = await fixture.http(`/runs/${runId}`)
+    const effects = (value as ManualRunDto).supported_effects!
+    const note = effects.find((effect) => effect.kind === 'stock_note')!
+    assert.deepEqual([note.certainty, note.refused_fields], ['none', ['content']])
+    assert.notProperty(note, 'may_prepare_again')
     assert.strictEqual((await review()).value.code, CLAIMED)
   })
 
@@ -146,10 +166,11 @@ describe('preparing again what a settled round never made', () => {
     assert.deepEqual(await batch.codes(), ['made_change_undone'])
     assert.include((await batch.issues())[0]!.message, 'check Match again')
 
-    await accepted({ ...fill, value: null, base: '0.1 W' })
-    assert.strictEqual(await batch.refused({ ...fill, base: null }), 'fill_template_not_missing')
+    // The same value again, with nothing cleared, as Records sends it.
+    const again = { ...fill, base: '0.1 W' }
+    assert.strictEqual(await batch.refused(again), 'fill_template_not_missing')
     await match()
-    await accepted({ ...fill, base: null })
+    await accepted(again)
     assert.include(await planned(), 'parameter_fill')
   })
 })

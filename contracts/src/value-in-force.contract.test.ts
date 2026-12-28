@@ -13,6 +13,7 @@ import {
   processingSnapshot,
 } from './testing/index.ts'
 import {
+  givenFact,
   operatorFactValue,
   valueInForce,
   valueOverride,
@@ -78,7 +79,6 @@ function sides(
     field,
     agent: given,
     operator: operatorFactValue(read, LOT, field),
-    observations: read.observations,
   }
 }
 
@@ -158,11 +158,7 @@ describe('operatorFactValue', () => {
       { via: 'edit', value: { cleared: true } },
     )
     assert.deepEqual(
-      operatorFactValue(
-        capture({}, { defaults: {}, lots: [{ lot_id: LOT, batch: { mode: 'unknown' } }] }),
-        LOT,
-        'date_code',
-      ),
+      operatorFactValue(capture({ quantity: { mode: 'unknown' } }), LOT, 'quantity'),
       { via: 'edit', value: { unknown: true } },
     )
     assert.deepEqual(
@@ -179,8 +175,13 @@ describe('operatorFactValue', () => {
     )
   })
 
-  test('a lot quantity left unset is given, as `quantityGiven` reads it, and is no value', () => {
-    assert.deepEqual(operatorFactValue(capture({ quantity: { mode: 'unset' } }), LOT, 'quantity'), {
+  test('a lot quantity left unset is not given; one cleared is', () => {
+    assert.strictEqual(
+      operatorFactValue(capture({ quantity: { mode: 'unset' } }), LOT, 'quantity'),
+      undefined,
+    )
+    // The control: Review's own "Cleared".
+    assert.deepEqual(operatorFactValue(capture({ quantity: { mode: 'clear' } }), LOT, 'quantity'), {
       via: 'edit',
       value: { cleared: true },
     })
@@ -221,6 +222,20 @@ describe('operatorFactValue', () => {
       ),
       undefined,
     )
+  })
+
+  test('an unknown stock detail is not given, as a merge of lots that disagree leaves it', () => {
+    const unknown = { mode: 'unknown' }
+    const read = capture(
+      {},
+      {
+        defaults: { packaging: { mode: 'set', value: { kind: 'reel' } } },
+        lots: [{ lot_id: LOT, packaging: unknown, batch: unknown, condition: unknown }],
+      },
+    )
+    for (const field of ['packaging', 'date_code', 'condition'] as const) {
+      assert.strictEqual(operatorFactValue(read, LOT, field), undefined, field)
+    }
   })
 
   test('a stock selection left unset gives nothing, even over a set default', () => {
@@ -268,12 +283,13 @@ describe('operatorFactValue', () => {
     for (const read of reads) {
       const values = fields.map((field) => {
         const operator = operatorFactValue(read, LOT, field)
-        const { value } = valueInForce({ field, agent: undefined, operator, observations: [] })
+        const { value } = valueInForce({ field, agent: undefined, operator })
+        const given = operator !== undefined
         return {
           field,
           value,
-          from: { kind: 'operator' },
-          used: 'accepted',
+          from: given ? { kind: 'operator' } : null,
+          used: given ? 'accepted' : 'blank',
           ref: valueRef(LOT, field, value),
         }
       })
@@ -291,5 +307,44 @@ describe('operatorFactValue', () => {
     assert.strictEqual(operatorFactValue(capture({}), LOT, 'date_code'), undefined)
     assert.strictEqual(operatorFactValue(capture({}), LOT, 'condition'), undefined)
     assert.strictEqual(operatorFactValue(capture({}), OTHER_LOT, 'quantity'), undefined)
+  })
+})
+
+describe('givenFact', () => {
+  test('is what the field model places for each fact, in force under the same reference', () => {
+    const facts = {
+      packaging: {
+        value: { kind: ' bag ', seal: 'unknown' as const },
+        confidence: 'high' as const,
+      },
+      date_code: { determined: false as const, why: 'The label is torn.' },
+      condition: { value: 'factory sealed', confidence: 'high' as const },
+    }
+    const read = capture({ quantity: { mode: 'set', value: '480' } })
+    const expected = {
+      quantity: '10',
+      packaging: { kind: 'bag' },
+      date_code: { unknown: true },
+      condition: 'unopened',
+    }
+    for (const [field, value] of Object.entries(expected) as [ReliedField, never][]) {
+      const { agent } = sides(field, facts, read)
+      const given = givenFact(FACTS, examineFacts(facts), field)
+      const [model, record] = [agent, given].map((item) =>
+        valueInForce({ field, agent: item, operator: undefined }),
+      )
+      assert.deepEqual(record, model, field)
+      assert.deepEqual(record.value, value, field)
+    }
+  })
+
+  test('is none for a fact the record leaves out, or whose value no record can hold', () => {
+    const blank = { value: ' ', confidence: 'high' as const }
+    assert.isUndefined(givenFact(FACTS, examineFacts(), 'packaging'))
+    assert.isUndefined(givenFact(FACTS, examineFacts({ date_code: blank }), 'date_code'))
+    // The control: the same field with text.
+    assert.isDefined(
+      givenFact(FACTS, examineFacts({ date_code: { ...blank, value: 'x' } }), 'date_code'),
+    )
   })
 })

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   referenceKey,
   specReferenceLabel,
@@ -6,6 +7,7 @@ import {
   type CapturePartSpecDto,
 } from '@invimport/contracts'
 import { Banner, Button, Link, Small } from '#/components/ui'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
@@ -325,6 +327,7 @@ function CategoryField({
     isCurrent(value.category),
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
+  const [reading, setReading] = useState(false)
   // Observed categories and the batch's category drafts, so a Part can move into a draft.
   const categories = categoryChoices(batch).filter(
     (item) => referenceKey(item.reference) !== current,
@@ -392,19 +395,21 @@ function CategoryField({
   return (
     <Fieldset>
       <legend>Category</legend>
-      <ChoicePicker
+      <CategoryPicker
+        batch={batch}
         label="Move to category"
-        noun="categories"
+        use="part"
         placeholder="Choose a category…"
-        choices={[
+        fixed={[
           {
             value: '',
             label: `Keep ${specReferenceLabel(batch, spec.category) ?? 'the current category'}`,
           },
-          ...categories.map(({ value, label }) => ({ value, label })),
         ]}
+        exclude={spec.category}
         value={draft.category}
         disabled={disabled || busy}
+        onReading={setReading}
         onChange={(value) =>
           setDraft(
             value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
@@ -472,7 +477,7 @@ function CategoryField({
         })}
       <SaveRow
         label="Save category"
-        disabled={disabled || !category || moved || droppedChanged.length > 0}
+        disabled={disabled || reading || !category || moved || droppedChanged.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

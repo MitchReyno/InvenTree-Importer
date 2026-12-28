@@ -185,6 +185,12 @@ export function flatten(items: TreeItem[]): Node[] {
 
 const APPROVED = 'original_contribution_already_approved'
 
+/** Lots a round added or still has, so no other may add them. */
+export function claimedLotIds({ lots }: Pick<ManualWorkspaceDto, 'lots'>): ReadonlySet<string> {
+  const claimed = lots.filter(({ issues }) => issues.some(({ code }) => code === APPROVED))
+  return new Set(claimed.map((lot) => lot.lot_id))
+}
+
 /** Reviewed lots with nothing to fix, not yet added. */
 export function readyLotIds(workspace: Pick<ManualWorkspaceDto, 'lots'>) {
   return workspace.lots

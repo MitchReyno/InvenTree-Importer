@@ -2,7 +2,12 @@ import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { BriefEntryDto } from '@invimport/contracts'
 import { removedEvidenceAndNotes } from '#/media/removal/removal.service.ts'
-import { selectObservationsOnRemovedMedia } from '#/processing/inputs.repository.ts'
+import {
+  selectObservationsOnRemovedMedia,
+  selectProposalsOnSetsHolding,
+} from '#/processing/inputs.repository.ts'
+import { unseal } from '#/processing/model.ts'
+import { selectProposalsWithStale } from '#/processing/proposals.repository.ts'
 
 /** What of the batch's removed evidence an entry may name: items, versions, notes, observations. */
 async function removedMedia(client: PoolClient, batchId: string) {
@@ -55,8 +60,45 @@ function withoutRemovedLinks(
   }
 }
 
+/** The agents' outputs an entry gives: the one it holds, or those a lot's values are from. */
+function outputsOf(entry: BriefEntryDto): string[] {
+  if (entry.kind === 'identity' || entry.kind === 'facts') {
+    return [entry.proposal_id]
+  }
+  return entry.kind === 'values'
+    ? entry.values.flatMap(({ from }) => (from?.kind === 'agent' ? [from.proposal_id] : []))
+    : []
+}
+
+/**
+ * Of the outputs the entries give, those citing or relying on removed evidence, by name or through
+ * a lot's set of observations.
+ */
+async function outputsOnRemoved(
+  client: PoolClient,
+  entries: readonly BriefEntryDto[],
+  removed: Removed,
+): Promise<ReadonlySet<string>> {
+  const ids = [...new Set(entries.flatMap(outputsOf))]
+  if (!ids.length) {
+    return new Set()
+  }
+  const outputs = await selectProposalsWithStale(client, ids)
+  const holding = await selectProposalsOnSetsHolding(client, ids, [...removed.observations])
+  return new Set([
+    ...outputs.rows
+      .filter((row) => namesRemoved(unseal(row.value_bytes, row.value_digest), removed))
+      .map((row) => row.id),
+    ...holding.rows.map((row) => row.id),
+  ])
+}
+
 /** The entry as it may still be delivered, or null when it is about removed evidence. */
-function deliverable(entry: BriefEntryDto, removed: Removed): BriefEntryDto | null {
+function deliverable(
+  entry: BriefEntryDto,
+  removed: Removed,
+  onRemoved: ReadonlySet<string>,
+): BriefEntryDto | null {
   switch (entry.kind) {
     case 'evidence':
       return removed.evidence.has(entry.evidence_id) || removed.versions.has(entry.version_id)
@@ -77,8 +119,9 @@ function deliverable(entry: BriefEntryDto, removed: Removed): BriefEntryDto | nu
       return removed.observations.has(entry.observation_id) ? null : entry
     case 'identity':
     case 'facts':
-      // A pinned proposal citing or relying on removed evidence is withheld whole.
-      return namesRemoved(entry.proposal, removed) ? null : entry
+    case 'values':
+      // An output resting on removed evidence is withheld whole, and so are the values from it.
+      return outputsOf(entry).some((id) => onRemoved.has(id)) ? null : entry
     case 'lot':
       return {
         ...entry,
@@ -100,15 +143,14 @@ function deliverable(entry: BriefEntryDto, removed: Removed): BriefEntryDto | nu
     case 'step_guidance':
     case 'vocabulary':
     case 'match':
-    case 'values':
       return entry
   }
 }
 
 /**
  * A brief's entries without what concerns evidence removed since they were assembled: its
- * evidence, observations and their corrections, notes, keep-out regions, pinned identities that
- * cite or rely on it, and its observations in lot entries. A sealed brief keeps its bytes; this
+ * evidence, observations and their corrections, notes, keep-out regions, pinned identities and lot
+ * values that cite or rely on it, and its observations in lot entries. A sealed brief keeps its bytes; this
  * is applied wherever entries reach a session, as nothing of removed evidence may.
  */
 export async function withoutRemovedMedia(
@@ -120,8 +162,9 @@ export async function withoutRemovedMedia(
   if (!removed) {
     return [...entries]
   }
+  const onRemoved = await outputsOnRemoved(client, entries, removed)
   return entries.flatMap((entry) => {
-    const kept = deliverable(entry, removed)
+    const kept = deliverable(entry, removed, onRemoved)
     // Whatever still names removed evidence after that isn't delivered at all.
     return kept && !namesRemoved(kept, removed) ? [kept] : []
   })

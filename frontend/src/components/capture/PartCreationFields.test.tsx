@@ -65,11 +65,11 @@ test('only records of the right kind are offered, drafts among them', async () =
   expect(offered.some((option) => option?.startsWith('Thermistors'))).toBe(true)
   const categories = batch.observations.filter((item) => item.model === 'category')
   expect(categories.length).toBeGreaterThan(0)
-  for (const { label, pk } of categories) {
-    expect(offered).toContain(`${label} (#${pk})`)
+  for (const { label } of categories) {
+    expect(offered).toContain(label)
   }
   const template = batch.observations.find((item) => item.model === 'parameter_template')!
-  expect(offered).not.toContain(`${template.label} (#${template.pk})`)
+  expect(offered).not.toContain(template.label)
 })
 
 test('a drafted category is chosen by its draft', async () => {
@@ -84,12 +84,24 @@ test('a drafted category is chosen by its draft', async () => {
   })
 })
 
+test('a category that holds only subcategories is not offered to a new Part', async () => {
+  const observations = batch.observations.map((item) =>
+    item.id === id(901) ? { ...item, structural: true } : item,
+  )
+  show({ ...batch, observations })
+  await userEvent.click(picker('Existing category'))
+  expect(screen.getByRole('option', { name: /^Resistors/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+})
+
 test('a Part needs a category, and says so', async () => {
   const { submit } = show()
   await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'NTC 10k')
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
-  expect(screen.getByText('Choose an observed category.')).toBeVisible()
+  expect(screen.getByText('Choose a category.')).toBeVisible()
 })
 
 test('a parameter is added with its template and mapping, or taken away', async () => {

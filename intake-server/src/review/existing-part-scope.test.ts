@@ -127,6 +127,9 @@ describe('existing-part-scope', () => {
     ])
     assert.include(first!.message, '“1%”')
     assert.include(first!.message, '1 more')
+    assert.match(first!.message, /Confirm them again in Records, or clear them\.$/)
+    const [fill] = undoneIssue(LOTS[0]!, [{ name: '“1%”', made }], true)
+    assert.match(fill!.message, /or clear it\. If it isn’t offered, check Match again\.$/)
 
     const name = undoneValue('9'.repeat(256), '15', nameOf)
     const longest = { name, made: { ...made, round: '100' } }
@@ -231,6 +234,7 @@ describe('existing-part-scope', () => {
   test('each thing read otherwise blocks its lot by name', () => {
     const states = [
       'changed',
+      'gone',
       'locked',
       'template_deleted',
       'refused',
@@ -241,6 +245,7 @@ describe('existing-part-scope', () => {
     const [lot] = LOTS
     assert.deepEqual(scope(lots({ parameters, states: [...states] })).codes, [
       ['existing_value_changed', lot],
+      ['existing_value_gone', lot],
       ['part_locked', lot],
       ['parameter_template_deleted', lot],
       ['parameter_value_refused', lot],
@@ -356,13 +361,21 @@ describe('existing-part-scope', () => {
   test('an issue names the first parameter and counts the rest', () => {
     const all = (state: ChangeFacts['parameters'][number]['state']) =>
       ['12', '13', '14'].map((template) => ({ template, state }))
-    for (const state of ['changed', 'locked', 'template_deleted', 'refused'] as const) {
+    for (const state of ['changed', 'gone', 'locked', 'template_deleted', 'refused'] as const) {
       assert.include(said(all(state))[0], 'Tolerance and 2 more', state)
     }
     const differ = (template: string) => parameterChoiceIssue(LOTS[0]!, [template], nameOf).message
     assert.include(differ('12'), 'different values for Tolerance.')
     // The batch never read this one's template, so only its ID is known.
     assert.include(differ('13'), 'different values for parameter 13.')
+  })
+
+  test('a value with nothing left to replace can only be cleared', () => {
+    const gone = { template: '12', state: 'gone' } as const
+    assert.deepEqual(said([gone]), [
+      'InvenTree has no value for Tolerance that a new one could replace. Clear it in Records.',
+    ])
+    assert.match(said([gone, { ...gone, template: '13' }])[0]!, /Clear them in Records\.$/)
   })
 
   test('a value that moved says what InvenTree holds now, when that was read', () => {

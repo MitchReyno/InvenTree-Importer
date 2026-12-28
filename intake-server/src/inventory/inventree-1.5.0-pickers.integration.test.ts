@@ -7,7 +7,7 @@ import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { searchWords } from '#test/fixtures/inventree-1.5.0-search.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
-import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { caseNamed, recordingsOf } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
 
@@ -34,6 +34,8 @@ const NOT_FOUND = {
 describe('inventree-1.5.0-pickers', () => {
   describe.each(['inventree-1.5.0', 'inventree-1.5.0-fifth'] as const)('on %s', (behaviour) => {
     const fifth = behaviour === 'inventree-1.5.0-fifth'
+    /** A company as `/5`'s server answers it; 1.7.8 changed its fields, and no location's. */
+    const companyCase = fifth ? recordingsOf('1.7.8').caseNamed : caseNamed
     let db: Awaited<ReturnType<typeof isolatedDatabase>>
     let fake: Awaited<ReturnType<typeof inventoryFake>>
     /** The fake's PK for each recorded one. */
@@ -93,7 +95,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     /** Replays a recorded list, whose links name the fake's own origin. */
     async function replay(name: string, pks: Map<number, number>) {
-      const { request, response } = caseNamed(name)
+      const { request, response } = (pks === companies ? companyCase : caseNamed)(name)
       const recorded = response.body as Json & { results: Json[] }
       const link = (value: unknown) =>
         typeof value === 'string' ? value.replace('http://inventree.test', fake.origin) : value
@@ -191,7 +193,7 @@ describe('inventree-1.5.0-pickers', () => {
       })
       assert.deepEqual(await send('GET', '/api/stock/location/12999/'), NOT_FOUND.location)
       assert.deepEqual(await send('GET', '/api/company/12999/'), NOT_FOUND.supplier)
-      const company = caseNamed('company_read').response.body as Json
+      const company = companyCase('company_read').response.body as Json
       assert.deepEqual(await send('GET', `/api/company/${companies.get(3)}/`), {
         status: 200,
         body: row(company, companies),
@@ -211,6 +213,45 @@ describe('inventree-1.5.0-pickers', () => {
       await fake.deleteOwnRecord('location', String(inside))
       assert.deepEqual(await searched('location', 'tray'), [])
       assert.deepEqual(await send('GET', `/api/stock/location/${inside}/`), NOT_FOUND.location)
+    })
+
+    test('the category picker searches the whole tree, by name, path or typed PK', async () => {
+      await fake.seedMatch({
+        categories: [
+          { pk: 91, name: 'ICs' },
+          { pk: 92, name: 'Memory', parent: 91 },
+          { pk: 93, name: 'Modules' },
+          { pk: 94, name: 'Memory', parent: 93 },
+        ],
+      })
+      const paths = async (query: string) =>
+        (await reader().search('category', query)).results.map((row) => [
+          row.pk,
+          row.kind === 'category' && row.path,
+        ])
+      assert.deepEqual(await paths('memory'), [
+        ['92', 'ICs/Memory'],
+        ['94', 'Modules/Memory'],
+      ])
+      assert.deepEqual(await paths('modules memory'), [['94', 'Modules/Memory']])
+      const typed = await reader().search('category', '94')
+      assert.deepEqual(typed.exact_id, {
+        status: 'found',
+        record: {
+          kind: 'category',
+          pk: '94',
+          name: 'Memory',
+          description: '',
+          path: 'Modules/Memory',
+          parent_pk: '93',
+          structural: false,
+        },
+      })
+      assert.strictEqual((await reader().candidates('category')).coverage.total, 4)
+      for (const query of ['cascade=false&', 'ordering=level&']) {
+        const path = `/api/part/category/?${query}limit=50&offset=0`
+        assert.strictEqual((await send('GET', path)).status, 501, path)
+      }
     })
 
     test('the location lists replay once only the recorded locations are left', async () => {
@@ -248,6 +289,7 @@ describe('inventree-1.5.0-pickers', () => {
       for (const path of [
         `/api/stock/location/?${page}`,
         `/api/company/?is_supplier=true&${page}`,
+        `/api/part/category/?${page}`,
         '/api/stock/location/77/',
       ]) {
         assert.strictEqual((await send('GET', path)).status, 503, path)

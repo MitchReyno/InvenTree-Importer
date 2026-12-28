@@ -8,13 +8,13 @@ import {
   type Json,
 } from './inventree-1.5.0-shared.ts'
 
-// The stock details and tags `/5` sends, as the recorded 1.5.0 server stored them.
+// The stock details and tags `/5` sends, as the recorded server stored them. InvenTree 1.7 has no
+// `notes` field on stock, and drops one it is sent (`sequence_stock_create_notes_field.json`).
 
 export const STOCK_DETAIL_FIELDS = [
   'status',
   'batch',
   'packaging',
-  'notes',
   'purchase_price',
   'purchase_price_currency',
 ]
@@ -42,8 +42,6 @@ const DEFAULT_CURRENCY = String(recorded('currency_exchange').base_currency)
 
 /** `stock_create_packaging_too_long.json` and `stock_create_batch_too_long.json`. */
 const REFUSED_LENGTHS: Record<string, number> = { packaging: 50, batch: 100 }
-/** 1.5.0's API schema: `StockItem.notes`. The refusal of longer notes is unrecorded. */
-const MAX_NOTES_LENGTH = 50_000
 
 type FieldResult = { stored: Json } | { refused: Json } | { unmodelled: string }
 
@@ -62,15 +60,10 @@ function statusFields(value: unknown): FieldResult {
 }
 
 function textField(name: string, value: unknown): FieldResult {
-  // Only notes keep their line breaks (`CleanMixin.clean_string`, InvenTree/mixins.py).
-  const oneLine = name !== 'notes'
-  // InvenTree refuses most of these as HTML (`strip_html_tags`, `clean_markdown`), unrecorded.
+  // InvenTree refuses most of these as HTML (`strip_html_tags`), unrecorded.
   const html = typeof value === 'string' && /<[a-z/!?]|&#?[a-z0-9]{2}|\u00a0| {2}\n/i.test(value)
-  if (html || !plainText(value) || (oneLine && value.includes('\n'))) {
+  if (html || !plainText(value) || value.includes('\n')) {
     return { unmodelled: `stock_${name}` }
-  }
-  if (name === 'notes' && textLength(value) > MAX_NOTES_LENGTH) {
-    return { unmodelled: 'stock_notes_length' }
   }
   const limit = REFUSED_LENGTHS[name]
   if (limit !== undefined && textLength(value) > limit) {
@@ -128,7 +121,7 @@ export function stockDetails(body: Json): FieldResult {
   if ('status' in body) {
     results.push(statusFields(body.status))
   }
-  for (const name of ['batch', 'packaging', 'notes']) {
+  for (const name of ['batch', 'packaging']) {
     if (name in body) {
       results.push(textField(name, body[name]))
     }
@@ -149,8 +142,8 @@ export function stockDetails(body: Json): FieldResult {
 }
 
 /**
- * A detail `PATCH`. Only `sequence_stock_patch_details.json`'s was recorded, which sent all six
- * fields with values the server keeps as sent, so anything a create would alter or refuse isn't
+ * A detail `PATCH`. Only `sequence_stock_patch_details.json`'s was recorded, which sent every
+ * field with values the server keeps as sent, so anything a create would alter or refuse isn't
  * modelled here.
  */
 export function patchedStockDetails(body: Json): Json | null {

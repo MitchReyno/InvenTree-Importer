@@ -142,7 +142,7 @@ export function writtenTo(
     const prior = plan.parts.find((item) => item.subjectId === subject)?.prior
     return part(prior?.pk ?? null, logicalEffectKey(subject, 'create_part'))
   }
-  if (state.kind === 'stock_tags') {
+  if (state.kind === 'stock_tags' || state.kind === 'stock_note') {
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
     return madeBy(states, step?.dependencies[0])
   }
@@ -269,13 +269,55 @@ function followedSteps(plan: EffectsPlan): StepNeeds[] {
  * steps aren't marked: their unconfirmed line already holds them (`dependencyUnconfirmed`).
  */
 function withoutDeletedCreates(plan: EffectsPlan, states: readonly SupportedState[]) {
-  return withDependants(
-    followedSteps(plan),
-    states,
-    states.filter(
-      (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
-    ),
+  return withDependants(followedSteps(plan), states, deletedCreates(plan, states))
+}
+
+const deletedCreates = (plan: EffectsPlan, states: readonly SupportedState[]) =>
+  states.filter(
+    (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
   )
+
+interface Earliest {
+  at: number
+  key: string
+}
+
+/**
+ * The first create this step waits for that a deleted record rules out, or undefined when the
+ * deleted record is the step's own.
+ */
+export function deletedNeed(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  { operationKey, targetDeleted }: Pick<SupportedState, 'operationKey' | 'targetDeleted'>,
+) {
+  // Asked of every step of a round, most of which lost nothing.
+  if (!targetDeleted) {
+    return undefined
+  }
+  const creates = new Map(deletedCreates(plan, states).map((state) => [state.operationKey, state]))
+  /** The earliest create each deleted one waits for, or itself. */
+  const first = new Map<string, Earliest>()
+
+  const lost = (need: string | null | undefined) => {
+    if (!need || !creates.has(need)) {
+      return []
+    }
+    // A plan that follows only locations doesn't list them among its steps.
+    return first.get(need) ?? { at: -1, key: need }
+  }
+
+  // Steps come after the ones they need, so one pass follows a whole chain.
+  for (const [at, { key, needs }] of followedSteps(plan).entries()) {
+    const [found] = needs.flatMap(lost).sort((a, b) => a.at - b.at)
+    if (key === operationKey) {
+      return found && creates.get(found.key)
+    }
+    if (creates.has(key)) {
+      first.set(key, found ?? { at, key })
+    }
+  }
+  return undefined
 }
 
 /** The operations `from` names, and each one never sent that waits for them, however far on. */
@@ -366,14 +408,15 @@ export function rulingStep(
   states: readonly SupportedState[],
   { operationKey, ruledOutBy }: Pick<SupportedState, 'operationKey' | 'ruledOutBy'>,
 ) {
+  if (ruledOutBy === null) {
+    return undefined
+  }
   const steps = everyStep(plan)
-  return ruledOutBy === null
-    ? undefined
-    : states.find(
-        (state) =>
-          settledWithout(state) === ruledOutBy &&
-          withDependants(steps, states, [state]).has(operationKey),
-      )
+  return states.find(
+    (state) =>
+      settledWithout(state) === ruledOutBy &&
+      withDependants(steps, states, [state]).has(operationKey),
+  )
 }
 
 /** Whether a step never sent will never be, whatever ruled it out. */
@@ -430,8 +473,8 @@ function neededSteps(effect: EffectOperation, states: readonly SupportedState[])
 }
 
 /**
- * A link needs its line's create, tags and stock attachments their line's create and link, and a
- * `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
+ * A link needs its line's create, tags, notes and stock attachments their line's create and link,
+ * and a `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
  * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
  * still offered beside the Part.
@@ -472,7 +515,7 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
 /**
  * Whether a stock step of this kind may be sent on this dependency. Apply's gates, `stepRecovery`
  * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link or
- * tags step reads what its item holds now, so it needs only attributed records; a stock
+ * tags step reads what its item holds now, so it needs only attributed records; a note or stock
  * attachment also needs them still usable (`recordUsable`).
  */
 export function dependencyMet(kind: string, dependency: CreatedRecord | undefined) {

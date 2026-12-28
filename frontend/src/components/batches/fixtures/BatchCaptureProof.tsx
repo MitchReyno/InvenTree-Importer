@@ -349,6 +349,8 @@ const manualClient = {
   start: unsupported,
   cancel: unsupported,
   recover: unsupported,
+  attachRecordFiles: unsupported,
+  stopRecordFiles: unsupported,
 }
 
 /** As the server words it: issue messages hold 256 characters, so a long reason is shortened. */

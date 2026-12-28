@@ -24,7 +24,9 @@ import {
   partCategoryPk,
   priorDraftIssues,
   repeatedDraftIssues,
+  staffTemplateIssues,
 } from './catalogue-bindings.service.ts'
+import { draftIssue } from './catalogue-material.ts'
 import type { ManualMaterial } from './model.ts'
 
 useSystemClock()
@@ -163,6 +165,20 @@ describe('catalogue-bindings.service', () => {
     )
     const partPrior = { runId: id(901), intentId: id(902), pk: '610' }
     assert.isEmpty(issues({ drafts, partPrior }), 'an earlier run’s Part sends no value')
+  })
+
+  test('a new parameter a staff user must create is named, unless it has an issue already', () => {
+    const { grade } = DRAFTS
+    const issues = (records: CatalogueRecords, found: Parameters<typeof staffTemplateIssues>[2]) =>
+      staffTemplateIssues(material(records), [...draftBindings(records).values()], found)
+        .filter(({ catalogue }) => catalogue?.draft_id === grade.draftId)
+        .map(({ code, lot_id }) => [code, lot_id])
+
+    assert.deepEqual(issues({}, []), [['template_needs_staff', LOTS[0]]])
+    const existing = draftIssue('catalogue_record_exists', '', grade, LOTS[0]!)
+    assert.isEmpty(issues({}, [existing]))
+    const made = { runId: id(901), intentId: id(902), pk: '620' }
+    assert.isEmpty(issues({ priors: { grade: made } }, []), 'an earlier run made it')
   })
 
   test('two drafts that would be one record are named, once each', () => {

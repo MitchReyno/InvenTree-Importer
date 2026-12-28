@@ -179,6 +179,36 @@ export function selectProposalKinds(client: PoolClient, ids: readonly string[]) 
   )
 }
 
+/**
+ * Each lot's latest facts record from the lead, current or stale, by the lead's attempt number and
+ * then message sequence.
+ */
+export function selectLatestLotFacts(
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+) {
+  return client.query<{
+    id: string
+    message_id: string
+    value_bytes: Buffer
+    value_digest: Buffer
+  }>(
+    `SELECT DISTINCT ON (v.subject_id) p.id, p.message_id, p.value_bytes, p.value_digest
+     FROM public.processing_job j
+     JOIN public.processing_attempt a ON a.job_id=j.id
+     JOIN public.processing_proposal p ON p.attempt_id=a.id
+     JOIN public.processing_message m ON m.id=p.message_id
+     CROSS JOIN LATERAL (
+       SELECT convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id' AS subject_id,
+              convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' AS version) v
+     WHERE j.batch_id=$1 AND j.stage='examine' AND v.version='examine-facts/1'
+       AND v.subject_id = ANY($2::text[])
+     ORDER BY v.subject_id, a.number DESC, m.sequence DESC`,
+    [batchId, [...lotIds]],
+  )
+}
+
 export function selectBatchProposalImages(client: PoolClient, batchId: string) {
   return client.query<CropRow>(
     `SELECT i.proposal_id, i.image_index, r.state AS render_state,

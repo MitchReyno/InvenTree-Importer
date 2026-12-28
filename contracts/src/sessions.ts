@@ -45,6 +45,7 @@ import {
   MediaViewGeometry,
   PREVIEW_MAX_CROPS,
 } from './media.ts'
+import { CategoryCheck } from './category-check.ts'
 import {
   BriefAnswerEntry,
   BriefPageToken,
@@ -52,6 +53,7 @@ import {
   BriefSections,
   BriefStage,
   BriefVocabularyEntry,
+  CategoryLookup,
   GUIDE_SECTION_NAME,
   SessionBrief,
   SessionBriefPage,
@@ -857,6 +859,8 @@ export const SessionToolResult = Type.Union([
         next_page_token: Type.Optional(BriefPageToken),
       }),
     ),
+    /** read_vocabulary: what a category search found in InvenTree. */
+    categories: Type.Optional(CategoryLookup),
   }),
   object({
     ok: Type.Literal(false),
@@ -1054,6 +1058,8 @@ export const SessionHistoryDetails = Type.Union([
     kind: Type.Literal('proposal'),
     proposal_id: Id,
     proposal: StageProposal,
+    /** Research's new category only; absent on one published before this was recorded. */
+    category_check: Type.Optional(CategoryCheck),
     currentness: Type.Union([
       object({ state: Type.Literal('current') }),
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
