@@ -5,18 +5,26 @@ x-planning:
   type: Feature
   priority: Unassessed
   size: XL
-  decision: In progress
+  decision: Done
+  delivery:
+    mergedImplementation: "#1524"
+    acceptance: The app writes every kind this change adds through `/5`. All 109
+      checks of the local qualification on InvenTree 1.7.8 passed on 2026-12-29.
+      The execution guide lists the kinds it doesn't cover, such as a template
+      or a stock item's condition.
   conditions: "BI-042 (`write-to-real-inventree`) PR-D (`/4` and manifest gating)
     before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E
     (mock on `/4`, no cutover), PR-F (local media proxy) and PR-G (local qualification) before
     this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan.
     This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's
     and BI-042's archives before this change syncs. Related: BI-005, BI-015."
-  evidence: "In progress. The plan merged in #587. PR-A (InvenTree 1.5.0
-    recordings for the new write kinds) merged in #611. PR-B (stock details in
-    Capture and Review) merged in #624. PR-C (catalogue drafts in Capture and
-    Review) merged in #667. PR-D (the owned fake's `/5` behaviour) is in
-    progress."
+  evidence: "The plan merged in #587. Recordings merged in #611, stock details in
+    #624, catalogue drafts in #667, the fake in #1286, `/5` with stock details in
+    #1360, catalogue creates in #1379 and #1384, changes to existing Parts in
+    #1416 and #1425, refused and lost writes in #1434, datasheets in #1462,
+    preparing again in #1485 and #1500, provenance files in #1496 and #1515, and
+    the switch to `/5` in #1524. Its local qualification passed 109 of 109 checks
+    on InvenTree 1.7.8 on 2026-12-29."
   prerequisites:
     - bi-042-write-to-real-inventree
     - bi-022-agent-stage-inputs-outputs

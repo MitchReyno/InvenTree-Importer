@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-085-write-to-inventree-1-7` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md), [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/proposal.md), [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) and [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
+- Related changes: [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md), [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md), [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) and [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`inventory-target-protection`](specs/inventory-target-protection/spec.md), [`apply-execution`](specs/apply-execution/spec.md) and [`approval-preparation`](specs/approval-preparation/spec.md) deltas.
 - Reuse decision: extend BI-042's recordings, fake and executor. No new package.
 - Decisions WM-1 to WM-6 are settled in the proposal.

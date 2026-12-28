@@ -114,7 +114,7 @@ Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separate
 
 - **GIVEN** an update of an existing record whose writer was killed after the intent committed and before a result was recorded
 - **WHEN** the run is read
-- **THEN** the effect is unknown and attributed to the record its intent names, `verify_effect` is offered, and the update is never sent again.
+- **THEN** the effect is unknown and attributed to the record its intent names, `verify_effect` is offered, and the update isn't sent again, unless it is a tags update whose check finds no tags.
 
 ### Requirement: Apply unknown outcomes block further creates
 
@@ -320,6 +320,30 @@ A verification of an unknown effect with one known primary key SHALL confirm it 
 - **GIVEN** a stock attachment left unknown whose item read answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name the deleted item
 - **WHEN** the operator verifies it
 - **THEN** it stays unknown, and `verify_effect` is still offered.
+
+### Requirement: Apply real response shapes
+
+Under `bench-effects-plan/4`, a create's own reply SHALL confirm it only when it is HTTP 201 in InvenTree 1.5.0's real shape, names one primary key and matches the fields the plan sent:
+
+- a stock create answers with a one-element list;
+- quantities compare as decimals, whole numbers as text, and a sent `model_type` of `part` as `part.part`;
+- every approved tag is present in any case, and other valid tags are allowed;
+- a company sent with a logo shows an image, whose content isn't checked;
+- `copy_category_parameters` and fields the plan didn't send aren't compared.
+
+Any other reply SHALL leave the effect unknown with every trustworthy primary key retained.
+
+#### Scenario: Stock create answered as a list
+
+- **GIVEN** a stock create for quantity `5` answered HTTP 201 with `[{"pk": 812, "part": 41, "quantity": 5.0, "location": 7, ...}]`
+- **WHEN** the response is decoded
+- **THEN** the create is confirmed with PK 812.
+
+#### Scenario: Several rows returned
+
+- **GIVEN** a stock create answered with two elements
+- **WHEN** the response is decoded
+- **THEN** the effect is unknown, both PKs are kept as attributed, and dependent steps are not sent.
 
 ## ADDED Requirements
 

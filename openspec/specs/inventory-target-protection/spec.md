@@ -90,11 +90,13 @@ Each transport call SHALL emit at most one HTTP request, with no proxy discovery
 
 ### Requirement: Target semantic read allowlist
 
-The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and Part or stock attachment metadata. It SHALL also accept:
+The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
 
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
 - on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations`, `list_supplier_companies` and `list_categories` list reads;
+- the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part or company, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
+- one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
 - the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.
@@ -119,6 +121,12 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 - **WHEN** it is requested
 - **THEN** it is refused before any request is sent.
 
+#### Scenario: Tagged stock read
+
+- **GIVEN** a confirmed stock item whose tags step needs confirming
+- **WHEN** the tagged stock read is requested for its PK
+- **THEN** it reads that item with `tags=true` at the fixed stock path, and no other query is accepted.
+
 ### Requirement: Target binding enforcement
 
 Every transport call SHALL name the target and context its profile was built for, and server routes that read the target SHALL check the database's current target context before the read and again before publishing its result. A mismatched binding MUST fail before network traffic, and a rotated context MUST make the request fail with `target_context_changed` (HTTP 409).
@@ -139,14 +147,16 @@ Every transport call SHALL name the target and context its profile was built for
 
 Each effects send, and each stock attachment of the media plan, SHALL require a capability whose manifest admits its kind, held by the profile that sends it. The stock plan's create, which predates capabilities, SHALL be sent only by an `owned-disposable` profile.
 
-- Owned-fake capabilities (`owned-fake-media/1`, `owned-fake-effects/1` to `/4`) SHALL be held only by `owned-disposable` profiles.
+- Owned-fake capabilities (`owned-fake-media/1`, `owned-fake-effects/1` to `/5`) SHALL be held only by `owned-disposable` profiles.
 - `inventree-effects/` capabilities SHALL be held only by `designated-inventree` profiles.
 - The kinds each manifest admits:
-  - location and company creation: `owned-fake-effects/2` and later, and `inventree-effects/1`;
+  - location and company creation: `owned-fake-effects/2` and later, and every `inventree-effects/` version;
   - Part, parameter, manufacturer, supplier, stock and Part attachment effects: every effects capability;
-  - stock attachments: `owned-fake-media/1`, `owned-fake-effects/4` and `inventree-effects/1`;
-  - Part image and gaps fill effects: `owned-fake-effects/3` and later, and `inventree-effects/1`;
-  - the stock barcode link: `owned-fake-effects/4` and `inventree-effects/1`.
+  - stock attachments: `owned-fake-media/1`, `owned-fake-effects/4` and later, and every `inventree-effects/` version;
+  - Part image and gaps fill effects: `owned-fake-effects/3` and later, and every `inventree-effects/` version;
+  - the stock barcode link: `owned-fake-effects/4` and later, and every `inventree-effects/` version;
+  - catalogue creation, stock tags and details, and existing-Part changes: `owned-fake-effects/5` and `inventree-effects/2`;
+  - attachments on manufacturer parts, supplier parts and companies (datasheets and provenance), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
 
 A missing capability, or a capability held by the wrong profile kind, MUST refuse the send before transport.
 
@@ -172,6 +182,18 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 - **GIVEN** an owned loopback profile with `owned-fake-effects/3`
 - **WHEN** a stock barcode link is attempted
+- **THEN** it is refused before transport.
+
+#### Scenario: Category create on the first designated version
+
+- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **WHEN** a category create or a stock tags update is attempted
+- **THEN** it is refused before transport.
+
+#### Scenario: Company attachment without the fifth version
+
+- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **WHEN** a provenance upload to a company is attempted
 - **THEN** it is refused before transport.
 
 ### Requirement: Target web process read-only transport
@@ -202,7 +224,7 @@ The development launcher SHALL default to the owned mock inventory and select th
 
 The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
 
-The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability; such a namespace fails setup's normal validation (`invalid_dev_profile`), and the developer starts with a fresh namespace.
+The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability; such a namespace fails setup's normal validation (`invalid_dev_profile`), and the developer starts with a fresh namespace.
 
 #### Scenario: External read-only target
 
@@ -226,7 +248,7 @@ The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Deve
 
 - **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
 - **WHEN** `pnpm dev` starts
-- **THEN** reads still use the reader token. The local writer token is used only to designate and in the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/1`, and the runner starts.
+- **THEN** reads still use the reader token. The local writer token is used only to designate and in the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/2`, and the runner starts.
 
 #### Scenario: Mock takes precedence
 
@@ -368,7 +390,7 @@ A second designation for the same target SHALL be refused while a deployment for
 
 - **GIVEN** the local stack at `http://127.0.0.1:4320` with its `intake-writer` token
 - **WHEN** designation runs
-- **THEN** it reads the API version and the token's user and roles, and creates one `inventree-effects/1` deployment with an enabled activation bound to that origin and user.
+- **THEN** it reads the API version and the token's user and roles, and creates one `inventree-effects/2` deployment with an enabled activation bound to that origin and user.
 
 #### Scenario: Designating again
 
@@ -435,3 +457,19 @@ The transport SHALL accept a `list_categories` read with the bounds of the other
 - **GIVEN** a `list_categories` read without a limit, or carrying a control character in its search
 - **WHEN** it is requested
 - **THEN** it is refused before any request is sent
+
+### Requirement: Designation on the fifth version
+
+Designation SHALL provision an `inventree-effects/2` deployment for a target with no designation. A target already designated on `inventree-effects/1` MUST NOT be moved to `/5` in place: designating it again SHALL refuse with `designation_exists`, creating nothing. It reaches `/5` only after the intake database holding its designation is wiped and it is designated again.
+
+#### Scenario: New designation on the fifth version
+
+- **GIVEN** a target with no designation and a server that passes designation's checks
+- **WHEN** the operator designates it
+- **THEN** one `inventree-effects/2` deployment and its designation row are created.
+
+#### Scenario: Target designated on the fourth version
+
+- **GIVEN** a target designated on `inventree-effects/1`
+- **WHEN** the operator designates it again
+- **THEN** it refuses with `designation_exists`, creates nothing, and the target stays on `/4` until its intake database is wiped.

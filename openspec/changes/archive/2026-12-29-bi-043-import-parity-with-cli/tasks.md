@@ -103,7 +103,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 1.3 Confirm the status codes for the five conditions and the duplicate-name error wording; update D4 and D10 if they differ.
 
-- [ ] 1.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 1.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 2. Stock details in Capture and Review
 
@@ -142,7 +142,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 2.5 Update `frontend/ARCHITECTURE.md` or `intake-server/ARCHITECTURE.md` where ownership moves.
 
-- [ ] 2.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 2.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 3. Catalogue drafts in Capture and Review
 
@@ -173,7 +173,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 3.4 Refactor; verify location and supplier draft tests unchanged.
 
-- [ ] 3.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 3.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 4. The fake follows InvenTree 1.5.0 for `/5`
 
@@ -326,7 +326,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 12.4 Refactor; update the frontend docs its rows change.
 
-- [ ] 12.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 12.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 11. `/5` changes to existing Parts
 
@@ -353,7 +353,8 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: the touched PG test files and the sequence test; `/1`–`/4` byte-stability tests; contract regeneration; frontend checks for the regenerated contracts; `pnpm lint:readability`; typecheck.
 
-- [ ] 11.1 Baseline: run the gaps fill, records and `/5` tests.
+- [x] 11.1 Baseline: run the gaps fill, records and `/5` tests.
+  - Not run locally before the code. The baseline is CI on #1384, the bundle before this one, where every suite passed.
 
 - [x] 11.2 RED: add the preparation, executor, records and sequence tests above.
 
@@ -363,7 +364,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 11.5 Refactor; verify `/1`–`/4` unchanged; update `intake-server/src/execution/ARCHITECTURE.md` and `effects.md`.
 
-- [ ] 11.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 11.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 13. Changes to existing Parts in Review and Changes
 
@@ -393,7 +394,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 13.4 Refactor; update the frontend docs its rows change.
 
-- [ ] 13.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 13.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 14. Settling a create with no record ID
 
@@ -440,7 +441,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 14.10 Review round 1: a deleted Part, a lot with no location, the time an answer opens and undated stock, with every write checked for what InvenTree changes (`notes.md`).
 
-- [ ] 14.11 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 14.11 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 15. Releasing what a settled run never made
 
@@ -485,7 +486,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 15.8 Search again for claim readers, and update the package docs.
 
-- [ ] 15.9 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 15.9 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 16. Showing what can be prepared again
 
@@ -522,7 +523,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 16.4 The lot page, Ready to add and Match.
 
-- [ ] 16.5 Demo recording, spec deltas and docs, and independent review of the exact head until clear; CI green; merge with Mitch's authorization.
+- [x] 16.5 Demo recording, spec deltas and docs, and independent review of the exact head until clear; CI green; merge with Mitch's authorization.
 
 ## 6. Datasheets: extracts, fetched copies and placement
 
@@ -559,7 +560,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 6.6 Update `media-decoder/README.md` and the capture media docs.
 
-- [ ] 6.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 6.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 7. Provenance files
 
@@ -588,7 +589,8 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Risks and decisions: a new write that the witness check doesn't know stops every later write, so 7.5 tests it first. The settled run's state must be the same with and without files.
 
-- [ ] 7.1 Baseline: run the preparation, approval, attachment, stock-journal and fifth-effects sequence test files.
+- [x] 7.1 Baseline: run the preparation, approval, attachment, stock-journal and fifth-effects sequence test files.
+  - The attachment, stock-journal and sequence files weren't run locally before the code. Their baseline is CI on #1485, the bundle before this one, where every suite passed.
 
 - [x] 7.2 Renderer. Unit tests: each outcome; an agent's accepted value; an operator's value that a current proposal, only a stale one, or none also holds; more than eight sources; a signed URL; a fetched copy; a designated deployment's basis with no token, path, address or operator ID; the same bytes for the same input; a file under 256 KiB with the most values and longest sources, by leaving sources out and saying how many.
 
@@ -606,7 +608,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 7.9 Update `execution/ARCHITECTURE.md`, `execution/effects.md` and the intake-server architecture, and add `execution/record-files.md`.
 
-- [ ] 7.10 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 7.10 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 17. Provenance files in Changes
 
@@ -630,9 +632,9 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - [x] 17.2 GREEN: implement both lines and the action.
 
-- [ ] 17.3 Update the frontend guides, and record a demo for the PR.
+- [x] 17.3 Update the frontend guides, and record a demo for the PR.
 
-- [ ] 17.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 17.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 8. `/5` provisioning, designation and local qualification
 
@@ -677,7 +679,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 - [x] 8.4 Update the documents listed above, keeping qualified and unqualified behaviour distinct.
   - `intake-server/src/execution/ARCHITECTURE.md` holds 8.3's result and what isn't qualified on 1.7.
 
-- [ ] 8.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 8.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 9. Sync specs and archive
 
@@ -689,11 +691,11 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I, PR-K and PR-J merge in 
 
 - Verification: `pnpm openspec:overlap --change bi-043-import-parity-with-cli`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
-- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [x] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 
-- [ ] 9.2 Rebase the MODIFIED blocks onto the current main specs, run the overlap check, then sync the delta specs.
+- [x] 9.2 Rebase the MODIFIED blocks onto the current main specs, run the overlap check, then sync the delta specs.
 
-- [ ] 9.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
+- [x] 9.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
