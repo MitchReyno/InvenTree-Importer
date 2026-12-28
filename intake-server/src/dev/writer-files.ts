@@ -46,24 +46,22 @@ export function activationExists(root: string) {
   return exists(join(localGateRoot(root), 'activation.json'))
 }
 
-/** A refusal with the lines that tell the operator what to do. */
-export class LiveAppError extends Error {
-  readonly details: readonly string[]
-
-  constructor(code: string, details: readonly string[]) {
-    super(code)
-    this.details = details
-  }
+/** A refusal with the lines that tell the operator what to do, which the launcher prints. */
+function refusal(code: string, details: string[]) {
+  return Object.assign(new Error(code), { details })
 }
 
 const NOT_DESIGNATED = [
   'This InvenTree has not been designated for writing by this app.',
   'Run `pnpm dev:designate --confirm-origin=<its address> --label=<a name for it>` with the same settings.',
 ]
-const GATE_MISSING = [
-  "This app's record of what it may write was deleted after it was designated, so it can't write any more.",
-  'Use a new app instance, as docs/development.md describes.',
-]
+
+function gateMissing(root: string) {
+  return refusal('live_app_gate_missing', [
+    "This app's permission to write was deleted after it was designated, so it can't write any more.",
+    `To write again, remove ${root} and designate again. Its batches and its record of what it wrote go with it, so check InvenTree before approving the same lots.`,
+  ])
+}
 
 /**
  * How far designating a live app's server got, from its private files alone. `writer` is saved
@@ -93,10 +91,10 @@ async function liveAppProgress(root: string) {
 export async function requireDesignatedApp(root: string) {
   const progress = await liveAppProgress(root)
   if (progress === 'gate_missing') {
-    throw new LiveAppError('live_app_gate_missing', GATE_MISSING)
+    throw gateMissing(root)
   }
   if (progress !== 'designated') {
-    throw new LiveAppError('live_app_not_designated', NOT_DESIGNATED)
+    throw refusal('live_app_not_designated', NOT_DESIGNATED)
   }
 }
 
@@ -104,15 +102,15 @@ export async function requireDesignatedApp(root: string) {
 export async function requireUndesignatedApp(root: string) {
   const progress = await liveAppProgress(root)
   if (progress === 'designated') {
-    throw new LiveAppError('designation_exists', [
+    throw refusal('designation_exists', [
       'This app is already designated. Start it with `pnpm dev`.',
     ])
   }
   if (progress === 'gate_missing') {
-    throw new LiveAppError('live_app_gate_missing', GATE_MISSING)
+    throw gateMissing(root)
   }
   if (progress === 'setup_interrupted') {
-    throw new LiveAppError('live_app_setup_interrupted', [
+    throw refusal('live_app_setup_interrupted', [
       'An earlier run stopped before anything was designated.',
       `Remove ${root}, then run this command again.`,
     ])

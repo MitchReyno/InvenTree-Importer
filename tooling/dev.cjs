@@ -772,7 +772,7 @@ async function main() {
           releaseVmGuard()
         }
         await savedLogs.finish()
-        if (reportStop) {
+        if (reportStop && !designation) {
           process.stdout.write('Development app stopped; retained data and PostgreSQL preserved.\n')
         }
       }
