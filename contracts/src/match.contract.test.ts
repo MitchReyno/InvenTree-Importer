@@ -122,7 +122,6 @@ describe('match', () => {
     const read = {
       batch_id: batch,
       capture_revision: '3',
-      pipeline: 'match',
       lots: [LOT],
       questions: [QUESTION],
     }
@@ -136,7 +135,6 @@ describe('match', () => {
       }),
     )
     assert.isFalse(conforms('MatchQuestion', { ...QUESTION, steps: [] }))
-    assert.isFalse(conforms('BatchMatch', { ...read, pipeline: 'examine' }))
   })
 
   test('one question takes one step’s answer; a batch answer takes at least two questions', () => {

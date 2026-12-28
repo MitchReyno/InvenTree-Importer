@@ -233,7 +233,7 @@ describe('answering a Match question', () => {
   })
 
   test('a question asked of an Examine identity since made stale waits for the next identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const fake = await inventoryFake(fixture.db.pool)
     testCleanup(t).after(() => fake.close())

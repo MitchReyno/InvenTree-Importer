@@ -28,7 +28,7 @@ useSystemClock()
 // The revision notices sent to sessions, and how they name what changed.
 describe('telling sessions about a revision', () => {
   test('an operator’s reading correction tells the /7 lead and the lot’s sessions, and stales what relied on it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob, leadAttempt } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -150,28 +150,8 @@ describe('telling sessions about a revision', () => {
     assert.strictEqual(await pending(), 0)
   })
 
-  test('a correction on an earlier input tells no session and stales nothing, as before', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId, leadJob } = batch
-    const crystal = await batch.lot('16 mhz crystal')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
-    )!
-    await edit(fixture, batchId, {
-      kind: 'observation',
-      observation_id: observation.id,
-      evidence_version_id: observation.evidence_version_id,
-      page: observation.page,
-      region: observation.region,
-      readings: { markings: ['16.000 MHz ECS'] },
-    })
-    assert.deepEqual(await revisions(fixture, leadJob), [])
-    const stale = await fixture.db.pool.query('SELECT 1 FROM processing_proposal_stale')
-    assert.strictEqual(stale.rowCount, 0)
-  })
-
   test('each revision sender names its changes, who made them and the brief revision', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob, leadAttempt } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -407,26 +387,8 @@ describe('telling sessions about a revision', () => {
     assert.strictEqual(fromRemoval.brief_revision, (await snapshotOf(fixture, batchId)).revision)
   })
 
-  test('a session on an earlier input keeps getting the earlier revision shape', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId } = batch
-    const crystal = await batch.lot('16 mhz crystal')
-    const images = (await batch.successors(crystal.id)).find((row) => row.stage === 'images')!
-    await edit(fixture, batchId, {
-      kind: 'lot',
-      id: crystal.id,
-      quantity: { mode: 'set', value: '3' },
-    })
-    // Images is pinned to the crystal's identity, which relies on no quantity: nothing to tell.
-    assert.deepEqual(await revisions(fixture, images.job_id), [])
-    await edit(fixture, batchId, { kind: 'lot', id: crystal.id, part_subject_id: null })
-    const told = await revisions(fixture, images.job_id)
-    assert.strictEqual(told.length, 1)
-    assert.deepEqual(Object.keys(told[0]).sort(), ['fields', 'reason'])
-  })
-
   test('a revision too long for the inbox names what changed and points to the brief', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
@@ -473,7 +435,7 @@ describe('telling sessions about a revision', () => {
   })
 
   test('an answer too long to carry names the answer, which a later brief still holds', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -570,7 +532,7 @@ describe('telling sessions about a revision', () => {
   })
 
   test('a revision with more changes than one item holds arrives whole, in ordered parts', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const ids = Array.from({ length: 150 }, () => randomUUID())
@@ -647,7 +609,7 @@ describe('telling sessions about a revision', () => {
 
   /** The lead's facts count a crystal; Research asks its quantity and is answered in words. */
   async function answeredInWords(t: TestContext, counted?: string) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')

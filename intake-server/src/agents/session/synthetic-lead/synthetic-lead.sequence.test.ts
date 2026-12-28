@@ -4,7 +4,9 @@ import { assert, expect, afterAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
+import type { BriefEntryDto } from '@invimport/contracts'
 import { checked } from '@invimport/contracts/testing'
+import { estimateEvidenceMoved } from '#/agents/tools/estimate-evidence.ts'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   type Photo,
@@ -12,7 +14,6 @@ import {
   TOOL_FAILED,
   deliveredNotice,
   leadInput,
-  legacyNotice,
   lotId,
   noteIdOf,
   page,
@@ -73,17 +74,24 @@ describe('synthetic-lead.sequence', () => {
     notes: string[]
     value?: string
     stale: boolean
-    // Made stale by a removal Review undid before the lead looked again, which `/6` cannot see (#393).
-    raced?: string
+  }
+
+  /** What a proposal may cite: each set's version, each reading's revision and each current note. */
+  interface Evidence {
+    entries: BriefEntryDto[]
+    sets: Map<string, string>
+    readings: Map<string, { revision: string; live: boolean }>
+    /** The digest of each photo's current note, by the note's id. */
+    notes: Map<string, { digest: string; live: boolean }>
   }
 
   /**
-   * A batch Review changes, served as `/6` or `/7` reads, that checks each proposal the lead makes
-   * against what it may cite at that moment. It keeps every accepted proposal, marking one stale as
-   * the server does: on removing a photo it cites or relies on the note of and, under `/7`, on
-   * editing that note or a reading it cites, which the next notice reports.
+   * A batch Review changes that answers each proposal as the server does, and checks it against
+   * what the lead may cite. It keeps every accepted proposal, marking one stale as the server does:
+   * on removing a photo it cites or relies on the note of and on editing a reading it cites, which
+   * the next notice reports.
    */
-  function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
+  function reviewWorld(rng: Draws, log: string[]) {
     const photos = new Map<string, WorldPhoto>()
     const readings = new Map<
       string,
@@ -107,41 +115,52 @@ describe('synthetic-lead.sequence', () => {
     const sent: Record<string, unknown>[] = []
     let revision = 3
     let injection: Injection | undefined
-    // A Review event that lands between a `/6` identity and its estimate.
-    let midway: (() => void) | undefined
-    // The revision of the lead's last batch read.
-    let readAt = 0
+    // A Review event that lands within a turn: just after an identity, before the facts that follow
+    // it, or just before the call that `calls` more precede.
+    let midway: { calls: number | 'identity'; act: () => void } | undefined
+    // What the lead's last batch read gave.
+    let lastRead: Evidence | undefined
+    // A proposal this turn was refused as stale for something Review changed after that read.
+    let overtaken = false
+    // Photos Undo restored since that read.
+    const restoredSince = new Set<string>()
+    // Lots with a reading on a photo Undo restored between a read and the lead's check of it. The
+    // lead takes the reading as withheld for its text, so the lot settles without it.
+    // TODO(#1446): drop this once the lead reads the batch again.
+    const overlooked = new Set<string>()
+    // The text each photo's last fetch gave.
+    const fetched = new Map<string, string>()
     // Lots touched by an edit the server neither announces nor stales, until the lead next writes
     // for them: their proposals stay current as they are, so only the identity's staleness is checked.
     const quiet = new Set<string>()
     const markQuiet = () => [...lots.keys()].forEach((lot) => quiet.add(lot))
-    // Photos removed when the current turn started.
-    let removedAtStart = new Set<string>()
     let fired = false
 
     const short = (versionId: string) => versionId.slice(0, 1)
     const photoOf = (id: string) => short(readings.get(id)!.versionId)
     const live = (id: string) => !photos.get(readings.get(id)!.versionId)!.removed
-    const citableIf = (id: string, ignoreEdit: boolean) => {
+    const citable = (id: string) => {
       const reading = readings.get(id)
       return (
         reading !== undefined &&
         live(id) &&
-        (ignoreEdit || !reading.edited) &&
+        !reading.edited &&
         photos.get(reading.versionId)!.text === reading.text
       )
     }
-    const citable = (id: string) => citableIf(id, false)
-    // A live sealed photo's note as it is now: saving a changed note gives it a new id.
-    const noteNow = (versionId: string) => {
+    // A sealed photo's note as it is now: saving a changed note gives it a new id.
+    const noteOn = (versionId: string) => {
       const photo = photos.get(versionId)!
-      return photo.sealed !== undefined && !photo.removed && photo.text.trim()
+      return photo.sealed !== undefined && photo.text.trim()
         ? {
             id: noteIdOf({ evidenceId: photo.evidenceId, versionId, note: photo.text }),
             digest: sha256Hex(photo.text),
           }
         : undefined
     }
+    // A removed photo's note is not listed.
+    const noteNow = (versionId: string) =>
+      photos.get(versionId)!.removed ? undefined : noteOn(versionId)
 
     // The reading a lot's count should come from: its newest citable one with a count, recorded
     // after any the operator has edited, whose count is then theirs.
@@ -157,45 +176,34 @@ describe('synthetic-lead.sequence', () => {
     const makeStale = (
       affected: (proposal: WorldProposal) => boolean,
       reason: 'evidence_removed' | 'operator_correction',
-      raced?: string,
     ) =>
       proposals
         .filter((each) => !each.stale && affected(each))
         .map((proposal) => {
           proposal.stale = true
-          proposal.raced = raced
           return {
             kind: 'proposal',
             proposal_id: proposal.id,
-            proposal_kind:
-              mode === 6
-                ? 'bench-intake-proposal/5'
-                : proposal.kind === 'identity'
-                  ? 'examine-identity/2'
-                  : 'examine-facts/1',
+            proposal_kind: proposal.kind === 'identity' ? 'examine-identity/2' : 'examine-facts/1',
             state: 'stale',
             reason,
           }
         })
-    // `/6` is told no change, `/7` each one (processing/currentness.service.ts, notifyRevision).
+    // The lead is told each change (processing/currentness.service.ts, notifyRevision).
     const sendRevision = (changes: Record<string, unknown>[]) => {
-      sent.push(
-        mode === 6
-          ? legacyNotice()
-          : {
-              id: randomUUID(),
-              seq: '2',
-              kind: 'revision',
-              payload: checked('SessionRevisionV2', {
-                schema_version: 'bench-intake-revision/2',
-                fields: ['identity'],
-                reason: 'Review changed the batch.',
-                changes,
-                source: { kind: 'operator', actor_id: OPERATOR_ID },
-                brief_revision: String(revision),
-              }),
-            },
-      )
+      sent.push({
+        id: randomUUID(),
+        seq: '2',
+        kind: 'revision',
+        payload: checked('SessionRevisionV2', {
+          schema_version: 'bench-intake-revision/2',
+          fields: ['identity'],
+          reason: 'Review changed the batch.',
+          changes,
+          source: { kind: 'operator', actor_id: OPERATOR_ID },
+          brief_revision: String(revision),
+        }),
+      })
     }
     // TODO(#398): misses an identity relying on the lot's observation set, not citing the photo.
     const onPhoto = (versionId: string) => (proposal: WorldProposal) =>
@@ -204,9 +212,9 @@ describe('synthetic-lead.sequence', () => {
 
     // A removal stales every current proposal citing the photo, a reading on it or its note, and
     // sends a revision notice (processing/currentness.service.ts, evidenceRemoved).
-    const remove = (versionId: string, raced = false) => {
+    const remove = (versionId: string) => {
       const photo = photos.get(versionId)!
-      const stale = makeStale(onPhoto(versionId), 'evidence_removed', raced ? versionId : undefined)
+      const stale = makeStale(onPhoto(versionId), 'evidence_removed')
       photo.removed = true
       revision += 1
       sendRevision([{ kind: 'evidence', evidence_id: photo.evidenceId, removed: true }, ...stale])
@@ -216,6 +224,7 @@ describe('synthetic-lead.sequence', () => {
     const restore = (versionId: string) => {
       const photo = photos.get(versionId)!
       photo.removed = false
+      restoredSince.add(versionId)
       sent.push(deliveredNotice({ evidenceId: photo.evidenceId, versionId }))
       revision += 1
     }
@@ -224,8 +233,7 @@ describe('synthetic-lead.sequence', () => {
       before: (name: string, args: Record<string, unknown>) => boolean
       act: () => void
     }[] = []
-    // Under `/7` an edit makes what relies on the note or reading stale; `/6` is not told why.
-    // A note edit stales nothing and sends no notice (media/edit.service.ts, evidence_note); a `/7`
+    // A note edit stales nothing and sends no notice (media/edit.service.ts, evidence_note); a
     // proposal citing the replaced note is refused instead (agents/tools/handlers.service.ts).
     const editNote = (versionId: string, text: string) => {
       markQuiet()
@@ -236,22 +244,16 @@ describe('synthetic-lead.sequence', () => {
       photo.text = text
       revision += 1
     }
-    // An operator edit stales and reports only a `/7` session's proposals; a `/6` one is left as it
-    // was (processing/currentness.service.ts, observationCorrected), and its writes are not checked against
-    // observation revisions (agents/tools/handlers.service.ts, requireCurrentReliance).
-    // TODO(#399): a `/7` correction is not itself announced, with its fields and values.
+    // An operator edit stales the proposals citing the reading and tells the lead
+    // (processing/currentness.service.ts, observationCorrected).
+    // TODO(#399): a correction is not itself announced, with its fields and values.
     const editReading = (id: string) => {
-      if (mode === 6) {
-        markQuiet()
-      }
       readings.get(id)!.edited = true
       revision += 1
       readings.get(id)!.revision = String(revision)
-      if (mode === 7) {
-        const stale = makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
-        if (stale.length) {
-          sendRevision(stale)
-        }
+      const stale = makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
+      if (stale.length) {
+        sendRevision(stale)
       }
     }
 
@@ -267,48 +269,98 @@ describe('synthetic-lead.sequence', () => {
         return { id, version: versions.get(set)!, ids }
       })
 
-    const view = (): Reply => {
+    const entriesNow = () => {
+      const lotOf = (id: string) =>
+        [...lots].find(([, members]) => members.includes(id))?.[0] ?? null
       const listed = [...readings].filter(([id]) => live(id))
-      if (mode === 6) {
-        return {
-          ok: true,
-          batch: {
-            revision: String(revision),
-            lots: lotEntries().map((lot) => ({
-              id: lot.id,
-              observation_set_version: lot.version,
-              observation_ids: lot.ids,
-            })),
-            observations: listed.map(([id, reading]) => ({ id, operator_edited: reading.edited })),
-          },
-        }
-      }
-      const notes = [...photos.keys()].flatMap((versionId) => {
-        const note = noteNow(versionId)
-        return note
-          ? [
-              {
-                kind: 'note',
-                evidence_id: photos.get(versionId)!.evidenceId,
-                note_id: note.id,
-                text_sha256: note.digest,
-              },
-            ]
-          : []
-      })
-      return page(String(revision), [
+      return [
         ...lotEntries().map((lot) => ({
           kind: 'lot',
           lot_id: lot.id,
+          part_subject_id: null,
           observation_set_version: lot.version,
           observation_ids: lot.ids,
         })),
         ...listed.map(([id, reading]) => ({
           kind: 'observation',
-          observation: { id, revision: reading.revision, operator_edited: reading.edited },
+          observation: {
+            id,
+            evidence_version_id: reading.versionId,
+            lot_id: lotOf(id),
+            revision: reading.revision,
+            operator_edited: reading.edited,
+          },
         })),
-        ...notes,
-      ])
+        ...[...photos].flatMap(([versionId, photo]) => {
+          const note = noteNow(versionId)
+          return [
+            ...(photo.removed
+              ? []
+              : [
+                  {
+                    kind: 'evidence',
+                    evidence_id: photo.evidenceId,
+                    version_id: versionId,
+                    regions: listed
+                      .filter(([, reading]) => reading.versionId === versionId)
+                      .map(([id]) => ({ observation_id: id, lot_id: lotOf(id) })),
+                  },
+                ]),
+            ...(note
+              ? [
+                  {
+                    kind: 'note',
+                    subject_id: null,
+                    evidence_id: photo.evidenceId,
+                    note_id: note.id,
+                    text_sha256: note.digest,
+                  },
+                ]
+              : []),
+          ]
+        }),
+      ]
+    }
+
+    const evidenceNow = (): Evidence => ({
+      entries: entriesNow() as unknown as BriefEntryDto[],
+      sets: new Map(lotEntries().map((lot) => [lot.id, lot.version])),
+      readings: new Map(
+        [...readings].map(([id, reading]) => [id, { revision: reading.revision, live: live(id) }]),
+      ),
+      notes: new Map(
+        [...photos].flatMap(([versionId, photo]) => {
+          const note = noteOn(versionId)
+          return note ? [[note.id, { digest: note.digest, live: !photo.removed }] as const] : []
+        }),
+      ),
+    })
+
+    // Why the server refuses what a proposal relies on: a reading, set or note no longer as cited
+    // is stale, and only then is one on a removed photo refused for it
+    // (agents/tools/handlers.service.ts, requireCurrentReliance, refuseRemovedSources).
+    const refusalOf = (sources: Record<string, unknown>[], evidence: Evidence) => {
+      const cited = sources.map((source) => {
+        if (source.kind === 'observation_set') {
+          return evidence.sets.get(String(source.lot_id)) === source.version ? 'holds' : 'stale'
+        }
+        const [found, holds] =
+          source.kind === 'note'
+            ? [
+                evidence.notes.get(String(source.note_id)),
+                evidence.notes.get(String(source.note_id))?.digest === source.text_sha256,
+              ]
+            : [
+                evidence.readings.get(String(source.evidence_observation_id)),
+                evidence.readings.get(String(source.evidence_observation_id))?.revision ===
+                  source.revision,
+              ]
+        if (!holds) {
+          return 'stale'
+        }
+        return found!.live ? 'holds' : 'media_evidence_removed'
+      })
+      return (['stale', 'media_evidence_removed'] as const).find((reason) => cited.includes(reason))
     }
 
     const propose = (proposal: Record<string, unknown>): Reply => {
@@ -318,24 +370,27 @@ describe('synthetic-lead.sequence', () => {
         .filter((source) => source.kind === 'evidence_observation')
         .map((source) => String(source.evidence_observation_id))
       const notes = sources.filter((source) => source.kind === 'note')
-      // `/6` checks no revision, so a reading edited since the lead's last read is taken; its next
-      // read must leave it out, which the settled checks confirm.
-      const unseenEdit = (id: string) =>
-        mode === 6 &&
-        readings.get(id)!.edited &&
-        Number(readings.get(id)!.revision) > readAt &&
-        citableIf(id, true)
-      for (const id of cited.filter((id) => !citable(id) && !unseenEdit(id))) {
-        violations.push(`a proposal cites ${photoOf(id)}, which cannot be cited`)
+      const kind = proposal.quantity === undefined ? 'identity' : 'estimate'
+      // Only what Review changed since the lead's last read excuses relying on it.
+      const unread = refusalOf(sources, lastRead!)
+      if (unread) {
+        violations.push(`an ${kind} relies on what its last read showed as ${unread}`)
       }
-      for (const note of notes) {
-        const current = [...photos.keys()].some((versionId) => {
-          const now = noteNow(versionId)
-          return now?.id === note.note_id && now?.digest === note.text_sha256
-        })
-        if (!current) {
-          violations.push('a proposal relies on a note that is removed or replaced')
-        }
+      // A count is refused too when what it could rest on has changed since that read
+      // (agents/tools/brief-read.service.ts, requireEstimateEvidenceRead).
+      const now = evidenceNow()
+      const refusal =
+        refusalOf(sources, now) ??
+        (kind === 'estimate' && estimateEvidenceMoved(lastRead!.entries, now.entries, lot)
+          ? 'stale'
+          : undefined)
+      if (refusal) {
+        overtaken ||= refusal === 'stale'
+        log.push(`  → ${kind} refused: ${refusal}`)
+        return { ok: false, error: refusal }
+      }
+      for (const id of cited.filter((each) => !citable(each))) {
+        violations.push(`a proposal cites ${photoOf(id)}, which cannot be cited`)
       }
       const value = (proposal.quantity as { value: string } | undefined)?.value
       const supplier =
@@ -348,21 +403,28 @@ describe('synthetic-lead.sequence', () => {
       if (supplier && order.indexOf(supplier) < lastEdit) {
         violations.push(`an estimate of ${value} takes a count from before the operator's edit`)
       }
-      const kind = value === undefined ? 'identity' : 'estimate'
-      if (!fired && injection === (value === undefined ? 'identity' : 'estimate')) {
+      if (!fired && injection === kind) {
         fired = true
         return TOOL_FAILED
       }
       if (!fired && injection === 'race' && value !== undefined) {
         fired = true
-        remove(readings.get(rng.pick(cited))!.versionId, true)
+        remove(readings.get(rng.pick(cited))!.versionId)
         return { ok: false, error: 'media_evidence_removed' }
       }
       writes.push('propose')
       quiet.delete(lot)
-      // A `/7` facts record replaces the lot's earlier one, with no notice
+      if (
+        lots
+          .get(lot)!
+          .filter(citable)
+          .every((id) => cited.includes(id))
+      ) {
+        overlooked.delete(lot)
+      }
+      // A facts record replaces the lot's earlier one, with no notice
       // (processing/stable-identity.service.ts, supersedeEarlierFacts).
-      if (mode === 7 && kind === 'estimate') {
+      if (kind === 'estimate') {
         for (const earlier of proposals) {
           if (earlier.lot === lot && earlier.kind === 'estimate') {
             earlier.stale = true
@@ -385,10 +447,10 @@ describe('synthetic-lead.sequence', () => {
           value === undefined ? '' : ` with ${value} from ${photoOf(supplier!)}`
         }`,
       )
-      if (kind === 'identity' && mode === 6 && midway) {
-        const event = midway
+      if (kind === 'identity' && midway?.calls === 'identity') {
+        const { act } = midway
         midway = undefined
-        event()
+        act()
       }
       return { ok: true, id }
     }
@@ -397,13 +459,19 @@ describe('synthetic-lead.sequence', () => {
       while (due[0]?.before(name, args)) {
         due.shift()!.act()
       }
+      if (midway && midway.calls !== 'identity' && midway.calls-- === 0) {
+        const { act } = midway
+        midway = undefined
+        act()
+      }
       switch (name) {
         case 'read_batch':
-          readAt = revision
+          lastRead = evidenceNow()
+          restoredSince.clear()
           for (const [id, reading] of readings) {
             reading.editSeen ||= reading.edited && live(id)
           }
-          return view()
+          return page(String(revision), lastRead.entries as unknown as Record<string, unknown>[])
         case 'fetch_evidence': {
           if (!fired && injection === 'fetch') {
             fired = true
@@ -413,6 +481,12 @@ describe('synthetic-lead.sequence', () => {
           if (photo.removed) {
             return { ok: false, error: 'media_evidence_removed' }
           }
+          fetched.set(String(args.version_id), photo.text)
+          for (const [lot, members] of restoredSince.has(String(args.version_id)) ? lots : []) {
+            if (members.some((id) => readings.get(id)!.versionId === args.version_id)) {
+              overlooked.add(lot)
+            }
+          }
           const pages = { pages: [{ page: 1, width: 100, height: 100 }] }
           return photo.label
             ? { ok: true, ...pages, evidence_label: photo.text }
@@ -420,7 +494,10 @@ describe('synthetic-lead.sequence', () => {
         }
         case 'record_observation': {
           const versionId = String(args.evidence_version_id)
-          const text = photos.get(versionId)!.text
+          if (photos.get(versionId)!.removed) {
+            return { ok: false, error: 'media_evidence_removed' }
+          }
+          const text = fetched.get(versionId)!
           const id = randomUUID()
           const count = /×(\d+)/.exec(text)?.[1]
           readings.set(id, { versionId, text, count, edited: false, revision: String(revision) })
@@ -469,16 +546,13 @@ describe('synthetic-lead.sequence', () => {
       }
       for (const [lot, members] of lots) {
         const citableMembers = members.filter(citable)
-        if (!citableMembers.length || !noteToCite() || revertedIn(members)) {
+        if (!citableMembers.length || !noteToCite() || revertedIn(members) || overlooked.has(lot)) {
           continue
         }
         const of = (kind: WorldProposal['kind']) =>
           proposals.filter((proposal) => proposal.lot === lot && proposal.kind === kind).at(-1)
         const identity = of('identity')
         const estimate = of('estimate')
-        if (mode === 6 && (identity?.raced || estimate?.raced)) {
-          continue
-        }
         const count = readings.get(expected(lot) ?? '')?.count
         if (!identity || identity.stale) {
           found.push(`a lot is left without a current identity`)
@@ -512,34 +586,22 @@ describe('synthetic-lead.sequence', () => {
       citable,
       noteToCite,
       reverted,
-      arm: (event: (() => void) | undefined) => {
+      arm: (event: typeof midway) => {
         midway = event
       },
       /** Review's actions in this turn, in order, each just before the call it waits for. */
       schedule: (actions: typeof due) => {
         due = actions
       },
-      // A turn that starts with a raced removal in place, and completes, has read it, so its staleness
-      // is no longer exempt; a failed turn may not have reached the lot.
-      beforeTurn: () => {
-        removedAtStart = new Set(
-          [...photos].filter(([, photo]) => photo.removed).map(([versionId]) => versionId),
-        )
-      },
-      afterTurn: () => {
-        for (const proposal of proposals) {
-          if (proposal.raced && removedAtStart.has(proposal.raced)) {
-            proposal.raced = undefined
-          }
-        }
-      },
       settledViolations,
       notices: () => sent.splice(0),
       inject: (next: Injection | undefined) => {
         injection = next
         fired = false
+        overtaken = false
       },
-      fired: () => fired,
+      /** Whether the turn may fail: a call failed, or Review overtook what a proposal relied on. */
+      mayFail: () => fired || overtaken,
       touch: () => {
         revision += 1
       },
@@ -563,15 +625,15 @@ describe('synthetic-lead.sequence', () => {
    * One seeded sequence of Review events, asserting the invariants once it settles. With
    * `labelOnly`, some delivered photos hold another item, whose lot has no sealed note of its own.
    */
-  function runSequence(seed: number, steps: number, mode: 6 | 7 = 6, labelOnly = false) {
+  function runSequence(seed: number, steps: number, labelOnly = false) {
     // The mid-turn draws have their own generators, so each seed's main sequence is unchanged.
     const draws = [seeded(seed), seeded(seed + 1_000_003), seeded(seed + 2_000_003)] as const
-    return runWorld(...draws, `seed ${seed}`, steps, mode, labelOnly)
+    return runWorld(...draws, `seed ${seed}`, steps, labelOnly)
   }
 
   /**
-   * One sequence drawn from `rng`. Review events after a `/6` identity are drawn from `midwayRng`,
-   * and those around a delivered photo's first fetch from `deliveryRng`.
+   * One sequence drawn from `rng`. Review events within a turn are drawn from `midwayRng`, and those
+   * around a delivered photo's first fetch from `deliveryRng`.
    */
   function runWorld(
     rng: Draws,
@@ -579,12 +641,11 @@ describe('synthetic-lead.sequence', () => {
     deliveryRng: Draws,
     label: string,
     steps: number,
-    mode: 6 | 7,
     labelOnly: boolean,
   ) {
     return withCwd(async (cwd) => {
       const log: string[] = []
-      const world = reviewWorld(rng, log, mode)
+      const world = reviewWorld(rng, log)
       let nextCount = 5
       const counted = (from = rng) => (from.next() < 0.6 ? ` ×${nextCount++}` : '')
       const sealed = ['1', '2', '3'].map((digit) => pinned(digit, `LED 0603 red${counted()}`))
@@ -602,15 +663,13 @@ describe('synthetic-lead.sequence', () => {
       // A failed turn leaves its notices unacknowledged, so they are delivered again.
       let unacknowledged: unknown[] = []
       const turn = async (notices: unknown[]) => {
-        world.beforeTurn()
         const inbox = [...unacknowledged, ...notices, ...world.notices()]
         unacknowledged = []
         try {
-          await syntheticLeadTurn(world.call, leadInput(sealed, mode), cwd, inbox as never[])
-          world.afterTurn()
+          await syntheticLeadTurn(world.call, leadInput(sealed), cwd, inbox as never[])
         } catch (error) {
           unacknowledged = inbox
-          if (!world.fired()) {
+          if (!world.mayFail()) {
             world.violations.push(`a turn failed: ${(error as Error).message}`)
           }
         }
@@ -644,8 +703,7 @@ describe('synthetic-lead.sequence', () => {
           .map(([id]) => id)
         if (event === 'remove') {
           const [versionId] = from.pick(present)
-          // A removal mid-turn is one `/6` cannot see if Undo comes before the next turn (#393).
-          world.remove(versionId, prefix !== '')
+          world.remove(versionId)
           log.push(`${prefix}remove ${versionId.slice(0, 1)}`)
         } else if (event === 'undo') {
           const [versionId] = from.pick(removed)
@@ -665,7 +723,7 @@ describe('synthetic-lead.sequence', () => {
           )
         }
       }
-      log.push(`/${mode} start: ${sealed.map((photo) => photo.note).join(' | ')}`)
+      log.push(`start: ${sealed.map((photo) => photo.note).join(' | ')}`)
       await turn([])
       for (let step = 0; step < steps && !world.violations.length; step += 1) {
         const events = [...reviewEvents(), ...(later.length ? ['extend', 'extend'] : [])]
@@ -714,12 +772,15 @@ describe('synthetic-lead.sequence', () => {
           world.inject(injection)
           log.push(`  with a ${injection} failure`)
         }
-        if (mode === 6 && midwayRng.next() < 0.25) {
-          world.arm(() => {
-            const options = reviewEvents()
-            if (options.length) {
-              apply(midwayRng.pick(options), midwayRng, '    midway: ')
-            }
+        if (midwayRng.next() < 0.5) {
+          world.arm({
+            calls: midwayRng.next() < 0.5 ? 'identity' : Math.floor(midwayRng.next() * 10),
+            act: () => {
+              const options = reviewEvents()
+              if (options.length) {
+                apply(midwayRng.pick(options), midwayRng, '    midway: ')
+              }
+            },
           })
         }
         await turn(notices)
@@ -756,9 +817,8 @@ describe('synthetic-lead.sequence', () => {
 
   /** Each variant names the inputs that change the generated scenario. */
   const SEQUENCE_VARIANTS = [
-    { id: 'mode6', mode: 6, labelOnly: false },
-    { id: 'mode6-label-only', mode: 6, labelOnly: true },
-    { id: 'mode7-label-only', mode: 7, labelOnly: true },
+    { id: 'one-item', labelOnly: false },
+    { id: 'label-only', labelOnly: true },
   ] as const
 
   // Seeds per top-level test: each chunk gets its own deadline, so a loaded machine cannot time out
@@ -773,7 +833,7 @@ describe('synthetic-lead.sequence', () => {
       test(`random sequences of Review events keep the lead within its invariants (${variant.id}, seeds ${first}-${end})`, async () => {
         for (let seed = first; seed <= end; seed += 1) {
           executed.add(seed, SEQUENCE_STEPS)
-          await runSequence(seed, SEQUENCE_STEPS, variant.mode, variant.labelOnly)
+          await runSequence(seed, SEQUENCE_STEPS, variant.labelOnly)
         }
       })
     }
@@ -796,7 +856,7 @@ describe('synthetic-lead.sequence', () => {
         [TAPE, TAPE, TAPE, fc.integer({ min: 1, max: TAPE_STEPS })],
         async (main, midway, delivery, steps) => {
           const draws = [taped(main), taped(midway), taped(delivery)] as const
-          await runWorld(...draws, 'tape', steps, variant.mode, variant.labelOnly)
+          await runWorld(...draws, 'tape', steps, variant.labelOnly)
         },
       )
     })
@@ -808,13 +868,13 @@ describe('synthetic-lead.sequence', () => {
     await runSequence(4732, 16)
     // An estimate citing a reading the restated identity left out was not made stale by its removal.
     await runSequence(36, 8)
-    // A note corrected on a settled /6 lot was never fetched, so its reading stayed cited.
+    // A note corrected on a settled lot was never noticed, so its reading stayed cited.
     await runSequence(95, 8)
     // Review edited a crystal reading while the lead published another lot.
-    await runSequence(197, 8, 6, true)
+    await runSequence(197, 8, true)
     // An estimate resting on a fallback note was not made stale when that note's photo was removed.
     await runSequence(1195, 16)
-    // A /7 facts record made stale by a removal mid-turn was not sent again after Undo.
+    // A facts record made stale by a removal mid-turn was not sent again after Undo.
     await runWorld(
       taped([
         0, 0, 0, 2863311531, 0, 0, 1288490189, 2863311863, 818749816, 2895344214, 734367854,
@@ -824,15 +884,14 @@ describe('synthetic-lead.sequence', () => {
       taped([]),
       'tape',
       2,
-      7,
       true,
     )
   })
 
   /** The sequence world driven by hand: sealed photos, delivered label photos and lead turns. */
-  function drivenWorld(cwd: string, sealed: Photo[], mode: 6 | 7 = 6) {
+  function drivenWorld(cwd: string, sealed: Photo[]) {
     const log: string[] = []
-    const world = reviewWorld(seeded(1), log, mode)
+    const world = reviewWorld(seeded(1), log)
     for (const photo of sealed) {
       world.photos.set(photo.versionId, {
         evidenceId: photo.evidenceId,
@@ -842,11 +901,8 @@ describe('synthetic-lead.sequence', () => {
         sealed: photo.note,
       })
     }
-    const turn = (notices: unknown[] = mode === 6 ? [legacyNotice()] : [], call = world.call) =>
-      syntheticLeadTurn(call, leadInput(sealed, mode), cwd, [
-        ...notices,
-        ...world.notices(),
-      ] as never[])
+    const turn = (notices: unknown[] = [], call = world.call) =>
+      syntheticLeadTurn(call, leadInput(sealed), cwd, [...notices, ...world.notices()] as never[])
     const deliver = (photo: Photo, text: string) => {
       world.photos.set(photo.versionId, {
         evidenceId: photo.evidenceId,
@@ -869,7 +925,7 @@ describe('synthetic-lead.sequence', () => {
     return { world, turn, deliver, toggle, estimates, log }
   }
 
-  test('a /6 count sent after an earlier removal is the one restored when its own photo is removed', async () => {
+  test('a count sent after an earlier removal is the one restored when its own photo is removed', async () => {
     await withCwd(async (cwd) => {
       const [older, counted] = [pinned('2', 'LED 0603 red ×6'), pinned('3', 'LED 0603 red ×7')]
       const later = pinned('a', '')
@@ -891,7 +947,7 @@ describe('synthetic-lead.sequence', () => {
     })
   })
 
-  test('a /6 count from an older reading restored first does not settle what a newer one is owed', async () => {
+  test('a count from an older reading restored first does not settle what a newer one is owed', async () => {
     await withCwd(async (cwd) => {
       const first = pinned('1', 'LED 0603 red ×5')
       const [older, newer] = [pinned('c', ''), pinned('d', '')]
@@ -914,7 +970,7 @@ describe('synthetic-lead.sequence', () => {
       await turn([deliveredNotice(older)], removing)
       await deliver(newer, 'Photo d: LED 0603 red ×9')
       await toggle(newer, true)
-      assert.deepEqual(estimates(), ['5', '9', '5'])
+      assert.deepEqual(estimates(), ['5', '5', '9', '5'])
 
       await toggle(older, false)
       await toggle(newer, false)
@@ -924,11 +980,11 @@ describe('synthetic-lead.sequence', () => {
     })
   })
 
-  test('a /7 count restored by Undo is stated again in place of its stand-in', async () => {
+  test('a count restored by Undo is stated again in place of its stand-in', async () => {
     await withCwd(async (cwd) => {
       const first = pinned('1', 'LED 0603 red ×5')
       const later = pinned('a', '')
-      const { world, turn, deliver, toggle, estimates } = drivenWorld(cwd, [first], 7)
+      const { world, turn, deliver, toggle, estimates } = drivenWorld(cwd, [first])
       await turn([])
       await deliver(later, 'Photo a: LED 0603 red ×9')
       await toggle(later, true)
@@ -941,7 +997,7 @@ describe('synthetic-lead.sequence', () => {
     })
   })
 
-  test('a /6 label-only lot whose fallback note is removed is stated again with its estimate after Undo', async () => {
+  test('a label-only lot whose fallback note is removed is stated again with its count after Undo', async () => {
     await withCwd(async (cwd) => {
       const sealed = pinned('1', 'LED 0603 red ×5')
       const crystal = pinned('a', '')
@@ -960,66 +1016,53 @@ describe('synthetic-lead.sequence', () => {
     })
   })
 
-  test('a /6 estimate is not sent from an older count once its last read shows a newer reading edited', async () => {
+  test('an older count is not sent once a newer reading is edited after the identity', async () => {
     await withCwd(async (cwd) => {
       const older = pinned('1', 'LED 0603 red ×5')
       const newer = pinned('2', 'LED 0603 red ×9')
-      const { world, turn, estimates } = drivenWorld(cwd, [older, newer])
-      await turn([])
+      const later = pinned('a', '')
+      const { world, turn, deliver, estimates } = drivenWorld(cwd, [older, newer])
+      await turn()
       assert.deepEqual(estimates(), ['9'])
       const newerReading = [...world.readings].find(
         ([, reading]) => reading.versionId === newer.versionId,
       )![0]
 
-      // Review corrects the newer note, so the identity cites only the older reading; the operator
-      // edits the newer one just after that identity is accepted.
+      // Review corrects the newer note, so the identity leaves out its reading; the operator edits
+      // that reading just after the identity is accepted.
       world.editNote(newer.versionId, 'LED 0603 red ×10')
-      const call = world.call
-      world.call = async (name, args) => {
-        const reply = await call(name, args)
-        const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
-        if (name === 'propose' && proposal && !proposal.quantity && reply.ok) {
-          world.editReading(newerReading)
-          world.call = call
-        }
-        return reply
-      }
-      await turn([legacyNotice()])
+      world.arm({ calls: 'identity', act: () => world.editReading(newerReading) })
+      await expect(deliver(later, 'Photo a: LED 0603 red')).rejects.toThrow(
+        /synthetic_estimate_refused/,
+      )
+      await turn()
 
       assert.deepEqual(estimates(), ['9'])
       assert.deepEqual(world.violations, [])
     })
   })
 
-  test('a /6 estimate does not send the stand-in count when Undo lands during publication', async () => {
+  test('a stand-in count is not sent when Undo lands during publication', async () => {
     await withCwd(async (cwd) => {
       const older = pinned('1', 'LED 0603 red ×5')
       const newer = pinned('2', 'LED 0603 red ×9')
       const { world, turn, estimates } = drivenWorld(cwd, [older, newer])
-      await turn([])
+      await turn()
       assert.deepEqual(estimates(), ['9'])
 
       // Review removes the newer photo, and Undo restores it just after the lead restates the
       // identity without it; the set's version is unchanged by either.
       world.remove(newer.versionId)
-      const call = world.call
-      world.call = async (name, args) => {
-        const reply = await call(name, args)
-        const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
-        if (name === 'propose' && proposal && !proposal.quantity && reply.ok) {
-          world.restore(newer.versionId)
-          world.call = call
-        }
-        return reply
-      }
-      await turn([legacyNotice()])
+      world.arm({ calls: 'identity', act: () => world.restore(newer.versionId) })
+      await expect(turn()).rejects.toThrow(/synthetic_estimate_refused/)
+      await turn()
 
       assert.deepEqual(estimates(), ['9', '9'])
       assert.deepEqual([...world.violations, ...world.settledViolations()], [])
     })
   })
 
-  test('a /6 removal seen by the opening read makes the identity stale though Undo lands before publication', async () => {
+  test('a removal seen by the opening read makes the identity stale though Undo lands before publication', async () => {
     await withCwd(async (cwd) => {
       const older = pinned('1', 'LED 0603 red ×5')
       const newer = pinned('2', 'LED 0603 red ×9')
@@ -1047,76 +1090,7 @@ describe('synthetic-lead.sequence', () => {
     })
   })
 
-  test('a /6 estimate never writes the stand-in count when Undo follows a fetch that found the photo removed', async () => {
-    await withCwd(async (cwd) => {
-      const older = pinned('1', 'LED 0603 red ×5')
-      const newer = pinned('2', 'LED 0603 red ×9')
-      const { world, turn, estimates } = drivenWorld(cwd, [older, newer])
-      // Review removes the newer photo once the identity is written, and Undo restores it just after
-      // the estimate check's fetch is refused as removed.
-      const call = world.call
-      let stage: 'identity' | 'fetch' | 'done' = 'identity'
-      world.call = async (name, args) => {
-        const reply = await call(name, args)
-        const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
-        if (stage === 'identity' && name === 'propose' && proposal && !proposal.quantity) {
-          world.remove(newer.versionId)
-          stage = 'fetch'
-        } else if (
-          stage === 'fetch' &&
-          name === 'fetch_evidence' &&
-          String(args.version_id) === newer.versionId
-        ) {
-          world.restore(newer.versionId)
-          stage = 'done'
-        }
-        return reply
-      }
-      await turn([])
-
-      assert.strictEqual(stage, 'done')
-      assert.ok(!estimates().includes('5'), `estimates written: ${estimates().join(', ')}`)
-      assert.strictEqual(estimates().at(-1), '9')
-    })
-  })
-
-  test('a /6 estimate never writes the stand-in count when Undo restores a photo left out of the identity', async () => {
-    await withCwd(async (cwd) => {
-      const older = pinned('1', 'LED 0603 red ×5')
-      const newer = pinned('2', 'LED 0603 red ×9')
-      const { world, turn, estimates, log } = drivenWorld(cwd, [older, newer])
-      // Review removes the newer photo just before publication fetches its note, so the identity leaves it
-      // out, and Undo restores it once that identity is written.
-      const call = world.call
-      let stage: 'fetch' | 'identity' | 'done' = 'fetch'
-      let fetches = 0
-      world.call = async (name, args) => {
-        if (
-          stage === 'fetch' &&
-          name === 'fetch_evidence' &&
-          String(args.version_id) === newer.versionId &&
-          ++fetches === 2
-        ) {
-          world.remove(newer.versionId)
-          stage = 'identity'
-        }
-        const reply = await call(name, args)
-        const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
-        if (stage === 'identity' && name === 'propose' && proposal && !proposal.quantity) {
-          world.restore(newer.versionId)
-          stage = 'done'
-        }
-        return reply
-      }
-      await turn([])
-
-      assert.strictEqual(stage, 'done')
-      assert.ok(!estimates().includes('5'), log.join('\n'))
-      assert.strictEqual(estimates().at(-1), '9')
-    })
-  })
-
-  test("a /6 removal seen by a retry's opening read makes an unsettled identity stale though Undo follows", async () => {
+  test("a removal seen by a retry's opening read makes an unsettled identity stale though Undo follows", async () => {
     await withCwd(async (cwd) => {
       const older = pinned('1', 'LED 0603 red ×5')
       const newer = pinned('2', 'LED 0603 red ×9')

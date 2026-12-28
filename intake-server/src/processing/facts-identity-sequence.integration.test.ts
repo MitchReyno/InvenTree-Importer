@@ -733,7 +733,7 @@ describe('facts-identity-sequence', () => {
           fc.array(response, { minLength: STEPS, maxLength: STEPS }),
         ],
         async (events, responses) => {
-          const batch = await formedBatch(t, { stageInputs: true })
+          const batch = await formedBatch(t)
           const { reader } = await fakeMatchReader(t, batch.fixture)
           const trace: string[] = []
           try {

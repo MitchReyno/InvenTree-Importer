@@ -1,4 +1,4 @@
-import { valueRef, type RetainedSessionProposalDto } from '@invimport/contracts'
+import { valueRef, type StageProposalDto } from '@invimport/contracts'
 import { examineFacts, examineIdentity, TEST_IDS, testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { factsCitedRefusal, valueRelianceRefusal } from './relied-values.ts'
@@ -20,7 +20,7 @@ const output = (schema_version: string, relies_on: object) =>
     summary: 'Ten diodes.',
     sources,
     relies_on: { fields: ['identity'], sources, ...relies_on },
-  }) as unknown as RetainedSessionProposalDto
+  }) as unknown as StageProposalDto
 
 const at = (refusal: ReturnType<typeof valueRelianceRefusal>) =>
   refusal?.listIssues()?.map(({ path, rule }) => `${path} ${rule}`)
@@ -30,9 +30,7 @@ describe('the values an output relies on', () => {
     const others = [
       { ...examineFacts(), relies_on: { ...examineFacts().relies_on, values: [quantity] } },
       { ...examineIdentity(), relies_on: { ...examineIdentity().relies_on, values: [quantity] } },
-      ...['research-identity/1', 'images/1', 'bench-intake-proposal/5'].map((kind) =>
-        output(kind, { values: [quantity] }),
-      ),
+      ...['research-identity/1', 'images/1'].map((kind) => output(kind, { values: [quantity] })),
     ]
     for (const proposal of others) {
       assert.deepEqual(at(valueRelianceRefusal(proposal)), [

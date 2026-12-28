@@ -89,7 +89,6 @@ describe('the VM stage profile', () => {
     assert.strictEqual(row.qualification, 'native_unverified')
     const policy = sessionProfiles['shared-vm-agent/4']
     assert.strictEqual(policy.instructionVersion, 'shared-vm-agent/4')
-    assert.strictEqual(policy.toolProfileVersion, 'native-session-stage-tools/1')
     assert.strictEqual(row.instruction_digest.toString('hex'), policy.instructionDigest)
     assert.strictEqual(sha256Hex(row.instruction_bytes), policy.instructionDigest)
     const base = row.instruction_bytes.toString('utf8')

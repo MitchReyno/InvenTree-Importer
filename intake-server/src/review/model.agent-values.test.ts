@@ -10,7 +10,7 @@ import {
 import { materialize, type LotStageInputs } from '#/review/model.ts'
 import { EMPTY_REVIEW_CONTEXT } from '#/capture/review-context.service.ts'
 
-describe('a /7 lot’s agent values in its plan', () => {
+describe('a lot’s agent values in its plan', () => {
   const context = randomUUID()
 
   function observation(model: string, pk: string, mapping?: object) {

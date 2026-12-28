@@ -55,7 +55,7 @@ async function run(t: T, seed: number, trace: string[]) {
   }
   const pick = <V>(from: readonly V[]) => from[index(from.length)]!
 
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const { fixture, batchId } = batch
   const db = fixture.db.pool
   const session = await researchSession(batch)

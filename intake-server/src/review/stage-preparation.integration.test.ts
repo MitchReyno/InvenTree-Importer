@@ -876,57 +876,6 @@ describe('stage-preparation', () => {
     return applyInProcess(stage, value.run_id as string)
   }
 
-  /** A representative Examine lead sealed `/6`: only the rows the pipeline-version rule reads. */
-  async function sixLead(fixture: Fixture, batchId: string) {
-    const client = await fixture.db.pool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query('SET LOCAL session_replication_role = replica')
-      const ids = { input: randomUUID(), attempt: randomUUID(), job: randomUUID() }
-      const bytes = Buffer.from(JSON.stringify({ schema_version: 'bench-intake-input/6' }))
-      await client.query(
-        'INSERT INTO processing_input(id,batch_id,capture_revision,manifest_bytes,manifest_digest) VALUES ($1,$2,1,$3,sha256($3))',
-        [ids.input, batchId, bytes],
-      )
-      await client.query(
-        `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)
-       VALUES ($1,$2,$3,1,$4,'synthetic-session/1',$5,sha256('x'),'ready')`,
-        [ids.attempt, batchId, ids.job, ids.input, randomUUID()],
-      )
-      await client.query(
-        "INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state) VALUES ($1,$2,NULL,'examine',$3,'ready')",
-        [ids.job, batchId, ids.attempt],
-      )
-      await client.query('COMMIT')
-    } finally {
-      client.release()
-    }
-  }
-
-  test('a retained /6 lot prepared on the /3 deployment keeps its single attachment and gets no new effects', async (t) => {
-    const fixture = await stageFixture(t)
-    const { batchId, lots } = await draftLots(fixture)
-    await sixLead(fixture, batchId)
-    const [a] = lots
-    const attached = await seedOriginal(fixture, batchId, 'image/png', [a])
-    await fixture.db.pool.query(
-      `INSERT INTO media_attachment_selection(id,batch_id,subject_id,mode,version_id,destination,revision,actor_id)
-     VALUES($1,$2,$3,'selected',$4,'lot_attachment',1,$5)`,
-      [randomUUID(), batchId, a, attached.version, fixture.identity.actor],
-    )
-    // Confirmed images on a `/6` lot don't become effects.
-    const [part, stock] = await crops(fixture, batchId, a, 2)
-    await confirmImages(fixture, batchId, a, part, [stock])
-    const stored = await plan(fixture, await prepared(fixture, batchId, [a]))
-    assert.strictEqual(stored.version, 'bench-effects-plan/3')
-    assert.deepEqual(stored.partImages, [])
-    assert.deepEqual(stored.gapsFills, [])
-    assert.deepEqual(
-      stored.attachments.map((item) => item.versionId),
-      [attached.version],
-    )
-  })
-
   test('a /4 lot with a 12 MiB photo is blocked naming it, and nothing is planned', async (t) => {
     const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
     const { batchId, lots } = await decided(fixture, 'add_stock_1')

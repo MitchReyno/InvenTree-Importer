@@ -17,7 +17,7 @@ import { questionEvidence } from '#/processing/reads.service.ts'
 import { addQuestionBasis } from '#/processing/writes.service.ts'
 import { lotFieldState } from '#/processing/field-questions.service.ts'
 
-/** What a `/7` ask rests on besides its sealed question: evidence it names as new, its conflict. */
+/** What an ask rests on besides its sealed question: evidence it names as new, its conflict. */
 export interface QuestionBasis {
   evidence: readonly { evidence_id: string; version_id: string }[]
   conflict: string | null
@@ -62,7 +62,7 @@ function overlaps(question: StoredQuestion, ask: SessionAskArgsV2Dto) {
 }
 
 /**
- * The question a publishing `/7` ask would repeat: the newest open or answered question of the
+ * The question a publishing ask would repeat: the newest open or answered question of the
  * batch about the same subject and an overlapping field that the ask names no new evidence or
  * conflict against. Null when the ask is new; an ask naming the question it replaces isn't checked.
  */
@@ -105,7 +105,7 @@ export async function questionSubject(
   return questions.find((question) => question.id === questionId)?.subjectId ?? null
 }
 
-/** Keeps what a stored `/7` question rests on, for the next ask to compare against. */
+/** Keeps what a stored question rests on, for the next ask to compare against. */
 export async function storeQuestionBasis(
   client: PoolClient,
   batchId: string,
@@ -131,7 +131,7 @@ const ASKED_AS: Partial<Record<string, readonly string[]>> = {
 const GIVEN = ['identity', 'quantity'] as const
 
 /**
- * Why a `/7` ask about a lot repeats what its field questions already settle: the operator gave a
+ * Why an ask about a lot repeats what its field questions already settle: the operator gave a
  * field it covers and the ask names no conflict, or the field is asked and the ask brings neither
  * evidence the question doesn't show nor a conflict. Null when the ask is new.
  */

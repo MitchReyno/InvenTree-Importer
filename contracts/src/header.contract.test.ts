@@ -171,7 +171,7 @@ test('the header may count each step of a batch, and reads without counts stay v
     failed: 0,
     ready_lots: 3,
   }
-  const steps = { examine: step, research: step, images: step, inventory: step }
+  const steps = { examine: step, research: step, images: step }
   const entry = { batch_id: id, paused: false, lots: 12, steps }
   validate('HeaderWork', { ...work, batch_steps: [entry] })
   validate('HeaderWork', { ...work, batch_steps: [] })
@@ -203,7 +203,7 @@ test('each counted batch says whether it is paused, how many live lots it has an
     failed: 0,
     ready_lots: 0,
   }
-  const steps = { examine: step, research: step, images: step, inventory: step }
+  const steps = { examine: step, research: step, images: step }
   const entry = { batch_id: id, paused: true, lots: 0, steps }
   validate('HeaderWork', { ...work, batch_steps: [entry] })
   for (const field of ['paused', 'lots'] as const) {

@@ -55,7 +55,6 @@ describe('match-validation-identity', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     })
   }
@@ -172,7 +171,7 @@ describe('match-validation-identity', () => {
   }
 
   test('Research’s identity work and the question it opens refuse preparation and approval, and leave the question open', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note: UNKNOWN })
+    const batch = await formedBatch(t, { identify: true, note: UNKNOWN })
     const { fixture, batchId } = batch
     const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
     const lot = snapshot.lots.find((item) => item.origin === 'agent')!
@@ -183,7 +182,7 @@ describe('match-validation-identity', () => {
 
     // Identifying isn't a settled outcome: pass 3 doesn't run on it.
     const identifying = await transaction(fixture.db.pool, (client) =>
-      matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
+      matchStandings(client, deps, newPartMaterial(lot.id), []),
     )
     assert.deepEqual(
       identifying.issues.map((value) => value.code),
@@ -204,7 +203,7 @@ describe('match-validation-identity', () => {
 
     const command = await prepareCommand(fixture, batchId)
     const gate = await transaction(fixture.db.pool, (client) =>
-      matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
+      matchStandings(client, deps, newPartMaterial(lot.id), []),
     )
     assert.deepEqual(gate.issues, [])
     const validations = await runValidations(
@@ -236,7 +235,7 @@ describe('match-validation-identity', () => {
       'SELECT count(*)::int AS count FROM manual_list_read_intent',
     )
     const pending = await transaction(fixture.db.pool, (client) =>
-      matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
+      matchStandings(client, deps, newPartMaterial(lot.id), []),
     )
     assert.deepEqual(
       pending.issues.map((value) => value.code),
@@ -251,7 +250,7 @@ describe('match-validation-identity', () => {
     assert.strictEqual(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
     assert.strictEqual(await refusalOf(approve()), 'match_question_open')
     const asked = await transaction(fixture.db.pool, (client) =>
-      matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
+      matchStandings(client, deps, newPartMaterial(lot.id), []),
     )
     assert.deepEqual(
       asked.issues.map((value) => value.code),

@@ -5,7 +5,7 @@ import type {
   SessionStateDto,
 } from '@invimport/contracts'
 import { processingFixture } from './processing.ts'
-import { lotSession } from './sessions.ts'
+import { leadSession, lotSession } from './sessions.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 
 export type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -17,15 +17,20 @@ export type Step = { path: ProcessingStateDto[]; session: SessionStateDto }
 
 export const failedStep: Step = { path: ['running', 'failed'], session: 'failed' }
 
-/** A job and its attempts, oldest first; the last is the job's current attempt. */
+/**
+ * A job and its attempts, oldest first; the last is the job's current attempt. With no lot it is
+ * the batch's Examine lead, which waits for no Match outcome.
+ */
 export async function sessionChain(
   f: Fixture,
   capture: Capture,
-  lot: { id: string },
+  lot: { id: string } | null,
   steps: Step[],
   stage: 'research' | 'images' = 'research',
 ) {
-  const first = await lotSession(f, capture, lot, { state: 'queued', stage })
+  const first = lot
+    ? await lotSession(f, capture, lot, { state: 'queued', stage })
+    : await leadSession(f, capture, { state: 'queued' })
   const attempts = [first.attempt]
   for (let number = 2; number <= steps.length; number++) {
     const attemptId = randomUUID()

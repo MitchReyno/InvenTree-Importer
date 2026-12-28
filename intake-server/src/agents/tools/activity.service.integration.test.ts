@@ -45,7 +45,6 @@ describe('batch-activity', () => {
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
     })
     return async (name: keyof typeof handlers, token: string, args: unknown) => {
       const output = await handlers[name](token, args)
@@ -115,8 +114,6 @@ describe('batch-activity', () => {
         base_revision: revision,
         label: 'GE S2CN1 diodes',
         observation_ids: [observed.id],
-        estimated_quantity: '25',
-        quantity_basis: 'About 25 in the bag',
       })
 
       // Research asks about Packet A; its status line is the note, not an entry.
@@ -169,8 +166,8 @@ describe('batch-activity', () => {
   test('after a fresh attempt, the earlier attempt’s action stays with no agent note', async () => {
     await withFixture(async (fixture, capture) => {
       const call = tools(fixture)
-      const research = await lotSession(fixture, capture, capture.packetA)
-      const token = await issue(fixture, research.attempt)
+      const lead = await leadSession(fixture, capture)
+      const token = await issue(fixture, lead.attempt)
       await call('status', token, { text: 'Reading the label' })
       await call(
         'ask',
@@ -191,11 +188,11 @@ describe('batch-activity', () => {
       // and the first attempt's line is not carried over.
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='resume_unavailable' WHERE attempt_id=$1",
-        [research.attempt],
+        [lead.attempt],
       )
       const job = await fixture.db.pool.query<{ revision: string }>(
         'SELECT revision::text FROM processing_job WHERE id=$1',
-        [research.job],
+        [lead.job],
       )
       const batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
         revision: string
@@ -204,12 +201,12 @@ describe('batch-activity', () => {
         fixture.api.pool,
         fixture.config,
         capture.batch.id,
-        research.job,
+        lead.job,
         randomUUID(),
         {
           expected_capture_revision: batch.revision,
           expected_revision: job.rows[0].revision,
-          attempt_id: research.attempt,
+          attempt_id: lead.attempt,
         },
       )
       assert.ok(receipt)
@@ -244,14 +241,22 @@ describe('batch-activity', () => {
     await withFixture(async (fixture, capture) => {
       const batchId = capture.batch.id
       const call = tools(fixture)
+      // The operator gave Packet B's quantity, so no session may ask for it.
+      await capture.edit({
+        kind: 'add_lot',
+        label: 'Packet C',
+        note: 'Not counted.',
+        part_subject_id: null,
+      })
+      const packetC = capture.batch.lots.find((lot) => lot.label === 'Packet C')!
       const sessions = []
-      for (const lot of [capture.packetA, capture.packetB]) {
+      for (const lot of [capture.packetA, packetC]) {
         const session = await lotSession(fixture, capture, lot)
         const token = await issue(fixture, session.attempt)
         const source = noteSource(session.manifest, lot.id)
         await call('propose', token, {
           proposal: {
-            schema_version: 'bench-intake-proposal/6',
+            schema_version: 'research/1',
             subject_id: lot.id,
             summary: `Identity of ${lot.label}`,
             sources: [source],

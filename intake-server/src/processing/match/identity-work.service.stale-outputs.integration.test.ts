@@ -63,7 +63,7 @@ interface Reliance {
 
 /** A lot Research is identifying, with an empty InvenTree unless `seed` fills it. */
 async function identifying(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+  const batch = await formedBatch(t, { identify: true, note: REEL })
   const { fixture, batchId } = batch
   const pool = fixture.db.pool
   const { fake, reader } = await fakeMatchReader(t, fixture)

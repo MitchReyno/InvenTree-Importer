@@ -9,12 +9,11 @@ import { refuse } from './refusal.ts'
 import { releasedPages } from './photo-release.service.ts'
 import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { selectEvidenceItems, selectEvidenceVersions } from './inbox.repository.ts'
-import type { SessionToolContext, DeliveredPages } from './session-tool-context.ts'
 
 /** A session's fetchable versions: its pinned media plus versions sent to it as notices. */
 export async function deliverableVersions(client: PoolClient, principal: SessionPrincipal) {
   // The lead session works from originals; a lot session may also be pinned derived versions.
-  const examine = (principal.manifest.stage as string) === 'examine'
+  const examine = principal.manifest.stage === 'examine'
   const pinned = decodeMediaInputs(
     Buffer.from(principal.manifest.media.manifest, 'utf8'),
     Buffer.from(principal.manifest.media.sha256, 'hex'),
@@ -37,25 +36,14 @@ export async function refuseRemovedVersions(
 }
 
 /**
- * The pages of each version this session was given. A `/7` session's are the views whose release
- * was recorded on its current attempt, which a worker restart keeps; an earlier session's are what
- * this worker delivered to its job, with the pages its current attempt was shown.
+ * The pages of each version this session was given: the views whose release was recorded on its
+ * current attempt, which a worker restart keeps.
  */
-export async function deliveredPages(
+export function deliveredPages(
   client: PoolClient,
-  context: SessionToolContext,
   principal: SessionPrincipal,
 ): Promise<Map<string, Set<number>>> {
-  if (principal.manifest.schema_version === 'bench-intake-input/7') {
-    return releasedPages(client, principal.attemptId)
-  }
-  const versions = context.deliveredMedia.get(principal.jobId) ?? new Map<string, DeliveredPages>()
-  return new Map(
-    [...versions].map(([version, attempts]) => [
-      version,
-      attempts.get(principal.attemptId) ?? new Set<number>(),
-    ]),
-  )
+  return releasedPages(client, principal.attemptId)
 }
 
 /**
@@ -63,18 +51,14 @@ export async function deliveredPages(
  * session fetched it, and manifest membership decides how its evidence and digest are checked.
  * Proposals and question figures share it.
  */
-export async function deliveredSourcePredicate(
-  client: PoolClient,
-  context: SessionToolContext,
-  principal: SessionPrincipal,
-) {
+export async function deliveredSourcePredicate(client: PoolClient, principal: SessionPrincipal) {
   const manifest = principal.manifest
   const inManifest = deliveredSourceCheck({
     batchId: manifest.batch_id,
     notes: manifest.notes,
     media: manifest.media,
   })
-  const fetched = new Set((await deliveredPages(client, context, principal)).keys())
+  const fetched = new Set((await deliveredPages(client, principal)).keys())
 
   const manifestVersions = new Set(
     decodeMediaInputs(
@@ -121,11 +105,7 @@ export async function deliveredSourcePredicate(
 }
 
 export async function requireLiveMediaLot(client: PoolClient, principal: SessionPrincipal) {
-  if (
-    principal.manifest.schema_version === 'bench-intake-input/7' &&
-    principal.subjectId &&
-    (await lotRetired(client, principal.subjectId))
-  ) {
+  if (principal.subjectId && (await lotRetired(client, principal.subjectId))) {
     refuse('stale', 'Review retired this lot before its image was delivered.')
   }
 }

@@ -1,22 +1,22 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// The synthetic lead's counts and /6 estimates when the operator edits a reading or note.
+// The synthetic lead's counts, and what it states when the operator edits a reading or note.
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
+  labelled,
+  leadOn,
+  photo,
+  proposesFacts,
+  proposesIdentity,
+} from '#test/support/synthetic-lead-batch.ts'
+import {
   EMPTY_BATCH,
   LOT_PAGE,
-  PHOTO,
-  type Photo,
-  type Reply,
-  STALE,
-  TOOL_FAILED,
-  batchView,
   deliveredNotice,
   leadInput,
   lotId,
   page,
-  pinned,
   saved,
   scripted,
   viewing,
@@ -26,347 +26,95 @@ import {
 useSystemClock()
 
 describe('synthetic-lead.counts', () => {
-  test('a /6 lot retried after the operator edited its counted observation is given no count', async () => {
+  test('a count left unpublished is not published once the operator corrected its reading', async () => {
     await withCwd(async (cwd) => {
-      const counted = randomUUID()
-      const edited: Reply = {
-        ok: true,
-        batch: { revision: '6', lots: [], observations: [{ id: counted, operator_edited: true }] },
-      }
-      const { call, lotCalls } = scripted(
-        [edited, batchView('1'), batchView('1')],
-        [batchView(), batchView()],
-        [],
-        {
-          recordReplies: [{ ok: true, id: counted, revision: '2' }],
-          lotReplies: [STALE],
-        },
-      )
+      const counted = photo(1, 'LED 0603 red ×5')
+      const { batch, turn } = leadOn([counted], cwd)
+      batch.failWhile(proposesFacts)
+      await expect(turn()).rejects.toThrow(/synthetic_estimate_refused/)
+      batch.failWhile(undefined)
 
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+      batch.correct(counted)
+      await turn()
 
-      assert.strictEqual(lotCalls[0].estimated_quantity, '5')
-      assert.strictEqual(lotCalls[1].estimated_quantity, undefined)
-    })
-  })
-
-  test('a /6 replacement attempt that opens after the operator edited the count gives none', async () => {
-    await withCwd(async (cwd) => {
-      const counted = randomUUID()
-      const edited: Reply = {
-        ok: true,
-        batch: { revision: '6', lots: [], observations: [{ id: counted, operator_edited: true }] },
-      }
-      const { call, lotCalls } = scripted(
-        [edited, edited, batchView('1'), batchView('1')],
-        [batchView(), batchView()],
-        [],
-        {
-          recordReplies: [{ ok: true, id: counted, revision: '2' }],
-          lotReplies: [TOOL_FAILED],
-        },
-      )
-      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
-        /synthetic_examination_incomplete/,
-      )
-
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-
-      assert.strictEqual(lotCalls[1].estimated_quantity, undefined)
-    })
-  })
-
-  test('a /6 estimate left pending is not published once the operator corrected its count', async () => {
-    await withCwd(async (cwd) => {
-      const counted = randomUUID()
-      const corrected: Reply = {
-        ok: true,
-        batch: {
-          revision: '6',
-          lots: [{ id: lotId, observation_set_version: '1' }],
-          observations: [{ id: counted, operator_edited: true }],
-        },
-      }
-      const { call, proposals } = scripted(
-        [batchView('1'), batchView('1'), corrected, corrected],
-        [batchView(), batchView()],
-        [{ ok: true }, TOOL_FAILED],
-        { recordReplies: [{ ok: true, id: counted, revision: '2' }] },
-      )
-      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
-        /synthetic_estimate_refused/,
-      )
-
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-
-      assert.strictEqual(proposals.length, 1)
-      assert.strictEqual('quantity' in proposals[0], false)
-      // The lot settles; the identity it stated is kept, so a later call that changes nothing
-      // states nothing.
-      const checkpoint = await saved(cwd)
-      assert.deepEqual(checkpoint.pending, [])
-      assert.strictEqual(checkpoint.identityPublished.length, 1)
-    })
-  })
-
-  test('a /6 count corrected between two recordings is not given to the new lot', async () => {
-    await withCwd(async (cwd) => {
-      const first = pinned('0', PHOTO.note)
-      const second = pinned('f', 'LED 0603 red')
-      const [counted, plain] = [randomUUID(), randomUUID()]
-      // The operator corrected the first count after the second recording.
-      const corrected: Reply = {
-        ok: true,
-        batch: {
-          revision: '6',
-          lots: [],
-          observations: [{ id: counted, operator_edited: true }, { id: plain }],
-        },
-      }
-      const { call, lotCalls } = scripted(
-        [batchView('1'), batchView('1')],
-        [batchView(), corrected],
-        [],
-        {
-          recordReplies: [
-            { ok: true, id: counted, revision: '2' },
-            { ok: true, id: plain, revision: '4' },
-          ],
-          notes: { [first.versionId]: first.note, [second.versionId]: second.note },
-        },
-      )
-
-      await syntheticLeadTurn(call, leadInput([first, second], 6), cwd, [])
-
-      assert.strictEqual(lotCalls[0].estimated_quantity, undefined)
-      assert.strictEqual(lotCalls[0].base_revision, '6')
-    })
-  })
-
-  test('a /6 count read under a note corrected since is not given to the lot', async () => {
-    await withCwd(async (cwd) => {
-      const { call, lotCalls } = scripted(
-        [batchView(), batchView(), batchView(), batchView('1')],
-        [batchView(), batchView()],
-        [],
-        { lotReplies: [STALE, STALE, STALE] },
-      )
-      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
-        /synthetic_examination_incomplete/,
-      )
-
-      // The replacement attempt seals the corrected note.
-      await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 red ×9' }], 6), cwd, [])
-
-      assert.strictEqual(lotCalls.length, 4)
-      assert.strictEqual(lotCalls[3].estimated_quantity, undefined)
-    })
-  })
-
-  test('a /6 count whose note is corrected before its lot is proposed is not given', async () => {
-    await withCwd(async (cwd) => {
-      const notes: Record<string, string> = {}
-      const {
-        call: scripts,
-        lotCalls,
-        proposals,
-      } = scripted([batchView('1')], [batchView(), batchView()], [], {
-        notes,
-      })
-      // Review corrects the note once the observation is recorded.
-      const call: typeof scripts = async (tool, args) => {
-        const reply = await scripts(tool, args)
-        if (tool === 'record_observation') {
-          notes[PHOTO.versionId] = 'LED 0603 red ×9'
-        }
-        return reply
-      }
-
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-
-      assert.strictEqual(lotCalls.length, 1)
-      assert.strictEqual(lotCalls[0].estimated_quantity, undefined)
-      assert.strictEqual(proposals.length, 0)
+      assert.deepEqual(batch.published(), ['identity L1'])
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
 
-  test('a /6 count is checked again after a stale reply, when its note may have changed', async () => {
+  test("a count read from an unannotated photo's label is published", async () => {
     await withCwd(async (cwd) => {
-      const notes: Record<string, string> = {}
-      const {
-        call: scripts,
-        lotCalls,
-        proposals,
-      } = scripted([batchView(), batchView('1')], [batchView(), batchView()], [], {
-        lotReplies: [STALE],
-        notes,
-      })
-      // Review corrects the note while the first proposal is refused as stale.
-      const call: typeof scripts = async (tool, args) => {
-        const reply = await scripts(tool, args)
-        if (tool === 'propose_lot') {
-          notes[PHOTO.versionId] = 'LED 0603 red ×9'
-        }
-        return reply
-      }
+      const { batch, turn } = leadOn(
+        [photo(1, 'LED 0603 red ×5'), labelled(2, 'Crystal 16 MHz ×3')],
+        cwd,
+      )
 
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+      await turn()
 
-      assert.strictEqual(lotCalls[0].estimated_quantity, '5')
-      assert.strictEqual(lotCalls[1].estimated_quantity, undefined)
-      assert.strictEqual(proposals.length, 0)
+      assert.deepEqual(batch.published(), [
+        'identity L1',
+        'estimate L1 5',
+        'identity L2',
+        'estimate L2 3',
+      ])
+    })
+  })
+
+  test('a count is not published when its note is corrected after the identity', async () => {
+    await withCwd(async (cwd) => {
+      const counted = photo(1, 'LED 0603 red ×5')
+      const { batch, turn } = leadOn([counted], cwd)
+      batch.reviewBefore(proposesFacts, () => batch.editNote(counted, 'LED 0603 red ×9'))
+      await expect(turn()).rejects.toThrow(/synthetic_estimate_refused/)
+
+      await turn()
+
+      assert.deepEqual(batch.published(), ['identity L1'])
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
 
-  test("a /6 count read from an unannotated photo's label is given and published", async () => {
+  test('a count is not published once the operator edits its reading after the identity', async () => {
     await withCwd(async (cwd) => {
-      const second: Photo = { evidenceId: randomUUID(), versionId: randomUUID(), note: '' }
-      const crystalLot = randomUUID()
-      const both: Reply = {
-        ok: true,
-        batch: {
-          revision: '5',
-          lots: [
-            { id: lotId, observation_set_version: '1' },
-            { id: crystalLot, observation_set_version: '1' },
-          ],
-        },
-      }
-      const { call, lotCalls, proposals } = scripted(
-        [batchView(), both, both, both, both],
-        [batchView(), batchView()],
-        [],
-        {
-          lotReplies: [
-            { ok: true, id: lotId, revision: '3' },
-            { ok: true, id: crystalLot, revision: '3' },
-          ],
-          labels: { [second.versionId]: 'Photo 2: Crystal 16 MHz ×3' },
-        },
-      )
+      const counted = photo(1, 'LED 0603 red ×5')
+      const { batch, turn } = leadOn([counted], cwd)
+      batch.reviewBefore(proposesFacts, () => batch.correct(counted))
+      await expect(turn()).rejects.toThrow(/synthetic_estimate_refused/)
 
-      await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
+      await turn()
 
-      const crystal = lotCalls.find((lot) => String(lot.label).includes('crystal'))
-      assert.strictEqual(crystal?.estimated_quantity, '3')
-      assert.strictEqual(proposals.length, 4)
-    })
-  })
-
-  test('a /6 estimate is not sent when the note is corrected after the identity', async () => {
-    await withCwd(async (cwd) => {
-      const notes: Record<string, string> = {}
-      const { call: scripts, proposals } = scripted(
-        [batchView('1'), batchView('1')],
-        [batchView(), batchView()],
-        [],
-        {
-          notes,
-        },
-      )
-      // Review corrects the note as the identity is accepted.
-      const call: typeof scripts = async (tool, args) => {
-        const reply = await scripts(tool, args)
-        if (tool === 'propose') {
-          notes[PHOTO.versionId] = 'LED 0603 red ×9'
-        }
-        return reply
-      }
-
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-
-      assert.strictEqual(proposals.length, 1)
-      assert.strictEqual('quantity' in proposals[0], false)
+      assert.deepEqual(batch.published(), ['identity L1'])
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
 
-  test('a /6 estimate is not sent once the operator edits its observation after the identity', async () => {
+  test('a lot whose older photos are removed one at a time still publishes its new count', async () => {
     await withCwd(async (cwd) => {
-      const counted = randomUUID()
-      const edited: Reply = {
-        ok: true,
-        batch: {
-          revision: '6',
-          lots: [{ id: lotId, observation_set_version: '1', observation_ids: [counted] }],
-          observations: [{ id: counted, operator_edited: true }],
-        },
+      const older = [1, 2, 3].map((n) => photo(n, 'LED 0603 red'))
+      const { batch, turn } = leadOn([...older, photo(4, 'Resistor 10k')], cwd)
+      await turn()
+      const before = batch.published().length
+
+      // Review removes another older photo just before each identity.
+      const waiting = [...older]
+      const removeNext = () => {
+        batch.reviewBefore(proposesIdentity, () => {
+          batch.removeEvidence(waiting.shift()!.evidenceId)
+          if (waiting.length) {
+            removeNext()
+          }
+        })
       }
-      const { call, proposals } = scripted(
-        [batchView('1'), edited],
-        [batchView(), batchView()],
-        [],
-        {
-          recordReplies: [{ ok: true, id: counted, revision: '2' }],
-        },
-      )
+      removeNext()
+      batch.deliver(labelled(5, 'LED 0603 red ×5'))
+      await turn()
 
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-
-      assert.strictEqual(proposals.length, 1)
-      assert.strictEqual('quantity' in proposals[0], false)
-      assert.deepEqual((await saved(cwd)).pending, [])
+      assert.deepEqual(waiting, [])
+      assert.deepEqual(batch.published().slice(before), ['identity L1', 'estimate L1 5'])
     })
   })
 
-  test('a /6 lot whose older readings change one at a time still publishes its new count', async () => {
-    await withCwd(async (cwd) => {
-      const older = ['1', '2', '3'].map((digit) => pinned(digit, ''))
-      const sealed = pinned('9', 'Resistor 10k')
-      const added = { evidenceId: randomUUID(), versionId: randomUUID() }
-      const otherLot = randomUUID()
-      const view = (version: string): Reply => ({
-        ok: true,
-        batch: {
-          revision: '3',
-          lots: [
-            { id: lotId, observation_set_version: version },
-            { id: otherLot, observation_set_version: '1' },
-          ],
-        },
-      })
-      const labels: Record<string, string> = Object.fromEntries(
-        older.map((photo, index) => [photo.versionId, `Photo ${index + 1}: LED 0603 red`]),
-      )
-      labels[added.versionId] = 'Photo 5: LED 0603 red ×5'
-      const { call: scripts, proposals } = scripted(
-        [view('1'), ...Array.from({ length: 7 }, () => view('2'))],
-        [batchView()],
-        [],
-        {
-          lotReplies: [
-            { ok: true, id: lotId, revision: '3' },
-            { ok: true, id: otherLot, revision: '3' },
-          ],
-          notes: { [sealed.versionId]: sealed.note },
-          labels,
-        },
-      )
-      // On the second turn, each identity is followed by Review correcting one older label.
-      let changing = false
-      let changed = 0
-      const call: typeof scripts = async (tool, args) => {
-        const reply = await scripts(tool, args)
-        const proposal = args.proposal as Record<string, unknown> | undefined
-        if (changing && tool === 'propose' && proposal?.subject_id === lotId && changed < 3) {
-          labels[older[changed].versionId] = `Photo ${changed + 1}: LED 0805 green`
-          changed += 1
-        }
-        return reply
-      }
-      await syntheticLeadTurn(call, leadInput([...older, sealed], 6), cwd, [])
-
-      changing = true
-      await syntheticLeadTurn(call, leadInput([...older, sealed], 6), cwd, [deliveredNotice(added)])
-
-      const estimate = proposals.at(-1)!
-      assert.deepEqual(estimate.quantity, { value: '5', status: 'estimated' })
-    })
-  })
-
-  test('a /7 identity extended by a newer count states that count, and keeps it after', async () => {
+  test('an identity extended by a newer count states that count, and keeps it after', async () => {
     await withCwd(async (cwd) => {
       const later = { evidenceId: randomUUID(), versionId: randomUUID() }
       const last = { evidenceId: randomUUID(), versionId: randomUUID() }
@@ -399,26 +147,7 @@ describe('synthetic-lead.counts', () => {
     })
   })
 
-  test('a /6 lot extended without a count states its identity but no estimate again', async () => {
-    await withCwd(async (cwd) => {
-      const later = { evidenceId: randomUUID(), versionId: randomUUID() }
-      const { call, proposals } = scripted(
-        [batchView('1'), batchView('1'), batchView('2'), batchView('2')],
-        [batchView(), batchView()],
-        [],
-        { labels: { [later.versionId]: 'Photo 2: LED 0603 red' } },
-      )
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-      assert.strictEqual(proposals.length, 2)
-
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [deliveredNotice(later)])
-
-      assert.strictEqual(proposals.length, 3)
-      assert.strictEqual('quantity' in proposals[2], false)
-    })
-  })
-
-  test('a new reading counted zero keeps the count a /7 identity last stated', async () => {
+  test('a new reading counted zero keeps the count an identity last stated', async () => {
     await withCwd(async (cwd) => {
       const later = { evidenceId: randomUUID(), versionId: randomUUID() }
       const extended = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
@@ -437,7 +166,7 @@ describe('synthetic-lead.counts', () => {
     })
   })
 
-  test('a /7 identity accepted by a turn that then stopped takes the newer count next', async () => {
+  test('an identity accepted by a turn that then stopped takes the newer count next', async () => {
     await withCwd(async (cwd) => {
       const later = { evidenceId: randomUUID(), versionId: randomUUID() }
       let version = '1'
@@ -474,98 +203,32 @@ describe('synthetic-lead.counts', () => {
     })
   })
 
-  test('a /6 lot read with a count the contract refuses is proposed without one', async () => {
+  test('a count the contract refuses is not published', async () => {
     await withCwd(async (cwd) => {
-      const counted = pinned('3', 'Quartz 16 MHz ×0; Diode 1N4148 ×007')
-      const diodeLot = randomUUID()
-      const {
-        call: scripts,
-        lotCalls,
-        server,
-      } = scripted([], [batchView(), batchView()], [], {
-        notes: { [counted.versionId]: counted.note },
-        lotReplies: [
-          { ok: true, id: lotId, revision: '3' },
-          { ok: true, id: diodeLot, revision: '3' },
-        ],
-      })
-      const call = viewing(scripts, server, () => ({
-        ok: true,
-        batch: {
-          revision: '3',
-          lots: [
-            { id: lotId, observation_set_version: '1' },
-            { id: diodeLot, observation_set_version: '1' },
-          ],
-        },
-      }))
+      const { batch, turn } = leadOn([photo(1, 'Quartz 16 MHz ×0; Diode 1N4148 ×007')], cwd)
 
-      await syntheticLeadTurn(call, leadInput([counted], 6), cwd, [])
+      await turn()
 
-      assert.strictEqual(lotCalls.length, 2)
-      assert.ok(lotCalls.every((args) => !('estimated_quantity' in args)))
+      assert.deepEqual(batch.published(), ['identity L1', 'identity L2'])
     })
   })
 
-  test('a /6 estimate left pending is not replaced by an older count once its reading is corrected', async () => {
+  test('a count left unpublished is not replaced by an older one once its reading is corrected', async () => {
     await withCwd(async (cwd) => {
-      const fewer = pinned('4', 'LED 0603 red ×5')
-      const later = { evidenceId: randomUUID(), versionId: randomUUID() }
-      let laterReading = ''
-      let stage: 'first' | 'extended' | 'corrected' = 'first'
-      const {
-        call: scripts,
-        proposals,
-        server,
-      } = scripted([], [batchView(), batchView()], [], {
-        notes: { [fewer.versionId]: fewer.note },
-        labels: { [later.versionId]: 'Photo 9: LED 0603 red ×10' },
-      })
-      const call = viewing(
-        async (tool, args) => {
-          const proposal = args.proposal as { quantity?: { value: string } } | undefined
-          if (stage === 'extended' && tool === 'propose' && proposal?.quantity?.value === '10') {
-            return TOOL_FAILED
-          }
-          const reply = await scripts(tool, args)
-          if (tool === 'record_observation' && args.evidence_version_id === later.versionId) {
-            laterReading = String(reply.id)
-          }
-          return reply
-        },
-        server,
-        () => {
-          if (stage !== 'corrected') {
-            return batchView(stage === 'first' ? '1' : '2')
-          }
-          // Review corrects the later reading's count.
-          const ids = [...server.observations.keys()]
-          return {
-            ok: true,
-            batch: {
-              revision: '6',
-              lots: [{ id: lotId, observation_set_version: '3', observation_ids: ids }],
-              observations: ids.map((id) => ({ id, operator_edited: id === laterReading })),
-            },
-          }
-        },
-      )
-      const quantities = () =>
-        proposals.flatMap((proposal) =>
-          'quantity' in proposal ? [(proposal.quantity as { value: string }).value] : [],
-        )
-      await syntheticLeadTurn(call, leadInput([fewer], 6), cwd, [])
-      assert.deepEqual(quantities(), ['5'])
+      const later = labelled(9, 'LED 0603 red ×10')
+      const { batch, turn } = leadOn([photo(4, 'LED 0603 red ×5')], cwd)
+      await turn()
+      assert.deepEqual(batch.estimates(), ['5'])
 
-      stage = 'extended'
-      await expect(
-        syntheticLeadTurn(call, leadInput([fewer], 6), cwd, [deliveredNotice(later)]),
-      ).rejects.toThrow(/synthetic_estimate_refused/)
+      batch.deliver(later)
+      batch.failWhile(proposesFacts)
+      await expect(turn()).rejects.toThrow(/synthetic_estimate_refused/)
+      batch.failWhile(undefined)
 
-      stage = 'corrected'
-      await syntheticLeadTurn(call, leadInput([fewer], 6), cwd, [])
+      batch.correct(later)
+      await turn()
 
-      assert.deepEqual(quantities(), ['5'])
+      assert.deepEqual(batch.estimates(), ['5'])
     })
   })
 })

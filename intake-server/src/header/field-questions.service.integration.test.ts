@@ -134,15 +134,15 @@ describe('field questions in the header', () => {
   }
 
   async function twoBatches(t: TestContext) {
-    const first = await formedBatch(t, { stageInputs: true })
-    const second = await formedBatch(t, { stageInputs: true, fixture: first.fixture })
+    const first = await formedBatch(t)
+    const second = await formedBatch(t, { fixture: first.fixture })
     await quiet(first)
     await quiet(second)
     return [first, second] as const
   }
 
   test('a batch whose only work is a field question is counted from outside until it is answered', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     await quiet(batch)
     const memory = fieldQuestionMemory()
     assert.deepEqual((await outside(batch, memory)).batchSteps, [])

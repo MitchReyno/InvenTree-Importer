@@ -9,7 +9,7 @@ import type { Pool } from 'pg'
 import { RAW_OUTPUT_STDOUT_MAX_BYTES } from '@invimport/contracts'
 import type { RawOutputMetaDto, RawOutputTurnDto, RawOutputTurnListDto } from '@invimport/contracts'
 import { processingFixture, type ProcessingFixtureOptions } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { readRawOutputList, readRawOutputTurn } from './reads.service.ts'
@@ -44,7 +44,7 @@ describe('raw-output-reads', () => {
 
   async function attemptWithTurns(fixture: Fixture, turns: number) {
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     await fixture.db.pool.query('UPDATE agent_session SET turn_count=$2 WHERE attempt_id=$1', [
       session.attempt,
       turns,
@@ -256,7 +256,7 @@ describe('raw-output-reads', () => {
     const root = await mkdtemp(join(tmpdir(), 'raw-output-reads-'))
     try {
       const capture = await fixture.seedCapture()
-      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const session = await leadSession(fixture, capture, { state: 'queued' })
       const deps = {
         pool: fixture.runner.pool,
         config: fixture.config,

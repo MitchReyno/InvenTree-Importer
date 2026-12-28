@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
@@ -11,7 +11,7 @@ import { matchGate } from '#/processing/match/gate.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { requeueLot } from '#test/support/stage-sessions.ts'
 import { existingPart } from '#test/support/match-lots.ts'
-import { queueSessionResume, runSessionTurn } from './session-runner.service.ts'
+import { queueSessionResume } from './session-runner.service.ts'
 
 useSystemClock()
 
@@ -43,8 +43,8 @@ describe('session slots to spare', () => {
       // Nothing queued and nothing held: the default limit of 3.
       assert.strictEqual(await spare(fixture), 3)
 
-      const first = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-      await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+      const first = await leadSession(fixture, capture, { state: 'queued' })
+      await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' })
       assert.strictEqual(await spare(fixture), 1)
 
       // A claim moves a session from the queue to a slot, which leaves the same room.
@@ -77,7 +77,7 @@ describe('session slots to spare', () => {
 
   describe('lots Match holds in the slot queue', () => {
     test('a lot Match holds keeps no place in the slot queue ahead of runnable work', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const current = await fixture.http('/agent-settings')
       await saveAgentSettings(
@@ -117,7 +117,7 @@ describe('session slots to spare', () => {
     })
 
     test('a lot relinked by a path that asks Match nothing keeps no place in the slot queue', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const current = await fixture.http('/agent-settings')
       await saveAgentSettings(
@@ -158,7 +158,7 @@ describe('session slots to spare', () => {
     })
 
     test('a stage sealed under an earlier outcome, as when New Part could not queue, keeps no queue place', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const current = await fixture.http('/agent-settings')
       await saveAgentSettings(
@@ -272,105 +272,6 @@ describe('session slots to spare', () => {
       await transaction(fixture.runner.pool, async (client) => {
         assert.strictEqual(await claimSessionSlot(client, fixture.config, first.attempt_id), false)
         assert.strictEqual(await claimSessionSlot(client, fixture.config, leadAttempt), true)
-      })
-    })
-
-    test('a gated Inventory never holds back the Research and Images it waits for', async (t) => {
-      const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
-      const led = await lot('led 0603 red')
-      const [images, research] = await successors(led.id)
-      for (const row of [images, research]) {
-        await runSessionTurn(deps, row.attempt_id, new AbortController().signal)
-      }
-      const started = await fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: (await read()).revision,
-        subject_ids: [led.id],
-        stages: ['inventory'],
-      })
-      assert.strictEqual(started.status, 202)
-      const current = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (current.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-          session_concurrency: 1,
-        }),
-      )
-      // Only the LED lot is in play: the crystal's queued successors are set aside.
-      const crystal = await lot('16 mhz crystal')
-      await fixture.db.pool.query(
-        "UPDATE processing_attempt SET state='cancelled' WHERE id = ANY($1::uuid[])",
-        [(await successors(crystal.id)).map((row) => row.attempt_id)],
-      )
-      // Research is woken after Inventory queued; Inventory must not keep it from a slot.
-      await transaction(fixture.runner.pool, (client) =>
-        queueSessionResume(client, research.job_id),
-      )
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(
-          await claimSessionSlot(client, fixture.config, research.attempt_id),
-          true,
-        )
-      })
-    })
-
-    test('a gated Inventory never holds back another lot’s ready Inventory', async (t) => {
-      const { fixture, deps, batchId, read, lot, successors } = await formedBatch(t)
-      const crystal = await lot('16 mhz crystal')
-      const led = await lot('led 0603 red')
-      for (const target of [crystal, led]) {
-        for (const row of await successors(target.id)) {
-          await runSessionTurn(deps, row.attempt_id, new AbortController().signal)
-        }
-      }
-      // Crystal's Inventory is queued first, then LED's.
-      for (const target of [crystal, led]) {
-        const started = await fixture.http(`/batches/${batchId}/processing`, {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: (await read()).revision,
-          subject_ids: [target.id],
-          stages: ['inventory'],
-        })
-        assert.strictEqual(started.status, 202)
-      }
-      // Crystal's Research result goes stale, so its Inventory waits at the gate.
-      const crystalResearch = (await successors(crystal.id)).find(
-        (row) => row.stage === 'research',
-      )!
-      await fixture.db.pool.query(
-        `INSERT INTO processing_proposal_stale(proposal_id,reason)
-     SELECT id,'operator_correction' FROM processing_proposal WHERE attempt_id=$1`,
-        [crystalResearch.attempt_id],
-      )
-      const current = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (current.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-          session_concurrency: 1,
-        }),
-      )
-      const inventory = async (lotId: string) =>
-        (
-          await fixture.db.pool.query<{ current_attempt_id: string }>(
-            "SELECT current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='inventory'",
-            [lotId],
-          )
-        ).rows[0].current_attempt_id
-      assert.strictEqual(
-        await runSessionTurn(deps, await inventory(crystal.id), new AbortController().signal),
-        'queued',
-      )
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(
-          await claimSessionSlot(client, fixture.config, await inventory(led.id)),
-          true,
-        )
       })
     })
   })

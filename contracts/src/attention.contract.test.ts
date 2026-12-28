@@ -12,7 +12,7 @@ const none = {
   queued: 0,
   ready_lots: 0,
 }
-const noSteps = { examine: none, research: none, images: none, inventory: none }
+const noSteps = { examine: none, research: none, images: none }
 
 const batch = '00000000-0000-4000-8000-000000000001'
 const question = '00000000-0000-4000-8000-000000000002'

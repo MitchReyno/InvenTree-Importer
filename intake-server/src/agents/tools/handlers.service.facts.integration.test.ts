@@ -18,7 +18,7 @@ useSystemClock()
 // A lot's facts record beside its identity: supersession, reliance rules and its readers.
 describe('publishing Examine’s facts', () => {
   test('new facts supersede the lot’s earlier record and keep the estimate when the count holds', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -48,7 +48,7 @@ describe('publishing Examine’s facts', () => {
   })
 
   test('facts and identities refuse to rely on each other, or on another lot’s observation', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -131,7 +131,7 @@ describe('publishing Examine’s facts', () => {
   })
 
   test('a doubtful field without question material, or a field both given and undetermined, stores nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -176,7 +176,7 @@ describe('publishing Examine’s facts', () => {
   })
 
   test('facts published while Research runs reach its brief; a new identity leaves them current', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

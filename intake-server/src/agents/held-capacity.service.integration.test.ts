@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession, lotSession } from '#test/support/sessions.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -95,7 +95,7 @@ describe('held-capacity', () => {
     const root = await mkdtemp(join(tmpdir(), 'held-capacity-'))
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     let recorded!: () => void
     const dispatched = new Promise<void>((resolve) => (recorded = resolve))
     let finish!: () => void
@@ -495,7 +495,7 @@ describe('held-capacity', () => {
     const root = await mkdtemp(join(tmpdir(), 'held-capacity-'))
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const state = await runSessionTurn(
       {
         pool: fixture.runner.pool,

@@ -516,7 +516,7 @@ const imagesCrash =
     ? {
         state: 'interrupted' as const,
         // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.service.ts` give these.
-        host: { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null },
+        host: { profile_id: 'native-agent/3', runs_on: 'host' as const, web: null },
       }
     : imagesVariant === 'vm-crash'
       ? {
@@ -616,7 +616,6 @@ const attention = {
       examine: { ...stepCounts, questions: 1, jobs: 2, ready: 1, running: 1 },
       research: { ...stepCounts, questions: 2, jobs: 2, running: 2 },
       images: { ...stepCounts, failed: 1, jobs: 1 },
-      inventory: stepCounts,
     },
   },
   review: { to_check: 3, changed_after_review: 0, needs_answer: 2, to_decide: 2, records: 4 },

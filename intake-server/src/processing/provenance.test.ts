@@ -1,15 +1,9 @@
-import {
-  validate,
-  type ResearchIdentityV1Dto,
-  type ResearchV1Dto,
-  type RetainedSessionProposalDto,
-} from '@invimport/contracts'
+import { validate, type ResearchIdentityV1Dto, type ResearchV1Dto } from '@invimport/contracts'
 import { examineFacts, examineIdentity, testId } from '@invimport/contracts/testing'
 import { sha256Hex } from '@invimport/test-kit'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
-  catalogueSources,
   deliveredSourceCheck,
   examineReferences,
   proposalCitations,
@@ -35,25 +29,6 @@ function written(value: unknown, key = ''): unknown[] {
 }
 
 describe('provenance', () => {
-  test("an alternative parameter value's sources are checked like the value it was set against", () => {
-    const used = { kind: 'note', note_id: randomUUID(), sha256: 'a'.repeat(64) }
-    const other = { kind: 'note', note_id: randomUUID(), sha256: 'b'.repeat(64) }
-    const proposal = {
-      catalogue: {
-        category: null,
-        parameters: [
-          {
-            name: 'Voltage',
-            value: '25 V',
-            sources: [used],
-            alternatives: [{ value: '35 V', sources: [other] }],
-          },
-        ],
-      },
-    } as unknown as Parameters<typeof catalogueSources>[0]
-    expect(catalogueSources(proposal)).toEqual([used, other])
-  })
-
   test('an Examine output resolves its values’ sources to the entries it relies on, each once', () => {
     const label = randomUUID()
     const unused = randomUUID()
@@ -172,23 +147,6 @@ describe('provenance', () => {
     expect(new Set(proposalCitations(research))).toEqual(
       new Set([...written(research), research.datasheet!.version]),
     )
-  })
-
-  test("a session proposal's catalogue is cited as its own sources are", () => {
-    const own = { kind: 'note', note_id: testId('b', 1), text_sha256: 'a'.repeat(64) }
-    const proposal = {
-      schema_version: 'bench-intake-proposal/6',
-      sources: [own],
-      catalogue: {
-        category: { sources: sources(1) },
-        parameters: [],
-        manufacturer: { sources: sources(2), company: { sources: sources(3) } },
-        supplier: { sources: sources(4), company: { sources: sources(5) } },
-        description: { sources: sources(6) },
-      },
-    } as unknown as RetainedSessionProposalDto
-
-    expect(proposalCitations(proposal)).toEqual([own, ...[1, 2, 3, 4, 5, 6].map(page)])
   })
 
   test("an Examine output's own sources are cited; its values name them by reference", () => {

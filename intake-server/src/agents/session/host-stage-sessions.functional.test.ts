@@ -58,7 +58,6 @@ describe('host-stage-sessions', () => {
       model: `fake-${provider}-model`,
     } as const
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'native-agent/3',
       lotsPerSession: { research: 2, images: 1 },
       beforeMatch: (fixture) => saveProvider(fixture, agent),

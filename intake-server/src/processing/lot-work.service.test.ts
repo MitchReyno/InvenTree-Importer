@@ -12,7 +12,6 @@ import {
   finishLotWork,
   leaveGroup,
   queueLotWork,
-  requireGroupClaims,
   settleFailedGroup,
   type QueuedStepSource,
 } from './lot-work.service.ts'
@@ -99,16 +98,6 @@ describe('lot-work.service', () => {
       config.profileId = 'synthetic-session/1'
       await requeue(THIRD, { kept: 'Ignored.' })
       assert.isNull(job(THIRD.job)!.step_instructions)
-    })
-
-    test('is refused where no claim would take it', async () => {
-      const { config, requeue, states } = await world()
-      config.profileId = 'shared-vm-agent/1'
-      const refused = { code: 'unsupported_processing_profile', statusCode: 422 }
-
-      expect(() => requireGroupClaims(config)).toThrow(expect.objectContaining(refused))
-      await expect(requeue(SECOND)).rejects.toMatchObject(refused)
-      assert.deepEqual(states(), ['running', 'running', 'running'])
     })
   })
 

@@ -1,4 +1,4 @@
-import type { RetainedSessionProposalDto, ValidationIssue } from '@invimport/contracts'
+import type { StageProposalDto, ValidationIssue } from '@invimport/contracts'
 import { ToolRefusal } from './refusal.ts'
 
 /** What a Research session does whose brief gives no values, as when their evidence was removed. */
@@ -15,7 +15,7 @@ function refusalAt(message: string, issue: ValidationIssue) {
  * quantity without saying which of its values it used. What a lot is doesn't depend on them, so an
  * amendment names none: one made stale by a recount would hold its lot in Match.
  */
-export function valueRelianceRefusal(proposal: RetainedSessionProposalDto): ToolRefusal | null {
+export function valueRelianceRefusal(proposal: StageProposalDto): ToolRefusal | null {
   const { fields, values } = proposal.relies_on
   const path = '/proposal/relies_on/values'
   if (proposal.schema_version !== 'research/1') {
@@ -49,7 +49,7 @@ export function valueRelianceRefusal(proposal: RetainedSessionProposalDto): Tool
 
 /** Refuses a Research output that cites its lot's facts record, whose values it names instead. */
 export function factsCitedRefusal(
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
   /** The kind of each proposal the output relies on, by ID. */
   kinds: ReadonlyMap<string, string>,
 ): ToolRefusal | null {

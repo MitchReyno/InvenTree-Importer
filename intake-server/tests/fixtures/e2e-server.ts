@@ -182,8 +182,7 @@ async function start() {
 
 /**
  * A problem the Examine lead flagged on Packet A, as its `flag` tool stores one; no agent runs
- * here. The lead is sealed `/6`, like the web process, though only a `/7` session flags: a `/7` lot
- * needs a settled Match and confirmed photos first. What holds a lot is read the same for both.
+ * here.
  */
 async function flagProblem(
   fixture: Awaited<ReturnType<typeof manualProcess>>,

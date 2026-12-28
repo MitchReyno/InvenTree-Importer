@@ -28,7 +28,7 @@ const FACTS = { quantity: '500', packaging: BAG }
 
 /** A lot the lead counted, with a Research session that names the values it used. */
 async function relying(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   await publishFacts(batch, await ledLot(batch), FACTS)
   return reliedOn(batch)
 }
@@ -104,7 +104,7 @@ async function twoObservations(batch: Batch) {
 
 /** The same lot with two of its items seen, five of each, and the lead's count of them. */
 async function recounted(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const { first, mark } = await twoObservations(batch)
   await publishFacts(batch, await ledLot(batch), { ...FACTS, quantity: '10' })
   return { first, mark, ...(await reliedOn(batch)) }
@@ -447,7 +447,7 @@ describe('the backstops', () => {
 
 describe('an override the stale outputs expose', () => {
   test('tells the lead its manufacturer in the write that stales Research’s choice', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     const mpn = '1N4148W-7-F'

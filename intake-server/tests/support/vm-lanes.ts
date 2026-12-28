@@ -119,7 +119,7 @@ export class FakeKeeper {
   }
 }
 
-/** A sealed session input the route's guest accepts: a `/7` Examine lead. */
+/** A sealed session input the route's guest accepts: an Examine lead. */
 export function laneManifest(
   provider: LaneProvider,
   authentication: 'api_key' | 'subscription' = 'subscription',

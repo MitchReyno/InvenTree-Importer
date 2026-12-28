@@ -48,7 +48,7 @@ type LotSessionOptions = {
  * none holds a place in the slot queue (`queuedAhead`, `src/agents/session/slots.service.ts`).
  * The settings name `selection`, one lot a session. `startSessions` then starts each lot's
  * Research through the Start route, as the operator does, one at a time, so the sessions queue in
- * the order it returns them. A `/7` lot session runs only once Match has settled its lot
+ * the order it returns them. A lot session runs only once Match has settled its lot
  * (`matchGate`, `src/processing/match/gate.service.ts`), which an Examine lead never waits for.
  */
 export async function formedLotBatch(t: TestHooks, options: LotSessionOptions) {
@@ -57,7 +57,7 @@ export async function formedLotBatch(t: TestHooks, options: LotSessionOptions) {
   }
   const note = NOTE_ITEMS.slice(0, Math.max(2, options.count)).join('; ')
   const profileId = options.profileId ?? 'shared-vm-agent/4'
-  const formed = await formedBatch(t, { stageInputs: true, profileId, note })
+  const formed = await formedBatch(t, { profileId, note })
   const { fixture, batchId } = formed
   const current = await fixture.http('/agent-settings')
   await saveAgentSettings(

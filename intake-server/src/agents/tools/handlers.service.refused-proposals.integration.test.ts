@@ -10,7 +10,7 @@ useSystemClock()
 
 describe('refused proposals', () => {
   test('an Examine session that follows each refusal to the letter publishes its record', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')

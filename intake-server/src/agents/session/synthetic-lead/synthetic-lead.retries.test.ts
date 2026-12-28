@@ -10,11 +10,11 @@ import {
   type Photo,
   type Reply,
   TOOL_FAILED,
-  batchView,
   citedIn,
   evidenceId,
   leadInput,
   lotId,
+  page,
   saved,
   scripted,
   versionId,
@@ -355,34 +355,25 @@ describe('synthetic-lead.retries', () => {
     })
   })
 
-  for (const [moved, expected] of [
-    [false, 2],
-    [true, 3],
-  ] as const) {
-    test(`a /6 estimate retried ${moved ? 'after the lot moved on restates' : 'on the same set keeps'} its identity`, async () => {
+  for (const moved of [false, true]) {
+    test(`facts retried ${moved ? 'after the lot moved on restate' : 'on the same set keep'} its identity`, async () => {
       await withCwd(async (cwd) => {
-        // The identity publishes and the estimate fails on the server; the retry sees the lot
-        // unchanged, or with another observation in its set.
-        const { call, proposals } = scripted(
-          [
-            batchView('1'),
-            batchView('1'),
-            batchView('1'),
-            batchView(moved ? '2' : '1'),
-            batchView(moved ? '2' : '1'),
-          ],
-          // The second read plans the counted lot.
-          [batchView(), batchView()],
-          [{ ok: true }, TOOL_FAILED],
-        )
-        await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
+        // The identity publishes and the facts fail on the server; the retry sees the lot
+        // unchanged, or with its set at another version.
+        const now = page('5', [
+          { kind: 'lot', lot_id: lotId, observation_set_version: moved ? '2' : '1' },
+        ])
+        const { call, proposals, facts } = scripted([LOT_PAGE, now, now], [EMPTY_BATCH], [], {
+          factsReplies: [TOOL_FAILED],
+        })
+        await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
           /synthetic_estimate_refused/,
         )
 
-        await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+        await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-        assert.strictEqual(proposals.length, expected)
-        assert.strictEqual(proposals.filter((proposal) => 'quantity' in proposal).length, 1)
+        assert.strictEqual(proposals.length, moved ? 2 : 1)
+        assert.strictEqual(facts.length, 1)
       })
     })
   }
@@ -475,7 +466,7 @@ describe('synthetic-lead.retries', () => {
     })
   })
 
-  test('a /7 brief that changes while it is paged is read again from the start', async () => {
+  test('a brief that changes while it is paged is read again from the start', async () => {
     await withCwd(async (cwd) => {
       const reading = randomUUID()
       // Paged as Review removed and restored a photo: the lot lost the member this page lists.

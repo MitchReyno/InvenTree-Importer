@@ -19,7 +19,7 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 /**
- * A `/7` session's brief: what it is given before it starts, sealed into its input. The shared
+ * A session's brief: what it is given before it starts, sealed into its input. The shared
  * sections come first, then its stage's. The Match section holds the lot's Match state, or every
  * lot's for Examine.
  */
@@ -476,7 +476,7 @@ export const BriefPageToken = Type.String({
   pattern: '^[A-Za-z0-9_-]+$',
 })
 
-/** What `read_lot` and `read_batch` return for a `/7` session: one page of a brief. */
+/** What `read_lot` and `read_batch` return: one page of a brief. */
 export const SessionBriefPage = object({
   view: Type.Union([Type.Literal('sealed'), Type.Literal('current')]),
   stage: BriefStage,
@@ -498,10 +498,10 @@ const briefRead = {
   page_token: Type.Optional(BriefPageToken),
 }
 
-/** Research and Images under `/7`: read a lot of the session's brief. */
+/** Research and Images: read a lot of the session's brief. */
 export const SessionReadLotArgs = object({ lot_id: Id, ...briefRead })
 
-/** `read_batch` for a `/7` Examine lead, which pages its brief; earlier leads take no arguments. */
+/** `read_batch`: the Examine lead pages its brief. */
 export const SessionReadBriefBatchArgs = object({ ...briefRead })
 
 /** A stage guide section's name, as the guide table stores it. */

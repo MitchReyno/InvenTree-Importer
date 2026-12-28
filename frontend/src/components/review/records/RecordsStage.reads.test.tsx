@@ -271,7 +271,7 @@ describe('RecordsStage with saves that move the revision', () => {
   })
 })
 
-/** The first lot's stock item, the record that holds a `/7` lot's questions. */
+/** The first lot's stock item, the record that holds a lot's questions. */
 const { lot_ids: resistorLots } = records.records.find(
   (item) => item.label === 'Carbon film resistor',
 )!
@@ -403,7 +403,7 @@ describe('CompanyDecision', () => {
     await waitFor(() => expect(chat).toHaveBeenCalledOnce())
   })
 
-  it('reads a /7 record’s field questions on their own, without Processing’s snapshot', async () => {
+  it('reads a record’s field questions on their own, without Processing’s snapshot', async () => {
     const user = userEvent.setup()
     const lotId = stockItem.lot_ids[0]
     const processing = {

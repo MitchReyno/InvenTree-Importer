@@ -129,7 +129,7 @@ export function insertUnclaimedJob(
   jobId: string,
   batchId: string,
   jobSubjectId: string,
-  jobStage: 'research' | 'images' | 'inventory',
+  jobStage: 'research' | 'images',
   stepInstructions: string | null,
   state: 'unclaimed',
   queueGeneration: number,
@@ -213,7 +213,7 @@ export function updateDetachedJobSuperseded(
 export function selectJobSubjectStage(client: PoolClient, jobId: string, batchId: string) {
   return client.query<{
     subject_id: string | null
-    stage: 'examine' | 'research' | 'images' | 'inventory'
+    stage: 'examine' | 'research' | 'images'
   }>('SELECT subject_id,stage FROM processing_job WHERE id=$1 AND batch_id=$2', [jobId, batchId])
 }
 

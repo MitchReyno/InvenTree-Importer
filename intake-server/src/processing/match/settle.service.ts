@@ -16,7 +16,6 @@ import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   coveredOf,
   IDENTIFY_MODES,
@@ -313,12 +312,7 @@ export async function settleOutcomeStages(
   keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  if (
-    !lot ||
-    lot.retired === true ||
-    snapshot.archived ||
-    configuredInputVersion(config) !== 'bench-intake-input/7'
-  ) {
+  if (!lot || lot.retired === true || snapshot.archived) {
     return []
   }
   const plan = await reconcileOutcomeStages(

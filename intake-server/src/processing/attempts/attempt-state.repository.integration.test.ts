@@ -10,7 +10,6 @@ useSystemClock()
 describe('attempt-state repository', () => {
   test('a lot group’s one command takes one place in a dispatch pass, however many lots share it', async (t) => {
     const { fixture, batchId } = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel',
       lotsPerSession: { research: 5, images: 5 },

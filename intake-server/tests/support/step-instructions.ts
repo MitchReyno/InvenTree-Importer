@@ -3,7 +3,6 @@ import type {
   AgentSettingsUpdateDto,
   BriefEntryDto,
   ProcessingInputV7Dto,
-  SessionInputDto,
 } from '@invimport/contracts'
 import { processingFixture } from './processing.ts'
 import { singleProvider } from './agent-settings.ts'
@@ -73,7 +72,7 @@ export function guidanceOf(entries: readonly BriefEntryDto[]) {
   return entries.filter((entry) => entry.kind === 'step_guidance')
 }
 
-export function briefEntries(manifest: SessionInputDto) {
+export function briefEntries(manifest: ProcessingInputV7Dto) {
   assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
   return (manifest as ProcessingInputV7Dto).brief.pages.flatMap((page) => page.entries ?? [])
 }

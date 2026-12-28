@@ -33,7 +33,7 @@ describe('whether Start fresh is offered', () => {
     const f = await processingFixture({ profileId: 'synthetic-session/1' })
     try {
       const capture = await f.seedCapture()
-      const allowed = await sessionChain(f, capture, capture.packetA, [failedStep])
+      const allowed = await sessionChain(f, capture, null, [failedStep])
       const running = await sessionChain(
         f,
         capture,
@@ -144,10 +144,10 @@ describe('whether Start fresh is offered', () => {
     try {
       const capture = await f.seedCapture()
       // Interrupted, so an accepted replacement supersedes it.
-      const session = await sessionChain(f, capture, capture.packetA, [
+      const session = await sessionChain(f, capture, null, [
         { path: ['running', 'interrupted'], session: 'resume_unavailable' },
       ])
-      const native = { ...f.config, profileId: 'native-agent/2' as const }
+      const native = { ...f.config, profileId: 'native-agent/3' as const }
       const selection = {
         provider: 'claude' as const,
         authentication: 'subscription' as const,
@@ -225,7 +225,7 @@ describe('whether Start fresh is offered', () => {
     const f = await processingFixture({ profileId: 'synthetic-session/1' })
     try {
       const capture = await f.seedCapture()
-      const session = await sessionChain(f, capture, capture.packetA, [failedStep])
+      const session = await sessionChain(f, capture, null, [failedStep])
       let result = (await eligibility(f, [session.job])).get(session.job)
       assert.deepEqual(result, { allowed: true })
       // Photo notes are sealed into the lot's media manifest, which the input embeds, so the input

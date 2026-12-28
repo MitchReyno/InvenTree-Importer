@@ -217,7 +217,7 @@ test('Activity rejects missing job facts, lane flags and private cross-context f
 test('validated Processing reads expose a session proposal and refuse private fields in it', async () => {
   const source = { kind: 'note' as const, note_id: id, text_sha256: 'b'.repeat(64) }
   const proposal = {
-    schema_version: 'bench-intake-proposal/5' as const,
+    schema_version: 'research/1' as const,
     subject_id: id,
     summary: 'Synthetic source-bound result.',
     sources: [source],

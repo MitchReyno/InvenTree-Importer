@@ -21,6 +21,9 @@ useSystemClock()
 describe('session-worker', () => {
   type Job = {
     id: string
+    stage: string
+    subject_id: string | null
+    revision: string
     state: string
     attempt_id: string
     input_sha256: string
@@ -95,13 +98,23 @@ describe('session-worker', () => {
   }
 
   test(
-    'the session worker runs a synthetic session, waits for an answer and resumes with it',
+    'the session worker runs a synthetic Research session, waits for an answer and resumes with it',
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      own(() => fixture.dispose())
-      const capture = await fixture.seedCapture()
+      // Match has cleared the lot, so its Research is queued.
+      const { fixture, batchId, lot } = await formedBatch(t)
+      const led = await lot('led 0603 red')
+      // The lot's Images session asks the same question, and only the first to ask waits on it.
+      const { jobs } = (await fixture.http(`/batches/${batchId}/processing`)).value as {
+        jobs: Job[]
+      }
+      const images = jobs.find((item) => item.stage === 'images' && item.subject_id === led.id)!
+      const cancelled = await fixture.http(
+        `/batches/${batchId}/processing/${images.id}/cancellation`,
+        { expected_revision: images.revision, attempt_id: images.attempt_id },
+      )
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
       own(() => rm(root, { recursive: true, force: true }))
       const stateRoot = join(root, 'state')
@@ -131,17 +144,10 @@ describe('session-worker', () => {
         'ready',
       )
 
-      const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['research'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const job = async () =>
-        ((await fixture.http(`/batches/${capture.batch.id}/processing`)).value as { jobs: Job[] })
-          .jobs[0]
-
+        ((await fixture.http(`/batches/${batchId}/processing`)).value as { jobs: Job[] }).jobs.find(
+          (item) => item.stage === 'research' && item.subject_id === led.id,
+        )!
       const waiting = await until(
         job,
         (value) => value?.state === 'waiting_for_user',
@@ -159,11 +165,11 @@ describe('session-worker', () => {
         'Treating the lot as one item until answered.',
       )
 
-      const batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
+      const batch = (await fixture.http(`/batches/${batchId}`)).value as {
         revision: string
       }
       const answered = await fixture.http(
-        `/batches/${capture.batch.id}/questions/${question.id}/answers`,
+        `/batches/${batchId}/questions/${question.id}/answers`,
         {
           schema_version: 'bench-intake-answer/2',
           expected_question_revision: question.revision,
@@ -191,8 +197,9 @@ describe('session-worker', () => {
       const cited = waiting.proposals[0].value.sources.find((source) => source.kind === 'note')
       assert.ok(cited?.note_id)
       const original = await fixture.db.pool.query<{ text: string }>(
-        'SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2',
-        [cited.note_id, capture.batch.id],
+        `SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2
+         UNION ALL SELECT text FROM media_evidence_note WHERE id=$1 AND batch_id=$2`,
+        [cited.note_id, batchId],
       )
       assert.strictEqual(original.rowCount, 1)
       assert.strictEqual(
@@ -237,7 +244,7 @@ describe('session-worker', () => {
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const led = await ledLot(batch)
       await publishFacts(batch, led, { quantity: '500' })
@@ -408,7 +415,6 @@ describe('session-worker', () => {
     async (t) => {
       const own = ownedResources(t)
       const batch = await formedBatch(t, {
-        stageInputs: true,
         profileId: 'native-agent/3',
         lotsPerSession: { research: 2, images: 1 },
       })

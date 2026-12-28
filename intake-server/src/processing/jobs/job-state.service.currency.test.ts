@@ -1,12 +1,10 @@
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { canonicalMedia } from '#/media/encoding.service.ts'
-import { sha256 } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { processingSubjectScope, sealed } from '#/processing/model.ts'
-import { sessionLotInputManifest } from '#/processing/session-input.ts'
+import { sealed } from '#/processing/model.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
+import { sessionPrincipal } from '#test/support/session-principals.ts'
 import { currentJobState, inputCurrency, type SelectedJob } from './job-state.service.ts'
 
 describe('input currency', () => {
@@ -14,22 +12,7 @@ describe('input currency', () => {
 
   function sealedJob(capture: CaptureSnapshotDto, changes: Partial<SelectedJob> = {}) {
     const subjectId = capture.lots[0].id
-    const manifest = canonicalMedia({
-      version: 'media-inputs/3',
-      context: { groups: [], evidenceNotes: [] },
-      batchId: capture.id,
-      subjectIds: processingSubjectScope(capture, subjectId),
-      evidence: [],
-      attachments: [],
-      versions: [],
-    })
-    const media = { manifest, sha256: sha256(Buffer.from(manifest)).toString('hex') }
-    const input = sealed(
-      sessionLotInputManifest(capture, subjectId, 'research', media, {
-        id: 'synthetic-session/1',
-        web: { public_pages: false, prefer_datasheets: false },
-      }),
-    )
+    const input = sessionPrincipal({ capture })
     const attemptId = randomUUID()
     return {
       id: randomUUID(),
@@ -38,8 +21,8 @@ describe('input currency', () => {
       attemptState: 'queued',
       attemptId,
       currentAttemptId: attemptId,
-      inputBytes: input.bytes,
-      inputDigest: input.digest,
+      inputBytes: input.inputBytes,
+      inputDigest: input.inputDigest,
       ...changes,
     } as SelectedJob
   }
@@ -78,12 +61,12 @@ describe('input currency', () => {
     const capture = manualInputFixture()
     const queued = sealedJob(capture)
 
-    assert.deepEqual(inputCurrency(config('native-agent/2'), queued, capture, available), {
+    assert.deepEqual(inputCurrency(config('native-agent/3'), queued, capture, available), {
       current: true,
       blockedCode: 'worker_version_conflict',
     })
     const running = { ...queued, state: 'running', attemptState: 'running' } as SelectedJob
-    assert.deepEqual(inputCurrency(config('native-agent/2'), running, capture, available), {
+    assert.deepEqual(inputCurrency(config('native-agent/3'), running, capture, available), {
       current: true,
     })
   })
@@ -100,7 +83,7 @@ describe('input currency', () => {
       expected,
     )
     assert.deepEqual(
-      inputCurrency(config('native-agent/2'), current, capture, unavailable),
+      inputCurrency(config('native-agent/3'), current, capture, unavailable),
       expected,
     )
   })

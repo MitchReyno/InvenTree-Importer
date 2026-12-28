@@ -34,7 +34,7 @@ function heldObservation(batch: CaptureSnapshotDto, proposal: Proposal) {
 }
 
 /**
- * A location the app proposes for `/7` lots, each with its reason, until the operator confirms
+ * A location the app proposes for lots, each with its reason, until the operator confirms
  * it. Confirming one Capture doesn't hold first reads it through the bounded location read in
  * the proposal's target context, which a changed context refuses, then sets the lot's location
  * with `confirm_location`, which the server refuses once the proposal no longer stands.

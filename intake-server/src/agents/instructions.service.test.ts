@@ -26,8 +26,6 @@ const saved = (n: number) => testId('8', n)
  */
 async function world() {
   const state = {
-    /** The lineages whose input is an earlier one's, which is given every instruction. */
-    earlier: new Set<unknown>(),
     /** How far each lineage's inbox has been read. */
     read: new Map<unknown, bigint>(),
     processing: true,
@@ -92,11 +90,6 @@ async function world() {
       {
         match: /^SELECT \* FROM \(SELECT s\.attempt_id, s\.session_state, w\.batch_id/,
         reply: live,
-      },
-      // `selectIsStageLineage`
-      {
-        match: /^SELECT \(EXISTS .* AS stage$/s,
-        reply: ([id]) => [{ stage: !state.earlier.has(id) }],
       },
       // `selectDeliveredInstructionIds`
       {
@@ -230,15 +223,15 @@ describe('instructions.service', () => {
       assert.deepEqual(given(THIRD), [saved(1), saved(2)])
     })
 
-    test('a group’s instruction goes with the group, but for an earlier input’s session', async () => {
-      const { deliver, given, instruction, save, state } = await world()
+    test('a group’s instruction goes with the group, to every session', async () => {
+      const { deliver, given, instruction, save } = await world()
       save(instruction(1, null), instruction(2, KEPT), instruction(3, RETIRED))
-      state.earlier.add(THIRD)
 
       await deliver()
 
-      assert.sameMembers(given(FIRST), [saved(1), saved(2)])
-      assert.sameMembers(given(THIRD), [saved(1), saved(2), saved(3)])
+      for (const lineage of [FIRST, THIRD]) {
+        assert.sameMembers(given(lineage), [saved(1), saved(2)])
+      }
     })
 
     test('a batch with nothing saved, or no session, tells nobody', async () => {

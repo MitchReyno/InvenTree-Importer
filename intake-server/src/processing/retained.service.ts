@@ -1,8 +1,8 @@
 import {
   validate,
   webPageUrlAccepted,
-  type SessionInputDto,
-  type RetainedSessionProposalDto,
+  type ProcessingInputV7Dto,
+  type StageProposalDto,
   type SessionAskArgsV2Dto,
   type SessionEnvelopeDto,
 } from '@invimport/contracts'
@@ -54,16 +54,16 @@ export interface BatchMediaVersion {
 export function retainedSessionProposal(
   seal: MessageSeal & { valueBytes: Buffer; valueDigest: Buffer },
   subjectId: string | null,
-  manifest: SessionInputDto,
+  manifest: ProcessingInputV7Dto,
   /** For the lead job (no subject): the batch's lots a proposal may be about. */
   batchLots: ReadonlySet<string> = new Set(),
   /** Batch versions a session may have been delivered after opening, through an evidence notice. */
   batchVersions: readonly BatchMediaVersion[] = [],
-): RetainedSessionProposalDto {
+): StageProposalDto {
   const envelope = acceptedSessionMessage(seal)
   const value = unseal(seal.valueBytes, seal.valueDigest)
-  validate('RetainedSessionProposal', value)
-  const proposal = value as RetainedSessionProposalDto
+  validate('StageProposal', value)
+  const proposal = value as StageProposalDto
   if (
     envelope.kind !== 'proposal' ||
     // Sealed with canonicalRecord, which keeps a typed output's numbers, such as datasheet pages.

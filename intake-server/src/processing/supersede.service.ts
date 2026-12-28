@@ -8,7 +8,7 @@ import { updateJobOpenQuestions } from './questions/questions.repository.ts'
 import { updateMembershipsReleased } from './attempts/attempt-lots.repository.ts'
 import { MembershipEnd } from './model.ts'
 
-/** The per-lot sessions a stable identity starts, in parallel. Inventory waits for both. */
+/** The per-lot sessions that work from a stable identity, in parallel. */
 export const SUCCESSOR_STAGES = ['research', 'images'] as const
 
 /**

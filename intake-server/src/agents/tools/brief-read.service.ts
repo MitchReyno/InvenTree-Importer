@@ -1,11 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
-import type {
-  CaptureSnapshotDto,
-  ProcessingInputV7Dto,
-  SessionBriefDto,
-  SessionBriefPageDto,
-} from '@invimport/contracts'
+import type { CaptureSnapshotDto, SessionBriefDto, SessionBriefPageDto } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { readBatchMediaContext, readMediaInputScopeResults } from '#/media/inputs.service.ts'
@@ -39,24 +34,14 @@ export interface BriefReadRequest {
   page_token?: string
 }
 
-type StagePrincipal = SessionPrincipal & { manifest: ProcessingInputV7Dto }
-
 const UNAVAILABLE =
   'That brief revision is no longer kept. Read the current view again without a page_token.'
-
-/** The principal of a `/7` session, or a refusal for an earlier session, which has no brief. */
-export function stagePrincipal(principal: SessionPrincipal): StagePrincipal {
-  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    refuse('tool_not_allowed', 'Only stage sessions have a brief to read.')
-  }
-  return principal as StagePrincipal
-}
 
 /**
  * The versions the session may fetch now: those its input pinned (originals only for the lead)
  * and those sent to it since as evidence notices, less any the operator removed.
  */
-async function currentVersions(client: PoolClient, principal: StagePrincipal) {
+async function currentVersions(client: PoolClient, principal: SessionPrincipal) {
   const sealed = briefScope(principal.manifest).versions
   const notices = await selectDeliveredVersions(client, principal.lineageId, principal.batchId)
   const versions: BriefVersion[] = [...sealed]
@@ -86,7 +71,7 @@ async function currentVersions(client: PoolClient, principal: StagePrincipal) {
 async function currentMediaContext(
   client: PoolClient,
   config: ProcessingConfig,
-  principal: StagePrincipal,
+  principal: SessionPrincipal,
   snapshot: CaptureSnapshotDto,
   sealed: MediaInputContextDto,
   versions: readonly BriefVersion[],
@@ -127,7 +112,7 @@ export function sealedContextNow(
 async function currentBrief(
   client: PoolClient,
   config: ProcessingConfig,
-  principal: StagePrincipal,
+  principal: SessionPrincipal,
 ): Promise<SessionBriefDto> {
   const capture = await captureInTransaction(client, config, principal.batchId)
   const sealed = briefScope(principal.manifest)
@@ -154,10 +139,9 @@ async function currentBrief(
 export async function requireEstimateEvidenceRead(
   client: PoolClient,
   config: ProcessingConfig,
-  session: SessionPrincipal,
+  principal: SessionPrincipal,
   lotId: string,
 ) {
-  const principal = stagePrincipal(session)
   const { attemptId, inputId, manifest } = principal
   const read = await lastReadEntries(client, attemptId, inputId, manifest.brief)
   const now = await currentBrief(client, config, principal)
@@ -174,7 +158,7 @@ export async function requireEstimateEvidenceRead(
  * view's first page, which the caller keeps once the read's snapshot has committed.
  */
 function startingCursor(
-  principal: StagePrincipal,
+  principal: SessionPrincipal,
   request: BriefReadRequest,
   current: SessionBriefDto,
 ): BriefPageCursor {
@@ -222,7 +206,7 @@ function pageOf(view: SessionBriefDto, cursor: BriefPageCursor) {
  */
 async function viewPage(
   client: PoolClient,
-  principal: StagePrincipal,
+  principal: SessionPrincipal,
   cursor: BriefPageCursor,
   current: SessionBriefDto,
   fresh: boolean,
@@ -261,7 +245,7 @@ export interface BriefRead {
 }
 
 /**
- * One page of a `/7` session's brief, read in the caller's snapshot. A page token continues the
+ * One page of a session's brief, read in the caller's snapshot. A page token continues the
  * view it came from, even after an edit; each page says whether the current brief differs from
  * it. A current-view read returns its view to keep (`retainBriefView`) before the page's token
  * is used.
@@ -269,7 +253,7 @@ export interface BriefRead {
 export async function readBriefPage(
   client: PoolClient,
   config: ProcessingConfig,
-  principal: StagePrincipal,
+  principal: SessionPrincipal,
   request: BriefReadRequest,
 ): Promise<BriefRead> {
   try {

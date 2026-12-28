@@ -140,7 +140,7 @@ test('the batch list may carry step counts, evidence counts and possible duplica
   validate(
     'InboxList',
     list({
-      steps: { examine: step, research: step, images: step, inventory: step },
+      steps: { examine: step, research: step, images: step },
       evidence: { photos: 4, documents: 1, other: 0 },
       possible_duplicates: 1,
     }),

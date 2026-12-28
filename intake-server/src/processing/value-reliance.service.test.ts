@@ -41,7 +41,10 @@ async function told(named: string, write: Partial<ValueWrite> = {}) {
       },
     },
     { match: "jsonb->'pinned_proposal_ids'", reply: () => [] },
-    { match: "'bench-intake-proposal/1') AS kind", reply: () => [] },
+    {
+      match: "->>'schema_version' AS kind",
+      reply: ([ids]) => (ids as string[]).map((id) => ({ id, kind: 'research/1' })),
+    },
     { match: 'from "agent_session_inbox"', reply: () => [] },
     // `selectLineageFacts`, the append's first read. It finds nobody, so the append ends there.
     { match: 'FROM public.agent_session_lineage l', reply: () => [] },

@@ -10,7 +10,7 @@ const HOST = 'native-agent/3'
 
 describe('the guides a host session is served', () => {
   test('each stage’s host guide is served, without the web-only section', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
+    const batch = await formedBatch(t, { profileId: HOST })
     const research = await stageJob(batch, 'led 0603 red', 'research')
     const images = await stageJob(batch, 'led 0603 red', 'images')
     await withClients(async (open) => {

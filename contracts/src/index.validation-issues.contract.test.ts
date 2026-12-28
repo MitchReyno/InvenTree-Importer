@@ -8,17 +8,21 @@ const source = {
 }
 const value = {
   proposal: {
-    schema_version: 'bench-intake-proposal/5',
+    schema_version: 'examine-facts/1',
     subject_id: source.note_id,
     summary: 'Label quantity',
     sources: [source],
-    quantity: { status: 'estimated' },
+    quantity: {
+      basis: 'Printed on the label.',
+      confidence: 'high',
+      sources: [{ kind: 'note', note_id: source.note_id }],
+    },
     relies_on: { fields: ['quantity'], sources: [source] },
   },
 }
 
 test('contract diagnostics name a missing nested field and preserve validate semantics', () => {
-  const issues = validationIssues('SessionProposeArgs', value)
+  const issues = validationIssues('SessionStageProposeArgs', value)
   assert.ok(
     issues.some((issue) => issue.path === '/proposal/quantity/value' && issue.rule === 'required'),
   )
@@ -27,7 +31,7 @@ test('contract diagnostics name a missing nested field and preserve validate sem
     let thrown: unknown = undefined
     let didThrow = false
     try {
-      ;(() => validate('SessionProposeArgs', value))()
+      ;(() => validate('SessionStageProposeArgs', value))()
     } catch (error) {
       didThrow = true
       thrown = error
@@ -35,8 +39,10 @@ test('contract diagnostics name a missing nested field and preserve validate sem
     assert.strictEqual(didThrow, true)
     assert.match(String(thrown), nodeErrorPattern)
   })()
-  const fixed = { proposal: { ...value.proposal, quantity: { value: '20', status: 'estimated' } } }
-  assert.deepEqual(validationIssues('SessionProposeArgs', fixed), [])
+  const fixed = {
+    proposal: { ...value.proposal, quantity: { ...value.proposal.quantity, value: '20' } },
+  }
+  assert.deepEqual(validationIssues('SessionStageProposeArgs', fixed), [])
   assert.ok(
     issues.some((issue) => issue.path === '/proposal/quantity/value'),
     'a subsequent validation cannot mutate copied issues',
@@ -48,7 +54,7 @@ test('diagnostics never echo values or unknown property names and stay bounded',
   const input = {
     proposal: { ...value.proposal, summary: secret, quantity: { [secret]: 'private' } },
   }
-  const issues = validationIssues('SessionProposeArgs', input)
+  const issues = validationIssues('SessionStageProposeArgs', input)
   assert.ok(issues.length > 0 && issues.length <= 8)
   assert.ok(Buffer.byteLength(JSON.stringify(issues)) <= 2048)
   assert.strictEqual(JSON.stringify(issues).includes(secret), false)
@@ -56,10 +62,10 @@ test('diagnostics never echo values or unknown property names and stay bounded',
 
 test('a value too large to list in full is still refused with its first fault', () => {
   const sources = Array.from({ length: 1200 }, () => ({ kind: 'note' }))
-  const issues = validationIssues('SessionProposeArgs', {
+  const issues = validationIssues('SessionStageProposeArgs', {
     proposal: {
       ...value.proposal,
-      quantity: { value: '20', status: 'estimated' },
+      quantity: { ...value.proposal.quantity, value: '20' },
       relies_on: { fields: ['quantity'], sources },
     },
   })
@@ -103,7 +109,6 @@ function taggedValues(branches: Record<string, unknown>[]): string[][] {
 
 test('every choice an agent tool offers between shapes can be listed in one reason', () => {
   const tools = [
-    'SessionProposeArgs',
     'SessionStageProposeArgs',
     'SessionProposeImagesArgs',
     'SessionAskArgsV2',

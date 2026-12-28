@@ -593,7 +593,6 @@ function examinedServer() {
   const facts = examineFacts({ subject_id: lotId })
   server.on('GET /api/v1/batches/{id}/processing', () =>
     processingSnapshot(server.batch, {
-      pipeline: 'match',
       jobs: [
         processingJob({
           subject_id: null,

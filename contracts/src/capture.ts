@@ -257,7 +257,6 @@ export const InboxWorkflow = object({
       examine: inboxStep,
       research: inboxStep,
       images: inboxStep,
-      inventory: inboxStep,
     }),
   ),
   /** The batch's evidence files by what they hold. */

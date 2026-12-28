@@ -33,7 +33,6 @@ describe('host-releases', () => {
     // Registered before the batch, so the server and its writes end before the database goes.
     const own = ownedResources(t)
     const batch = await formedBatch(t, {
-      stageInputs: true,
       images: true,
       profileId,
       beforeMatch: async (fixture, batchId, store) => {

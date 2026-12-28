@@ -34,7 +34,7 @@ async function removePhoto({ fixture, batchId }: Batch, evidenceId: string) {
 
 describe('a Research brief’s values entry', () => {
   test('gives each fact in force, who gave it, how it is used and its reference', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     const research = await researcher(batch)
@@ -89,7 +89,7 @@ describe('a Research brief’s values entry', () => {
   })
 
   test('gives a lot added by hand and left “Not selected” Examine’s quantity as not used', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const label = 'Added by hand'
     await edit(fixture, batchId, { kind: 'add_lot', label, part_subject_id: null, note: '' })
@@ -137,7 +137,7 @@ describe('a Research brief’s values entry', () => {
   })
 
   test('is withheld while a value was read off evidence removed since, as the facts are', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     await publishFacts(batch, led, { quantity: '500' })
@@ -160,7 +160,7 @@ describe('a Research brief’s values entry', () => {
   })
 
   test('is withheld, as the identity is, when the lot’s removed photo is only in the set they cite', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const photo = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Back of the reel')
     await edit(fixture, batchId, {

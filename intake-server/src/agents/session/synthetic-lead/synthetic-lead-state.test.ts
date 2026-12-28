@@ -229,29 +229,6 @@ describe('synthetic-lead-state', () => {
     assert.deepEqual(withdrawn.identityPublished, TODAY.identityPublished)
   })
 
-  test('proposalOwned maps only the lot current proposal, and a missing id only unmaps', () => {
-    assert.deepEqual(
-      after({ kind: 'proposalOwned', lotId: 'lot1', proposalId: 'p2' }).proposalLots,
-      {
-        p2: 'lot1',
-      },
-    )
-    assert.deepEqual(after({ kind: 'proposalOwned', lotId: 'lot1' }).proposalLots, {})
-  })
-
-  test('identityStated replaces the lot key and selection and settles nothing', () => {
-    const state = after({
-      kind: 'identityStated',
-      lotId: 'lot1',
-      key: 'lot1@3@o1,o2@n1:abc',
-      selectedFrom: 'o1,o2',
-    })
-    assert.deepEqual(state.identityPublished, ['lot1@3@o1,o2@n1:abc'])
-    assert.strictEqual(state.selectedFrom.lot1, 'o1,o2')
-    assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'placed', lotId: 'lot1' })
-    assert.deepEqual(state.pending, ['lot1'])
-  })
-
   test('identityPublished owns the proposal, replaces the key and selection, and settles the lot', () => {
     const state = after({
       kind: 'identityPublished',
@@ -267,6 +244,18 @@ describe('synthetic-lead-state', () => {
     assert.strictEqual(state.selectedFrom.lot1, 'o1,o2')
     assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(state.pending, [])
+  })
+
+  test('an identity published with no proposal id leaves the lot no proposal', () => {
+    const state = after({
+      kind: 'identityPublished',
+      lotId: 'lot1',
+      key: 'lot1@3@o1,o2@n1:abc',
+      selectedFrom: 'o1,o2',
+      hidden: [],
+      held: false,
+    })
+    assert.deepEqual(state.proposalLots, {})
   })
 
   test('a held identity settles its readings but keeps the lot pending until its facts are sent', () => {
@@ -292,8 +281,8 @@ describe('synthetic-lead-state', () => {
     )
   })
 
-  test('each event is saved at once or with the next save, as the lead saves it today', () => {
-    const later = ['revisionSeen', 'lotForgotten', 'lotRequeued', 'proposalStale', 'proposalOwned']
+  test('each event is saved at once or with the next save', () => {
+    const later = ['revisionSeen', 'lotForgotten', 'lotRequeued', 'proposalStale', 'estimateSent']
     const kinds: LeadEvent['kind'][] = [
       'revisionSeen',
       'itemsRead',
@@ -311,13 +300,11 @@ describe('synthetic-lead-state', () => {
       'lotDropped',
       'identityForgotten',
       'estimateWithdrawn',
-      'proposalOwned',
-      'identityStated',
       'identityPublished',
       'estimateSent',
     ]
     for (const kind of kinds) {
-      assert.strictEqual(savedAtOnce(kind), !later.includes(kind) && kind !== 'estimateSent', kind)
+      assert.strictEqual(savedAtOnce(kind), !later.includes(kind), kind)
     }
   })
 

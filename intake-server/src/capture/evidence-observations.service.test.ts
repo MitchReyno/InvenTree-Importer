@@ -4,7 +4,6 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, PART } from '#test/support/fake-manual-run.ts'
 import { fakePhotoBatch, LEAD, PHOTO, region, OTHER_PHOTO } from '#test/support/fake-photo-batch.ts'
 import {
-  leadBatchView,
   recordLotEstimate,
   recordLotLabel,
   requireEvidenceRegion,
@@ -163,8 +162,6 @@ describe('evidence-observations.service', () => {
         label: 'Diodes',
         observation_ids: [loose, held],
         part: { label: 'Diode' },
-        estimated_quantity: '2',
-        quantity_basis: 'Counted.',
       })
 
       assert(result.ok)
@@ -173,7 +170,8 @@ describe('evidence-observations.service', () => {
         origin: 'agent',
         agent_session_id: LEAD,
         part_subject_id: result.partSubjectId,
-        estimated_quantity: '2',
+        estimated_quantity: null,
+        quantity_basis: null,
       })
       assert.deepEqual([lotOf(loose), lotOf(held)], [result.id, result.id])
       assert.strictEqual(String(lot(FIRST).observation_set_version), '1', 'it lost one')
@@ -225,14 +223,12 @@ describe('evidence-observations.service', () => {
       assert.sameMembers(suggestedFor(result.id), [edited, theirs])
     })
 
-    test('needs a label, a basis for an estimate, and a Part of the batch', async () => {
+    test('needs a label and a Part of the batch', async () => {
       const { observe, propose } = fakeLead()
       const observation_ids = [observe(1)]
 
       for (const [args, code] of [
         [{}, 'lot_label_required'],
-        [{ label: 'Diodes', estimated_quantity: '2' }, 'quantity_basis_required'],
-        [{ label: 'Diodes', quantity_basis: 'Counted.' }, 'quantity_basis_required'],
         [{ label: 'Diodes', part: { part_subject_id: FIRST } }, 'subject_not_found'],
       ] as const) {
         await expect(propose({ ...args, observation_ids }), code).rejects.toMatchObject({ code })
@@ -349,40 +345,5 @@ describe('evidence-observations.service', () => {
     assert.isFalse(await recordLotEstimate(client, writer, FIRST, { value: '8', basis: 'Again.' }))
     assert.isFalse(await recordLotLabel(client, writer, FIRST, 'Bag'))
     assert.isFalse(await recordLotLabel(client, writer, testId('c', 9), 'Bag'))
-  })
-
-  test('the lead session sees its lots with what they hold, and nothing of a removed photo', async () => {
-    const { client, edit, lot, move, observe, removed } = fakeLead()
-    const [bag, again, other] = [observe(1, FIRST), observe(2, FIRST), observe(3, SECOND)]
-    await edit({ kind: 'observation_same_item', observation_id: again, same_as: bag })
-    await move([[other, FIRST]])
-
-    const view = await leadBatchView(client, BATCH)
-
-    assert.deepInclude(view.lots[0], {
-      id: FIRST,
-      origin: 'agent',
-      operator_edited: true,
-      reexamine: true,
-      retired: false,
-      observation_ids: [bag, again],
-      suggested_observation_ids: [other],
-    })
-    assert.deepInclude(view.lots[1], { id: SECOND, observation_ids: [other] })
-    assert.deepEqual(view.parts, [{ id: PART, label: 'Resistor' }])
-    assert.deepEqual(
-      view.observations.map((found) => [found.id, found.lot_id, found.same_item_as]),
-      [
-        [bag, FIRST, undefined],
-        [again, FIRST, bag],
-        [other, SECOND, undefined],
-      ],
-    )
-    assert.isTrue(lot(FIRST).operator_edited)
-
-    removed.photo = true
-    const without = await leadBatchView(client, BATCH)
-    assert.lengthOf(without.observations, 0)
-    assert.deepEqual(without.lots[0]!.observation_ids, [])
   })
 })

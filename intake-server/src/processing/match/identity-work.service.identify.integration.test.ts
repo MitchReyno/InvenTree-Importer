@@ -616,7 +616,6 @@ describe('merging what identify mode found', () => {
 
   test('an amendment to one of two lots sharing a draft Part leaves the Part and the other lot as they were', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
     })

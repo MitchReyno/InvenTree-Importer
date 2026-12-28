@@ -217,10 +217,9 @@ export function selectProposalsCitingEvidence(
          CROSS JOIN LATERAL jsonb_each(b.members) kept
          CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
          WHERE b.proposal_id=p.id AND member->>'id' = ANY($3::text[]))
-       -- A /7 proposal citing the observation set of a lot whose member's evidence went.
-       OR (convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
-           AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
-                       WHERE src->>'kind'='observation_set' AND src->>'lot_id' = ANY($5::text[]))))
+       -- A proposal citing the observation set of a lot whose member's evidence went.
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
+                  WHERE src->>'kind'='observation_set' AND src->>'lot_id' = ANY($5::text[])))
      ORDER BY p.id`,
     [inputBatchId, versions, observations, notes, lotsOf],
   )
@@ -240,7 +239,6 @@ export function selectProposalsOnObservations(
      JOIN public.processing_input i ON i.id=a.input_id
      JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=$1
-       AND convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
        AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS altered(id)
          WHERE p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
                  'kind','evidence_observation','evidence_observation_id',altered.id))

@@ -8,7 +8,7 @@ useSystemClock()
 
 describe('the synthetic stage drivers', () => {
   test('the synthetic /7 drivers hand over, release and cite the photo, and publish typed outputs', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture, deps, batchId } = batch
     const kinds = async (attemptId: string) =>
       (

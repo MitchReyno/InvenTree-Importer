@@ -12,12 +12,6 @@ import { awaitingFirstExamine } from './examine-evidence.service.ts'
 import { triggerExamine } from './examine-trigger.service.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { bothProviders } from '#test/support/agent-settings-batch.ts'
-import { randomUUID } from 'node:crypto'
-import { testCleanup } from '@invimport/test-kit'
-import { photoWithNote } from '#test/support/lot-pipeline.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { prepareSessionAttempt } from './sessions/session-attempts.service.ts'
-import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
 
 useSystemClock()
 
@@ -212,7 +206,7 @@ describe('examine-trigger', () => {
     } finally {
       await archived.dispose()
     }
-    const native = await processingFixture({ profileId: 'native-agent/2' })
+    const native = await processingFixture({ profileId: 'native-agent/3' })
     try {
       const capture = await native.seedCapture()
       await seedPhoto(native, capture.batch.id, { width: 768, height: 512 })
@@ -388,7 +382,7 @@ describe('examine-trigger', () => {
 
   describe('waiting for a provider', () => {
     test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async (t) => {
-      const fixture = await processingFixture({ profileId: 'native-agent/2' })
+      const fixture = await processingFixture({ profileId: 'native-agent/3' })
       try {
         const capture = await fixture.seedCapture()
         await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
@@ -414,51 +408,6 @@ describe('examine-trigger', () => {
       } finally {
         await fixture.dispose()
       }
-    })
-  })
-
-  describe('the input a lead seals on the VM stage profile', () => {
-    test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-      testCleanup(t).after(() => fixture.dispose())
-      const settings = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (settings.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-        }),
-      )
-      const capture = await fixture.seedCapture()
-      await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red')
-      const jobs = async () =>
-        (
-          await fixture.db.pool.query('SELECT 1 FROM processing_job WHERE batch_id=$1', [
-            capture.batch.id,
-          ])
-        ).rowCount
-      await expect(
-        transaction(fixture.writer.pool, async (client) => {
-          const snapshot = (await captureInTransaction(client, fixture.config, capture.batch.id))
-            .snapshot
-          const media = await lockBatchMediaInputs(client, fixture.config, capture.batch.id)
-          return prepareSessionAttempt(
-            client,
-            fixture.config,
-            'shared-vm-agent/4',
-            snapshot,
-            { id: randomUUID(), subject_id: null, stage: 'examine' },
-            media,
-          )
-        }),
-      ).rejects.toThrow(/unsupported_processing_profile/)
-      assert.strictEqual(fixture.config.syntheticRoute, 'bridge')
-      const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-        quietMs: 0,
-      })
-      assert.strictEqual(created.created.length, 1)
-      assert.strictEqual(await jobs(), 1)
     })
   })
 })

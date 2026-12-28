@@ -87,7 +87,7 @@ describe('operator-retirement', () => {
   }
 
   test('a queued attempt for a lot retired before its first turn ends without running', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const lot = await batch.lot(LED)
     const queued = await research(batch, lot.id)
     assert.strictEqual(queued.attempt_state, 'queued')
@@ -107,7 +107,7 @@ describe('operator-retirement', () => {
   })
 
   test('a retired lot’s open question refuses its answer and keeps retained history readable', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot(LED)
     const asking = await research(batch, lot.id)
@@ -137,7 +137,7 @@ describe('operator-retirement', () => {
   })
 
   test('exact redelivery of a start and an answer committed before retirement adopts the original receipt', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot(LED)
     const body = {

@@ -10,7 +10,7 @@ useSystemClock()
 
 describe('an estimate the facts no longer support', () => {
   test('a quantity no longer determined withdraws the estimate in Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)

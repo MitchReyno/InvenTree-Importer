@@ -19,7 +19,7 @@ import { decidedPartOf, readMatchLots } from './match/read.service.ts'
 import { unseal } from './model.ts'
 import { selectProposalsWithStale } from './proposals.repository.ts'
 import { processingSnapshot } from './read.service.ts'
-import { leadInputVersion } from './stage-policy.service.ts'
+import { leadInputProfile } from './stage-policy.service.ts'
 import {
   operatorFacts,
   operatorIdentityOf,
@@ -61,7 +61,6 @@ async function matchOf(
   return {
     batch_id: capture.id,
     capture_revision: capture.revision,
-    pipeline: 'match',
     lots,
     questions: [],
   }
@@ -221,7 +220,7 @@ export async function valueNotices(client: PoolClient, binding: CaptureBinding, 
     return
   }
   // TODO(#1490): a batch with no Examine lead has Research values too, and they aren't judged.
-  const judged = (await leadInputVersion(client, capture.id)) === 'bench-intake-input/7'
+  const judged = (await leadInputProfile(client, capture.id)) !== null
   const standing = judged ? await overridesInForce(client, binding, write) : []
   const stale = await staleBrokenReliance(client, write)
   const exposed = judged && stale ? await overridesInForce(client, binding, write) : []

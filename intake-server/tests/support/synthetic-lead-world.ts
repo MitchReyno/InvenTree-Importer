@@ -4,7 +4,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
+import { checked } from '@invimport/contracts/testing'
 import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
 import type { Call, Reply } from './synthetic-lead-batch.ts'
 
@@ -26,10 +27,6 @@ export interface Photo {
 
 export const PHOTO: Photo = { evidenceId, versionId, note: 'LED 0603 red ×5' }
 
-/**
- * An Examine lead input sealing `photos`, each with a note listing its items: `/7` unless `/6` is
- * asked for, which differs here only in its schema version.
- */
 // A sealed note keeps its id while its text is unchanged, as each attempt seals it again.
 const noteIds = new Map<string, string>()
 
@@ -48,7 +45,8 @@ export const pinned = (digit: string, note: string): Photo => ({
   note,
 })
 
-export function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputDto {
+/** An Examine lead input sealing `photos`, each with a note listing its items. */
+export function leadInput(photos: Photo[] = [PHOTO]): ProcessingInputV7Dto {
   const media = scopeMediaInputs(
     {
       batch_id: batchId,
@@ -90,13 +88,12 @@ export function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): Sessio
     BATCH_MEDIA_SCOPE,
   )
   return {
-    schema_version: `bench-intake-input/${version}`,
+    schema_version: 'bench-intake-input/7',
     capture_revision: '1',
     media: { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-  } as unknown as SessionInputDto
+  } as unknown as ProcessingInputV7Dto
 }
 
-/** The batch once the lot has formed: one lot at observation set 1. */
 /** What the scripted server holds: each lot's members, and each observation's revision. */
 export interface ServerState {
   members: Map<string, string[]>
@@ -108,25 +105,21 @@ export interface ServerState {
 /**
  * A scripted read, completed as the server would: a lot entry that lists no members of its own
  * gets the members accepted propose_lot calls placed, and a brief page that lists no observations
- * gets every recorded one at its revision, as does a batch view that lists none. An `exact`
- * page is answered as scripted.
+ * gets every recorded one at its revision. An `exact` page is answered as scripted.
  */
 function asServer(reply: Reply, state: ServerState): Reply {
   if (reply.exact) {
     const { exact: _exact, ...scripted } = reply
     return scripted
   }
-  const lotIdOf = (lot: Record<string, unknown>) => String(lot.lot_id ?? lot.id)
-
   const fill = (lot: Record<string, unknown>) => {
     if (lot.kind === 'observation' || 'observation_ids' in lot) {
       return lot
     }
-    return { ...lot, observation_ids: [...(state.members.get(lotIdOf(lot)) ?? [])] }
+    return { ...lot, observation_ids: [...(state.members.get(String(lot.lot_id)) ?? [])] }
   }
 
   const brief = reply.brief as { entries: Record<string, unknown>[] } | undefined
-  const batch = reply.batch as { lots: Record<string, unknown>[] } | undefined
   if (brief) {
     const listed = brief.entries.some((entry) => entry.kind === 'observation')
     const observations = listed
@@ -152,15 +145,10 @@ function asServer(reply: Reply, state: ServerState): Reply {
       brief: { ...brief, entries: [...brief.entries.map(fill), ...observations, ...notes] },
     }
   }
-  if (batch) {
-    const observations =
-      (batch as { observations?: unknown[] }).observations ??
-      [...state.observations.keys()].map((id) => ({ id, operator_edited: false }))
-    return { ...reply, batch: { ...batch, lots: batch.lots.map(fill), observations } }
-  }
   return reply
 }
 
+/** The batch once the lot has formed: one lot at observation set 1. */
 export const LOT_PAGE: Reply = {
   ok: true,
   brief: {
@@ -169,15 +157,6 @@ export const LOT_PAGE: Reply = {
     next_page_token: null,
   },
 }
-
-/** A `/6` batch view: empty, then holding the lot at a set version. */
-export const batchView = (version?: string): Reply => ({
-  ok: true,
-  batch: {
-    revision: '3',
-    lots: version ? [{ id: lotId, observation_set_version: version }] : [],
-  },
-})
 
 export const EMPTY_BATCH: Reply = {
   ok: true,
@@ -190,8 +169,8 @@ export const TOOL_FAILED: Reply = { ok: false, error: 'tool_failed' }
  * Answers the lead's tools, and its `read_batch` calls in the order given: those before the lot
  * forms from `openingReads`, the rest from `laterBatchReads`. A read beyond either list fails the
  * test, so a retry budget is pinned. `propose` answers from `proposeReplies`, then accepts, and
- * keeps what it accepted in `proposals`; a `/7` facts record answers from `factsReplies` instead
- * and is kept in `facts`, so `proposals` holds the identities and `/5` proposals;
+ * keeps what it accepted in `proposals`; a facts record answers from `factsReplies` instead
+ * and is kept in `facts`, so `proposals` holds the identities;
  * `record_observation` likewise from `recordReplies`, where an empty slot accepts. A photo's note
  * comes from `notes` by version, else the default photo's; a version in `labels` has only a label.
  */
@@ -345,8 +324,8 @@ export const citedIn = (proposal: Record<string, unknown>) =>
 /**
  * While `removed()` holds, refuses fetches of `versionId` as removed and leaves its observations
  * out of batch reads, as Review's Remove does: both check the same removal state
- * (agents/tools/evidence-scope.service.ts, refuseRemovedVersions; capture/evidence-observations.service.ts,
- * leadBatchView; agents/tools/brief-read.service.ts, withoutRemovedMedia).
+ * (agents/tools/evidence-scope.service.ts, refuseRemovedVersions; processing/brief/brief-removal.service.ts,
+ * withoutRemovedMedia).
  */
 export function removing(
   scripts: (name: string, args: Record<string, unknown>) => Promise<Reply>,
@@ -358,9 +337,6 @@ export function removing(
   const withoutPhoto = (entry: Record<string, unknown>) => {
     const listed = entry.observation as { id: string } | undefined
     if (entry.kind === 'observation' && listed && !live(listed.id)) {
-      return []
-    }
-    if ('operator_edited' in entry && !live(entry.id)) {
       return []
     }
     const ids = (key: string) =>
@@ -378,17 +354,8 @@ export function removing(
     if (name !== 'read_batch' || !removed() || !reply.ok) {
       return reply
     }
-    const batch = reply.batch as Record<string, unknown[]> | undefined
-    const brief = reply.brief as Record<string, unknown[]> | undefined
-    const filtered = (list: unknown) =>
-      Array.isArray(list) ? (list as Record<string, unknown>[]).flatMap(withoutPhoto) : list
-    return {
-      ...reply,
-      ...(batch && {
-        batch: { ...batch, lots: filtered(batch.lots), observations: filtered(batch.observations) },
-      }),
-      ...(brief && { brief: { ...brief, entries: filtered(brief.entries) } }),
-    }
+    const brief = reply.brief as { entries: Record<string, unknown>[] }
+    return { ...reply, brief: { ...brief, entries: brief.entries.flatMap(withoutPhoto) } }
   }
 }
 
@@ -409,9 +376,26 @@ export function viewing(scripts: Call, server: ServerState, view: () => Reply): 
   }
 }
 
-export const legacyNotice = () => ({
+/** Review's removal of a photo, naming the proposals it made stale. */
+export const removalNotice = (evidenceId: string, staleIds: string[] = []) => ({
   id: randomUUID(),
   seq: '2',
   kind: 'revision',
-  payload: { fields: ['identity'], reason: 'The operator deleted evidence from this batch.' },
+  payload: checked('SessionRevisionV2', {
+    schema_version: 'bench-intake-revision/2',
+    fields: ['identity'],
+    reason: 'The operator deleted evidence from this batch.',
+    changes: [
+      { kind: 'evidence', evidence_id: evidenceId, removed: true },
+      ...staleIds.map((proposalId) => ({
+        kind: 'proposal',
+        proposal_id: proposalId,
+        proposal_kind: 'examine-identity/2',
+        state: 'stale',
+        reason: 'evidence_removed',
+      })),
+    ],
+    source: { kind: 'operator', actor_id: '00000000-0000-4000-8000-0000000000aa' },
+    brief_revision: '3',
+  }),
 })

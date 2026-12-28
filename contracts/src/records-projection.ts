@@ -169,7 +169,7 @@ export interface RecordsInput {
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
   lotGroups: LotLocationGroups | null
-  /** The batch's Match read, for `/7` batches: merged identities, decisions and targets. */
+  /** The batch's Match read: merged identities, decisions and targets. */
   match?: BatchMatchDto
   /** Lots whose current image selection holds a confirmed Part image. */
   partImages?: readonly { lotId: string; versionId: string }[]
@@ -210,7 +210,7 @@ export interface RecordsInput {
   existingPartChanges?: boolean
   /** Whether each evidence version is a photo or a document, for counting a value's sources. */
   mediaKinds?: MediaKinds
-  /** The operator's decision settings, which decide how a `/7` lot's agent values are used. */
+  /** The operator's decision settings, which decide how a lot's agent values are used. */
   settings: AgentDecisionSettingsDto
 }
 
@@ -988,7 +988,7 @@ export function projectRecords({
     let found = outcomeCache.get(lotId)
     if (!found) {
       found =
-        match && processing?.pipeline === 'match'
+        match && processing
           ? lotOutcomes(
               { capture, processing, match, fillConfirmations, mediaKinds },
               lotId,
@@ -1036,7 +1036,7 @@ export function projectRecords({
     }
     const own = part.choice.spec
     const lead = partLeadLot(capture, part.id)
-    if (!lead || !match || processing?.pipeline !== 'match') {
+    if (!lead || !match || !processing) {
       specs.set(part.id, own)
       shownSpecs.set(part.id, own)
       continue
@@ -1046,7 +1046,7 @@ export function projectRecords({
     shownSpecs.set(part.id, shownPartSpec(input, lead, outcomesOf(lead)) ?? own)
   }
 
-  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
+  /** Values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (
     part: (typeof parts)[number],
     { values: proposed, confirmAll } = proposedFor(part),
@@ -1060,7 +1060,7 @@ export function projectRecords({
   }
 
   /**
-   * An existing Part a `/7` decision adds stock to or fills: its target and what can be added.
+   * An existing Part a decision adds stock to or fills: its target and what can be added.
    * Only decisions for the Part Capture maps the record to count, so a Match read taken apart
    * from the capture read can't put another Part's decision on it.
    */
@@ -1755,9 +1755,8 @@ export function projectRecords({
       )
     }
   }
-  // `/7` lots adding stock to an existing Part are proposed its stock's locations.
-  const pipeline = match?.pipeline === 'match' || processing?.pipeline === 'match'
-  for (const proposed of pipeline && match ? proposedLocations(capture, activeLots, match) : []) {
+  // Lots adding stock to an existing Part are proposed its stock's locations.
+  for (const proposed of match ? proposedLocations(capture, activeLots, match) : []) {
     records.push({
       key: `location:proposed:${proposed.pk}`,
       type: 'location',
@@ -1798,11 +1797,11 @@ export function projectRecords({
   for (const lot of activeLots) {
     const outcomes = outcomesOf(lot.id)
     const estimates = inheritsEstimate(lot)
-    // Under `/7` the estimate is the facts record's, and is withdrawn once that stops being current.
+    // The estimate is the facts record's, and is withdrawn once that stops being current.
     const typedEstimate = estimates ? lotEstimate(lot, proposals) : { kind: 'untyped' as const }
     const estimated =
       estimates && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
-    // Under `/7` an estimate is used by its outcome: a held one fills nothing until answered.
+    // An estimate is used by its outcome: a held one fills nothing until answered.
     const estimateOutcome = estimated ? estimateUse(outcomes) : undefined
     const quantity = estimates
       ? estimated && estimateOutcome?.used !== 'held'
@@ -1840,7 +1839,7 @@ export function projectRecords({
           }
         : OPERATOR
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
-    // One decision per record: a lot needs its Part before its quantity matters. Under `/7` an
+    // One decision per record: a lot needs its Part before its quantity matters. An
     // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
     const decision = !hasPart
       ? { code: 'part_choice_required' as const, detail: 'Choose the Part for this lot.' }
@@ -1931,6 +1930,5 @@ export function projectRecords({
       }
     }),
     records,
-    ...(pipeline ? { pipeline: 'match' as const } : {}),
   }
 }

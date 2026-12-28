@@ -20,12 +20,12 @@ const HEAD = '7'
 /** More batches than one read works out. */
 const MANY = Array.from({ length: MAX_FIELD_QUESTION_CHECKS + 2 }, (_, n) => testId('b', n + 1))
 
-/** A `/7` batch that asks nothing, read in place of any batch a check opens. */
+/** A batch that asks nothing, read in place of any batch a check opens. */
 async function world(t: TestContext) {
   const fake = await fakeProcessingRead()
   const { config } = fake as { config: ProcessingConfig }
   const { snapshot: capture } = await captureInTransaction(fake.client, config, BATCH)
-  const quiet: HeaderBatch = { capture, match: await batchMatchIn(fake.client, config, capture) }
+  const quiet: HeaderBatch = { capture, match: await batchMatchIn(fake.client, capture) }
   const time = manualClock()
   useClock(t, time.clock)
   const memory = fieldQuestionMemory()
@@ -44,8 +44,8 @@ async function world(t: TestContext) {
       memory,
     )
 
-  const count = (batch = quiet) => fieldQuestionCount(fake.client, config, batch, memory)
-  return { ...fake, capture, count, find, memory, quiet, read, time }
+  const count = () => fieldQuestionCount(fake.client, config, quiet, memory)
+  return { ...fake, capture, count, find, memory, read, time }
 }
 
 describe('fieldQuestionCount', () => {
@@ -63,15 +63,6 @@ describe('fieldQuestionCount', () => {
 
     time.advance(FIELD_QUESTION_COUNT_MS)
     assert.strictEqual(await count(), 0)
-  })
-
-  test('a batch of an earlier pipeline asks nothing', async (t) => {
-    const { count, memory, capture, quiet } = await world(t)
-    memory.record(capture.id, capture.cursor.sequence, 3)
-    assert.strictEqual(
-      await count({ ...quiet, match: { ...quiet.match, pipeline: 'inventory' } }),
-      0,
-    )
   })
 })
 

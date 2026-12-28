@@ -13,7 +13,6 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
@@ -207,7 +206,7 @@ export async function readBatchMatch(
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const capture = await captureInTransaction(client, config, batchId)
-    return batchMatchIn(client, config, capture.snapshot)
+    return batchMatchIn(client, capture.snapshot)
   })
 }
 
@@ -217,11 +216,9 @@ export async function readBatchMatch(
  */
 export async function batchMatchIn(
   client: PoolClient,
-  config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
 ): Promise<BatchMatchDto> {
   const batchId = snapshot.id
-  const version = await batchInputVersion(client, config, batchId)
   const rows = await selectBatchMatchIn(client, batchId)
   // A lot Review retired is gone: its Match state isn't listed and its questions read superseded.
   const retired = new Set(snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id))
@@ -232,7 +229,6 @@ export async function batchMatchIn(
   const read: BatchMatchDto = {
     batch_id: batchId,
     capture_revision: snapshot.revision,
-    pipeline: version === 'bench-intake-input/7' ? 'match' : 'inventory',
     lots,
     questions: (await questionsOf(client, batchId)).map((question) =>
       retired.has(question.lot_id) && question.state === 'open'

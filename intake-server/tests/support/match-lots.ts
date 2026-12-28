@@ -53,7 +53,6 @@ export async function matchFixture(
   profileId: StageProfileId = 'synthetic-session/1',
 ) {
   const fixture = await processingFixture({ profileId })
-  fixture.config.syntheticRoute = 'local'
   testCleanup(t).after(() => fixture.dispose())
   const fake = await inventoryFake(fixture.db.pool)
   testCleanup(t).after(() => fake.close())

@@ -13,14 +13,8 @@ import {
   requireLiveMediaLot,
 } from './evidence-scope.service.ts'
 import { ToolRefusal } from './refusal.ts'
-import type { SessionToolContext } from './session-tool-context.ts'
 
 describe('evidence scope', () => {
-  /** Only the worker's delivered pages are read from the context here. */
-  function context(deliveredMedia: SessionToolContext['deliveredMedia'] = new Map()) {
-    return { deliveredMedia } as SessionToolContext
-  }
-
   async function client(routes: readonly Route[] = []) {
     const fake = fakePool(routes)
     return { client: await fake.pool.connect(), queries: fake.queries }
@@ -97,7 +91,7 @@ describe('evidence scope', () => {
       reply: () => (retired ? [{}] : []),
     })
 
-    test('a /7 lot session is refused its image once its lot is retired', async () => {
+    test('a lot session is refused its image once its lot is retired', async () => {
       const principal = sessionPrincipal()
       const { client: gone } = await client([retirement(true)])
       const { client: live } = await client([retirement(false)])
@@ -110,62 +104,34 @@ describe('evidence scope', () => {
       await requireLiveMediaLot(live, principal)
     })
 
-    test('a lead session and a /6 session are not checked', async () => {
+    test('a lead session has no lot to check', async () => {
       const { client: db, queries } = await client([retirement(true)])
 
       await requireLiveMediaLot(db, sessionPrincipal({ stage: 'examine' }))
-      await requireLiveMediaLot(db, sessionPrincipal({ input: 6 }))
 
       assert.deepEqual(queries, [])
     })
   })
 
-  describe('delivered pages', () => {
+  test("the delivered pages are the views released to the session's current attempt", async () => {
     const [first, second] = [randomUUID(), randomUUID()]
+    const principal = sessionPrincipal()
+    const { client: db, queries } = await client([
+      released([
+        { version_id: first, page: 2 },
+        { version_id: second, page: 1 },
+        { version_id: first, page: 1 },
+      ]),
+    ])
 
-    test("a /6 session has its job's versions with only its own attempt's pages", async () => {
-      const principal = sessionPrincipal({ input: 6 })
-      const delivered = new Map([
-        [
-          principal.jobId,
-          new Map([
-            [first, new Map([[principal.attemptId, new Set([1, 3])]])],
-            [second, new Map([[randomUUID(), new Set([2])]])],
-          ]),
-        ],
-        [randomUUID(), new Map([[randomUUID(), new Map()]])],
-      ])
-      const { client: db, queries } = await client()
-
-      assert.deepEqual(
-        await deliveredPages(db, context(delivered), principal),
-        new Map([
-          [first, new Set([1, 3])],
-          [second, new Set<number>()],
-        ]),
-      )
-      assert.deepEqual(await deliveredPages(db, context(), principal), new Map())
-      assert.deepEqual(queries, [])
-    })
-
-    test("a /7 session has its attempt's released views, whatever this worker delivered", async () => {
-      const principal = sessionPrincipal()
-      const worker = new Map([
-        [principal.jobId, new Map([[second, new Map([[principal.attemptId, new Set([5])]])]])],
-      ])
-      const { client: db, queries } = await client([
-        released([
-          { version_id: first, page: 2 },
-          { version_id: first, page: 1 },
-        ]),
-      ])
-
-      assert.deepEqual(
-        await deliveredPages(db, context(worker), principal),
-        new Map([[first, new Set([1, 2])]]),
-      )
-      assert.deepEqual(queries[0].values, [principal.attemptId])
-    })
+    assert.deepEqual(
+      await deliveredPages(db, principal),
+      new Map([
+        [first, new Set([1, 2])],
+        [second, new Set([1])],
+      ]),
+    )
+    assert.deepEqual(queries[0].values, [principal.attemptId])
   })
 
   describe('delivered sources', () => {
@@ -202,7 +168,7 @@ describe('evidence scope', () => {
         },
         digests,
       ])
-      return deliveredSourcePredicate(db, context(), principal)
+      return deliveredSourcePredicate(db, principal)
     }
 
     test('a note counts by its exact text', async () => {

@@ -1,7 +1,7 @@
 import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ProcessingInputV6Dto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { MAX_PROTECTED_HOSTS } from '#/agents/shared-vm/protected-hosts.ts'
@@ -13,7 +13,7 @@ describe('turn-policy', () => {
     profileId = 'shared-vm-agent/4',
   ) {
     const agent = { provider: 'claude', authentication: 'subscription' }
-    return { profile_id: profileId, web, agent } as ProcessingInputV6Dto
+    return { profile_id: profileId, web, agent } as ProcessingInputV7Dto
   }
 
   test('only shared-vm-agent/4 opens public pages, and only when its sealed setting says so', () => {
@@ -34,7 +34,7 @@ describe('turn-policy', () => {
     )
     assert.strictEqual(turnPolicy(manifest(), hosts).public_pages, false)
     // No other profile opens them, whatever it carries.
-    for (const profileId of ['shared-vm-agent/1', 'native-agent/3']) {
+    for (const profileId of ['synthetic-session/1', 'native-agent/3']) {
       const other = manifest({ public_pages: true, prefer_datasheets: true }, profileId)
       assert.strictEqual(turnPolicy(other, hosts).public_pages, false, profileId)
     }
@@ -70,7 +70,7 @@ describe('turn-policy', () => {
 
   test('a manifest with no provider has no policy', () => {
     const { agent: _agent, ...unselected } = manifest()
-    assert.throws(() => turnPolicy(unselected as ProcessingInputV6Dto, []), /invalid_turn/)
+    assert.throws(() => turnPolicy(unselected as ProcessingInputV7Dto, []), /invalid_turn/)
   })
 
   test('the policy file is replaced atomically and leaves no temporary file', async (t) => {
