@@ -10,7 +10,7 @@ PR-A adds the live app: `pnpm dev:designate`, the live settings, the code check 
 
 - **2026-12-29T02:50+11:00, task 1 (PR-A):** `agents:reap` no longer writes the runner's configuration, for the local InvenTree either. It starts no runner, so the token had no reader.
 
-- **2026-12-29T03:15+11:00, task 2 (PR-B):** The guide has the operator set `INTAKE_APP_STATE` and `INTAKE_SECRETS_DIR` in one private folder. Discarding an app is then one known folder, and the sign-in secret survives it.
+- **2026-12-29T03:15+11:00, task 2 (PR-B):** The guide has the operator name `INTAKE_APP_STATE` and `INTAKE_SECRETS_DIR` outright. Discarding an app is then one known folder, and the sign-in secret survives it. The app's folder sits beside the default ones, because `inventree:dev reset` looks for running apps only there.
 
 ## Unexpected challenges
 

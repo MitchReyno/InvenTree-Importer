@@ -145,7 +145,7 @@ Use the server origin, without an `/api/` suffix, and without credentials in the
 The reference defaults to `inventree_` plus the host name; set `INTAKE_CREDENTIAL_REF` to keep a namespace created under an earlier reference.
 Changing the token keeps the namespace. An explicit `INTAKE_APP_STATE` cannot be rebound to a different target or switched between the mock and a real server.
 
-An external server supports connection status, existing-record lookups, local Capture/media and Processing. It creates no executor deployment and starts no mock inventory or apply worker, so inventory preparation/approval cannot authorize a remote write.
+An external server supports connection status, existing-record lookups, local Capture/media and Processing. Unless it is a [live app](live-app.md), it gets no executor deployment or apply worker, so approval cannot authorize a remote write.
 The token is provided only to the API process; it is not saved in retained state, sent to Vite or workers, or returned in public responses.
 Real-server compatibility, authentication and permission qualification are distinct from synthetic test evidence.
 

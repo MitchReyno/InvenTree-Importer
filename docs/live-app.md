@@ -11,6 +11,7 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
 ## Know the limits first
 
 - **The app's own data can be lost.** Its batches and its record of what it wrote live only in this app instance. There is no backup, and an update or a crash can force you to start a new one. The new one doesn't know what the old one added.
+- **Two development commands delete that data.** `pnpm inventree:dev reset --yes --database-server`, from any checkout, wipes the database server the live app shares, and refuses only while the app runs from the folder below. `pnpm dev:wipe-batches --write --yes` with the live settings empties it. Don't run either while you still need the record.
 - **Back up InvenTree** before the first write, and start with one lot of one cheap part.
 - **Versions.** Only InvenTree 1.7.8 and later 1.7 patches are supported. If the server moves to another version, writes stop until it is supported.
 
@@ -30,14 +31,14 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
 
 ## Set up Bench Intake
 
-1. Use a separate checkout of `main`, where nobody edits code. A live app refuses uncommitted, untracked or unmerged source, and stops when its source changes.
+1. Use a separate checkout of `main`, where nobody edits code, and run `pnpm install --frozen-lockfile` there. A live app refuses uncommitted, untracked or unmerged source, and stops when its source changes.
 
 2. Make a private folder outside every checkout (`chmod 700`). Put the writer's token alone in a file there, and the sign-in client secret alone in `sign-in-client-secret` in a `secrets` folder. Make both files readable only by you (`chmod 600`).
 
 3. Copy `.env.example` to `.env.live` in that checkout, make it private too, and set:
 
    ```dotenv
-   INTAKE_APP_STATE=/private/folder/app
+   INTAKE_APP_STATE=/home/you/.local/state/bench-intake/live-workshop
    INTAKE_SECRETS_DIR=/private/folder/secrets
    INTAKE_INVENTREE_URL=https://inventory.example.invalid
    INTAKE_INVENTREE_TOKEN=<reader's token>
@@ -49,6 +50,8 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
    INTAKE_OWNER_USER_ID=<owner's user ID>
    INTAKE_USE_MOCK_AI_AGENTS=false
    ```
+
+   Give `INTAKE_APP_STATE` a new folder name in `.local/state/bench-intake` in your home folder, written out in full. There, a database reset sees the app running and refuses.
 
    Write both addresses identically: HTTPS, lower case, and nothing after the host and port. For agents in the VM, add the [VM settings](development-vm.md).
 
@@ -74,7 +77,7 @@ INTAKE_ENV_FILE=.env.live pnpm dev
 - The first lines must say `external InvenTree (LIVE: approvals add records to it)` and name the commit. If they don't, stop.
 - **Settings › InvenTree** names the server and the account that approvals write with.
 - **Ctrl-C** lets the write in hand finish or stop first, and removes the runner's copy of the writer token. Press it once and wait.
-- **To update,** stop the app, `git pull` and start again.
+- **To update,** stop the app, `git pull`, `pnpm install --frozen-lockfile` and start again.
 - **One VM.** A live app and a development app can't use the agent VM together. Stop one first.
 - **To only read the same server,** use another env file without the live settings. That app has its own data and can't see the live app's batches.
 
@@ -86,11 +89,11 @@ A run that was in progress is settled in **Changes**. If its result is unknown, 
 
 ## Discard an app instance
 
-This permanently deletes the app's batches, photos and its record of what it wrote. Records in InvenTree stay.
+This permanently deletes the app's photos and private files, and nothing can open its batches or its record of what it wrote again. Those rows stay in a database on the development server until it is reset. Records in InvenTree stay.
 
 1. Stop the app. Check that no runner is left: `pgrep -fl runner-main.ts` should show none from the live checkout.
 2. In InvenTree, note what this instance added. Search for the lots it had approved.
-3. Remove the `INTAKE_APP_STATE` folder, and nothing else in the private folder.
+3. Remove the `INTAKE_APP_STATE` folder, and nothing beside it.
 4. Designate the server again, then start.
 
 **Before approving the same lots again, check that InvenTree doesn't already have them.** The new instance can't tell, and would add them twice.
@@ -109,4 +112,6 @@ This permanently deletes the app's batches, photos and its record of what it wro
 | `development_target_binding_changed`                        | `INTAKE_APP_STATE` belongs to another kind of app or another server. Use a different folder |
 | `designation_permission_missing`                            | Give the writer the permissions it lists                                                    |
 
-To stop all writes at once, revoke the writer's token in InvenTree.
+## Stop all writes at once
+
+Revoke the writer's token in InvenTree. A request already sent may still finish. A queued run **starts by itself** once the runner has a working token, so cancel it in the app before you replace the token. See [stopping someone's access](sign-in.md#stop-someones-access).
