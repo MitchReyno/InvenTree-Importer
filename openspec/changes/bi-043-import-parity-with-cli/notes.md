@@ -4172,7 +4172,7 @@ Main at `4d7dea09f` (#1512). The only conflict was the guide's sentence on what 
 - **The pickers now ask InvenTree** for its whole category tree, a search of it, and one category with its path. The mock's fifth version answers each under the mock's own role with nothing to fix.
 - **A category a round made** is offered next, found by a search in another case under its parent's path, and taken into a new batch. `src/dev/mock-catalogue.integration.test.ts` checks this with the mock's role and seeds.
 - **On 1.7.8** no parent filter still means the whole tree: `CategoryFilter`'s methods (part/api.py) run only for a filter that is sent. Read from the source, not recorded.
-- **Tried:** the program's own category read sends `top_level=true`, which the mock's new whole-tree list leaves alone. The added path and kind are optional in a batch's reads, and the program reads neither.
+- **Tried:** the program's own category read, at the time, sent `top_level=true`, which the mock's new whole-tree list leaves alone. The added path and kind are optional in a batch's reads, and the program reads neither.
 
 ### First run of the qualification, on InvenTree 1.7.8 (2026-12-29)
 
@@ -4181,7 +4181,9 @@ On `4bb02c46e`, on a freshly seeded local stack: 2 checks passed, 2 failed and 7
 - **The program chose a structural category.** Introduced here, and fixed. It took the seed's top-level "Integrated Circuits", where InvenTree refuses a Part, so every direct check of the server was skipped. It now takes the leaf "Comparators". The stand-in accepted a Part anywhere, which hid it: it now refuses as `Part.clean` does, and the old choice fails three tests.
 - **A database deadlock interrupted the new Part's round.** Pre-existing, from the trigger in migration 0010, and fixed in its own PR. The run's supported results take the batch's lock after its stream's, the reverse of the documented order, while an agent claim takes them in order.
 
-**Filed, Pre-existing:** #1537 (Medium). The app itself never reads `structural`, so a category or location chosen in it can be refused only at the write. The Python importer leaves them out.
+**Filed, Pre-existing:** #1537 (Low). The category pickers and Research's search keep a Part out of a structural category. Nothing does the same for a stock location, and preparation checks neither, so those are refused only at the write.
+
+**Third review of PR-H (2026-12-29),** on `15dbee793`: nothing blocks. One Minor and two Nitpicks, all Introduced and fixed: this note, #1537 and its TODO had said the app ignores the flag for categories too; the plan and the execution guide still said the qualification hadn't been run; and an older note described the old category read as current.
 
 ### Open items
 
