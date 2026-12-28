@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test } from 'vitest'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Pool } from 'pg'
@@ -22,7 +22,7 @@ const STARTING = { INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: 'http://127.0.
 const UNUSED_POOL = {} as Pool
 
 async function withRunnerFile(run: (root: string, kept: () => Promise<string[]>) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), 'writer-setup-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'writer-setup-')))
   try {
     await mkdir(join(root, 'retained'))
     await writeFile(join(root, 'retained/runner.json'), '{}')
@@ -79,6 +79,85 @@ describe('writer-setup', () => {
       )
       await expect(requireWriterState(root, reading, command)).rejects.toThrow(
         /^live_settings_required$/,
+      )
+    })
+  })
+
+  const DATABASE = `intake_dev_${'a'.repeat(32)}`
+  const ID = (last: number) => `00000000-0000-4000-8000-00000000000${last}`
+  const role = (name: string) => `postgres://intake_${name}:p@127.0.0.1:55433/${DATABASE}`
+
+  /** app.json for a live app whose server has not been designated. */
+  function prepared(root: string) {
+    return {
+      ...LIVE,
+      databaseName: DATABASE,
+      identity: { actor: ID(1), target: ID(2), context: ID(3) },
+      apiUrl: role('api'),
+      processingUrl: role('processing'),
+      mediaUrl: role('media'),
+      schedulerUrl: role('scheduler'),
+      blobRoot: join(root, 'retained/blobs'),
+      channelSecret: 'c'.repeat(64),
+    } as DevState
+  }
+
+  /** Grants the setup lock and nothing else: a step that asks for more fails the test. */
+  function lockOnlyPool() {
+    const asked: string[] = []
+    const client = {
+      query: async (text: string) => {
+        asked.push(text)
+      },
+      release: () => {},
+    }
+    return { asked, pool: { connect: async () => client } as unknown as Pool }
+  }
+
+  test('each live step reads the app again under the lock, and is refused before it changes anything', async () => {
+    await withRunnerFile(async (root, kept) => {
+      const token = join(root, 'token')
+      await writeFile(token, 'inv-synthetic', { mode: 0o600 })
+      const starting = { ...STARTING, INTAKE_INVENTREE_WRITER_TOKEN_FILE: token }
+      const command = {
+        INTAKE_INVENTREE_WRITER_TOKEN_FILE: token,
+        INTAKE_DESIGNATE_ORIGIN: 'https://another.example.invalid',
+        INTAKE_DESIGNATE_LABEL: 'Workshop',
+        INTAKE_DEV_API_KEY: 'inv-synthetic-reader',
+      }
+      const state = prepared(root)
+      const other = { ...state, databaseName: `intake_dev_${'b'.repeat(32)}` } as DevState
+      await writeFile(join(root, 'app.json'), JSON.stringify(state), { mode: 0o600 })
+      for (const [from, env, code] of [
+        [state, starting, 'live_app_not_designated'],
+        [state, command, 'designation_not_confirmed'],
+        [other, starting, 'local_dev_state_changed'],
+        [other, command, 'local_dev_state_changed'],
+      ] as const) {
+        const { asked, pool } = lockOnlyPool()
+        await expect(writerSetup(pool, root, from, env)).rejects.toThrow(new RegExp(`^${code}$`))
+        assert.match(asked[1] ?? '', /pg_advisory_lock/)
+        assert.match(asked[2] ?? '', /pg_advisory_unlock/)
+        assert.deepEqual(await kept(), ['runner.json'])
+      }
+    })
+  })
+
+  test('the local step refuses an app that is no longer the one setup prepared', async () => {
+    await withRunnerFile(async (root) => {
+      const devState = join(root, 'dev-state')
+      await mkdir(devState, { mode: 0o700 })
+      const token = (digit: string) => `inv-2-${digit.repeat(20)}.${digit.repeat(40)}-20261106`
+      await writeFile(
+        join(devState, 'inventree-dev.json'),
+        JSON.stringify({ tokens: { reader: token('4'), writer: token('5') } }),
+        { mode: 0o600 },
+      )
+      await writeFile(join(root, 'app.json'), JSON.stringify(prepared(root)), { mode: 0o600 })
+      const local = { version: 3, databaseName: DATABASE } as DevState
+      const env = { ...STARTING, INTAKE_DEV_STATE: devState }
+      await expect(writerSetup(lockOnlyPool().pool, root, local, env)).rejects.toThrow(
+        /^local_dev_state_changed$/,
       )
     })
   })
