@@ -784,6 +784,10 @@ Searched the packages, guides, specs and open plans for the version, profile and
   - `read_vocabulary` and the relied-value checks no longer check the input or accept the untyped proposal. The case that an earlier input's output names no values is gone with that input.
   - Every edit this change makes to a file was compared before and after the merge, and every test title counted.
 
+- **Round 16** (`70fb1cfcd`, the same reviewer). Nothing blocking; one wording point on the PR description.
+
+- **Before round 17.** CI failed on `70fb1cfcd` in three test files this change edits and `main` had not: answering a question now reads the batch's lead input and tells sessions of changed values (#1469, #1520). The local run had covered only the test files `main` touched. `fake-question.ts` serves the lead's input again, and the stepped-answer case's Research output names the quantity it used, as Research now must. No production code changed. Then merged `main` for #1391 and #1535.
+
 New row for the design's "Deferred spec deltas", for PR-Z:
 
 | Requirement                                                                  | Holder | Removed family   |

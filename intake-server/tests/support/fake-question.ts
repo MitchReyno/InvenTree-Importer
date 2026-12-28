@@ -171,6 +171,12 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       }),
       // `selectJsonTextBytes`
       { match: 'octet_length($1::jsonb::text)', reply: () => [{ bytes: state.bytes }] },
+      // `selectLeadInput`: the lead's own, where it is the lead that asked
+      {
+        match: "WHERE j.batch_id=$1 AND j.stage='examine'",
+        reply: () =>
+          asker ? [] : [{ manifest_bytes: manifest.bytes, manifest_digest: manifest.digest }],
+      },
       // What `fieldsSuperseded` asks: the other session's proposal rests on one subject's fields
       { match: 'has_table_privilege', reply: () => [{ visible: true, match: false }] },
       {

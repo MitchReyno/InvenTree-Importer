@@ -18,6 +18,7 @@ import {
   stepped,
   snapshot,
 } from '#test/support/session-questions.ts'
+import { reliedNow } from '#test/support/relied-values.ts'
 
 useSystemClock()
 
@@ -99,10 +100,20 @@ describe('answering a stepped question', () => {
           subject_id: capture.packetA.id,
           summary: 'A reel of about 380 parts.',
           sources: [noteSource],
-          relies_on: { fields: ['quantity'], sources: [noteSource] },
+          relies_on: {
+            fields: ['quantity'],
+            sources: [noteSource],
+            values: [
+              await reliedNow(
+                { fixture, batchId: capture.batch.id },
+                capture.packetA.id,
+                'quantity',
+              ),
+            ],
+          },
         },
       })
-      assert.strictEqual(proposed.ok, true)
+      assert.strictEqual(proposed.ok, true, JSON.stringify(proposed))
       const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a })
       const publishedBefore = await captureChanges(fixture, capture.batch.id)
       const answered = await fixture.http(path, { ...base, steps: fullAnswer })
