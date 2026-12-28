@@ -247,13 +247,11 @@ Configuration and anything the change can still read stay ([Database contents](.
 
 ### Clearing batches
 
-`pnpm dev:wipe-batches` prints the batches it would remove from the development database `pnpm dev` is using, and the configuration it would keep.
+`pnpm dev:wipe-batches` prints the batches it would remove from the `pnpm dev` database, and the configuration it would keep.
 `pnpm dev:wipe-batches --write --yes` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
 Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
 
-When a migration finds rows it can't keep and its message names this command, stop `pnpm dev`, clear the batches, then start it again.
-
-Stop `pnpm dev` first. A running app is refused. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
+Use it when a migration's refusal names it. Stop `pnpm dev` first. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
 
 A run without `--write --yes` leaves the database as it is. Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches. `pnpm inventree:dev reset` is the separate command that wipes the InvenTree instance.
 
@@ -300,7 +298,7 @@ A partial first setup without `app.json` fails closed; inspect its retained `ini
 
 ## Processing and native agents
 
-By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, Match searches for each, and Research and Images run per lot as they do for real agents.
+By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead forms lots from the batch notes, Match searches for each, then Research and Images run per lot.
 They perform no inference, image inspection or inventory research. The mock inventory supports local lookup, the location, supplier and category pickers, and supervised apply on its existing Part 29; it is not a connection to a real inventory server.
 
 To use real agents for new work:
