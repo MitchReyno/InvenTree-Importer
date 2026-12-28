@@ -20,6 +20,7 @@ import {
   MAX_SELECTED_LOTS,
   type ManualClient,
   type ManualStage,
+  type RunAction,
   type RunRecoverySelection,
 } from '#/manual/types'
 import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
@@ -29,6 +30,7 @@ import { PreparationIssues } from './PreparationIssues'
 import { ReviewWorkspace } from './ReviewWorkspace'
 import { ReviewSkeleton } from './ReviewSkeleton'
 import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
+import { releasedLots } from '#/operator/review-model'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
 import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
@@ -106,12 +108,16 @@ function commandMessage(error: unknown) {
         'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
       prior_part_spec_changed:
         'An earlier round used a new Part these lots need, and that Part has been edited since. Changes › Added shows what was sent for it; to go on, change it back in Review › Records, or choose another Part for its lots in Review › Lots.',
+      claim_name_changed:
+        'You said an earlier round made nothing for a new Part or record these lots need, and it has been renamed or moved since. If that answer was wrong, InvenTree would have both. Change it back, or choose another for these lots: a Part in Review › Records, a location or supplier in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       prior_record_unconfirmed:
         'A new record from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it. If it is a location or supplier, choose or draft another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       prior_record_spec_changed:
         'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
+      record_files_not_offered:
+        'This round’s provenance files aren’t waiting for Try again now, so nothing was asked for. The round says how they are.',
       run_writes_unavailable:
-        'This server isn’t set up to start or recover runs while you sign in with InvenTree. It needs a deployment ID.',
+        'This server isn’t set up to start or recover runs, or attach their files, while you sign in with InvenTree. It needs a deployment ID.',
     }
     if (messages[error.code]) {
       return messages[error.code]
@@ -415,11 +421,25 @@ export function ManualWorkspace({
     })
   }
 
-  function command(
-    run: ManualRunDto,
-    action: 'start' | 'cancel' | 'recover',
-    selection?: RunRecoverySelection,
-  ) {
+  /**
+   * Stops a round's files. Each file attached moves the round's revision, so a refusal for that
+   * alone is asked again once, of the round as it is by then.
+   */
+  async function stopFiles(run: ManualRunDto) {
+    const stop = ({ run_id: id, revision }: ManualRunDto) =>
+      client.stopRecordFiles(id, { expected_run_revision: revision }, crypto.randomUUID())
+
+    try {
+      await stop(run)
+    } catch (error) {
+      if (classifyFailure(error).kind !== 'conflict') {
+        throw error
+      }
+      await stop(await client.run(run.run_id))
+    }
+  }
+
+  function command(run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) {
     if (!commandsReadyNow()) {
       return
     }
@@ -431,6 +451,8 @@ export function ManualWorkspace({
           { ...input, ...recoveryOf(selection) },
           crypto.randomUUID(),
         )
+      } else if (action === 'stopRecordFiles') {
+        await stopFiles(run)
       } else {
         await client[action](run.run_id, input, crypto.randomUUID())
       }
@@ -486,6 +508,7 @@ export function ManualWorkspace({
         approve={approve}
         readTree={client.tree}
         writesTo={writesTo}
+        released={releasedLots(operatorReview)}
       />
     )
   } else {
@@ -499,6 +522,7 @@ export function ManualWorkspace({
         command={command}
         targetUrl={targetUrl}
         writesTo={writesTo}
+        released={releasedLots(operatorReview)}
       />
     )
   }

@@ -8,13 +8,13 @@ The executor SHALL apply only plans whose version, build and capability match a 
 - the owned-fake capability `owned-fake-effects/5`;
 - the designated-server capabilities `inventree-effects/1` and `inventree-effects/2`.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the designated writer's identity read.
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Unsupported plan
 
 - **GIVEN** retained plan bytes with an unknown field, a changed build or an unsupported capability
 - **WHEN** apply starts
-- **THEN** it refuses before any HTTP request except the designated writer's identity read.
+- **THEN** it refuses before any HTTP request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Record drafts without the record-creation capability
 
@@ -74,7 +74,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 - **GIVEN** a new `pnpm dev` mock namespace
 - **WHEN** development setup provisions it
-- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.5.0, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
+- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.7.8, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
 
 #### Scenario: Earlier plan against a designated server
 
@@ -227,6 +227,13 @@ A run SHALL report its round, state, overall and per-operation certainty, dispat
 - **GIVEN** a physical child killed after committing a stock intent, or after committing its confirmed result
 - **WHEN** the run is read after restart
 - **THEN** the intent-only operation is unknown and never retried, and the confirmed one reports its original stock PK.
+
+#### Scenario: Write waiting for its answer
+
+- **GIVEN** a run whose dispatch is running, while a write it sent, or is checking, has no known result
+- **WHEN** the run, its batch's attention items or the header is read
+- **THEN** the run is `running`, or `stopping` once a cancellation newer than what the dispatch was asked for is recorded, and nothing says it needs checking or somebody's attention
+- **AND** it is `recovery_required` as soon as the dispatch is over with that result still unknown.
 
 #### Scenario: Refused value
 
@@ -433,21 +440,67 @@ A change to an existing Part's parameter value, a new manufacturer part or suppl
 - **WHEN** InvenTree refuses the update
 - **THEN** the value stays as it was, no check is offered, and the lot's stock is still added.
 
-### Requirement: Apply generated provenance attachments
+### Requirement: Apply generated provenance files
 
-A provenance attachment SHALL be generated during the run from its sealed basis and the run's confirmed primary keys, as canonical JSON whose bytes depend on nothing else. Its digest SHALL be committed in the upload's intent before the upload is sent. It SHALL be confirmed as other attachments are, by downloaded bytes matching that digest. It SHALL be uploaded only after the record it describes is confirmed. A record whose create is unknown SHALL get no provenance attachment.
+Once a run is settled with nothing unknown, apply SHALL write a provenance file for each Part, manufacturer part, supplier part, stock item and company the run has a confirmed write on, unless the run was cancelled. The file SHALL say what the run's journal and its approved basis hold, including what was refused, not made or not sent. Its bytes SHALL be stored before they are first sent. A record deleted or kept as found SHALL get none.
 
 #### Scenario: Provenance for a new Part
 
-- **GIVEN** a confirmed new Part and its sealed provenance basis
-- **WHEN** its provenance step applies
-- **THEN** one attachment named `provenance-<batch>-part-<pk>-<digest>.json`, commented `Import provenance`, is uploaded, and it is confirmed when the downloaded bytes match the committed digest.
+- **GIVEN** a settled run that made a Part, with one parameter refused
+- **WHEN** its files are written
+- **THEN** the Part gets one attachment named `provenance-<batch>-<digest>.json` that lists the written values with who gave each, and the parameter as refused.
 
-#### Scenario: Regenerated after a crash
+#### Scenario: Existing Part left as it was
 
-- **GIVEN** a provenance upload proven not sent before a crash
-- **WHEN** the operator resumes it
-- **THEN** the regenerated bytes have the same digest as the committed intent, and a different digest refuses the resume with `generated_bytes_changed`.
+- **GIVEN** a run whose only write is stock on an existing Part
+- **WHEN** its files are written
+- **THEN** the stock item gets one and the Part gets none.
+
+#### Scenario: Resumed days later
+
+- **GIVEN** a settled run whose files were attached with one stock item not sent
+- **WHEN** the operator resumes it and the item is made
+- **THEN** the item gets a file that names its Part, the Part gets no second one, and the first files stay.
+
+### Requirement: Apply provenance files beside the run
+
+A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it.
+
+#### Scenario: Lost reply
+
+- **GIVEN** a settled run and a provenance upload whose reply was lost after InvenTree kept the file
+- **WHEN** the operator tries again
+- **THEN** the file is found on the record by its name, its download matches, and nothing is sent.
+
+#### Scenario: Restarted on a new version
+
+- **GIVEN** a provenance file proven not sent, and the app restarted on a newer version
+- **WHEN** the operator tries again
+- **THEN** the stored bytes are sent unchanged.
+
+#### Scenario: Next round approved while files are sent
+
+- **GIVEN** a complete round whose provenance files are being sent
+- **WHEN** the next round is approved
+- **THEN** it starts once the one file request that is out has ended, and the first round's other files are sent after it.
+
+#### Scenario: Deployment changed since
+
+- **GIVEN** a settled round with files not attached, on a deployment whose capability has since changed
+- **WHEN** the operator tries again
+- **THEN** nothing is sent, and no round's state changes.
+
+#### Scenario: Server upgraded past the supported version
+
+- **GIVEN** a settled round with files to send, and InvenTree upgraded to a version its capability doesn't support
+- **WHEN** the runner comes to the files
+- **THEN** nothing is sent, the files stay queued and the run says the version is why, and they are sent once the server runs a supported version.
+
+#### Scenario: Refused files hold nothing up
+
+- **GIVEN** a round whose every provenance upload InvenTree answered with a 403
+- **WHEN** another round of the same source is approved
+- **THEN** it is accepted, and the first round still reads as complete.
 
 ### Requirement: Apply resendable requests
 
@@ -461,7 +514,7 @@ A request MAY be marked resendable only when a late commit of the first send lea
 
 ### Requirement: Apply refused writes
 
-A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and InvenTree 1.5.0 can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
+A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and the InvenTree version the plan is written for can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
 
 #### Scenario: Refused stock currency
 
@@ -569,7 +622,7 @@ Before "nothing was made" settles a stock create, the run SHALL read the Part's 
 
 ### Requirement: Apply values InvenTree rewrites
 
-From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree 1.5.0 makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
+From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
 
 #### Scenario: Part with a default location
 

@@ -2,12 +2,21 @@ import { useEffect, useState } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import type {
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+  FieldQuestionDto,
+} from '@invimport/contracts'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
-import { render } from '#/test/render'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
 import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
-import { pickOption } from '#/test/picker'
+import {
+  category as inInventree,
+  categoryCatalogue,
+} from '#/components/capture/fixtures/category-catalogue'
+import { picker, pickerText, pickOption } from '#/test/picker'
 import type { Save } from './draft'
 import { useIdentityAnswer } from './useIdentityAnswer'
 
@@ -242,13 +251,15 @@ describe('useIdentityAnswer', () => {
       )
     }
 
-    render(<Open />)
+    const catalogue = categoryCatalogue(
+      [inInventree('81', 'Optoelectronics/LEDs')],
+      fixtureScope.targetContextId,
+    )
+    render(<Open />, { clients: { catalogue } })
     const lines = screen.getByRole('group', { name: 'Answer: identity' })
     await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
-    await user.type(within(lines).getByRole('textbox', { name: /InvenTree ID/ }), '81')
-    await user.click(within(lines).getByRole('button', { name: 'Read category' }))
-    await pickOption(user, 'Category', 'LEDs', lines)
-    expect(within(lines).queryByRole('button', { name: 'Read category' })).toBeNull()
+    await pickOption(user, 'Category', 'LEDs · Optoelectronics/LEDs · #81', lines)
+    expect(pickerText('Category', lines)).toBe('LEDs')
 
     await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
     expect(save).toHaveBeenCalledOnce()
@@ -259,6 +270,58 @@ describe('useIdentityAnswer', () => {
         manufacturer: { mpn: 'LTST-C191KRKT' },
       },
     })
+  })
+
+  it('keeps what is typed while a category is read', async () => {
+    const user = userEvent.setup()
+    const whole = identityBatch()
+    const led = whole.observations.find((item) => item.model === 'category')!
+    const reading = deferred<CaptureObservationDto | null>()
+    const batch = { ...whole, observations: [] }
+
+    const at = (shown: CaptureSnapshotDto) => (
+      <Answer
+        batch={shown}
+        lotId={lotId}
+        questions={questions}
+        save={vi.fn<Save>(async () => true)}
+        disabled={false}
+        report={() => {}}
+        onUnsaved={() => {}}
+        onAnswered={() => {}}
+      />
+    )
+
+    const catalogue = categoryCatalogue(
+      [inInventree('81', 'Optoelectronics/LEDs')],
+      fixtureScope.targetContextId,
+    )
+    const view = render(at(batch), {
+      clients: { catalogue },
+      commands: { observe: () => reading.promise },
+    })
+    await user.click(screen.getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await pickOption(user, 'Category', /#81/)
+    // Confirming now would start the Part with the choice made before this one.
+    expect(screen.getByRole('button', { name: 'Confirm identity' })).toBeDisabled()
+    await user.type(screen.getByRole('textbox', { name: 'New Part name' }), ' 20mA')
+    view.rerender(at(whole))
+    await act(async () => reading.resolve(led))
+    expect(pickerText('Category')).toBe('LEDs')
+    expect(screen.getByRole('textbox', { name: 'New Part name' })).toHaveValue('LED 0603 red 20mA')
+    expect(screen.getByRole('button', { name: 'Confirm identity' })).toBeEnabled()
+  })
+
+  it('does not start the Part in a category that holds only subcategories', async () => {
+    const user = userEvent.setup()
+    const batch = identityBatch()
+    const observations = batch.observations.map((item) =>
+      item.model === 'category' ? { ...item, structural: true } : item,
+    )
+    show({ ...batch, observations })
+    await user.click(screen.getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(picker('Category'))
+    expect(screen.getByRole('option', { name: /^LEDs/ })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('starts from the category Research proposes', async () => {

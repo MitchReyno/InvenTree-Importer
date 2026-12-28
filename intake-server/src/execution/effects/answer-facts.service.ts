@@ -65,7 +65,7 @@ export async function answerFacts(
 const NO_STOCK_READ = { matchingStock: [], ruledOut: [], stockUnread: false }
 
 /** The IDs of the stock items the run's own preparation listed or read. */
-async function stockHeldBefore(client: Client, runId: string): Promise<StockHeldBefore> {
+export async function stockHeldBefore(client: Client, runId: string): Promise<StockHeldBefore> {
   const held = new Set<string>()
   for (const row of (await selectPreparationReads(client, runId)).rows) {
     verifyBytes(row.intent_bytes, row.intent_digest)

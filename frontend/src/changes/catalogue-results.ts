@@ -6,6 +6,7 @@ import {
 } from '@invimport/contracts'
 import { DRAFT_KIND_LABELS, draftOf } from '#/records/catalogue-drafts'
 import { addedCompanyPart, isMakerFile, isPartChange } from './existing-part-results'
+import { mayBeThere, refusedFields } from './round-words'
 
 type Effect = SupportedEffectResultDto
 type Effects = readonly Effect[]
@@ -199,51 +200,6 @@ export function awaitedRecord(
     : undefined
 }
 
-const FIELDS: Record<string, string> = {
-  data: 'value',
-  parent: 'parent category',
-  template: 'parameter template',
-}
-const listed = new Intl.ListFormat('en')
-
-/**
- * How a value InvenTree refused can still be added, by what it was for. Its round never sends it
- * again, and holds its lots and drafts, so they can't go into a later one.
- */
-const WAY_ON = {
-  part: 'Add it to the Part in InvenTree instead.',
-  change: 'Change it on the Part in InvenTree instead.',
-  item: 'Set it on the stock item in InvenTree instead.',
-  draft: 'To send a corrected one, make a new draft for a new lot.',
-  lot: 'To send a corrected value, add a new lot.',
-} as const
-
-/** Null for a kind whose refusal settles nothing, so it is never called refused. */
-const CORRECTED_BY: Record<Effect['kind'], keyof typeof WAY_ON | null> = {
-  create_category: 'draft',
-  create_template: 'draft',
-  create_category_link: 'draft',
-  create_manufacturer: 'draft',
-  create_location: 'draft',
-  create_company: 'draft',
-  create_part: 'lot',
-  create_stock: 'lot',
-  parameter: 'part',
-  parameter_fill: 'part',
-  manufacturer: 'part',
-  supplier: 'part',
-  parameter_change: 'change',
-  add_manufacturer_part: 'part',
-  add_supplier_part: 'part',
-  part_attachment: null,
-  datasheet_fill: null,
-  stock_attachment: null,
-  manufacturer_datasheet: null,
-  part_image: 'part',
-  link_stock_barcode: 'item',
-  stock_tags: 'item',
-}
-
 /** What a refused update left as it was, for one that changes something but a value. */
 const UNCHANGED: Partial<Record<Effect['kind'], string>> = {
   part_image: 'the Part’s image wasn’t changed',
@@ -251,36 +207,40 @@ const UNCHANGED: Partial<Record<Effect['kind'], string>> = {
   stock_tags: 'the stock item’s tags weren’t changed',
 }
 
-const fieldList = (effect: Effect) =>
-  listed.format(
-    (effect.refused_fields ?? []).map((field) => FIELDS[field] ?? field.replaceAll('_', ' ')),
-  )
-
 /** The same for an update, which is refused with the record it was sent to still named. */
-function updateRefusal(effect: Effect) {
-  const by = CORRECTED_BY[effect.kind]
-  const fields = fieldList(effect)
+function updateRefusal(effect: Effect, ending: string) {
+  const fields = refusedFields(effect)
   const refusal = fields ? `InvenTree refused the new ${fields}` : 'InvenTree refused this change'
   const unchanged = UNCHANGED[effect.kind] ?? 'the value wasn’t changed'
-  return `${refusal}, so ${unchanged}. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
+  return `${refusal}, so ${unchanged}.${ending}`
 }
 
-/** Why nothing came of a write InvenTree answered as invalid, and what can be done instead. */
-export function refusalText(effect: Effect) {
+/** The records a round makes that no catalogue draft is for. */
+const OTHER_NOUNS: Partial<Record<Effect['kind'], string>> = {
+  create_part: 'Part',
+  create_stock: 'stock item',
+  create_location: 'location',
+  create_company: 'supplier',
+  stock_note: 'stock note',
+}
+
+/** Why nothing came of a write InvenTree answered as invalid; `ending` says what its round does now. */
+export function refusalText(effect: Effect, ending: string) {
   if (effect.remote_pks.length > 0) {
-    return updateRefusal(effect)
+    return updateRefusal(effect, ending)
   }
-  const noun = catalogueNoun(effect)
+  const noun = catalogueNoun(effect) ?? OTHER_NOUNS[effect.kind]
   const added = addedCompanyPart(effect) ?? 'value'
-  const by = CORRECTED_BY[effect.kind]
-  const after = `so nothing was created. It isn’t sent again.${by ? ` ${WAY_ON[by]}` : ''}`
+  const after = `so nothing was created.${ending}`
   if (!noun) {
     return `InvenTree refused this ${added}, ${after}`
   }
-  const fields = fieldList(effect)
-  return fields
-    ? `InvenTree refused this ${noun}’s ${fields}, ${after}`
-    : `InvenTree refused this ${noun} without naming a field, ${after} It may already have the same record.`
+  const fields = refusedFields(effect)
+  if (fields) {
+    return `InvenTree refused this ${noun}’s ${fields}, ${after}`
+  }
+  const same = mayBeThere(effect.kind) ? ' It may already have the same record.' : ''
+  return `InvenTree refused this ${noun} without naming a field, ${after}${same}`
 }
 
 /** Whether an effect never will be sent, because a record it needs is gone or was never made. */

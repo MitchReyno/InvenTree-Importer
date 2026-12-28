@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { BatchRecordDto, CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
+import { RoundText } from '#/components/changes/RoundText'
+import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { useDirtySources } from '#/operator/useDirtySources'
 import {
@@ -9,9 +11,10 @@ import {
   type HeldParameter,
   type PartRole,
 } from '#/records/part-holdings'
+import { claimedText } from '#/records/round-standing'
 import { waitsFor, type PartChange, type PartLot } from '#/records/part-lots'
 import { space, type } from '#/theme/generated/tokens'
-import type { Blocked } from '#/records/change-standing'
+import type { Blocked, Unread } from '#/records/change-standing'
 import { CompanyPartEditor } from './CompanyPartEditor'
 import { ParameterChangeEditor, type ParameterChange } from './ParameterChangeEditor'
 import type { Save } from './draft'
@@ -41,6 +44,10 @@ type Props = {
   fills: NonNullable<BatchRecordDto['fills']>
   held: HeldRows
   blocked: BlockedRows
+  /** Set while the Part hasn't been read. */
+  unread: Unread
+  /** The round that has the lot, while no other may add it. */
+  claim: LotRoundDto | undefined
   ready: boolean
   save: Save
   disabled: boolean
@@ -63,6 +70,8 @@ export function LotPartChanges({
   fills,
   held,
   blocked,
+  unread,
+  claim,
   ready,
   save,
   disabled,
@@ -90,6 +99,7 @@ export function LotPartChanges({
     ...opened
       .filter(({ template }) => !listed.some((change) => change.template_pk === template))
       .map(({ template }) => ({
+        kind: 'parameter' as const,
         label: nameOf(template),
         lot_id: lotId,
         part_pk: partPk,
@@ -129,11 +139,24 @@ export function LotPartChanges({
     save,
     disabled: disabled || !current,
     ready,
+    unread,
+    claim,
     onGone,
   }
+  const { text, fact } = claim
+    ? claimedText(claim, 'Change its Part in InvenTree instead.')
+    : { text: null, fact: null }
+  const claimed = batch.archived ? fact : text
   return (
     <Lot {...(heading ? { role: 'group', 'aria-label': heading } : {})}>
       {heading && <Heading>{heading}</Heading>}
+      {current && claim && claimed && (
+        <Small>
+          <RoundText batchId={batch.id} round={claim}>
+            {claimed}
+          </RoundText>
+        </Small>
+      )}
       {parameters.map((change) => (
         <ParameterChangeEditor
           key={change.template_pk}
@@ -156,7 +179,7 @@ export function LotPartChanges({
             label: `${row.name ?? `Parameter ${row.template_pk}`}: ${row.data}`,
           }))}
           value=""
-          disabled={disabled}
+          disabled={disabled || claim !== undefined}
           onChange={(template) => open(template, nameOf(template))}
         />
       )}

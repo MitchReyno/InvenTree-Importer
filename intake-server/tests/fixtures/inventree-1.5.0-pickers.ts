@@ -1,4 +1,5 @@
 import {
+  categoryList,
   COMPANY_LISTED,
   COMPANY_SEARCHED,
   companyFields,
@@ -21,12 +22,14 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// Capture's location and supplier pickers: the list each searches, and the detail read a typed PK
-// and a saved default use. `/4` and `/5` answer alike, except which companies InvenTree holds.
+// The location, supplier and category pickers: the list each searches, and the location and company
+// detail reads a typed PK and a saved default use. `/4` and `/5` answer alike, except which
+// companies InvenTree holds.
 
 /** The lists' queries (`listPath`, src/inventory/transport.ts). */
 const SEARCHED = { ordering: is('name') }
 export const LOCATIONS = paged(SEARCHED, { search: text })
+export const CATEGORIES = paged(SEARCHED, { search: text })
 export const SUPPLIERS = paged({ ...SEARCHED, is_supplier: is('true') }, { search: text })
 
 /** `location_list.json`'s row, without the counts of its stock and sub-locations. */
@@ -145,14 +148,22 @@ async function companiesHeld(client: Client): Promise<CompanyRow[]> {
   return [...EXISTING_SUPPLIERS.map(unseededCompany), ...rows]
 }
 
+/** As 1.5.0 answers a company; `/5`'s has 1.7.8's fields. */
+const LISTED_IN_1_5 = without((recorded('company_list_by_name').results as Json[])[0]!, [
+  'parts_supplied',
+  'parts_manufactured',
+])
+
 function companyRow(row: CompanyRow): Json {
-  return { ...COMPANY_LISTED, ...companyFields(row) }
+  return { ...LISTED_IN_1_5, ...companyFields(row) }
 }
 
 /** `supplier_list*.json`. `/5` gives the companies it holds. */
 export async function supplierList(turn: Turn, companies?: CompanyRow[]): Promise<Answer> {
   const held = companies ?? (await companiesHeld(turn.client))
-  const rows = held.filter((row) => row.is_supplier).map(companyRow)
+  const answered = (row: CompanyRow) =>
+    companies ? { ...COMPANY_LISTED, ...companyFields(row) } : companyRow(row)
+  const rows = held.filter((row) => row.is_supplier).map(answered)
   return pageOf(turn, found(rows, COMPANY_SEARCHED, turn.query.get('search')).sort(byName))
 }
 
@@ -167,8 +178,21 @@ async function companyDetail({ client, pk }: Pick<Turn, 'client' | 'pk'>): Promi
 
 type PickerRequest = Pick<Turn, 'client' | 'request' | 'query' | 'fault'>
 
+async function categoryPicker(asked: PickerRequest): Promise<Answer> {
+  if (!queryTaken(CATEGORIES, asked.query)) {
+    return unmodelledAnswer('picker_read_query')
+  }
+  if (asked.fault === 'read_unavailable') {
+    return { status: 503, body: {} }
+  }
+  return categoryList({ ...asked, pk: '', body: {}, image: null, requestId: '' })
+}
+
 /** `/4`'s answer to a picker's read, or null for any other path. */
 export async function pickerRead(path: string, asked: PickerRequest): Promise<Answer | null> {
+  if (path === '/api/part/category/') {
+    return categoryPicker(asked)
+  }
   const [, model, pk] = /^\/api\/(stock\/location|company)\/(?:([1-9][0-9]*)\/)?$/.exec(path) ?? []
   if (!model) {
     return null

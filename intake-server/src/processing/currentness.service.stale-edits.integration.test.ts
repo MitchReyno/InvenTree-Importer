@@ -551,7 +551,15 @@ describe('what an edit makes stale', () => {
     await bulk(false)
     assert.deepInclude(await quantityNow(), { mode: 'set', value: '12' })
     assert.strictEqual(await staleOf(), undefined)
-    assert.deepEqual(await revisions(fixture, leadJob), [])
+    // It hears only that its own quantity was replaced.
+    assert.deepEqual(
+      (await revisions(fixture, leadJob)).flatMap(({ changes }) =>
+        (changes ?? []).map((change) =>
+          change.kind === 'override' ? [change.agent_value, change.operator_value] : change,
+        ),
+      ),
+      [['1', '12']],
+    )
   })
 
   describe('what an edit does to a lot’s facts', () => {

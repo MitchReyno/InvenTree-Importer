@@ -245,6 +245,7 @@ export function useExistingValues(
 
         let found: RecordExistingValuesDto
         try {
+          // TODO(#1502): a save can move the revision before this is answered, which is then a 409.
           found = await client!.existingLookup!(batchId, {
             revision: revision!,
             keys: chunk,

@@ -1,8 +1,10 @@
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
 import {
   lockedCapture,
@@ -45,11 +47,17 @@ export async function checkedSelection(
   config: ManualConfig,
   batchId: string,
   input: ManualScopeDto,
+  claims: ClaimsReader = claimsReader(client),
 ) {
   const capture = await lockedCapture(client, config, batchId)
   if (capture.snapshot.revision !== input.expected_batch_revision) {
     fail('revision_conflict', 412)
   }
+  // An override exposed by staleness, or that its writer missed, is told before the plan is read.
+  await valueNotices(client, config, {
+    capture: capture.snapshot,
+    lotIds: input.selected_lot_ids,
+  })
   const material = await materializeWithMedia(
     client,
     config,
@@ -125,7 +133,14 @@ export async function checkedSelection(
     )
   }
   issues.push(
-    ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
+    ...(await historyIssues(
+      client,
+      config,
+      capture.source,
+      material,
+      capture.guard.activeRunId,
+      claims,
+    )),
   )
   return { capture, material, binding, issues }
 }

@@ -165,29 +165,29 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "The session that gave a value is told when the operator replaces it", "Overrides are judged when values are written", "An override keeps the agent's facts current", the "An override no writer told" scenario of "Preparation catches a value change no notice covered", "An override is told once for each pair of values", "Notices invite a response", and the "An overridden value" scenario of "Revisions carry the change".
 
-- TDD approach: RED: an integration case for each D8 writer that changes an Examine field (quantity edit, bulk edit, stock field edit, field answer, agent question answer, identity confirmation, Match decision) expecting one item on the lead's lineage with one `override` change; an identity confirmation of a different MPN, which stales Examine's identity in the same write, still telling the lead (the value is read before the write's stale rows); a lot whose Research published a manufacturer in one group, was released, and published another in a group with a different anchor, then the operator setting the second: no override, since only the current output is in force; a Research publish and the later merge of its amendment giving items under different write keys; a Match batch answer telling each answered lot's originator; a Match decision whose new outcome skips or requeues Research, overriding the manufacturer of Research's amendment, telling the Research lineage before its work is ended; a Match decision replacing Research's catalogue choice, telling the lead when its manufacturer differs from the decision's and telling Research only through its `match` item; two transactions on one pooled client getting distinct write keys; a same-item mark moving the operator's confirmed quantity telling the lead (old, new) in that write; a quantity edit staling Research's catalogue choice after the operator's Match decision, telling the lead its different manufacturer in that write; evidence removal doing the same, told at the next writer call or at preparation; after the operator's identity confirmation or Match decision, a full-mode Research publish of a different MPN through an amendment, and of a different manufacturer through its catalogue choice, each telling the Research lineage once, and the app's merge of an amendment doing the same; a write reaching two writers giving two items with distinct keys, the second not dropped; a split item's part keys found by the append-once helper; a Research-selected MPN expecting the Research lineage; a Keep, a Confirm and an accepted estimate expecting none; a republish of the same value, a new value and a value changed back; a batch default overriding several lots in one item; a cancelled lead; an archived batch and a retired lot; the reason ending with the response guidance. They fail because no writer tells the originator.
+- TDD approach: RED: an integration case for each D8 writer that changes an Examine field (quantity edit, bulk edit, stock field edit, field answer, agent question answer, identity confirmation, Match decision) expecting one item on the lead's lineage with one `override` change; an identity confirmation of a different MPN, which stales Examine's identity in the same write, still telling the lead (the value is read before the write's stale rows); a lot whose Research published a manufacturer in one group, was released, and published another in a group with a different anchor, then the operator setting the second: no override, since only the current output is in force; a Research publish and the later merge of its amendment giving items under different write keys; a Match batch answer telling nobody when the exact match is by the agent's own MPN and maker, and telling the MPN when the Part was found by its IPN; a Match decision whose new outcome skips or requeues Research, overriding the manufacturer of Research's amendment, telling the Research lineage before its work is ended; a Match decision replacing Research's catalogue choice, telling the lead when its manufacturer differs from the decision's and telling Research only through its `match` item; two transactions on one pooled client getting distinct write keys; a same-item mark moving the operator's confirmed quantity telling the lead (old, new) in that write; a quantity edit staling Research's catalogue choice after the operator's Match decision, telling the lead its different manufacturer in that write; evidence removal doing the same, told at the next writer call or at preparation; after the operator's identity confirmation or Match decision, a full-mode Research publish of a different MPN through an amendment, and of a different manufacturer through its catalogue choice, where the catalogue choice tells the Research lineage once, and an amendment that contradicts the operator asks in Match and gives no value until it is answered; a write reaching two writers giving two items with distinct keys, the second not dropped; a split item's part keys found by the append-once helper; a Research-selected MPN expecting the Research lineage; a Keep, a Confirm and an accepted estimate expecting none; a republish of the same value, a new value and a value changed back; a batch default overriding several lots in one item; a cancelled lead; an archived batch and a retired lot; the reason ending with the response guidance. They fail because no writer tells the originator.
 
-- Verification: the new integration file through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`; the model's cost measured on a 33-lot batch for a bulk edit of every lot, recorded in notes.md. Flows: `processing-examine` (`examine-lead.integration.test.ts`, extended with an override reaching the lead mid-turn) and `agent-question-answer` (`sessions.service.functional.test.ts`, extended with an answer that sets a value telling its originator).
+- Verification: the new integration file through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`; the model's cost measured on a 33-lot batch for a bulk edit of every lot, recorded in notes.md. Flows: `processing-examine` (`lot-delivery.service.integration.test.ts` covers an override landing in the lead's turn, since `examine-lead.integration.test.ts` runs a `/6` lead, which gets no notices) and `capture-edit-lots`, which gains the new integration file. That file also holds the answer to an agent's question, since `sessions.service.functional.test.ts` runs `/6` sessions, which get no notices.
 
 - Risks and decisions: a writer missing from D8 is found in 5.1 and added before 5.2.
 
-- [ ] 5.1 Confirm each row of design D8 against the code: that the path reaches the named point, which lock it holds (including the currentness entry points reached from media edits, preparation's `lockedCapture` and the amendment merge, and whether each serialises the told-pair read against agent writes), Match's first call between `updateMatchDecided` and `settleOutcomeStages`, whether lots whose observation set changed are in a capture command's scope, and whether any D8 writer follows evidence removal in the same transaction, whether Match's `afterEdit` changes any field-model input, and which lots it changes; confirm that no currentness entry point writes an output or a capture value (so none needs a call, design D8), and that the longest write key fits the 128-character key limit with a part suffix; add any missing writer to D8 and notes.md.
+- [x] 5.1 Confirm each row of design D8 against the code: that the path reaches the named point, which lock it holds (including the currentness entry points reached from media edits, preparation's `lockedCapture` and the amendment merge, and whether each serialises the told-pair read against agent writes), Match's first call between `updateMatchDecided` and `settleOutcomeStages`, whether lots whose observation set changed are in a capture command's scope, and whether any D8 writer follows evidence removal in the same transaction, whether Match's `afterEdit` changes any field-model input, and which lots it changes; confirm that no currentness entry point writes an output or a capture value (so none needs a call, design D8), and that the longest write key fits the 128-character key limit with a part suffix; add any missing writer to D8 and notes.md.
 
-- [ ] 5.2 RED: add the cases above and run them failing for the intended reason. Build each notice fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, never by hand-writing a `LotField` or a notice; share a helper with task 9 only if both need the same setup.
+- [x] 5.2 RED: add the cases above and run them failing for the intended reason. Build each notice fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, never by hand-writing a `LotField` or a notice; share a helper with task 9 only if both need the same setup.
 
-- [ ] 5.3 GREEN: write `valueNotices`' override half (run before the call's own stale rows and again after them, the second pass dropping the first's pairs in memory, into one item), its call in preparation's and approval's first locked step, the originating-lineage and told-pair reads and the append-once helper, and call it from every D8 writer twice, as D8's "The rule for overrides" and "Where in the write" name: once after the capture change is applied and before the writer's own stale rows, and again after them, both before the stream head, each call with its own ordinal.
+- [x] 5.3 GREEN: write `valueNotices`' override half (run before the call's own stale rows and again after them, the second pass dropping the first's pairs in memory, into one item; in PR-D the call has no stale rows of its own, so it makes one pass, and task 9 adds the second), its call in preparation's and approval's first locked step, the originating-lineage and told-pair reads and the append-once helper, and call it from every D8 writer twice, as D8's "The rule for overrides" and "Where in the write" name: once after the capture change is applied and before the writer's own stale rows, and again after them, both before the stream head, each call with its own ordinal.
 
-- [ ] 5.4 Put the wording function for override and value text in `@invimport/contracts`, so the server and the tests share it.
+- [x] 5.4 Put the wording function for override and value text in `@invimport/contracts`, so the server and the tests share it.
 
-- [ ] 5.5 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
+- [x] 5.5 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
 
-- [ ] 5.6 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
+- [x] 5.6 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
 
 ## 6. Notices settle before they wake
 
 - PR delivery: PR-D.
 
-- Outcome: an idle session is woken by `override` and `value` items alone only once the newest is `VALUE_NOTICE_QUIET_MS` old or the oldest `VALUE_NOTICE_MAX_WAIT_MS` old; other items wake it as today; tool results and delivery still count and give every item.
+- Outcome: an idle session is woken by `override` and `value` items alone only once the newest on the lineages it reads is `VALUE_NOTICE_QUIET_MS` old or the oldest `VALUE_NOTICE_MAX_WAIT_MS` old; other items wake it as today; tool results and delivery still count and give every item.
 
 - Scope and approach: design D7. One predicate in `agents/tools/inbox.repository.ts` beside `deliverableInboxItem`, deciding the quiet class by key prefix (`override:` or `value:`, parts included), used only by the wake decisions: `resumeOwed`, `groupNeedsWake` and `resumeWithdrawn` (`agents/session/lot-delivery.service.ts`), the sweep's `selectPendingLineages` and `selectPendingGroups` (`agents/session/session-reads.repository.ts`) and the settle step's pending check (`agents/session/session-runner.service.ts`). The continuation view (`agents/session/continuation.service.ts`), which reads `resumeOwed` and `resumeWithdrawn`, shows a session holding only young quiet items as waiting for them to settle, with the `notices_settling` wait task 1 adds. `groupPendingInbox` with `activeTurn` (tool results) and delivery reads stay as they are. The periods are named constants passed as parameters, as `selectRecentlyUnclaimedJob` passes its own.
 
@@ -197,17 +197,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED: a unit table of the predicate's inputs, including a `value` item with its stale `proposal` changes and a part (`value:...:part2`) holding only `proposal` changes, both quiet, and an item whose changes are all `value` kinds but whose key is not `value:` (not quiet); integration cases for a finished single session and a finished group with only quiet items (not owed, then owed after the period, with the periods passed small), items arriving faster than the quiet period (owed after the longest wait), a chat beside a quiet item (owed at once), a turn ending with only a young quiet item pending (not queued again until the period ends), a tool result counting a young quiet item as pending, a turn ending with a steered quiet item that the provider accepted (acknowledged at settle, so not counted), and a running turn receiving one through `nextDelivery`. A continuation view case shows such a session as settling. They fail because every pending item wakes today.
 
-- Verification: the cases through `pnpm db:intake test:files`; `pnpm test`. Flow: `agent-question-answer` (`intake-server/tests/agents/session-worker.functional.test.ts`, extended with a finished session woken only after the quiet period).
+- Verification: the cases through `pnpm db:intake test:files`; `pnpm test`. Flow: `agent-question-answer` (`intake-server/src/agents/session/session-worker-main.functional.test.ts`, extended with a finished lead woken only after the quiet period).
 
 - Risks and decisions: none.
 
-- [ ] 6.1 Confirm every reader that counts pending items, and which of them decide waking (`grep -rn "acked_seq\|selectPending\|PendingInbox" intake-server/src/agents`); record the list in notes.md.
+- [x] 6.1 Confirm every reader that counts pending items, and which of them decide waking (`grep -rn "acked_seq\|selectPending\|PendingInbox" intake-server/src/agents`); record the list in notes.md.
 
-- [ ] 6.2 RED: add the cases above and run them failing.
+- [x] 6.2 RED: add the cases above and run them failing.
 
-- [ ] 6.3 GREEN: the predicate, its uses and the constant.
+- [x] 6.3 GREEN: the predicate, its uses and the constant.
 
-- [ ] 6.4 Verify the named files, `pnpm test` and the impact analysis before commit.
+- [x] 6.4 Verify the named files, `pnpm test` and the impact analysis before commit.
 
 ## 7. Examine's pack teaches overrides
 
@@ -227,13 +227,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the PR states that existing batches must be removed first and names them.
 
-- [ ] 7.1 Confirm the current pack rows and digests and how BI-071 replaced them.
+- [x] 7.1 Confirm the current pack rows and digests and how BI-071 replaced them.
 
-- [ ] 7.2 RED: move the expected digests and add the synthetic-lead case; run them failing.
+- [x] 7.2 RED: move the expected digests and add the synthetic-lead case; run them failing.
 
-- [ ] 7.3 GREEN: the migration and the synthetic lead's handling.
+- [x] 7.3 GREEN: the migration and the synthetic lead's handling.
 
-- [ ] 7.4 Verify `pnpm test` and the impact analysis before commit.
+- [x] 7.4 Verify `pnpm test` and the impact analysis before commit.
 
 ## 8. Sequence test of overrides and waking
 
@@ -253,9 +253,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 8.1 Write the generator and the invariants, and add the test to the `processing-rework` flow in `tooling/test-obligations/register.json`.
+- [x] 8.1 Write the generator and the invariants, and add the test to the `processing-rework` flow in `tooling/test-obligations/register.json`.
 
-- [ ] 8.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+- [x] 8.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
 ## 9. Research relies on values, and changed values reach it
 
@@ -269,19 +269,19 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "Research relies on lot values by reference", "Publishing checks the values relied on", "A changed value stales the outputs that used it" and "Research's brief gives each lot's values with their references", and "Preparation catches a value change no notice covered".
 
-- TDD approach: RED integration cases, each with a valid control: every refusal of D4 (this task adds `relies_on.values` to `ProcessingReliance`: one to four unique `{ lot_id, field, ref }` over `ReliedValueField`, with schema refusals for an empty or fifth entry, an identity field, a bad reference and an extra key), and `relies_on.values` on an output outside `/7` refused as for Examine and Images; a publish accepted with a current reference; the operator, an answer and an Examine publish each staling only the outputs naming the changed value, with one `value` item per lineage and none to the asker; the operator's value standing over a new Examine value; a confirmation keeping the reference; the brief entry sealed and current; preparation staling an output whose value changed through a path the test leaves uncalled; a count correction staling the facts record, then the lead republishing the same values, leaving every reference, every Research output and every inbox as they were, and a republish with a new quantity then staling and telling once; `fieldsSuperseded` staling a proposal whose values name only packaging when the quantity changes, and skipping one whose values name the quantity; a Research output with a catalogue manufacturer naming the quantity in `values`, staled by a quantity edit after the operator's Match decision, telling the lead its manufacturer in that write; a same-item mark that moves a confirmed quantity staling and telling the outputs naming the quantity once, and staling through `fieldsSuperseded` an output relying on the coarse quantity that names only packaging. They fail because nothing reads values yet. A frontend unit case lists the `values` entry.
+- TDD approach: RED integration cases, each with a valid control: every refusal of D4 (this task adds `relies_on.values` to `ProcessingReliance`: one to four unique `{ lot_id, field, ref }` over `ReliedValueField`, with schema refusals for an empty or fifth entry, an identity field, a bad reference and an extra key), and `relies_on.values` on an output outside `/7` refused as for Examine and Images; a publish accepted with a current reference; the operator, an answer and an Examine publish each staling only the outputs naming the changed value, with one `value` item per lineage and none to the asker; the operator's value standing over a new Examine value; a confirmation keeping the reference; the brief entry sealed and current; preparation staling an output whose value changed through a path the test leaves uncalled; a count or same-item correction staling the facts record of a lot whose quantity the operator hasn't given, which tells no other session of the gap (NS-11), then the lead republishing the same values, leaving every reference, every Research output and every inbox as they were, and a republish with a new quantity then staling and telling once; `fieldsSuperseded` staling a proposal whose values name only packaging when the quantity changes, and skipping one whose values name the quantity; a Research output with a catalogue manufacturer naming the quantity in `values`, staled by a quantity edit after the operator's Match decision, telling the lead its manufacturer in that write; a same-item mark that moves a confirmed quantity staling and telling the outputs naming the quantity once, and staling through `fieldsSuperseded` an output relying on the coarse quantity that names only packaging. They fail because nothing reads values yet. A frontend unit case lists the `values` entry.
 
-- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:frontend`; `pnpm build`; `pnpm test:obligations`. Flows: `processing-stages` (`intake-server/tests/processing/stage-briefs.functional.test.ts`, extended: Research names a value and gets a `value` notice when it changes) and `approval-prepare` (`intake-server/src/review/manual.functional.test.ts`, extended with the backstop).
+- Verification: the new files through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:frontend`; `pnpm build`; `pnpm test:obligations`. Flows: `processing-stages` (`intake-server/tests/processing/stage-briefs.functional.test.ts`, extended: Research names a value and gets a `value` notice when it changes) and `approval-prepare` (the backstop, in `intake-server/src/review/prepare-selection.service.proposed-records.integration.test.ts`, which prepares over HTTP what a real session published; the manual flow's tests run no sessions).
 
 - Risks and decisions: none.
 
-- [ ] 9.1 Confirm the brief builder's Research sections, the readers of `relies_on` (`grep -rn "relies_on" intake-server/src contracts/src`) and preparation's first locked step; record them in notes.md.
+- [x] 9.1 Confirm the brief builder's Research sections, the readers of `relies_on` (`grep -rn "relies_on" intake-server/src contracts/src`) and preparation's first locked step; record them in notes.md.
 
-- [ ] 9.2 RED: add the cases above and run them failing. Build each notice and brief fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, with staleness set on the whole facts record; share a helper with task 5 only if both need the same setup.
+- [x] 9.2 RED: add the cases above and run them failing. Build each notice and brief fixture by running the real `lotFields`, `valueOverride` and `valueInForce` on schema-checked Capture and Examine inputs, with staleness set on the whole facts record; share a helper with task 5 only if both need the same setup.
 
-- [ ] 9.3 GREEN: `relies_on.values` on `ProcessingReliance` (`contracts/src/processing.ts`), the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
+- [x] 9.3 GREEN: `relies_on.values` on `ProcessingReliance` (`contracts/src/processing.ts`), the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
 
-- [ ] 9.4 Verify the named files, `pnpm test`, `pnpm test:frontend`, `pnpm build`, `pnpm lint:frontend` and the impact analysis before commit.
+- [x] 9.4 Verify the named files, `pnpm test`, `pnpm test:frontend`, `pnpm build`, `pnpm lint:frontend` and the impact analysis before commit.
 
 ## 10. Research's pack teaches values
 
@@ -301,11 +301,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the PR states that existing batches must be removed first and names them.
 
-- [ ] 10.1 RED: move the expected digests and add the synthetic cases; run them failing.
+- [x] 10.1 RED: move the expected digests and add the synthetic cases; run them failing.
 
-- [ ] 10.2 GREEN: the migration and the synthetic turn.
+- [x] 10.2 GREEN: the migration and the synthetic turn.
 
-- [ ] 10.3 Verify `pnpm test` and the impact analysis before commit.
+- [x] 10.3 Verify `pnpm test` and the impact analysis before commit.
 
 ## 11. The sequence test covers value reliance
 
@@ -325,9 +325,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 11.1 Extend the generator and the invariants.
+- [x] 11.1 Extend the generator and the invariants.
 
-- [ ] 11.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+- [x] 11.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
 ## 12. Live VM check
 

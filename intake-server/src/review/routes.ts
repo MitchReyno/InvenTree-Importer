@@ -4,7 +4,12 @@ import { readPreparationIssues } from './preparation/preparation-issues.service.
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
-import { schemas, type ManualScopeDto, type CaptureListQueryDto } from '@invimport/contracts'
+import {
+  schemas,
+  type CaptureListQueryDto,
+  type ManualRunCommandDto,
+  type ManualScopeDto,
+} from '@invimport/contracts'
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
@@ -140,6 +145,26 @@ export function registerManual(
     )
     scope.get('/api/v1/runs/:id', { schema: { response: { 200: schemas.ManualRun } } }, (request) =>
       repository.run(pathId(request)),
+    )
+
+    const recordFiles = (request: FastifyRequest<{ Body: ManualRunCommandDto }>) => ({
+      runId: pathId(request),
+      key: commandKey(request),
+      input: request.body,
+    })
+
+    const runCommand = {
+      schema: { body: schemas.ManualRunCommand, response: { 200: schemas.ManualAccepted } },
+    }
+    scope.post<{ Body: ManualRunCommandDto }>(
+      '/api/v1/runs/:id/attach-record-files',
+      runCommand,
+      (request) => repository.attachRecordFiles(recordFiles(request), freshAccess(request)),
+    )
+    scope.post<{ Body: ManualRunCommandDto }>(
+      '/api/v1/runs/:id/stop-record-files',
+      runCommand,
+      (request) => repository.stopRecordFiles(recordFiles(request)),
     )
     for (const action of ['start', 'cancel', 'recover'] as const) {
       scope.post<{

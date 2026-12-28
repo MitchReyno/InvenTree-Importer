@@ -1,6 +1,5 @@
 import { plannedPartTransfers } from './part-attachments.service.ts'
 import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   partTransferEffects,
   type PartTransfer,
@@ -10,10 +9,8 @@ import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { plannedStockDetails } from './stock-details.ts'
 import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import type { PoolClient } from 'pg'
-import {
-  selectSourcePartIdentity,
-  selectSourceRecordIdentity,
-} from '#/execution/effects/identities.service.ts'
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
+import { claimNameChanged, type NamedRecord } from '#/execution/effects/claimed-names.ts'
 import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
@@ -33,9 +30,7 @@ import {
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { recordUsable } from '#/execution/effects/state-rules.ts'
-import { loadRun } from '#/execution/authority.service.ts'
 import {
   evidenceVersion,
   retainedEvidence,
@@ -50,31 +45,32 @@ import { existingPartEffects } from '#/execution/effects/existing-part-changes.t
 import { manufacturerDatasheetEffects } from '#/execution/effects/manufacturer-datasheets.ts'
 import { catalogueFor } from './catalogue-bindings.service.ts'
 
-/** Retained source/subject identity is authoritative even when the remote Part has disappeared. */
+/**
+ * A Part an earlier run claims is that run's, even when InvenTree no longer has it. One a settled
+ * run never made is new again.
+ */
 export async function knownPartBindings(
   client: PoolClient,
   source: Source,
   material: ManualMaterial,
+  claims: ClaimsReader = claimsReader(client),
 ) {
   const parts: PartBinding[] = []
   for (const part of material.parts) {
     const specDigest = partSpecDigest(part.spec)
-    const retained = await selectSourcePartIdentity(client, source, part)
-    const prior = retained[0]
+    const chain = await claims.part(source, part.subjectId)
+    const prior = chain?.live
     if (!prior) {
+      if (claimNameChanged(chain, part.subjectId, { kind: 'part', spec: part.spec })) {
+        fail('claim_name_changed', 409)
+      }
       parts.push({ ...part, specDigest, prior: null })
       continue
     }
-    if (prior.specDigest.toString('hex') !== specDigest) {
+    if (prior.row.specDigest.toString('hex') !== specDigest) {
       fail('prior_part_spec_changed', 409)
     }
-    const authority = await loadRun(client, prior.runId)
-    if (!isEffectsPlan(authority.plan)) {
-      fail('prior_part_authority_invalid', 409)
-    }
-    const state = (await supportedStates(client, prior.runId, authority.plan)).find(
-      (item) => item.operationKey === prior.operationKey,
-    )
+    const state = prior.state ?? undefined
     if (!recordUsable(state) || !state.createIntentId) {
       fail('prior_part_unconfirmed', 409)
     }
@@ -100,42 +96,39 @@ interface SourceDraft {
   draftId: string
   operationKey: string
   specDigest: string
+  record: NamedRecord
 }
 
 /** Why the record an earlier run made, or tried to make, from a draft can't be used. */
-export type PriorRefusal = 'prior_record_spec_changed' | 'prior_record_unconfirmed'
+export type PriorRefusal =
+  'prior_record_spec_changed' | 'prior_record_unconfirmed' | 'claim_name_changed'
 
 /** The record an earlier run of this source created from a draft, null when none has, or why not. */
 export async function findPriorRecord(
-  client: PoolClient,
+  claims: ClaimsReader,
   source: Source,
   draft: SourceDraft,
 ): Promise<RecordPrior | PriorRefusal | null> {
-  const retained = (await selectSourceRecordIdentity(client, source, draft.draftId))[0]
+  const chain = await claims.record(source, draft.draftId)
+  const retained = chain?.live
   if (!retained) {
-    return null
+    return claimNameChanged(chain, draft.draftId, draft.record) ? 'claim_name_changed' : null
   }
   if (
-    retained.specDigest.toString('hex') !== draft.specDigest ||
+    retained.row.specDigest.toString('hex') !== draft.specDigest ||
     retained.operationKey !== draft.operationKey
   ) {
     return 'prior_record_spec_changed'
   }
-  const authority = await loadRun(client, retained.runId)
-  if (!isEffectsPlan(authority.plan)) {
-    fail('prior_record_authority_invalid', 409)
-  }
-  const state = (await supportedStates(client, retained.runId, authority.plan)).find(
-    (item) => item.operationKey === draft.operationKey,
-  )
+  const state = retained.state ?? undefined
   if (!recordUsable(state) || !state.createIntentId) {
     return 'prior_record_unconfirmed'
   }
   return { runId: retained.runId, intentId: state.createIntentId, pk: state.remotePks[0] }
 }
 
-async function priorRecord(client: PoolClient, source: Source, draft: SourceDraft) {
-  const prior = await findPriorRecord(client, source, draft)
+async function priorRecord(claims: ClaimsReader, source: Source, draft: SourceDraft) {
+  const prior = await findPriorRecord(claims, source, draft)
   return typeof prior === 'string' ? fail(prior, 409) : prior
 }
 
@@ -144,6 +137,7 @@ export async function knownRecordBindings(
   client: PoolClient,
   source: Source,
   material: ManualMaterial,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<RecordBindings> {
   const locations: LocationBinding[] = []
   for (const location of material.locations) {
@@ -152,10 +146,11 @@ export async function knownRecordBindings(
       draftId: location.draftId,
       spec: location.spec,
       specDigest,
-      prior: await priorRecord(client, source, {
+      prior: await priorRecord(claims, source, {
         draftId: location.draftId,
         operationKey: locationCreateKey(location.draftId),
         specDigest,
+        record: { kind: 'location', spec: location.spec },
       }),
     })
   }
@@ -172,10 +167,11 @@ export async function knownRecordBindings(
       draftId: company.draftId,
       spec,
       specDigest,
-      prior: await priorRecord(client, source, {
+      prior: await priorRecord(claims, source, {
         draftId: company.draftId,
         operationKey: companyCreateKey(company.draftId),
         specDigest,
+        record: { kind: 'company', spec },
       }),
     })
   }

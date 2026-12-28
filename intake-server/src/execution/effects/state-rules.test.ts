@@ -10,10 +10,13 @@ import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import {
   createdRecord,
+  deletedNeed,
   dependencyMet,
+  neverMade,
   neverSent,
   recordUsable,
   resumable,
+  rulingStep,
   withDeletedTargets,
   withUnconfirmedDependencies,
   withUnmadeNeeds,
@@ -183,6 +186,12 @@ describe('state-rules', () => {
     )
   })
 
+  test('an earlier plan’s stock line names the new location that lost its parent', () => {
+    const states = withDeletedTargets(plan, run(), deleted({ model: 'StockLocation', pk: '12' }))
+    const needs = states.map((state) => deletedNeed(plan, states, state)?.operationKey)
+    assert.deepEqual([...new Set(needs)], [undefined, keys.createLocation])
+  })
+
   test('nothing is marked while no record is proven deleted', () => {
     const states = run({ [keys.createPart]: madePart, [keys.createdStock]: madeItem })
     assert.deepEqual(withDeletedTargets(plan, states, deleted()), states)
@@ -247,17 +256,19 @@ describe('state-rules', () => {
     }
   })
 
-  test('a link and tags need their records attributed; a stock attachment needs it usable too', () => {
+  test('a link and tags need their records attributed; a note and a stock attachment need it usable too', () => {
     for (const [name, dependency] of UNATTRIBUTED) {
       assert.ok(!dependencyMet('link_stock_barcode', dependency), name)
       assert.ok(!dependencyMet('stock_tags', dependency), name)
       assert.ok(!dependencyMet('stock_attachment', dependency), name)
+      assert.ok(!dependencyMet('stock_note', dependency), name)
     }
     for (const fields of UNUSABLE) {
       const line = supportedState({ ...madeItem, ...fields })
       assert.ok(dependencyMet('link_stock_barcode', line), JSON.stringify(fields))
       assert.ok(dependencyMet('stock_tags', line), JSON.stringify(fields))
       assert.ok(!dependencyMet('stock_attachment', line), JSON.stringify(fields))
+      assert.ok(!dependencyMet('stock_note', line), JSON.stringify(fields))
     }
   })
 
@@ -289,6 +300,32 @@ describe('state-rules', () => {
     assert.strictEqual(writtenTo(fifth.plan, tags, [link, tags]), null)
     const gone = withDeletedTargets(fifth.plan, [line, link, tags], deleted(ITEM))
     assert.ok(stateOf(gone, tags.operationKey).targetDeleted)
+  })
+
+  test('only a step that certainly made nothing and never will may be made by a later run', () => {
+    const sent = { createIntentId: 'sent' }
+    for (const state of [
+      { ...sent, rejected: true },
+      { ...sent, conflict: 'create_not_made' },
+      { conflict: 'part_missing' },
+      { conflict: 'earlier_stock_found' },
+      { ruledOutBy: 'not_made' },
+      { targetDeleted: true },
+    ] as const) {
+      assert.isTrue(neverMade(supportedState(state)), JSON.stringify(state))
+    }
+    for (const state of [
+      {},
+      { dependencyUnconfirmed: true },
+      sent,
+      { ...sent, certainty: 'unknown' },
+      { ...sent, certainty: 'confirmed', recordDeleted: true },
+      { ...sent, conflict: 'record_kept_as_found' },
+      { ...sent, conflict: 'part_missing' },
+      { ...sent, conflict: 'own_record_missing' },
+    ] as const) {
+      assert.isFalse(neverMade(supportedState(state)), JSON.stringify(state))
+    }
   })
 
   describe('a create that settled without a usable record', () => {
@@ -329,6 +366,21 @@ describe('state-rules', () => {
         ])
       }
       assert.sameMembers(ruledOut({ [keys.createPart]: KEPT }, 'kept_as_found'), NEEDS_PART)
+    })
+
+    test('is named to each step it ruled out, and to no other', () => {
+      const sent = {
+        [keys.createPart]: { conflict: 'record_kept_as_found' as const, remotePks: ['900'] },
+        [keys.createLocation]: { rejected: true },
+      }
+      const states = withUnmadeNeeds(plan, run(sent))
+      const ruling = (key: string) => rulingStep(plan, states, stateOf(states, key))?.operationKey
+
+      assert.strictEqual(ruling(keys.parameter), keys.createPart)
+      // The line needs both, and a record never made comes first.
+      assert.strictEqual(ruling(keys.createdStock), keys.createLocation)
+      assert.isUndefined(ruling(keys.createLocation))
+      assert.isUndefined(ruling(keys.existingStock))
     })
 
     test('a stock line that stopped before its create rules out its own steps', () => {

@@ -42,6 +42,7 @@ const ADDED_AT: Readonly<Record<string, number>> = {
 const VALUES_ADDED_AT: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+  waits_for: { notices_settling: 4 },
   group: { problem: 10 },
 }
 

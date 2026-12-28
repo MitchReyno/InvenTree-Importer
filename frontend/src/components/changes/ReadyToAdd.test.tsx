@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type {
+  LotRoundDto,
   CaptureSnapshotDto,
   ManualPreviewDto,
   ManualWorkspaceDto,
@@ -165,6 +166,47 @@ function setup(
 }
 
 describe('ReadyToAdd', () => {
+  it('marks a lot an earlier round never added, with why, and still prepares it', () => {
+    const { props, rerender } = setup()
+    expect(screen.queryByText(/Not added in/)).toBeNull()
+    const round = {
+      round_number: '2',
+      run_id: null,
+      outcome: 'not_made',
+      live: false,
+      rejected: true,
+      refused_fields: ['purchase_price_currency'],
+    } satisfies LotRoundDto
+    const released = new Map([[lots[0], round]])
+    rerender(<ReadyToAdd {...props} released={released} />)
+    const box = screen.getByRole('checkbox', { name: 'Packet A' })
+    expect(box).toHaveAccessibleDescription('Not added in round 2 InvenTree refused its currency.')
+    expect(box).toBeEnabled()
+    expect(screen.getAllByText(/Not added in/)).toHaveLength(1)
+  })
+
+  it('says that provenance files are attached, in one line and no row', async () => {
+    const counts: ManualPreviewDto['record_file_counts'] = [{ model: 'stockitem', count: '3' }]
+    const { unmount } = setup()
+    await screen.findByRole('button', { name: 'Tree' })
+
+    const rows = () => screen.getAllByRole('listitem').length
+
+    const without = rows()
+    expect(screen.queryByText(/provenance/)).toBeNull()
+    unmount()
+
+    setup({ shown: { ...preview(lots), record_file_counts: counts } })
+    await screen.findByRole('button', { name: 'Tree' })
+    expect(rows()).toBe(without)
+    const region = screen.getByRole('region', { name: 'What will change in InvenTree' })
+    expect(within(region).getByText(/^Also attaches up to 3 provenance files/)).toBeVisible()
+    expect(region).toHaveTextContent('3 new · 1 update')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tree' }))
+    expect(screen.getByRole('tree')).not.toHaveTextContent(/provenance/)
+    expect(within(region).getByText(/^Also attaches/)).toBeVisible()
+  })
+
   it('names a designated server in the approval action, and shows no test-target note', async () => {
     setup({
       writesTo: {

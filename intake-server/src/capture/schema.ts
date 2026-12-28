@@ -70,6 +70,8 @@ export const captureObservations = pgTable('capture_observation', {
   label: text('label').notNull(),
   observedAt: timestamp('observed_at', { withTimezone: true }).notNull().defaultNow(),
   mapping: jsonb('mapping'),
+  path: text('path'),
+  structural: boolean('structural'),
 })
 
 export const captureBatches = pgTable('capture_batch', {

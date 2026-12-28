@@ -38,6 +38,7 @@ import {
 import {
   BATCH_ID as PART_BATCH,
   KEYS as PART_KEYS,
+  LOT as PART_LOT,
   DIFFERS,
   MADE,
   PART,
@@ -248,6 +249,79 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Test InvenTree')
   })
 
+  const files = (reason: 'refused' | 'not_sent', extra: object) =>
+    ({
+      state: 'ended',
+      ended: 'failed',
+      total: 2,
+      attached: 1,
+      unattached: [{ model: 'stockitem', pk: '7101', reason }],
+      can_attach: true,
+      can_stop: false,
+      ...extra,
+    }) as ManualRunDto['record_files']
+
+  it.each([
+    ['refused', files('refused', {})],
+    ['stopped', files('not_sent', { ended: 'stopped' })],
+    [
+      'being sent',
+      files('not_sent', { state: 'sending', ended: null, can_attach: false, can_stop: true }),
+    ],
+    [
+      'held by the runner’s check',
+      files('not_sent', {
+        state: 'queued',
+        ended: null,
+        waiting_on: 'writer_identity_changed',
+        can_attach: false,
+        can_stop: true,
+      }),
+    ],
+  ])('files %s change nothing the page says of their round', (_state, record_files) => {
+    // Two rounds, so the filter shows how many need somebody.
+    const second = run(2, { confirmed_stock_ids: ['7102'] })
+
+    const says = () => ({
+      strip: screen.getByRole('region', { name: 'Outcome' }).textContent,
+      heading: screen.getByRole('heading', { name: /^Round 1/ }).textContent,
+      filter: screen.getByRole('group', { name: 'Filter rounds' }).textContent,
+      activity: screen.getByRole('list', { name: 'Activity' }).textContent,
+    })
+
+    setup([confirmed, second])
+    const without = says()
+    expect(without.heading).toBe('Round 1 · Added')
+    cleanup()
+
+    setup([{ ...confirmed, record_files }, second])
+
+    expect(says()).toEqual(without)
+    expect(screen.getByText(/provenance files/)).toBeVisible()
+  })
+
+  it('each round tells of its own files, in an archived batch too', () => {
+    const second = run(2, { record_files: files('not_sent', { ended: 'stopped' }) })
+    const rounds = [{ ...confirmed, record_files: files('refused', {}) }, second, run(3, {})]
+    render(
+      <Added
+        batch={{ ...batch, archived: true }}
+        workspace={workspace(rounds)}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />,
+    )
+
+    const round = (n: number) => screen.getByRole('region', { name: `Round ${n}` })
+
+    expect(round(1)).toHaveTextContent('1 of 2 provenance files attached.')
+    expect(within(round(1)).getByRole('button', { name: /^Try again/ })).toBeEnabled()
+    expect(round(2)).toHaveTextContent('1 of 2 provenance files attached. Sending was stopped.')
+    // Its plan has none, as before `/5`.
+    expect(round(3)).not.toHaveTextContent(/provenance/)
+  })
+
   // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.service.ts`).
   const lostFourth = (n: number) =>
     run(n, {
@@ -268,11 +342,13 @@ describe('Added', () => {
     setup([lostFourth(6)], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).toHaveTextContent(
-      'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+      'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. This round never creates it again.',
     )
-    expect(round).toHaveTextContent('Packet D’s result isn’t known yet. It is never created again.')
     expect(round).toHaveTextContent(
-      'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.',
+      'Packet D’s result isn’t known yet. This round never creates it again.',
+    )
+    expect(round).toHaveTextContent(
+      'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. This round creates nothing again.',
     )
     expect(round).not.toHaveTextContent('import reference')
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
@@ -298,7 +374,7 @@ describe('Added', () => {
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).not.toHaveTextContent('import reference')
     expect(round).toHaveTextContent(
-      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. This round never creates it again.',
     )
   })
 
@@ -424,12 +500,12 @@ describe('Added', () => {
         ? journal
         : revoked
           ? 'stopping'
-          : journal === 'recovery_required'
-            ? journal
-            : facts.dispatch === 'running'
-              ? cancelled
-                ? 'stopping'
-                : 'running'
+          : facts.dispatch === 'running'
+            ? cancelled
+              ? 'stopping'
+              : 'running'
+            : journal === 'recovery_required'
+              ? journal
               : facts.dispatch === 'queued'
                 ? 'queued'
                 : journal
@@ -560,7 +636,7 @@ describe('Added', () => {
     )
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('Waiting for the writer check')
-    expect(strip).not.toHaveTextContent('Adding now')
+    expect(strip).not.toHaveTextContent('Working in InvenTree')
   })
 
   it('a round held by the server’s version names that check, in the round and in the strip', () => {
@@ -599,7 +675,7 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Request cancellation' })).toBeDisabled()
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('Stopping')
-    expect(strip).not.toHaveTextContent('Adding now')
+    expect(strip).not.toHaveTextContent('Working in InvenTree')
   })
 
   it('control: a queued round the runner has not refused gives no reason', () => {
@@ -685,8 +761,12 @@ describe('Added', () => {
   ])('the whole page never says more than is known about %s', (_, snapshot) => {
     const { container } = setup([snapshot], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Outcome' })).toBeVisible()
-    // Saying a result needs checking, or naming the writer check, is true; a check under way isn't.
-    const text = (container.textContent ?? '').replace(/needs checking|writer check/gi, '')
+    // Saying a result needs checking or may be being checked, or naming the writer check, is true;
+    // a check under way isn't.
+    const text = (container.textContent ?? '').replace(
+      /needs checking|writer check|now, or it is being checked/gi,
+      '',
+    )
     expect(text).not.toMatch(/being checked|Checking|Check queued/i)
     // A Part create or a barcode link is unknown as often as a stock create.
     expect(text).not.toMatch('Stock may have been created')
@@ -735,42 +815,41 @@ describe('Added', () => {
     ['a running check', CHECK],
     ['an apply with a create reply outstanding', PART_CREATE],
   ] as const)(
-    '%s says the runner is working on the round, and offers no cancellation',
+    '%s is work in InvenTree, which needs nobody yet and offers no cancellation',
     (_, request) => {
       setup([fourthRound(7, { ...request, dispatch: 'running' })], [], WORKSHOP)
       const round = screen.getByRole('region', { name: 'Round 7' })
-      expect(round).toHaveTextContent('Round 7 · The runner is working on this round')
-      expect(round).toHaveTextContent(UNKNOWN_WARNING)
+      expect(round).toHaveTextContent('Round 7 · Working in InvenTree')
+      expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
       expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
       expect(round).not.toHaveTextContent(CHECK_WORDING)
-      // Once the runner has claimed it, a cancellation is not known to stop it.
+      // While a result is outstanding, a cancellation is not known to stop what runs.
       expect(within(round).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
       const strip = screen.getByRole('region', { name: 'Outcome' })
+      expect(strip).toHaveTextContent('0 uncertain')
       expect(strip).toHaveTextContent('Working in InvenTree')
-      expect(strip).not.toHaveTextContent('Adding now')
     },
   )
 
   it('an apply with a Part create outstanding says the Part’s result isn’t known yet', () => {
     setup([fourthRound(7, { ...PART_CREATE, dispatch: 'running' })], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Round 7' })).toHaveTextContent(
-      'Its result isn’t known yet; it is never created again.',
+      'Its result isn’t known yet; this round never creates it again.',
     )
-    expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('1 uncertain')
   })
 
   it('a Part the runner has not sent yet says it is not created yet', () => {
     // An apply under way before its Part create is sent: nothing is unknown.
     setup([fourthRound(7, { part: NONE, ...UNSENT, dispatch: 'running' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Round 7 · Adding to InvenTree')
+    expect(round).toHaveTextContent('Round 7 · Working in InvenTree')
     expect(round).toHaveTextContent('Not created yet')
     expect(round).not.toHaveTextContent('isn’t known yet')
     expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
   })
 
   // Every Part output a `/4` round can report, each with its own line.
-  const LOST = 'Its result isn’t known yet; it is never created again.'
+  const LOST = 'Its result isn’t known yet; this round never creates it again.'
   it.each([
     [
       'unsent, before the round is queued',
@@ -822,7 +901,7 @@ describe('Added', () => {
         ...UNSENT,
         dispatch: 'finished',
       },
-      'Part 77 was created, but its latest inspection found it missing or changed. It is never created again.',
+      'Part 77 was created, but its latest inspection found it missing or changed. It isn’t created again.',
     ],
     [
       'confirmed, inspection unreadable',
@@ -831,7 +910,7 @@ describe('Added', () => {
         ...UNSENT,
         dispatch: 'finished',
       },
-      'Part 77 was created, but its latest inspection couldn’t read it. It is never created again.',
+      'Part 77 was created, but its latest inspection couldn’t read it. It isn’t created again.',
     ],
     [
       'deleted in InvenTree',
@@ -840,7 +919,7 @@ describe('Added', () => {
         ...UNSENT,
         dispatch: 'finished',
       },
-      'Part 77 was deleted in InvenTree. It is never created again.',
+      'Part 77 was deleted in InvenTree. It isn’t created again.',
     ],
     [
       'refused by InvenTree',
@@ -902,7 +981,7 @@ describe('Added', () => {
     )
   })
 
-  it('control: a round being added says it is adding, ahead of a queued request', () => {
+  it('control: a running round is told ahead of a queued request', () => {
     setup(
       [
         fourthRound(6, { ...UNSENT, dispatch: 'running' }),
@@ -912,11 +991,11 @@ describe('Added', () => {
       WORKSHOP,
     )
     expect(screen.getByRole('region', { name: 'Round 6' })).toHaveTextContent(
-      'Round 6 · Adding to InvenTree',
+      'Round 6 · Working in InvenTree',
     )
     const strip = screen.getByRole('region', { name: 'Outcome' })
-    expect(strip).toHaveTextContent('Adding now')
-    expect(strip).not.toHaveTextContent('Working in InvenTree')
+    expect(strip).toHaveTextContent('Working in InvenTree')
+    expect(strip).not.toHaveTextContent('Queued')
   })
 
   it('a /4 round on the owned test inventory never says it checks by import reference', () => {
@@ -983,7 +1062,7 @@ describe('Added', () => {
     const { command, rerender } = setup([uncertain])
     const round = screen.getByRole('region', { name: 'Round 2' })
     expect(round).toHaveTextContent(
-      'Packet B’s result isn’t known yet; it is checked by its import reference. It is never created again.',
+      'Packet B’s result isn’t known yet; it is checked by its import reference. This round never creates it again.',
     )
     expect(within(round).queryByRole('button', { name: /Packet B/ })).not.toBeInTheDocument()
     expect(command).not.toHaveBeenCalled()
@@ -1006,21 +1085,21 @@ describe('Added', () => {
     )
   })
 
-  it('sends a value InvenTree did not take back to Review', () => {
+  it('sends a value InvenTree did not take back to its record', () => {
     setup([uncertain])
     expect(
-      screen.getByRole('link', { name: 'See in Review: Create mapped parameter' }),
+      screen.getByRole('link', { name: 'See in Records: Create mapped parameter' }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
   })
 
-  it('links only a value InvenTree refused to Review, and says how else to add it', () => {
+  it('links only a value InvenTree refused, and promises nothing while unsettled', () => {
     setup([uncertain])
-    expect(
-      screen.getAllByRole('link', { name: /See in Review/ }).map((link) => link.textContent),
-    ).toEqual(['See in Review: Create mapped parameter'])
+    expect(screen.getAllByRole('link', { name: /See in/ }).map((link) => link.textContent)).toEqual(
+      ['See in Records: Create mapped parameter'],
+    )
     expect(
       screen.getByText(
-        'InvenTree refused this value, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
+        'InvenTree refused this value, so nothing was created. This round doesn’t send it again.',
       ),
     ).toBeVisible()
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent(
@@ -1034,13 +1113,15 @@ describe('Added', () => {
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(round).toHaveTextContent('Round 4 · Some changes weren’t made')
     expect(round).not.toHaveTextContent(/isn’t known|hasn’t confirmed|stays open/)
-    expect(round).toHaveTextContent('InvenTree refused this stock item, so it was not created.')
+    expect(round).toHaveTextContent(
+      'InvenTree refused this stock item without naming a field, so it was not created.',
+    )
     expect(round).toHaveTextContent(
       'Not sent, and never will be: a record it needs was never made.',
     )
-    expect(within(round).getByRole('link', { name: 'See in Review: Packet D' })).toHaveAttribute(
+    expect(within(round).getByRole('link', { name: 'See in Records: Packet D' })).toHaveAttribute(
       'href',
-      `#${batch.id}/review/lots/${lotD}`,
+      `#${batch.id}/review/records/stock_item/${lotD}`,
     )
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('0 uncertain')
@@ -1050,7 +1131,87 @@ describe('Added', () => {
     )
   })
 
-  it('a refused barcode link leads to its lot, and the item it was for is still added', () => {
+  it('a refused stock line gives one way on, in its step and in its line, and links its later round', () => {
+    const refused = fourthRound(4, {
+      stock: { certainty: 'none', rejected: true },
+      link: NONE,
+      dispatch: 'finished',
+    })
+
+    // The facts `preparedAgain` gives each step of a line never made (`round-outcomes.service.ts`).
+    const after = (later: Partial<SupportedEffectResultDto>): ManualRunDto => ({
+      ...refused,
+      supported_effects: refused.supported_effects!.map((effect) => ({
+        ...effect,
+        ...(effect.rejected ? { refused_fields: ['purchase_price_currency'] } : {}),
+        ...later,
+      })),
+    })
+
+    const line = () => screen.getByText(/refused this stock item’s currency, so it was not created/)
+
+    setup([after({ may_prepare_again: true })])
+    expect(line()).toHaveTextContent(/created\. Correct it in Records, then prepare again\.$/)
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(within(round).getByRole('link', { name: 'See in Records: Packet D' })).toBeVisible()
+    expect(round).toHaveTextContent(
+      'Not sent by this round: a record it needs was never made. Preparing again sends this too',
+    )
+    expect(round).not.toHaveTextContent(/sent again|never will be/)
+    cleanup()
+
+    const later = { round_number: '5', run_id: id(505) }
+    setup([after({ may_prepare_again: true, prepared_again: later })])
+    expect(line()).toHaveTextContent(/created\. Prepared again in round 5\.$/)
+    expect(within(line()).getByRole('link', { name: 'round 5' })).toHaveAttribute(
+      'href',
+      `#${batch.id}/changes/added/${id(505)}`,
+    )
+    const same = screen.getByRole('region', { name: 'Round 4' })
+    expect(same).not.toHaveTextContent(/sent again|never will be|Correct it|prepare again/)
+    expect(within(same).queryByRole('link', { name: /See in/ })).toBeNull()
+  })
+
+  it('a round whose unmade steps a later one took is counted nowhere, and still says what it did', () => {
+    const refused = fourthRound(4, {
+      stock: { certainty: 'none', rejected: true },
+      link: NONE,
+      dispatch: 'finished',
+    })
+    const next = fourthRound(5, {
+      stock: { certainty: 'confirmed', pk: '7104' },
+      link: { certainty: 'confirmed', pk: '7104' },
+      dispatch: 'finished',
+    })
+    const later = { round_number: '5', run_id: next.run_id }
+    const taken = {
+      ...refused,
+      supported_effects: refused.supported_effects!.map((effect) => ({
+        ...effect,
+        prepared_again: later,
+      })),
+    }
+
+    const pills = () => screen.getByRole('region', { name: 'Outcome' }).textContent
+
+    setup([taken, next])
+    expect(pills()).toContain('0 not made')
+    expect(pills()).toContain('0 refused by InvenTree')
+    expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
+    expect(within(round).getAllByText(/Prepared again in/).length).toBeGreaterThan(0)
+    cleanup()
+
+    const [stock, link] = taken.supported_effects
+    const { prepared_again: _, ...left } = link!
+    setup([{ ...taken, supported_effects: [stock!, left] }, next])
+    expect(pills()).toContain('1 not made')
+    expect(pills()).toContain('0 refused by InvenTree')
+    expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
+  })
+
+  it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
     setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
@@ -1059,14 +1220,10 @@ describe('Added', () => {
     expect(round).toHaveTextContent(
       'InvenTree refused this change, so the stock item’s barcode wasn’t changed.',
     )
-    expect(
-      within(round).getByRole('link', {
-        name: 'See in Review: Link the stock item to its intake barcode',
-      }),
-    ).toHaveAttribute('href', `#${batch.id}/review/lots/${lotD}`)
+    expect(within(round).queryByRole('link', { name: /^See in/ })).toBeNull()
   })
 
-  it('a refused Part image or value fill leads to its Part record', () => {
+  it('a refused Part image or value fill leads to where each is chosen', () => {
     const effects = (['part_image', 'parameter_fill'] as const).map((kind, at) => ({
       operation_key: id(811 + at),
       part_subject_id: partSubject,
@@ -1080,13 +1237,20 @@ describe('Added', () => {
       recovery_action: null,
       rejected: true as const,
     }))
-    setup([run(5, { state: 'settled_incomplete', supported_effects: effects })])
-    for (const { label } of effects) {
-      expect(screen.getByRole('link', { name: `See in Review: ${label}` })).toHaveAttribute(
-        'href',
-        `#${batch.id}/review/records/part/${partSubject}`,
-      )
-    }
+    setup([
+      run(5, {
+        state: 'settled_incomplete',
+        operations: [operation(lotA, 'none', null)],
+        supported_effects: effects,
+      }),
+    ])
+    expect(
+      screen.getByRole('link', { name: 'See in Processing › Images: part_image' }),
+    ).toHaveAttribute('href', `#${batch.id}/processing/images?lot=${lotA}`)
+    expect(screen.getByRole('link', { name: 'See in Records: parameter_fill' })).toHaveAttribute(
+      'href',
+      `#${batch.id}/review/records/part/${partSubject}`,
+    )
   })
 
   it('a refused new Part links where it is set, and promises none of its stock', () => {
@@ -1099,10 +1263,10 @@ describe('Added', () => {
     ])
     const round = screen.getByRole('region', { name: 'Round 5' })
     expect(
-      within(round).getByRole('link', { name: /^See in Review: Create one shared Part/ }),
+      within(round).getByRole('link', { name: /^See in Records: Create one shared Part/ }),
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
     expect(round).toHaveTextContent(
-      'Not created, and never will be: a record it needs was never made.',
+      'Not created, and this round never will: a record it needs was never made.',
     )
     expect(round).not.toHaveTextContent(/isn’t known yet|Not added yet|No effect confirmed/)
   })
@@ -1162,7 +1326,7 @@ describe('Added', () => {
     })
     setup([settled])
     const round = screen.getByRole('region', { name: 'Round 6' })
-    expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It is never created again')
+    expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It isn’t created again')
     expect(round).toHaveTextContent(
       'Not added: its Part, or a location it needs, was deleted in InvenTree.',
     )
@@ -1242,6 +1406,17 @@ describe('Added', () => {
     expect(
       screen.getAllByRole('heading', { name: /^Round \d/ }).map((heading) => heading.textContent),
     ).toEqual([expect.stringMatching(/^Round 3/), expect.stringMatching(/^Round 4/)])
+  })
+
+  it('lists as not included a lot its round never added, once no round has it', () => {
+    const over = run(6, {
+      state: 'settled_incomplete',
+      operations: [operation(lotA, 'confirmed', '7101'), operation(lotC, 'none', null)],
+    })
+    setup([over])
+    const notIncluded = screen.getByRole('region', { name: 'Not included' })
+    const names = within(notIncluded).getAllByRole('link')
+    expect(names.map((link) => link.textContent)).toEqual(['Packet C', 'Packet D'])
   })
 
   it('lists pending changes, lots not included and the activity log', () => {
@@ -1366,7 +1541,7 @@ describe('Added for a round that creates catalogue records', () => {
     const round = show({ ...madeBefore(KEYS.maker), [KEYS.maker]: LOST })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
     expect(maker).toHaveTextContent(
-      'It isn’t known whether InvenTree kept this. Look there for the company “SEEQ”. It is never sent again.',
+      'It isn’t known whether InvenTree kept this. Look there for the company “SEEQ”. This round never sends it again.',
     )
     expect(maker).toHaveTextContent(
       'Not sent, because they need it: Part “27C256 EPROM” with its records and stock.',
@@ -1379,7 +1554,9 @@ describe('Added for a round that creates catalogue records', () => {
       dispatch_state: 'running',
     })
     const maker = row(round, 'Create new manufacturer company: SEEQ')
-    expect(maker).toHaveTextContent('InvenTree may be adding this now. Its result isn’t known yet.')
+    expect(maker).toHaveTextContent(
+      'InvenTree may be adding this now, or it is being checked. Its result isn’t known yet.',
+    )
     expect(maker).not.toHaveTextContent(/Look|because they need it/)
   })
 
@@ -1388,12 +1565,14 @@ describe('Added for a round that creates catalogue records', () => {
     expect(row(round, 'Create new manufacturer company: SEEQ')).not.toHaveTextContent(
       'because they need it',
     )
-    const never = 'never will be: a record it needs was never made.'
-    expect(row(round, '27C256 EPROM')).toHaveTextContent(`Not created, and ${never}`)
-    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
-      `Not sent, and ${never}`,
+    const why = 'a record it needs was never made.'
+    expect(row(round, '27C256 EPROM')).toHaveTextContent(
+      `Not created, and this round never will: ${why}`,
     )
-    expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(never)
+    expect(row(round, 'Create one shared Part: 27C256 EPROM')).toHaveTextContent(
+      `Not sent, and never will be: ${why}`,
+    )
+    expect(row(round, '27C256 EPROMs (tube) · 12')).toHaveTextContent(why)
     expect(round.queryByText(/it waits for|Not created yet|Not added yet|No effect/)).toBeNull()
     expect(round.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument()
   })
@@ -1420,7 +1599,7 @@ describe('Added for a round that creates catalogue records', () => {
     }
   })
 
-  it('says which field InvenTree refused, and links to the draft in Review', () => {
+  it('says which field InvenTree refused, and links to the draft in Records', () => {
     const round = show({
       ...madeBefore(KEYS.accessTime),
       [KEYS.accessTime]: refusal('units'),
@@ -1429,7 +1608,7 @@ describe('Added for a round that creates catalogue records', () => {
     expect(template).toHaveTextContent('InvenTree refused this parameter template’s units')
     expect(
       within(template).getByRole('link', {
-        name: 'See in Review: Create new parameter template: Access time',
+        name: 'See in Records: Create new parameter template: Access time',
       }),
     ).toHaveAttribute(
       'href',
@@ -1513,7 +1692,7 @@ describe('Added for a round that creates catalogue records', () => {
   it('a deleted category rules out its Part and what goes on it, and promises neither', () => {
     const round = show(categoryDeleted())
     expect(row(round, '27C256 EPROM')).toHaveTextContent(
-      'Not created, and never will be: its category, or another record it needs, was deleted in InvenTree.',
+      'Not created, and this round never will: its category, or another record it needs, was deleted in InvenTree.',
     )
     expect(
       round.getByText(
@@ -1574,20 +1753,30 @@ describe('Added for a round that creates catalogue records', () => {
 
     const keeping = show({ ...madeBefore(PART_KEY), [PART_KEY]: kept('640') })
     expect(row(keeping, '27C256 EPROM')).toHaveTextContent(
-      'You kept #640 as it is, though it isn’t what this round sent. It is never created again.',
+      'You kept #640 as it is, though it isn’t what this round sent. It isn’t created again.',
     )
     expect(row(keeping, '27C256 EPROMs (tube) · 12')).toHaveTextContent(
-      'Not created, and never will be: a record it needs was kept as it is, not as this round planned it.',
+      'Not created, and this round never will: a record it needs was kept as it is, not as this round planned it.',
     )
   })
 })
 
 describe('Added for a round that changes an existing Part', () => {
-  function show(results: Results, extras: Parameters<typeof partRun>[1] = {}) {
+  /** The round's lot is added, so it is claimed. */
+  const added = (runs: ManualRunDto[]): ManualWorkspaceDto => {
+    const [lot] = workspace([]).lots
+    return { ...workspace(runs), lots: [{ ...lot!, lot_id: PART_LOT }] }
+  }
+
+  function show(
+    results: Results,
+    extras: Parameters<typeof partRun>[1] = {},
+    workspaceOf: (runs: ManualRunDto[]) => ManualWorkspaceDto = added,
+  ) {
     render(
       <Added
         batch={partBatch}
-        workspace={workspace([partRun(results, extras)])}
+        workspace={workspaceOf([partRun(results, extras)])}
         busy={false}
         command={vi.fn()}
         targetUrl="https://inventree.example.test/"
@@ -1617,8 +1806,19 @@ describe('Added for a round that changes an existing Part', () => {
   const reason = (row: ReturnType<ReturnType<typeof show>>) =>
     row.getAllByText(/./, { selector: 'p' })[0].textContent
 
-  const lost = 'It is never sent again.'
+  const lost = 'This round never sends it again.'
   const check = { found: 'differs' as const, keepable: true }
+
+  it('a value kept as it is leads to Records, once its lot can be prepared again', () => {
+    const row = show({ tolerance: kept('3001') }, {}, workspace)
+    expect(reason(row(VALUE))).toBe(
+      'You kept #3001 as it is. This round writes nothing more to it. Preparing checks InvenTree again.',
+    )
+    expect(row(VALUE).getByRole('link', { name: /^See in Records/ })).toHaveAttribute(
+      'href',
+      records,
+    )
+  })
 
   it.each<[string, Results, string, string]>([
     ['a value made', MADE, VALUE, 'Changed from “5%” to “1%”'],
@@ -1632,7 +1832,7 @@ describe('Added for a round that changes an existing Part', () => {
       'a value stopped before it was sent',
       { tolerance: { conflict: 'part_locked' } },
       VALUE,
-      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed, and it isn’t sent again.',
+      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed. It isn’t sent again. Change it on the Part in InvenTree instead.',
     ],
     [
       'a value whose reply was lost',
@@ -1675,7 +1875,7 @@ describe('Added for a round that changes an existing Part', () => {
       'a manufacturer part said never to have been made',
       { manufacturerPart: NOT_MADE },
       MAKER,
-      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it.',
+      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it. Add it to the Part in InvenTree instead.',
     ],
     ['a supplier part made', MADE, SUPPLIER, 'Added to the Part as supplier part #8201'],
     [
@@ -1704,13 +1904,13 @@ describe('Added for a round that changes an existing Part', () => {
       `a supplier part whose manufacturer part was ${how}`,
       { manufacturerPart },
       SUPPLIER,
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added. Add it to the Part in InvenTree instead.',
     ]),
     [
       'a supplier part whose manufacturer part was kept as it is',
       { manufacturerPart: kept('8101') },
       SUPPLIER,
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it. Add it to the Part in InvenTree instead.',
     ],
   ])('%s says so', (_case, results, title, words) => {
     expect(reason(show(results)(title))).toBe(words)
@@ -1719,14 +1919,20 @@ describe('Added for a round that changes an existing Part', () => {
   it('both company parts say their drafted manufacturer was never added, or is awaited', () => {
     const [maker, supplier] = [`${MAKER.split(' · ')[0]} · SEEQ`, SUPPLIER]
     const refused = show({ maker: refusal('name') }, { drafted: true })
-    expect(reason(refused(maker))).toMatch(/never will be: its manufacturer was never added\.$/)
-    expect(reason(refused(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
+    expect(reason(refused(maker))).toMatch(
+      /never will be: its manufacturer was never added\. Add it to the Part/,
+    )
+    expect(reason(refused(supplier))).toMatch(
+      /“RC0603 · SEEQ” it is of was never added\. Add it to the Part/,
+    )
     cleanup()
 
     const keeping = show({ maker: kept('7101') }, { drafted: true })
     expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
     // Its manufacturer part was never sent, so that is what to blame.
-    expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
+    expect(reason(keeping(supplier))).toMatch(
+      /“RC0603 · SEEQ” it is of was never added\. Add it to the Part/,
+    )
     cleanup()
 
     const waiting = show({ maker: LOST }, { drafted: true })
@@ -1739,6 +1945,7 @@ describe('Added for a round that changes an existing Part', () => {
   const BOOK = 'Attach “Datasheet (full document)” to the manufacturer part'
   const ON = 'the manufacturer part “RC0603 · Yageo” it goes on'
   const NEVER = 'Not sent, and never will be:'
+  const BY_HAND = 'Add it to the manufacturer part in InvenTree instead.'
 
   it.each<[string, Results, string, string]>([
     [
@@ -1762,20 +1969,20 @@ describe('Added for a round that changes an existing Part', () => {
     [
       'was made, but another datasheet was there first',
       { ...MADE, pages: { conflict: 'datasheet_present' }, book: {} },
-      'Not written: the manufacturer part had a datasheet in InvenTree before this run could add one. Nothing was changed, and it isn’t sent again.',
-      `${NEVER} the datasheet it goes beside was never added.`,
+      'Not written: the manufacturer part had a datasheet in InvenTree before this run could add one. Nothing was changed. It isn’t sent again.',
+      `${NEVER} the datasheet it goes beside was never added. ${BY_HAND}`,
     ],
     [
       'was made, and its pages said never to have been',
       { ...MADE, pages: NOT_MADE, book: {} },
-      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it.',
-      `${NEVER} the datasheet it goes beside was never added.`,
+      `You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it. ${BY_HAND}`,
+      `${NEVER} the datasheet it goes beside was never added. ${BY_HAND}`,
     ],
     [
       'was made, and its pages kept as they are',
       { ...MADE, pages: kept('8301'), book: {} },
       'You kept #8301 as it is. This round writes nothing more to it.',
-      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it.`,
+      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it. ${BY_HAND}`,
     ],
     [
       'was made, and its pages lost',
@@ -1827,14 +2034,14 @@ describe('Added for a round that changes an existing Part', () => {
     })
     expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
     for (const title of [VALUE, MAKER, SUPPLIER]) {
-      expect(row(title).getByRole('link', { name: `See in Review: ${title}` })).toHaveAttribute(
+      expect(row(title).getByRole('link', { name: `See in Records: ${title}` })).toHaveAttribute(
         'href',
         records,
       )
     }
     cleanup()
     const waiting = show({ manufacturerPart: LOST })
-    expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in Review/ })).toBeNull()
+    expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in/ })).toBeNull()
   })
 
   it('a value found to differ names the parameter, and can be kept', () => {

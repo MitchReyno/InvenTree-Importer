@@ -38,6 +38,21 @@ describe('a brief as the session page shows it', () => {
     expect(view.corrections).toEqual([])
   })
 
+  it('lists the lot’s values', () => {
+    const slot = { value: null, from: null, used: 'blank' as const, ref: 'c'.repeat(64) }
+    const quantity = { ...slot, field: 'quantity' as const }
+    const values = [
+      quantity,
+      { ...slot, field: 'packaging' as const },
+      { ...slot, field: 'date_code' as const },
+      { ...slot, field: 'condition' as const },
+    ]
+    const entry: BriefEntryDto = { kind: 'values', lot_id: H.lot, values }
+
+    expect(briefView(historyBrief([entry]).brief).values).toEqual(values)
+    expect(briefView(historyBrief().brief).values).toEqual([])
+  })
+
   it('lists a correction to an observation the brief doesn’t carry on its own', () => {
     const entries = [briefObservation(H.observation2, ['10k']), correction('7', ['10K'], ['10k'])]
     const view = briefView(historyBrief(entries).brief)

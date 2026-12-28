@@ -3,8 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { expect, it } from 'vitest'
-import { BatchCommandsProvider } from '#/context'
-import { batchCommands } from '#/test/batch-commands'
+import { render as renderInApp } from '#/test/render'
 import { setDebugMode } from '#/test/debug-mode'
 import type {
   CaptureSnapshotDto,
@@ -732,15 +731,13 @@ it('shows a lot whose answer was refused, though it comes after the lots listed'
     sending: false,
   })
   const dirty: boolean[] = []
-  render(
-    <BatchCommandsProvider value={batchCommands()}>
-      <ExamineView
-        batch={many}
-        lead={lead}
-        edit={async () => false}
-        onDirtyChange={(value) => dirty.push(value)}
-      />
-    </BatchCommandsProvider>,
+  renderInApp(
+    <ExamineView
+      batch={many}
+      lead={lead}
+      edit={async () => false}
+      onDirtyChange={(value) => dirty.push(value)}
+    />,
   )
   const formed = within(screen.getByRole('region', { name: 'Lots formed' }))
   expect(formed.getByText('Lot g')).toBeVisible()

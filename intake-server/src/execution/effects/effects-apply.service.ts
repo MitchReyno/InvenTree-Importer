@@ -21,6 +21,8 @@ import {
 import { acceptsNamedRecord, applyCreateAnswer } from './answer-apply.service.ts'
 import { checksRecord, isCreateAnswer, recordToCheck } from './create-answers.ts'
 import { companyPartAbsent, isCompanyPartStep } from './company-part-absence.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
+import { earlierStockAbsent } from './earlier-stock.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditions } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
@@ -48,7 +50,10 @@ const OWN_STEPS = {
   stock_tags: applyStockTags,
   stock_attachment: applyStockAttachmentEffect,
   manufacturer_datasheet: applyManufacturerDatasheet,
-} satisfies Record<StockStepKind | 'manufacturer_datasheet', typeof applyStockLink>
+} satisfies Record<
+  Exclude<StockStepKind, 'stock_note'> | 'manufacturer_datasheet',
+  typeof applyStockLink
+>
 
 function hasOwnStep(kind: string): kind is keyof typeof OWN_STEPS {
   return Object.hasOwn(OWN_STEPS, kind)
@@ -80,6 +85,7 @@ export async function applySupportedEffects(
     throw new Error('recovery_scope_mismatch')
   }
   const context: SupportedJournalContext = { pool: deps.pool, runId, plan, health }
+  const earlierClaims = claimsReader(deps.pool)
   for (const step of orderedSteps(plan)) {
     const recovery = selected.find((row) => row.operationKey === effectStepKey(step))
     if (recoveryIds.length && !recovery) {
@@ -103,6 +109,7 @@ export async function applySupportedEffects(
       }
       continue
     }
+    // A note has no step of its own: it is one plain create, so it takes the path below.
     if ('kind' in step && hasOwnStep(step.kind)) {
       const next = await OWN_STEPS[step.kind](
         deps,
@@ -223,6 +230,15 @@ export async function applySupportedEffects(
         continue
       }
     }
+    if (!('kind' in step)) {
+      const next = await earlierStockAbsent(deps, context, transport, step, recovery, earlierClaims)
+      if (next === 'stop') {
+        break
+      }
+      if (next === 'conflict') {
+        continue
+      }
+    }
     await performSupportedRequest(
       deps,
       context,
@@ -252,12 +268,15 @@ export async function applySupportedEffects(
 }
 
 function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreateBody) {
+  if (kind === 'stock_note') {
+    return JSON.stringify({ ...body, model_id: Number(body.model_id) })
+  }
   return kind === 'create_stock' ? stockCreateWire(body) : canonical(body)
 }
 
 /**
  * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
- * stock line followed by its own link, tags and attachments, so a line is attributed before the next starts.
+ * stock line followed by its own link, tags, note and attachments, so a line is attributed before the next starts.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
   if (!isRealServerVersion(plan.version)) {

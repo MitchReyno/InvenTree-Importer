@@ -16,6 +16,7 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { numberStep, textStep, ask, question, answer } from '#test/support/answered-questions.ts'
 import { call, withSessions } from '#test/support/session-questions.ts'
+import { toldValues } from '#test/support/value-notices.ts'
 
 useSystemClock()
 
@@ -88,9 +89,10 @@ describe('stage-outputs-asks', () => {
       ],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    // The operator's quantity takes precedence over the lead's facts and leaves them current, so the
-    // lead is told nothing.
-    assert.deepEqual(await revisions(fixture, batch.leadJob), [])
+    // The operator's quantity takes precedence over the lead's and leaves its facts current, so the
+    // lead is told of the value alone.
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [['quantity: 7 -> 12 (answer)']])
+    assert.lengthOf(await revisions(fixture, batch.leadJob), 1)
     const asked = await questionCount()
 
     // Images asks the same: it gets the answered question and its answer, and nothing is stored.

@@ -11,6 +11,7 @@ import { decodeIdentity, readMatch } from './state.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { reliedNow } from '#test/support/relied-values.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import {
   citations,
@@ -88,8 +89,11 @@ async function identifying(t: TestContext) {
     }
     return { lot, observation, cited }
   }
-  const publish = async (kind: string, rests: Reliance, values: object) => {
+  const publish = async (kind: string, rests: Reliance, said: object) => {
     const { cited } = await lotNow()
+    // A research/1 that relies on the quantity names the value it used.
+    const counted = kind === 'research/1' && rests.fields?.includes('quantity')
+    const values = counted ? [await reliedNow(batch, lotId, 'quantity')] : undefined
     return result(
       session.propose(researcher, {
         proposal: {
@@ -99,6 +103,7 @@ async function identifying(t: TestContext) {
           sources: [note],
           relies_on: {
             fields: rests.fields ?? ['identity'],
+            ...(values ? { values } : {}),
             sources: [
               note,
               ...manifest.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
@@ -106,7 +111,7 @@ async function identifying(t: TestContext) {
               ...(rests.observation ? [cited] : []),
             ],
           },
-          ...values,
+          ...said,
         },
       }),
     )
@@ -575,8 +580,9 @@ describe('identity work beside stale outputs', () => {
     })
   }
 
-  test('a count correction leaves a noted research/1 that only names the quantity, and so do new facts', async (t) => {
+  test('a count correction leaves a noted research/1 that only names the quantity, and so do facts that repeat it', async (t) => {
     const lot = await researched(t)
+    await lot.publishFacts('12')
     const noted = await lot.merge(await lot.noted({ fields: QUANTITY }), 'keep')
     await lot.correct({ visible_count: 12 })
     await lot.publishFacts('12')
@@ -614,7 +620,11 @@ describe('identity work beside stale outputs', () => {
       currentLotFacts(client, lot.batchId, lot.lotId),
     )
     const onFacts = await lot.amend({ proposals: [facts!] })
-    assert.strictEqual(onFacts.error, 'source_not_delivered', JSON.stringify(onFacts))
+    assert.strictEqual(onFacts.error, 'validation_failed', JSON.stringify(onFacts))
+    assert.deepEqual(
+      onFacts.issues?.map(({ rule }) => rule),
+      ['facts_cited'],
+    )
     const own = await lot.research({ fields: QUANTITY })
     assert.strictEqual(own.ok, true, JSON.stringify(own))
     const onResearch = await lot.amend({ proposals: [String(own.id)] })

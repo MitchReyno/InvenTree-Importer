@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import type {
   ProcessingQuestionDto,
+  CategoryCheckDto,
   ProcessingRelianceDto,
   ProcessingStateDto,
 } from '@invimport/contracts'
@@ -110,6 +111,8 @@ export const processingProposals = pgTable('processing_proposal', {
   valueDigest: bytea('value_digest').notNull(),
   /** Session proposals only: a projection of the retained value's `relies_on`. */
   reliesOn: jsonb('relies_on').$type<ProcessingRelianceDto>(),
+  /** Research's new category only: what its InvenTree searches had established when published. */
+  categoryCheck: text('category_check').$type<CategoryCheckDto>(),
 })
 
 export const processingProposalStale = pgTable('processing_proposal_stale', {

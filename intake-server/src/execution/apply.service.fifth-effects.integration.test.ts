@@ -22,7 +22,6 @@ describe('applying /5 stock details and tags', () => {
     batch: '9402',
     packaging: 'Tube, sealed',
     status: '50',
-    notes: 'Quantity is approximate.\n\nBent lead',
     purchase_price: '0.35',
     purchase_price_currency: 'AUD',
   }
@@ -118,18 +117,6 @@ describe('applying /5 stock details and tags', () => {
       (await f.states(runId)).map((item) => item.kind),
       ['create_stock', 'link_stock_barcode'],
     )
-  })
-
-  test('the longest notes are retained and sent whole', async (t) => {
-    const f = await fifthEffectsFixture()
-    testCleanup(t).after(() => f.dispose())
-    // Four bytes each, so the operation and its request pass 16 KiB.
-    const notes = `Quantity is approximate.\n\n${'😀'.repeat(8192)}`
-    const { runId } = await f.reserve({ operations: [f.stock('a', { details: { notes } })] })
-
-    assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
-    const [create] = await f.requests('POST', '/api/stock/')
-    assert.strictEqual(JSON.parse(create.body.toString('utf8')).notes, notes)
   })
 
   test('an update whose reply was lost is confirmed by its read-back', async (t) => {

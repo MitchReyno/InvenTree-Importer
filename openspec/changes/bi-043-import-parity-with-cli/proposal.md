@@ -48,7 +48,7 @@ What the app already holds, and where it stops:
 | Supplier part link and packaging; ManufacturerPart or SupplierPart on an existing Part | `spec.supplier {company, sku}` for new Parts only                                                                                                                        | New Parts only                                                                                                             | `supplier` effect for new Parts only                                                                                                                                               |
 | Changing an existing Part's populated parameter                                        | Research values for an existing Part                                                                                                                                     | "Changing fields of an existing Part is not supported yet" (`contracts/src/records-proposed.ts` `existingPartUnsupported`) | Only `/3` fills of empty fields                                                                                                                                                    |
 | Provenance per record                                                                  | Proposal `sources` and `relies_on`, per-value `source_kind`, operator edit history (`capture_revision`), fill confirmations, evidence observations, the executor journal | Source chips                                                                                                               | No                                                                                                                                                                                 |
-| Import archive                                                                         | Retained originals, crops, notes, observations, proposals, approval bytes                                                                                                | –                                                                                                                          | No                                                                                                                                                                                 |
+| Import archive                                                                         | Retained originals, crops, notes, observations, proposals, approval bytes                                                                                                | –                                                                                                                          | No, and left to BI-005 (design D8)                                                                                                                                                 |
 
 Sources: the investigation of 2026-12-11 over `intake-server/src`, `contracts/src`, `frontend/src` and `backend/README.md` "import-stock". The CLI's write payloads are in `backend/src/invimport/inventree/stock.py`, `parts.py`, `stockimport.py`, `datasheets.py` and `archive.py`.
 
@@ -96,13 +96,13 @@ In scope, each value confirmed by the operator in Review before it is planned:
   - attach "Datasheet" to new Parts and to the ManufacturerPart; existing Parts keep BI-022's gaps fill, whose file may now be an extract;
   - cut a confirmed page range with the full document attached beside it ("Datasheet (full document)");
   - an operator action that fetches a Research datasheet URL as a retained PDF, under the research fetch policy.
-- **Provenance:** one JSON attachment per created or changed Part, ManufacturerPart, SupplierPart, stock item and company. It names the batch, the approval, each value written, its sources and the operator's edits.
-- **The import archive:** a deterministic zip of the batch's retained evidence, attached to the batch's supplier company when it has one.
+- **Provenance:** one JSON attachment per created or changed Part, ManufacturerPart, SupplierPart, stock item and company, written once the round has settled. It names the batch, the approval, each value written and who gave it, the sources known for it, and what wasn't written. It never holds up a round (design D7).
 - **Plan version:** `bench-effects-plan/5` under `owned-fake-effects/5` and `inventree-effects/2`. Designation grants it to a new target. A target already designated on `/4` is not moved: as BI-042's D8 decides, its intake database is wiped and it is designated again, with no cutover.
 
 Non-goals:
 
-- **Purchase orders and invoice scans (BI-005).** Once orders exist, the archive also attaches to them; that link belongs to BI-005.
+- **Purchase orders and invoice scans (BI-005).**
+- **The import archive (BI-005).** The CLI attaches a zip of the import's evidence to the order or supplier. The app doesn't, by the maintainer's decision of 2026-12-27 (design D8), so this is a known departure from the CLI.
 - **Descriptions** for manufacturer and supplier parts and for new categories and templates (BI-015). New categories and templates are created without a description.
 - **IPN numbering.** The CLI numbers IPNs from prefixes in `categories.yaml`, which the app doesn't read. Automatic IPN numbering is deferred; see Open decisions.
 - **Writing `categories.yaml`**, or reading it.
@@ -122,19 +122,17 @@ The relevant code already exists:
 - **Media and fetching:** retained media, derivations and the bounded media decoder (`media-decoder/`, migration 0005); the research source fetch policy (`intake-server/src/research/`).
 - **CLI reference:** the CLI's payload choices (`backend/src/invimport/inventree/`).
 
-| Option and relevant version                                                        | Goal fit and strengths                                                                          | Limitations, risks and total adoption cost                                                                                                 | Primary evidence and date checked                                                                               | Unknowns / proof of fit                                                         |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Extend the effects plan, capture edits and records read, as `/3` did               | Same authority, review gate and recovery for every new write. `/3` is a worked template (#316). | Many surfaces per kind (contract, capture, records, preparation, plan, executor, fake, UI).                                                | `intake-server/src/execution/ARCHITECTURE.md` "Part images and gaps fills"; commit `88385191`                   | –                                                                               |
-| Run the CLI for the extra records after the app's apply                            | Reuses CLI payloads.                                                                            | Two writers on one target, no shared journal or approval, and the CLI needs its own import file. Contradicts BI-042's chosen architecture. | `docs/import-run.md`                                                                                            | Rejected                                                                        |
-| PDF page extraction: `pdf-lib` (npm, MIT) in the media decoder                     | Pure-JS page copy into a new document, no native binary.                                        | A new dependency in the decoder's sandbox; must not render or run PDF scripts.                                                             | <https://github.com/Hopding/pdf-lib> (2026-12-11; check the latest release and maintenance status at task time) | Fit for page copy of scanned data-book PDFs; encrypted PDFs                     |
-| PDF page extraction: `qpdf` or `pdfseparate` binary in the decoder container       | Mature and fast.                                                                                | A native binary in the decoder image, plus an extra process boundary and license review.                                                   | <https://qpdf.readthedocs.io> (2026-12-11)                                                                      | Image size and license                                                          |
-| PDF page extraction with the decoder's existing `pdfjs-dist` 6.4.299               | No new dependency.                                                                              | `pdfjs-dist` parses and renders PDFs; it has no API to write a new document, so it can't cut pages.                                        | `media-decoder/package.json`; <https://mozilla.github.io/pdf.js/api/> (2026-12-11)                              | Rejected for writing; still used to check page count and that the extract opens |
-| Zip archive: `yazl` (npm, MIT) or Node's `zlib` with a hand-written store-only zip | Deterministic output is possible with fixed timestamps and order.                               | Another dependency, or custom container code.                                                                                              | <https://github.com/thejoshwolfe/yazl> (2026-12-11)                                                             | Byte determinism across Node versions                                           |
+| Option and relevant version                                                  | Goal fit and strengths                                                                          | Limitations, risks and total adoption cost                                                                                                 | Primary evidence and date checked                                                                               | Unknowns / proof of fit                                                         |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Extend the effects plan, capture edits and records read, as `/3` did         | Same authority, review gate and recovery for every new write. `/3` is a worked template (#316). | Many surfaces per kind (contract, capture, records, preparation, plan, executor, fake, UI).                                                | `intake-server/src/execution/ARCHITECTURE.md` "Part images and gaps fills"; commit `88385191`                   | –                                                                               |
+| Run the CLI for the extra records after the app's apply                      | Reuses CLI payloads.                                                                            | Two writers on one target, no shared journal or approval, and the CLI needs its own import file. Contradicts BI-042's chosen architecture. | `docs/import-run.md`                                                                                            | Rejected                                                                        |
+| PDF page extraction: `pdf-lib` (npm, MIT) in the media decoder               | Pure-JS page copy into a new document, no native binary.                                        | A new dependency in the decoder's sandbox; must not render or run PDF scripts.                                                             | <https://github.com/Hopding/pdf-lib> (2026-12-11; check the latest release and maintenance status at task time) | Fit for page copy of scanned data-book PDFs; encrypted PDFs                     |
+| PDF page extraction: `qpdf` or `pdfseparate` binary in the decoder container | Mature and fast.                                                                                | A native binary in the decoder image, plus an extra process boundary and license review.                                                   | <https://qpdf.readthedocs.io> (2026-12-11)                                                                      | Image size and license                                                          |
+| PDF page extraction with the decoder's existing `pdfjs-dist` 6.4.299         | No new dependency.                                                                              | `pdfjs-dist` parses and renders PDFs; it has no API to write a new document, so it can't cut pages.                                        | `media-decoder/package.json`; <https://mozilla.github.io/pdf.js/api/> (2026-12-11)                              | Rejected for writing; still used to check page count and that the extract opens |
 
 **Recommendation.** Extend the effects plan as `/3` did; it is the only option that keeps one approval and one journal.
 
 - **Page extraction:** the `qpdf` binary in the decoder image, because `pdfjs-dist` can't write. It copies pages into a new document without rendering or running scripts, and the decoder's existing `pdfjs-dist` then checks that the result opens with the expected page count. `pdf-lib` was the first choice, but task 6 found its last release was in 2021 (`notes.md`, PR-F).
-- **Archive:** a store-only zip with fixed timestamps. The files are already compressed images and PDFs, so compression gains little, and a small writer guarantees byte determinism. Adopt `yazl` only if the custom writer would exceed a short, testable module.
 
 Record the versions at adoption time.
 
@@ -157,17 +155,18 @@ None.
   - catalogue creation order;
   - existing-Part changes;
   - datasheet placement;
-  - provenance and archive scope.
+  - the provenance basis.
 - `apply-execution`:
   - stock tags after create;
-  - generated provenance and archive attachments;
+  - provenance files beside the run;
   - catalogue creates;
   - expected-value parameter changes.
 - `capture-media`: datasheet page extracts and fetched datasheet copies.
 - `processing-lot-forming`: a fetched datasheet doesn't wake the lead session.
+- `processing-match`: the lot's own Part from an earlier round.
 - `inventory-target-protection`:
   - capability gating for the new kinds;
-  - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on manufacturer parts, supplier parts and companies).
+  - the reads their confirmations need (tagged stock, manufacturer and supplier parts, Part parameters, and attachments on Parts, stock items, manufacturer parts, supplier parts and companies).
 
 ## Impact and dependencies
 
@@ -178,7 +177,7 @@ None.
   - catalogue assessment;
   - preparation (`review/stage-plan.service.ts`, `effects-plan.ts`, `preparation-tree.ts`);
   - executor kinds and bodies;
-  - provenance and archive builders;
+  - a provenance builder;
   - media derivation for page extracts;
   - an operator-triggered datasheet fetch;
   - the fake for every new endpoint.
@@ -199,6 +198,5 @@ None.
 ## Open decisions and assumptions
 
 - **IPN (deferred limit).** The app sets an IPN only when the operator gives one. Automatic numbering needs per-category prefixes, which live in the CLI's `categories.yaml`. A follow-up item should decide whether those prefixes become InvenTree data or an app setting. Recorded in the design's risks and the plan PR body.
-- **Archive size (assumption).** An archive larger than the server's upload limit (10 MiB on InvenTree 1.5.0, recorded by BI-042 task 1) is not attached, and Changes lists it. Splitting archives is deferred.
 - **Notes (assumption).** Written only on the stock items the plan creates, as the CLI does. The app never adds notes to existing records.
 - **Condition mapping (assumption).** Follows the CLI: `ok` → 10, `unopened` and `attention` → 50, `damaged` → 55, `quarantined` → 75. Examine's free-text condition is only proposed; the operator chooses one of the five.

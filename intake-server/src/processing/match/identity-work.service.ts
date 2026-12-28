@@ -19,6 +19,7 @@ import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { recordLotLabel } from '#/capture/evidence-observations.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import {
@@ -593,6 +594,8 @@ export async function applyIdentityWork(
       )
     }
   }
+  // The merge can bring an amendment's identity into force. Before `relabel`, which takes the stream.
+  await valueNotices(client, config, { capture: snapshot, lotIds: [work.lotId] })
   const suggestion =
     'label' in outcome && outcome.label
       ? await relabel(client, config, snapshot, work, outcome.label)

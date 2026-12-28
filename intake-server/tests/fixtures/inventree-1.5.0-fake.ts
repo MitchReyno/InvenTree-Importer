@@ -16,6 +16,7 @@ import {
   pageLinks,
   partMissing,
   recorded,
+  recordedIn178,
   RECORD_REFUSED,
   recordedRow,
   relatedPk,
@@ -40,7 +41,9 @@ import {
   FIFTH_IMAGE_FILE,
   fifthUpload,
   fifthUploadRefusal,
+  storedFilename,
 } from './inventree-1.5.0-uploads.ts'
+import { deleteItemNotes } from './inventree-1.7.8-notes.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
 
@@ -141,6 +144,7 @@ const RECORDED_ROUTES: Route[] = [
 /** What Capture's pickers read, recorded too. `/5` answers these from its own table. */
 const PICKER_ROUTES: Route[] = [
   { method: 'GET', path: /^\/api\/(stock\/location|company)\/([1-9][0-9]*\/)?$/ },
+  { method: 'GET', path: /^\/api\/part\/category\/$/ },
 ]
 
 /**
@@ -277,6 +281,7 @@ export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
     await deleteOwnedStockAttachments(client, [item])
     await deleteAttachments(client, 'stockitem', item)
+    await deleteItemNotes(client, [item])
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
   })
 }
@@ -312,10 +317,9 @@ export async function deletePart(pool: Pool, part: string) {
     const stock = await client.query<{ pk: string }>('SELECT pk FROM fake_stock WHERE part = $1', [
       part,
     ])
-    await deleteOwnedStockAttachments(
-      client,
-      stock.rows.map((row) => row.pk),
-    )
+    const items = stock.rows.map((row) => row.pk)
+    await deleteOwnedStockAttachments(client, items)
+    await deleteItemNotes(client, items)
     for (const table of [
       'fake_match_manufacturer_part',
       'fake_match_supplier_part',
@@ -473,14 +477,12 @@ interface StockRow {
 
 /**
  * `stock_read.json` / `stock_read_tags.json`: a create stores no tags, so a read shows none until
- * a `/5` tags `PATCH`. How many tracking entries a `PATCH` adds is unrecorded, so an edited item
- * leaves the count out.
+ * a `/5` tags `PATCH`.
  */
 export function stockRead(row: StockRow, tags: string[] | null): Json {
   return {
-    ...STOCK_READ,
+    ...answered(row, STOCK_READ),
     ...stockFields(row),
-    ...(row.edited ? { tracking_items: undefined } : {}),
     ...(tags ? { tags } : {}),
   }
 }
@@ -498,8 +500,13 @@ export async function detailed(client: Client, row: StockRow, fifth: boolean): P
   return fifth ? { ...row, ...(await storedStockDetails(client, row.pk)) } : row
 }
 
+/** What 1.7.8 no longer answers of an item (`stock_read.json`), which `/5`'s own have none of. */
+function answered(row: StockRow, recordedItem: Json) {
+  return row.details ? without(recordedItem, ['notes', 'tracking_items']) : recordedItem
+}
+
 function barcodeInstance(row: StockRow): Json {
-  return { ...BARCODE_INSTANCE, ...stockFields(row) }
+  return { ...answered(row, BARCODE_INSTANCE), ...stockFields(row) }
 }
 
 /**
@@ -569,6 +576,7 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
  *   InvenTree's or its media proxy's answer: it stands for another proxy's own error page;
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
+ * - `stock_list_unavailable`: a Part's newest stock answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
  *   (`detailReadFault` answers the Part's, with the `part_read_*` faults);
  * - `malformed`: a stock create is stored and its reply names the item and nothing else.
@@ -629,7 +637,7 @@ export async function inventreeFakeRequest(
   }
   if (request.method === 'GET' && request.url === '/api/') {
     // `api_root.json`, trimmed to the version fields as recorded.
-    reply(response, 200, API_ROOT)
+    reply(response, 200, fifth ? recordedIn178('api_root') : API_ROOT)
     return true
   }
   if (request.method === 'GET' && request.url === '/api/user/me/') {
@@ -662,6 +670,10 @@ export async function inventreeFakeRequest(
     path === '/api/stock/' &&
     url.searchParams.get('ordering') === '-creation_date'
   ) {
+    if (fault === 'stock_list_unavailable') {
+      reply(response, 503, {})
+      return true
+    }
     await newestStock(pool, request, response, url.searchParams, fifth)
     return true
   }
@@ -810,7 +822,8 @@ async function stockCreate(
   fifth: boolean,
 ) {
   const body = objectBody(bytes)
-  const detailFields = new Set(fifth ? STOCK_DETAIL_FIELDS : [])
+  // 1.7 takes a `notes` it has no field for, and drops it.
+  const detailFields = new Set(fifth ? [...STOCK_DETAIL_FIELDS, 'notes'] : [])
   const fieldsModelled =
     body !== null &&
     Object.keys(body).every((key) => STOCK_CREATE_FIELDS.has(key) || detailFields.has(key))
@@ -869,7 +882,7 @@ async function stockCreate(
         await storeStockDetails(client, created.pk, details.stored, false)
       }
       const row = await detailed(client, created, fifth)
-      rows.push({ ...STOCK_CREATE_ROW, ...stockFields(row), tags })
+      rows.push({ ...answered(row, STOCK_CREATE_ROW), ...stockFields(row), tags })
     }
     return { status: 201, body: rows }
   })
@@ -1259,7 +1272,9 @@ async function attachmentUpload(
     if (fifth && fault === `attachment_refused_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
     }
-    const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    const filename = fifth ? await storedFilename(client, value) : value.filename
+    const stored = await insertAttachment(client, { ...value, filename }, requestId)
+    const created = attachmentMetadata(stored)
     if (fifth && fault === `attachment_refused_kept_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
     }

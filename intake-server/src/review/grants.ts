@@ -63,6 +63,7 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
         ]
       : []),
     ...both(['manual_match_finding_page'], 'manual_match_finding_page'),
+    ...both(['manual_preparation_record_basis'], 'manual_preparation_record_basis'),
   ]
   if (api) {
     plan.push(
@@ -74,12 +75,28 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
   } else if (purpose === 'apply') {
     plan.push(...executorGrantPlan('apply'))
   } else {
-    plan.push(...executorGrantPlan('delivery'), ...projectionGrantPlan(), {
-      on: 'table',
-      privileges: ['UPDATE'],
-      objects: ['manual_dispatch'],
-      columns: ['state', 'safe_code'],
-    })
+    const files = {
+      on: 'table' as const,
+      objects: ['executor_record_file_request'],
+      ifRelation: 'executor_record_file_request',
+    }
+    plan.push(
+      ...executorGrantPlan('delivery'),
+      ...projectionGrantPlan(),
+      {
+        on: 'table',
+        privileges: ['UPDATE'],
+        objects: ['manual_dispatch'],
+        columns: ['state', 'safe_code'],
+      },
+      // The runner asks for a settled round's files, then takes up and ends each request.
+      { ...files, privileges: ['INSERT'] },
+      {
+        ...files,
+        privileges: ['UPDATE'],
+        columns: ['dispatch_sequence', 'state', 'end_code', 'ended_at', 'wait_code'],
+      },
+    )
   }
   return plan
 }

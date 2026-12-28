@@ -56,18 +56,19 @@ export function responseObject(bytes: Buffer): Record<string, unknown> {
 }
 
 const REFUSED_FIELD = /^[a-z_]{1,64}$/
+/** InvenTree's headings for a rule over several fields: a serializer's own, and its model's. */
+const NO_ONE_FIELD: ReadonlySet<string> = new Set(['non_field_errors', '__all__'])
 /** The most `SupportedEffectResult.refused_fields` holds. */
 const MAX_REFUSED_FIELDS = 8
 
 /**
  * The fields a 400 names, as InvenTree 1.5.0 answers one: `{"units": ["Invalid physical unit"]}`
- * (`template_create_units_invalid.json`). `non_field_errors` is its heading for a rule over
- * several. Empty when the reply can't be read or names none.
+ * (`template_create_units_invalid.json`). Empty when the reply can't be read or names none.
  */
 export function refusedFields(bytes: Buffer | null): string[] {
   try {
     return Object.keys(responseObject(bytes ?? Buffer.alloc(0)))
-      .filter((field) => REFUSED_FIELD.test(field) && field !== 'non_field_errors')
+      .filter((field) => REFUSED_FIELD.test(field) && !NO_ONE_FIELD.has(field))
       .slice(0, MAX_REFUSED_FIELDS)
   } catch {
     return []
@@ -87,6 +88,7 @@ export type GoneModel =
   | 'PartCategory'
   | 'ParameterTemplate'
   | 'PartCategoryParameterTemplate'
+  | 'Note'
 
 /**
  * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one

@@ -160,7 +160,8 @@ function matchNeed(cause: StageCause | undefined, match: MatchWorkDto) {
 
 /**
  * What the open batch's counted rows and listed imports need of the operator, most pressing first:
- * failures, then Match's needs, then agents and imports waiting. Each row's need comes from its
+ * failures, then Match's needs, then agents and imports waiting. A failed import doesn't lead one
+ * at work. Each row's need comes from its
  * cause, so a pause or a running turn that outranks a wait keeps the wait out of the headline.
  */
 function countedNeeds(rows: readonly CountedRow[], counts: BatchCounts, imports: Imports): Need[] {
@@ -214,8 +215,17 @@ function secondaryWaits(rows: readonly CountedRow[], counts: BatchCounts) {
     .map((row) => stageNeed(row.step.label, 'waiting_for_you', waitingJobs(counts, row.stage)).text)
 }
 
-/** The listed imports' needs, and the first run working or queued, by its ID. */
-type Imports = { failed: Need[]; waiting: Need[]; working?: string; queued?: string }
+/**
+ * The listed imports' needs, and the first run working or queued, by its ID. While one works,
+ * `behind` has what the others failed, for the detail rather than the headline.
+ */
+type Imports = {
+  failed: Need[]
+  behind: Need[]
+  waiting: Need[]
+  working?: string
+  queued?: string
+}
 
 /** The open batch's listed imports, which the Processing counts don't cover. */
 function listedImports(work: WorkItem[], counted: boolean): Imports {
@@ -232,10 +242,13 @@ function listedImports(work: WorkItem[], counted: boolean): Imports {
       importId: first(state),
     }))
 
+  const working = first('working')
+  const failed = entries('failed')
   return {
-    failed: entries('failed'),
+    failed: working ? [] : failed,
+    behind: working ? failed : [],
     waiting: entries('waiting_for_you'),
-    working: first('working'),
+    working,
     queued: first('queued'),
   }
 }
@@ -379,10 +392,18 @@ function batchSummary(input: BatchSummaryInput): WorkSummary {
 
   const counted = !data.work_truncated
   const paused = batchPaused(data, scope, undefined)
-  const needs = attention(work, sessions, { counted, failures: inBatch, paused })
+  const all = attention(work, sessions, { counted, failures: inBatch, paused })
+  // As `countedNeeds` has it: an import at work leads what another import failed.
+  const importing = work.some((item) => item.kind === 'import' && jobState(item) === 'working')
+
+  const isBehind = ({ step, state }: (typeof all)[number]) =>
+    importing && step === 'Import' && state === 'failed'
+
+  const needs = all.filter((need) => !isBehind(need))
+  const behind = all.filter(isBehind).map(({ text }) => text)
   if (needs.length > 0) {
     return {
-      ...needsSummary(needs, active?.text, scope),
+      ...needsSummary(needs, active?.text, scope, behind),
       ...about(needs[0].state, needs[0].step),
     }
   }
@@ -392,6 +413,7 @@ function batchSummary(input: BatchSummaryInput): WorkSummary {
   if (active) {
     return {
       headline: active.text,
+      detail: behind.length ? behind.join(', ') : undefined,
       state: 'working',
       idle: false,
       batchId: scope,
@@ -486,7 +508,8 @@ function countedSummary(
   const needs = countedNeeds(rows, counts, imports).filter(
     (need) => input.inBatch || need.state !== 'failed',
   )
-  const waits = secondaryWaits(rows, counts)
+  const failedBehind = input.inBatch ? imports.behind.map(({ text }) => text) : []
+  const waits = [...failedBehind, ...secondaryWaits(rows, counts)]
   if (needs.length > 0) {
     return {
       ...needsSummary(needs, active, scope, waits),

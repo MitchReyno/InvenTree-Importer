@@ -15,6 +15,7 @@ import {
 } from '@invimport/contracts'
 import { stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
 import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
+import { noteWouldChange } from '#/inventory/note-html.ts'
 import { readsAsHtml, storedText } from '#/inventory/stored-text.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { issue } from './issue.ts'
@@ -165,13 +166,21 @@ export function stockDetailIssues(
   const html = [
     ...(readsAsHtml(details?.batch ?? '') ? ['stock batch'] : []),
     ...(readsAsHtml(details?.packaging ?? '') ? ['packaging'] : []),
-    ...(readsAsHtml(details?.notes ?? '') ? ['stock notes'] : []),
   ]
   if (html.length) {
     issues.push(
       issue(
         'stock_text_unsupported',
         `InvenTree would refuse this lot’s ${html.join(' and ')} as HTML. Put a space after each “<” and “&”, and write a character like “°” instead of its code. In a link, remove the part with the “&”.`,
+        lotId,
+      ),
+    )
+  }
+  if (noteWouldChange(details?.notes ?? '')) {
+    issues.push(
+      issue(
+        'stock_text_unsupported',
+        'InvenTree would remove the word “expression” and the bracket after it from this lot’s stock notes. Put another word or character between them.',
         lotId,
       ),
     )

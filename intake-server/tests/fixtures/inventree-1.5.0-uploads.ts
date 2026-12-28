@@ -1,3 +1,4 @@
+import { parse } from 'node:path'
 import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
 import {
   FIRST_PKS,
@@ -147,10 +148,9 @@ async function fileNameTaken(client: Client, { modelType, modelId: pk, filename 
 }
 
 /**
- * Checks an upload's record and file name inside the transaction that stores it. The
- * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
- * Parts; categories and locations are refused. InvenTree's storage renames a file whose name is
- * taken in a way the recordings don't show. Null stores the upload.
+ * Checks an upload's record inside the transaction that stores it. The `*_attachment_upload.json`
+ * recordings cover manufacturer parts, supplier parts, companies and Parts; categories and
+ * locations are refused. Null stores the upload.
  */
 export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
   const { modelType, modelId: pk } = upload
@@ -161,5 +161,19 @@ export async function fifthUploadRefusal(client: Client, upload: Upload): Promis
   if (!anyRecord && !(await attachmentTargetHeld(client, modelType, pk))) {
     return unmodelledAnswer('attachment_target')
   }
-  return (await fileNameTaken(client, upload)) ? unmodelledAnswer('attachment_name_taken') : null
+  return null
+}
+
+/**
+ * The name an upload's file is stored under. A name the record already has gets `_` and seven random
+ * letters or digits before the extension (1.7.8's `stock_attachment_upload_same_name.json`, recorded
+ * for a stock item). The fake counts instead.
+ */
+export async function storedFilename(client: Client, upload: Upload) {
+  const { name, ext } = parse(upload.filename)
+  let filename = upload.filename
+  for (let copy = 1; await fileNameTaken(client, { ...upload, filename }); copy += 1) {
+    filename = `${name}_copy${String(copy).padStart(3, '0')}${ext}`
+  }
+  return filename
 }

@@ -169,6 +169,7 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
         contribution_key: operation.contributionKey,
         request_bytes: request,
         request_digest: sha256(request),
+        replaces_run_id: null,
       }
     }),
     executor_attachment: attachmentOperations(plan).map((attachment) => {
@@ -202,8 +203,10 @@ const PRIMARY_KEYS = {
   executor_supported_result: ['intent_id'],
   executor_supported_effect: ['intent_id'],
   executor_supported_conflict: ['intent_id'],
-  executor_part_identity: ['target_id', 'original_key', 'part_subject_id'],
-  executor_record_identity: ['target_id', 'original_key', 'draft_id'],
+  executor_record_file_result: ['intent_id'],
+  executor_record_file_check: ['intent_id'],
+  executor_part_identity: ['target_id', 'original_key', 'part_subject_id', 'run_id'],
+  executor_record_identity: ['target_id', 'original_key', 'draft_id', 'run_id'],
   executor_part_transfer: [
     'target_id',
     'original_key',
@@ -211,8 +214,17 @@ const PRIMARY_KEYS = {
     'destination_key',
     'version_id',
     'blob_digest',
+    'run_id',
   ],
 }
+
+/** The tables whose rows the database numbers. */
+const SEQUENCED = [
+  'executor_supported_intent',
+  'executor_record_file_request',
+  'executor_record_file',
+  'executor_record_file_intent',
+]
 
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
 function creates(
@@ -240,6 +252,7 @@ function creates(
     ...family('executor_intent', 'executor_result', 'create_stock'),
     ...family('executor_attachment_intent', 'executor_attachment_result', 'create_attachment'),
     ...family('executor_supported_intent', 'executor_supported_result', 'create'),
+    ...family('executor_record_file_intent', 'executor_record_file_result', 'upload'),
   ]
 }
 
@@ -259,6 +272,8 @@ export interface FakeExecutor {
   /** The primary keys and defaults of tables `tables` adds. */
   keys?: Record<string, readonly string[]>
   defaults?: (table: string, written: number) => Row
+  /** How many rows `tables` took to write, when they are another store's; new rows come after. */
+  rowsWritten?: number
   /** The triggers of tables `tables` adds. */
   written?: (table: string, row: Row) => void
   /** The stock items each of the preparation's list reads found (`listReceipt`, match-gate). */
@@ -320,6 +335,7 @@ export function fakeExecutor({
   routes = [],
   keys = {},
   defaults = () => ({}),
+  rowsWritten = 0,
   written: trigger,
   heldStock = [],
 }: FakeExecutor = {}) {
@@ -366,6 +382,11 @@ export function fakeExecutor({
       'executor_part_identity',
       'executor_record_identity',
       'executor_part_transfer',
+      'executor_record_file_request',
+      'executor_record_file',
+      'executor_record_file_intent',
+      'executor_record_file_result',
+      'executor_record_file_check',
     ].map((name) => [name, [] as Row[]]),
   )
   const tables: Tables = {
@@ -478,11 +499,11 @@ export function fakeExecutor({
     },
     // `selectSentCreateIntent`
     {
-      match: 'SELECT request_bytes,request_digest FROM executor_supported_intent',
+      match: 'SELECT request_bytes,request_digest,created_at FROM executor_supported_intent',
       reply: ([id, runId]) =>
-        find('executor_supported_intent', 'id', id).filter(
-          (row) => row.run_id === runId && row.kind === 'create',
-        ),
+        find('executor_supported_intent', 'id', id)
+          .filter((row) => row.run_id === runId && row.kind === 'create')
+          .map((row) => ({ ...row, created_at: new Date(row.created_at as string) })),
     },
     // `selectPreparationReads`: a run of these tables approved a preparation that kept `heldStock`.
     {
@@ -494,13 +515,13 @@ export function fakeExecutor({
       match: 'AS taken(pk)',
       reply: ([, runId, key, kinds, pks]) => takenBy(tables, { runId, key, kinds, pks }),
     },
-    // `selectWitnessedCreate`
+    // `selectWitnessedCreates`
     {
-      match: 'SELECT i.request_digest,a.deployment_id,a.plan_digest',
-      reply: ([intentId]) =>
+      match: 'SELECT i.id,i.request_digest,a.deployment_id,a.plan_digest',
+      reply: ([intentIds]) =>
         tables.executor_deployment!.flatMap((row) =>
           creates(tables, row.id)
-            .filter((create) => create.id === intentId)
+            .filter((create) => (intentIds as string[]).includes(create.id as string))
             .map((create) => ({ ...create, deployment_id: row.id })),
         ),
     },
@@ -510,7 +531,7 @@ export function fakeExecutor({
       reply: ([approvalId]) => find('media_approval_pin', 'approval_id', approvalId),
     },
   ]
-  let written = 0
+  let written = rowsWritten
   const fake = fakeTables(tables, [...routes, ...raw], {
     keys: { ...PRIMARY_KEYS, ...keys },
     now: () => '2026-01-01T00:02:00.000Z',
@@ -523,12 +544,27 @@ export function fakeExecutor({
         fenced_at: at,
         switched_at: at,
         ...(table === 'executor_cancel' ? { id: String(tables.executor_cancel!.length + 1) } : {}),
-        ...(table === 'executor_supported_intent' ? { sequence: written } : {}),
+        ...(SEQUENCED.includes(table) ? { sequence: written } : {}),
+        ...(table === 'executor_record_file_request'
+          ? {
+              state: 'queued',
+              stop_requested: false,
+              wait_code: null,
+              end_code: null,
+              ended_at: null,
+            }
+          : {}),
         ...defaults(table, written),
       }
     },
   })
-  return { ...fake, client: fake.pool as unknown as PoolClient, plan, ...RUN }
+  return {
+    ...fake,
+    client: fake.pool as unknown as PoolClient,
+    plan,
+    ...RUN,
+    rowsWritten: () => written,
+  }
 }
 
 /** A create the run's journal holds: its intent, and unless still in flight its result and effect. */

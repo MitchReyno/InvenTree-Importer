@@ -36,12 +36,20 @@ export async function readRun(fixture: Fixture, runId: string) {
   return result.value as ManualRunDto
 }
 
-/** An approved run of a fresh capture's first lot, not yet queued. */
-async function approvedRun(fixture: Fixture) {
-  const capture = await fixture.seedCapture()
+type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
+
+/** What a round approves: by default the first lot of a fresh capture. */
+interface Approved {
+  capture?: Capture
+  lots?: ('a' | 'b')[]
+}
+
+/** An approved run, not yet queued. */
+async function approvedRun(fixture: Fixture, { capture, lots = ['a'] }: Approved = {}) {
+  capture ??= await fixture.seedCapture()
   const scope = {
     expected_batch_revision: capture.batch.revision,
-    selected_lot_ids: [capture.a.id],
+    selected_lot_ids: lots.map((lot) => capture[lot].id),
   }
   assert.strictEqual(
     (await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)).status,
@@ -77,9 +85,14 @@ async function newestDispatch(fixture: Fixture, runId: string) {
   }
 }
 
-/** An approved and started run of a fresh capture, and what the fake has served so far. */
-export async function startedDispatch(fixture: Fixture) {
-  const { runId } = await approvedRun(fixture)
+/** An approved and started run, and what the fake has served so far. */
+export async function startedDispatch(fixture: Fixture, approved?: Approved) {
+  const { runId } = await approvedRun(fixture, approved)
+  return startRun(fixture, runId)
+}
+
+/** Starts an approved run, as the operator's Add does. */
+export async function startRun(fixture: Fixture, runId: string) {
   const queued = await fixture.http(`/runs/${runId}/start`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
   })

@@ -269,8 +269,14 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     ],
   }
   rerender(<Results runs={[uncertain]} busy={false} command={command} />)
-  expect(screen.getByText('Its result isn’t known yet; it is never created again.')).toBeVisible()
-  expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
+  expect(
+    screen.getByText('Its result isn’t known yet; this round never creates it again.'),
+  ).toBeVisible()
+  expect(
+    screen.getByText(
+      'It isn’t known whether InvenTree kept this. This round never sends it again.',
+    ),
+  ).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
   ).not.toBeInTheDocument()
@@ -408,6 +414,8 @@ function fakeClient(revision = batch.revision, previews: readonly ManualPreviewD
     start: vi.fn(async () => accepted),
     cancel: vi.fn(async () => accepted),
     recover: vi.fn(async () => accepted),
+    attachRecordFiles: vi.fn(async () => accepted),
+    stopRecordFiles: vi.fn(async () => accepted),
   }
   return client
 }
@@ -1218,6 +1226,11 @@ const UNUSABLE_FROM_AN_EARLIER_ROUND = [
     code: 'prior_record_spec_changed',
     message:
       'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
+  },
+  {
+    code: 'claim_name_changed',
+    message:
+      'You said an earlier round made nothing for a new Part or record these lots need, and it has been renamed or moved since. If that answer was wrong, InvenTree would have both. Change it back, or choose another for these lots: a Part in Review › Records, a location or supplier in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
   },
 ]
 for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {

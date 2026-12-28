@@ -8,18 +8,24 @@ import {
 } from './preparation/preparations.repository.ts'
 import { selectPreparationReads } from './target-reads.repository.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
+import { preparedAgain } from './round-outcomes.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
 import { dispatchWaiting, reportedRunState } from './run-state.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
-import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
+import {
+  partAttachmentsPreview,
+  recordFileCountsPreview,
+  supportedEffectsPreview,
+} from './effects-preview.ts'
+import { recordFilesRead } from './record-files-read.service.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { placedStock } from '#/execution/effects/placed-stock.service.ts'
-import { recordUsable } from '#/execution/effects/state-rules.ts'
+import { deletedNeed, recordUsable } from '#/execution/effects/state-rules.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
@@ -130,7 +136,9 @@ export async function retainedPreparation(
     isEffectsPlan(plan) &&
     (canonical(checked.supported_effects) !== canonical(supportedEffectsPreview(plan)) ||
       canonical(checked.part_attachments) !==
-        canonical(partAttachmentsPreview(plan, checked.effects)))
+        canonical(partAttachmentsPreview(plan, checked.effects)) ||
+      canonical(checked.record_file_counts ?? null) !==
+        canonical(recordFileCountsPreview(plan) ?? null))
   ) {
     fail('retained_preparation_corrupt', 409)
   }
@@ -450,13 +458,16 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
-/** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
+/**
+ * Whether a newer cancellation revoked the latest dispatch: queued, the runner settles it and sends
+ * nothing; running, each request it still wants is refused (`authorizeSupportedRequest`).
+ */
 async function revokedDispatch(
   client: PoolClient,
   runId: string,
   latest: { state: string; recoveryBytes: Buffer } | undefined,
 ) {
-  if (latest?.state !== 'queued') {
+  if (latest?.state !== 'queued' && latest?.state !== 'running') {
     return false
   }
   const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
@@ -481,7 +492,7 @@ export async function manualRunSnapshot(
     revoked: await revokedDispatch(client, runId, dispatchResult[0]),
   }
   const waiting = dispatchWaiting(dispatch)
-  const state = reportedRunState(journal, dispatch)
+  const state = reportedRunState(journal.state, dispatch)
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null
@@ -578,7 +589,7 @@ export async function manualRunSnapshot(
       })
     : null
 
-  // A link, tags step or stock attachment names the confirmed item of the stock line it depends on.
+  // A stock step names the confirmed item of the stock line it depends on.
   const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
     const line = supported?.find((state) => state.operationKey === stockKey)
     const lineCreatedOneItem = line?.certainty === 'confirmed' && line.remotePks.length === 1
@@ -588,9 +599,21 @@ export async function manualRunSnapshot(
     return { stock_item: line.remotePks[0] }
   }
 
+  const again =
+    isEffectsPlan(preparation.plan) && supported
+      ? await preparedAgain(client, config, {
+          runId,
+          batchId: row.batch_id,
+          plan: preparation.plan,
+          states: supported,
+        })
+      : null
   const supportedEffects = supported?.map((item) => {
     const effect = isEffectsPlan(preparation.plan)
       ? preparation.plan.effects.find((effect) => effect.operationKey === item.operationKey)
+      : undefined
+    const need = isEffectsPlan(preparation.plan)
+      ? deletedNeed(preparation.plan, supported, item)
       : undefined
     const stock = preparation.preview.effects.find((stock) => stock.lot_id === item.operationKey)
     return {
@@ -616,8 +639,19 @@ export async function manualRunSnapshot(
         { inactive, recoveryRequired: journal.state === 'recovery_required' },
         supported,
       ),
+      ...(need ? { deleted_need: need.operationKey } : {}),
+      ...again?.get(item.operationKey),
     }
   })
+  const recordFiles =
+    isEffectsPlan(preparation.plan) &&
+    (await recordFilesRead(client, config, {
+      runId,
+      plan: preparation.plan,
+      states: supported!,
+      dispatch: dispatchResult[0],
+      cancelled: journal.cancellationRequested,
+    }))
   const result: ManualRunDto = {
     run_id: runId,
     batch_id: row.batch_id,
@@ -642,6 +676,7 @@ export async function manualRunSnapshot(
       ? { part_outputs: partOutputs, supported_effects: supportedEffects }
       : {}),
     ...(preparation.plan.version !== 'bench-stock-plan/1' ? { attachments } : {}),
+    ...(recordFiles ? { record_files: recordFiles } : {}),
     cursor: { stream_id: row.stream_id, sequence: streamResult[0].head },
   }
   validate('ManualRun', result)

@@ -1,4 +1,5 @@
 import { clock, sleep } from '#/time/clock.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { channelToken } from '#/processing/attempts/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -23,7 +24,6 @@ import {
   type SessionReadLotArgsDto,
   type SessionReadInboxArgsDto,
   type SessionReadGuideArgsDto,
-  type SessionReadVocabularyArgsDto,
   type SessionProposeImagesArgsDto,
   type ProcessingInputV7Dto,
   type SessionToolErrorDto,
@@ -57,6 +57,7 @@ import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, principalForLot, type SessionPrincipal } from './capability.service.ts'
 import { hostStageInput } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
+import { refuseMisplacedValues, requireCurrentValues } from './relied-values.service.ts'
 import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
@@ -75,7 +76,9 @@ import {
   type QuestionBasis,
 } from './question-dedupe.service.ts'
 import { readBriefPage, requireEstimateEvidenceRead, stagePrincipal } from './brief-read.service.ts'
-import { readGuide, readVocabulary } from './stage-reads.service.ts'
+import { readGuide } from './stage-reads.service.ts'
+import { readVocabularyTool } from './vocabulary-tool.service.ts'
+import { checkNewCategory } from '#/agents/category-lookup/ask.service.ts'
 import { unsupportedSourceKind } from './source-kinds.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'
@@ -1589,6 +1592,7 @@ export function sessionTools(context: SessionToolContext) {
     ) {
       refuse('validation_failed', 'A proposal must be for this session’s lot.')
     }
+    await refuseMisplacedValues(client, proposal)
     await requireDeliveredSources(client, context, principal, proposal)
     // A `/7` lot session publishes nothing for a lot Review retired.
     if (
@@ -1610,6 +1614,7 @@ export function sessionTools(context: SessionToolContext) {
       )
     }
     await requireCurrentReliance(client, principal, proposal)
+    await requireCurrentValues(client, capture.snapshot, proposal)
     await refuseHeldLot(client, principal, proposal)
     await requireOwnMarkings(client, principal.batchId, proposal)
     requireOwnObservationSet(principal, proposal)
@@ -1660,6 +1665,10 @@ export function sessionTools(context: SessionToolContext) {
       valueBytes: value.bytes,
       valueDigest: value.digest,
       reliesOn: proposal.relies_on,
+      categoryCheck:
+        proposal.schema_version === 'research/1' && proposal.category?.choice === 'proposed_new'
+          ? await checkNewCategory(client, principal.attemptId, proposal.category.name)
+          : null,
     })
     await appendSessionOutbox(client, principal.attemptId, {
       kind: 'proposal',
@@ -1708,6 +1717,19 @@ export function sessionTools(context: SessionToolContext) {
         ),
       )
     }
+
+    // Told before this publish stales the lot's earlier identity, and after.
+    const tellValues = () =>
+      valueNotices(client, context.config, {
+        capture: capture.snapshot,
+        lotIds: proposal.schema_version === 'images/1' ? [] : [proposal.subject_id],
+        // Only a facts record gives a value an output can rest on.
+        ...(proposal.schema_version === 'examine-facts/1'
+          ? { origin: { by: 'session' as const, attemptId: principal.attemptId } }
+          : {}),
+      })
+
+    await tellValues()
     // A stable identity from the lead session starts the lot's Research and Images. It
     // takes the media and job locks, so it runs before the estimate publishes to the stream.
     // A `/7` facts record replaces the lot's earlier one and starts nothing.
@@ -1719,6 +1741,7 @@ export function sessionTools(context: SessionToolContext) {
         onLeadIdentity(client, context.config, capture.snapshot, proposal, id),
       )
     }
+    await tellValues()
     // Examine's estimate reaches Review as the lot's estimated quantity, unless the
     // facts record it came with is already stale.
     if (estimate && !(await proposalStale(client, id))) {
@@ -1783,16 +1806,7 @@ export function sessionTools(context: SessionToolContext) {
         return ok(client, principal, await readGuide(client, stage.manifest, input))
       }),
 
-    read_vocabulary: (token: string, args: unknown) =>
-      withSession(context, token, { capture: false }, async (client, principal) => {
-        const input = validated<SessionReadVocabularyArgsDto>('SessionReadVocabularyArgs', args)
-        const stage = stagePrincipal(principal)
-        if (stage.manifest.stage !== 'research') {
-          refuse('tool_not_allowed', 'Only Research sessions look up the catalogue vocabulary.')
-        }
-        const vocabulary = await readVocabulary(client, context.config, principal.batchId, input)
-        return ok(client, principal, vocabulary)
-      }),
+    read_vocabulary: (token: string, args: unknown) => readVocabularyTool(context, token, args),
 
     record_observation: (token: string, args: unknown) =>
       withLeadSession(context, token, async (client, principal) => {

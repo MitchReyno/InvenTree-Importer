@@ -31,6 +31,18 @@ export function partAttachmentFilename(wire: PartAttachmentWire) {
   return `bench-${wire.artifactKey}.${extension}`
 }
 
+/**
+ * Whether a stored file has the name the wire gave it. When the record already has a file of that
+ * name, Django stores the new one under it with `_` and seven letters or digits before the
+ * extension (`Storage.get_alternative_name`, django/core/files/storage/base.py).
+ */
+function storedAs(wire: PartAttachmentWire, filename: unknown) {
+  if (typeof filename !== 'string') {
+    return false
+  }
+  return filename.replace(/_[A-Za-z0-9]{7}(?=\.[a-z]+$)/, '') === partAttachmentFilename(wire)
+}
+
 export function partAttachmentComment(wire: PartAttachmentWire) {
   return wire.comment ?? `Bench Intake artifact ${wire.artifactKey}`
 }
@@ -45,9 +57,34 @@ export function partAttachmentMultipart(wire: PartAttachmentWire, bytes: Buffer)
   }
   id(wire.artifactKey)
   pk(wire.partPk)
+  return attachmentMultipart({
+    seed: `${wire.artifactKey}:${wire.version.blobDigest}`,
+    model: wire.modelType ?? 'part',
+    modelPk: wire.partPk,
+    comment: partAttachmentComment(wire),
+    filename: partAttachmentFilename(wire),
+    mediaType: wire.version.mediaType,
+    bytes,
+  })
+}
+
+export interface AttachmentUpload {
+  /** What the boundary is made from, so the same upload always has the same framing. */
+  seed: string
+  model: string
+  modelPk: string
+  comment: string
+  filename: string
+  mediaType: string
+  bytes: Buffer
+}
+
+/** An attachment create as InvenTree takes one. The caller has checked every field. */
+export function attachmentMultipart(upload: AttachmentUpload) {
+  const { bytes } = upload
   let boundary = ''
   for (let counter = 0; counter < 16; counter += 1) {
-    const candidate = `bench-${createHash('sha256').update(`${wire.artifactKey}:${wire.version.blobDigest}:${counter}`).digest('hex').slice(0, 48)}`
+    const candidate = `bench-${createHash('sha256').update(`${upload.seed}:${counter}`).digest('hex').slice(0, 48)}`
     if (!bytes.includes(Buffer.from(candidate))) {
       boundary = candidate
       break
@@ -57,9 +94,9 @@ export function partAttachmentMultipart(wire: PartAttachmentWire, bytes: Buffer)
     throw new Error('multipart_boundary_unavailable')
   }
   const fields = {
-    model_type: wire.modelType ?? 'part',
-    model_id: wire.partPk,
-    comment: partAttachmentComment(wire),
+    model_type: upload.model,
+    model_id: upload.modelPk,
+    comment: upload.comment,
   }
   const chunks: Buffer[] = []
   for (const [name, value] of Object.entries(fields)) {
@@ -71,7 +108,7 @@ export function partAttachmentMultipart(wire: PartAttachmentWire, bytes: Buffer)
   }
   chunks.push(
     Buffer.from(
-      `--${boundary}\r\nContent-Disposition: form-data; name="attachment"; filename="${partAttachmentFilename(wire)}"\r\nContent-Type: ${wire.version.mediaType}\r\n\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="attachment"; filename="${upload.filename}"\r\nContent-Type: ${upload.mediaType}\r\n\r\n`,
     ),
     bytes,
     Buffer.from(`\r\n--${boundary}--\r\n`),
@@ -90,7 +127,7 @@ export function attachmentDifferences(row: Record<string, unknown>, wire: PartAt
     model_type: row.model_type === (wire.modelType ?? 'part'),
     model_id: sameId(row.model_id, wire.partPk),
     file_size: String(row.file_size) === wire.version.byteSize,
-    filename: row.filename === partAttachmentFilename(wire),
+    filename: storedAs(wire, row.filename),
     comment: row.comment === partAttachmentComment(wire),
   }
   return Object.keys(expected).filter((field) => !expected[field])
@@ -122,7 +159,7 @@ export function partAttachmentMetadata(
     pk: expectedPk,
     partPk: wire.partPk,
     path: row.attachment,
-    filename: partAttachmentFilename(wire),
+    filename: row.filename as string,
     comment: partAttachmentComment(wire),
     byteSize: wire.version.byteSize,
   }

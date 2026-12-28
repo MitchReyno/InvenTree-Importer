@@ -89,8 +89,8 @@ export function LostRecordAnswers({
         </Button>
       </LookUp>
       <Small>
-        If it isn’t there, say so. This step is then never sent again, and neither is anything that
-        needs it.{' '}
+        If it isn’t there, say so. This round then sends neither this step nor anything that needs
+        it again.{' '}
         {!ready && (
           <>
             InvenTree may still be finishing it, so this can be answered from{' '}

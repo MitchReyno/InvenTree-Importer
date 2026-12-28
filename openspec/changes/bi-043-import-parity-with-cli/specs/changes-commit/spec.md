@@ -113,3 +113,53 @@ A create with no retained record SHALL take an InvenTree ID or link, or "Nothing
 - **GIVEN** a category the operator named, whose description differs from what was sent
 - **WHEN** Added renders
 - **THEN** it names the field that differs, and offers another ID, "Nothing was made" and "Keep it as it is".
+
+### Requirement: Provenance files in Changes
+
+Ready to add SHALL say in one line how many records can get a provenance file, and what a file holds and leaves out. Added SHALL show each round's files as one line apart from its lots' steps, with how many are attached, why any isn't, and one action that tries them all again. Files SHALL NOT count as uncertain, refused or needing attention, or change what the round says.
+
+#### Scenario: Two files not attached
+
+- **GIVEN** a complete round of ten lots with 38 of its 40 provenance files attached
+- **WHEN** Added renders
+- **THEN** the round reads as complete with ten stock items added, and one line says 38 of 40 files are attached and offers to try again.
+
+#### Scenario: Before approval
+
+- **GIVEN** a preparation of ten lots with new Parts
+- **WHEN** Ready to add renders
+- **THEN** one line says it also attaches provenance files, no lot's steps list one, and opening it says that the photos aren't in them, and that notes and markings are only where a value or a name repeats them.
+
+### Requirement: Preparing again what a round never made
+
+Added, Records, the lot page and Ready to add SHALL say, from one claim, what a round did with a lot and its changes, name that round, and give the same way on. A lot whose claim was released SHALL be listed as ready to add, marked with the round and the reason. A lot whose claim is live SHALL NOT be.
+
+#### Scenario: Refused lot listed again
+
+- **GIVEN** round 2 settled with a lot's stock refused for its currency
+- **WHEN** the operator opens Ready to add
+- **THEN** the lot is listed with "Not added in round 2" and the refused currency as the reason.
+
+#### Scenario: Prepared again since
+
+- **GIVEN** the lot was then approved in round 3
+- **WHEN** the operator opens round 2 in Added
+- **THEN** the refused line says it was prepared again in round 3, links to it, and gives no other way on.
+
+#### Scenario: Round still running its other lots
+
+- **GIVEN** round 2 never added a lot and still has other lots to settle
+- **WHEN** the operator opens the lot
+- **THEN** it says round 2 didn't add it but isn't finished, and doesn't say it can be prepared again now.
+
+#### Scenario: Excluded lot
+
+- **GIVEN** a refused lot the operator has since excluded
+- **WHEN** Added renders
+- **THEN** its refused line says the lot is excluded, and not to prepare it again.
+
+#### Scenario: InvenTree can't be read
+
+- **GIVEN** a confirmed change in Records
+- **WHEN** the page's read of InvenTree fails
+- **THEN** the change says it wasn't checked, and not that it is confirmed.

@@ -116,6 +116,13 @@ describe('the VM stage profile', () => {
       assert.notMatch(pack, /agreement|examine-identity\/1/)
     }
     assert.match(researchPack, /A value may cite a page listed there/)
+    // A new category is proposed only after a search of InvenTree, which may be unavailable.
+    assert.match(researchPack, /search InvenTree before proposing a new one/)
+    assert.match(researchPack, /If InvenTree can't be searched, carry on/)
+    assert.match(
+      researchPack,
+      /For templates and companies the vocabulary is only what the batch has looked up/,
+    )
     // Research is offered every source kind, and each pack writes a whole reference with every field.
     for (const kind of SourceKind.anyOf.map((item) => item.const)) {
       assert.include(researchPack, kind)
@@ -151,8 +158,17 @@ describe('the VM stage profile', () => {
       assert.include(told, 'kind: "problem"', stage)
       assert.include(told, 'kind: "suggestion"', stage)
       assert.match(told, new RegExp(`${read}[^\n]*open_flags[^\n]*withdraw`), stage)
-      // Nothing it can't receive yet.
-      assert.notMatch(pack, /\boverride\b|relies_on\.values/, stage)
+      // Only Examine is told of overrides, and only Research of the values its outputs use.
+      const values = [
+        ...pack.matchAll(/\n(- [^\n]*(?:values entry|relies_on\.values|value change)[^\n]*)/g),
+      ]
+      assert.lengthOf(values, stage === 'research' ? 3 : 0, stage)
+      const overrides = /\n(- An inbox item with an override change[^\n]*)/.exec(pack)?.[1]
+      if (stage === 'examine') {
+        assert.match(overrides ?? '', /Theirs stands: don't publish that field again unless/)
+      } else {
+        assert.strictEqual(overrides, undefined, stage)
+      }
     }
 
     // Each stage's guide holds its sections in order, each within its size.

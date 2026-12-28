@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import type { AgentDecisionSettingsDto } from './agents.ts'
-import type { CaptureSnapshotDto } from './capture.ts'
 import type { LotField } from './lot-fields.ts'
 import { stockFactConfirm } from './records-stock.ts'
 import { valueOutcome } from './value-outcome.ts'
@@ -20,22 +19,9 @@ const LOT = id(110)
 const OTHER_LOT = id(111)
 const FACTS = id(1)
 const IDENTITY = id(2)
-const CONTEXT = id(3)
 
 /** Written independently of the code under test: Node's SHA-256 over hand-written JSON. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
-
-const observations = [
-  {
-    id: id(909),
-    model: 'company',
-    pk: '12',
-    mapping: { kind: 'company', manufacturer: true, supplier: false },
-    target_context_id: CONTEXT,
-    label: 'National Semiconductor',
-    observed_at: '2026-12-01T00:00:00.000Z',
-  },
-] as unknown as CaptureSnapshotDto['observations']
 
 /** An agent's selected value for a field, as `lotFields` places it, changed by `overrides`. */
 function agent(field: ValueField, value: unknown, overrides: Partial<LotField> = {}): LotField {
@@ -67,7 +53,7 @@ const inForce = (
   field: ValueField,
   given: LotField | undefined,
   operator: OperatorValue | undefined = undefined,
-) => valueInForce({ field, agent: given, operator, observations })
+) => valueInForce({ field, agent: given, operator })
 
 describe('valueRef', () => {
   test('is the SHA-256 of the lot, field and value, keys sorted', () => {
@@ -233,15 +219,12 @@ describe('valueInForce', () => {
     assert.strictEqual(inForce('condition', agent('condition', 'sticky')).value, 'sticky')
   })
 
-  test('a manufacturer in the catalogue is its company; one to be drafted is its name', () => {
-    assert.deepEqual(
-      inForce('manufacturer', agent('manufacturer', 'National Semiconductor')).value,
-      {
-        company_pk: '12',
-      },
-    )
+  test('a manufacturer is the name the agent wrote, or the company it chose', () => {
     assert.deepEqual(inForce('manufacturer', agent('manufacturer', ' Acme Widgets ')).value, {
       name: 'Acme Widgets',
+    })
+    assert.deepEqual(inForce('manufacturer', agent('manufacturer', { company_pk: '12' })).value, {
+      company_pk: '12',
     })
   })
 
@@ -260,7 +243,6 @@ describe('valueOverride', () => {
         field: 'quantity',
         agent: agent('quantity', '500'),
         operator: { via: 'edit', value: '480' },
-        observations,
       }),
       { agent: '500', operator: '480', pair: sha256('{"agent":"500","operator":"480"}') },
     )
@@ -272,7 +254,6 @@ describe('valueOverride', () => {
         field: 'date_code',
         agent: agent('date_code', null, undetermined),
         operator: { via: 'answer', value: '2318' },
-        observations,
       })?.agent,
       { unknown: true },
     )
@@ -280,7 +261,7 @@ describe('valueOverride', () => {
 
   test('keeping or confirming the agent’s value is no override', () => {
     const keep = (field: ValueField, given: LotField, value: OperatorValue) =>
-      valueOverride({ field, agent: given, operator: value, observations })
+      valueOverride({ field, agent: given, operator: value })
     assert.strictEqual(
       keep('quantity', agent('quantity', '500'), { via: 'answer', value: '500' }),
       null,
@@ -297,7 +278,7 @@ describe('valueOverride', () => {
       null,
     )
     assert.strictEqual(
-      keep('manufacturer', agent('manufacturer', 'National Semiconductor'), {
+      keep('manufacturer', agent('manufacturer', { company_pk: '12' }), {
         via: 'edit',
         value: { company_pk: '12' },
       }),
@@ -330,7 +311,6 @@ describe('valueOverride', () => {
         field: 'quantity',
         agent: undefined,
         operator: { via: 'edit', value: '480' },
-        observations,
       }),
       null,
     )
@@ -339,7 +319,6 @@ describe('valueOverride', () => {
         field: 'quantity',
         agent: agent('quantity', '500'),
         operator: undefined,
-        observations,
       }),
       null,
     )
@@ -348,7 +327,6 @@ describe('valueOverride', () => {
         field: 'mpn',
         agent: agent('mpn', 'LM317T'),
         operator: { via: 'match', decision: 'new_part' },
-        observations,
       }),
       null,
     )

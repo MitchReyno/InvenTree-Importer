@@ -15,6 +15,19 @@ const batch = { id: 'b' } as unknown as CaptureSnapshotDto
 const lot = { id: 'l', label: 'Packet A' } as unknown as CaptureSnapshotDto['lots'][number]
 
 describe('recordLinks', () => {
+  it('shows a stock item as existing only once a round added it', () => {
+    const stateOf = (facts: object) =>
+      recordLinks(batch, lot, undefined, facts as never, { value: '', provenance: 'unset' }).find(
+        (link) => link.kind === 'Stock item',
+      )?.state
+
+    const round = { round_number: '2', run_id: null, live: true }
+    expect(stateOf({ approved: true })).toBe('exists')
+    expect(stateOf({ approved: true, last_round: { ...round, outcome: 'made' } })).toBe('exists')
+    expect(stateOf({ approved: true, last_round: { ...round, outcome: 'waiting' } })).toBe('new')
+    expect(stateOf({ approved: false })).toBe('new')
+  })
+
   it('shows a location made at approval as new, not as existing', () => {
     const links = recordLinks(batch, lot, undefined, undefined, {
       value: 'New location Shelf 3 · created only after approval',
@@ -244,6 +257,83 @@ describe('the inline answer', () => {
   })
 })
 
+describe('a lot a round has', () => {
+  const claim = {
+    code: 'original_contribution_already_approved',
+    severity: 'blocking',
+    message: 'This lot is already approved.',
+    subject_id: 'l',
+    lot_id: 'l',
+    run_id: null,
+    dependency_digest: null,
+    disposition: null,
+  }
+
+  const show = (outcome: string, issues: object[] = [claim]) =>
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={
+            { id: 'b', lots: [plain], parts: [], observations: [], notes: [], defaults } as never
+          }
+          lot={plain}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={
+            {
+              lot_id: 'l',
+              approved: true,
+              review_state: 'reviewed',
+              shared_lot_ids: [],
+              predecessor_lot_ids: [],
+              issues,
+              last_round: { round_number: '1', run_id: null, outcome, live: true },
+            } as never
+          }
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          openQuestion={null}
+          answerQuestion={async () => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+
+  const defaults = { quantity: { mode: 'unset' }, location: { mode: 'clear' } }
+  const plain = {
+    id: 'l',
+    label: 'Packet A',
+    quantity: { mode: 'set', value: '10' },
+    location: { mode: 'inherit' },
+    part_subject_id: null,
+  } as unknown as CaptureSnapshotDto['lots'][number]
+
+  it.each([
+    ['made', /^Round 1 added this lot/],
+    ['waiting', /^Round 1 /],
+    ['unknown', /^It isn’t known yet/],
+  ])('says it once when its round is %s, and calls nothing blocking', (outcome, said) => {
+    show(outcome)
+
+    const note = (_: string, element: Element | null) =>
+      ['P', 'DIV'].includes(element!.tagName) &&
+      said.test(element!.textContent) &&
+      element!.textContent.length < 120
+
+    expect(screen.getAllByText(note)).toHaveLength(1)
+    expect(screen.queryByText(/blocking|must be fixed/i)).toBeNull()
+    expect(screen.queryByText('This lot is already approved.')).toBeNull()
+  })
+
+  it('still lists what else blocks it', () => {
+    show('made', [claim, { ...claim, code: 'quantity_required', message: 'Enter a quantity.' }])
+    expect(screen.getByText(/1 blocking problem/)).toBeVisible()
+    expect(screen.getByText('Enter a quantity.')).toBeVisible()
+  })
+})
+
 describe('excluding a lot', () => {
   const lot = {
     id: 'l',
@@ -371,6 +461,31 @@ describe('excluding a lot', () => {
     const footer = screen.getByRole('region', { name: 'Lot actions' })
     expect(within(footer).getByRole('button', { name: 'Exclude…' })).toBeDisabled()
     expect(within(footer).getByText('Already added')).toBeVisible()
+  })
+
+  it('says a round has the lot, and adds nothing, while it hasn’t added it', () => {
+    const batch = batchWith()
+    const last_round = { round_number: '2', run_id: null, outcome: 'waiting', live: true }
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), approved: true, last_round } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    expect(screen.getByText('Round 2 has this lot and can still add it.')).toBeVisible()
+    const footer = screen.getByRole('region', { name: 'Lot actions' })
+    expect(within(footer).getByText('Round 2 has this lot')).toBeVisible()
   })
 
   it('says why an excluded lot is out, and includes it again', async () => {

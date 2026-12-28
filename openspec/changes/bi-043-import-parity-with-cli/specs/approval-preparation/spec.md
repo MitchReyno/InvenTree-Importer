@@ -22,6 +22,28 @@ Review, preparation and approval SHALL be blocked with `source_history_unsettled
 - **WHEN** B is prepared
 - **THEN** it is blocked by the unsettled earlier run, which is named when the operator may read it; otherwise the blocker names no run.
 
+### Requirement: Datasheet fills are attachments
+
+A datasheet fill SHALL attach a retained batch PDF with the comment "Datasheet", binding its digest and destination at preparation and preserving the Part's link. Match, preparation and execution SHALL recognize datasheets only by an attachment comment starting with "Datasheet", ignoring case and leading space. The executor SHALL reread attachments immediately before sending. A URL-only proposal SHALL block until the Part's attachment is chosen, as a file or as none.
+
+#### Scenario: Datasheet proposed as a URL only
+
+- **GIVEN** a confirmed Research datasheet that is only a URL, with no retained PDF in the batch
+- **WHEN** preparation runs
+- **THEN** the fill is blocked, asking the operator to add the datasheet file in Capture or to choose no attachment for the Part.
+
+#### Scenario: Importer-style datasheet comment
+
+- **GIVEN** MCU-0012 with an attachment commented "Datasheet (full document)" and a lot decided as fill what's missing for it
+- **WHEN** Match checks its gaps and preparation runs
+- **THEN** the datasheet counts as present, and no datasheet fill is planned.
+
+#### Scenario: Product page in the link
+
+- **GIVEN** MCU-0012 with a product page in its `link` and no "Datasheet" attachment
+- **WHEN** a confirmed datasheet fill runs
+- **THEN** it adds the datasheet attachment and leaves the link unchanged.
+
 ## ADDED Requirements
 
 ### Requirement: Stock details in the plan
@@ -83,13 +105,13 @@ A lot tagged `NOS` without both a packaging kind and a seal state SHALL be block
 
 ### Requirement: Stock text InvenTree would refuse
 
-A lot whose stock batch, packaging or notes InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
+A lot whose stock batch or packaging InvenTree would refuse as HTML SHALL be blocked from preparation with `stock_text_unsupported`, naming each such detail.
 
 #### Scenario: A comparison typed without a space
 
-- **GIVEN** a lot whose stock notes are `If<Imax`
+- **GIVEN** a lot whose stock batch is `If<Imax`
 - **WHEN** it is prepared
-- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock notes.
+- **THEN** preparation is blocked with `stock_text_unsupported`, naming the lot and its stock batch.
 
 ### Requirement: Catalogue records created before the Parts that use them
 
@@ -176,6 +198,12 @@ A change to an existing Part's populated parameter, and a new manufacturer part 
 - **GIVEN** Review showed RES-0144's Tolerance as `5%` and the operator confirmed `1%`, and InvenTree now reads `2%`
 - **WHEN** the lot is prepared
 - **THEN** preparation reports `existing_value_changed` for that parameter, and the lot needs review again.
+
+#### Scenario: Value deleted before preparation
+
+- **GIVEN** the operator confirmed `1%` for RES-0144's Tolerance, and InvenTree no longer has that parameter
+- **WHEN** the lot is prepared
+- **THEN** preparation reports `existing_value_gone` for it, and says to clear the confirmation, since there is no value left to confirm over.
 
 #### Scenario: Supplier part list too long to prove absence
 
@@ -271,35 +299,59 @@ An existing Part SHALL get a datasheet only as a gaps fill, unchanged from "Data
 - **WHEN** it is prepared
 - **THEN** one fill attaches the extract commented `Datasheet`, and no `Datasheet (full document)` is planned for the Part.
 
-### Requirement: Provenance and archive in the plan
+### Requirement: Provenance in the plan
 
-Preparation SHALL seal, by digest, a provenance basis for each Part, manufacturer part, supplier part, stock item and company the plan creates or changes. The basis names the values written, their sources (proposals, evidence versions, web pages with their read time, operator edits with their revisions), and the lots that use the record.
+Preparation SHALL store, and the plan SHALL name by digest, a provenance basis for the Parts, manufacturer parts, supplier parts, stock items and companies the plan can create or change: each value, who gave it, the sources known for it, the files and the lots. Approval SHALL refuse the preparation when a file the basis names was removed since. The basis SHALL add no effect to the plan, and the preview SHALL say how many records can get a file.
 
 #### Scenario: Removed evidence left out
 
 - **GIVEN** a batch with one removed photo
 - **WHEN** it is prepared
-- **THEN** neither the archive nor any provenance basis names the removed photo.
+- **THEN** the provenance basis doesn't name the removed photo.
 
-### Requirement: Import archive in the plan
+#### Scenario: Evidence removed before approval
 
-Preparation SHALL build the batch's archive from its present retained evidence as one deterministic zip, retain it as an artifact and plan it as an attachment on the batch's supplier company. When the batch has no supplier company, or the archive exceeds the attachment bound, preparation SHALL plan no archive and say why.
+- **GIVEN** a prepared batch, and a photo cited by one of its values
+- **WHEN** the photo is removed and the preparation is then approved
+- **THEN** approval refuses it because evidence was removed, and the batch can be prepared again.
 
-#### Scenario: Same evidence, same archive
+#### Scenario: New proposal before approval
 
-- **GIVEN** a batch prepared twice with no evidence change between
-- **WHEN** both archives are built
-- **THEN** they have the same bytes and digest.
+- **GIVEN** a prepared batch, and a new proposal that holds the same value as one the operator confirmed
+- **WHEN** the preparation is approved
+- **THEN** it is accepted, and the basis doesn't name the new proposal.
 
-#### Scenario: No supplier
+#### Scenario: Files don't count as effects
 
-- **GIVEN** a batch with no supplier company
-- **WHEN** it is prepared
-- **THEN** the preview says the archive has nowhere to attach, and the other effects are planned.
+- **GIVEN** ten lots, each with a new Part, manufacturer part, supplier part and stock item
+- **WHEN** they are prepared
+- **THEN** the preview says 40 records can get a provenance file, and the plan has the effects it would have without them.
+
+### Requirement: Provenance names only known sources
+
+A provenance basis SHALL credit a value to an agent's output only when the approval accepted that output's value. A value the operator set or confirmed SHALL be given by the operator. Current proposals that hold the same value MAY be listed as agreeing with it, and never as its source. A source with no stored origin SHALL be left out. A basis SHALL hold no token, token path, local path, server address, operator ID, or URL query that may be a credential.
+
+#### Scenario: Confirmed value that a proposal also holds
+
+- **GIVEN** a manufacturer part number the operator confirmed, and a current Research proposal with the same number and two web pages
+- **WHEN** the basis is made
+- **THEN** it says the operator gave the value, and lists the proposal and its pages as agreeing with it.
+
+#### Scenario: Value typed by the operator
+
+- **GIVEN** a quantity the operator typed that no current proposal holds
+- **WHEN** the basis is made
+- **THEN** it says the operator gave the value and names no source.
+
+#### Scenario: Signed web address
+
+- **GIVEN** a cited web page whose address has a query with a signature
+- **WHEN** the basis is made
+- **THEN** it holds the address without the query, and says the query was left out.
 
 ### Requirement: Claims released by an earlier run
 
-A run SHALL claim each lot, Part, catalogue draft and upload it was approved for. The claim SHALL be released once that run can never make it: its create was refused or answered as not made, or its step was never sent and is ruled out. A claim SHALL be kept while its step can still be sent, once a record was made, even one deleted since, and for a record kept as found. At most one run SHALL hold a live claim.
+A run SHALL claim each lot, Part, draft and upload it was approved for. Once the run has settled, the claim SHALL be released if its step was never made: refused, answered as not made, or never sent and never to be. A claim SHALL be kept while its step can still be sent, once a record was made, even one deleted since, and for a record kept as found. At most one run SHALL hold a live claim.
 
 #### Scenario: Refused lot prepared again
 
@@ -319,26 +371,76 @@ A run SHALL claim each lot, Part, catalogue draft and upload it was approved for
 - **WHEN** its lot is prepared again
 - **THEN** it is blocked with `original_contribution_already_approved`.
 
-## MODIFIED Requirements
+#### Scenario: Partly made run
 
-### Requirement: Datasheet fills are attachments
+- **GIVEN** a run that made a Part, whose stock line InvenTree then refused
+- **WHEN** the lot is corrected, prepared and approved again
+- **THEN** the new round adds the stock to that Part and creates no second Part.
 
-A datasheet fill SHALL attach a retained batch PDF with the comment "Datasheet", binding its digest and destination at preparation and preserving the Part's link. Match, preparation and execution SHALL recognize datasheets only by an attachment comment starting with "Datasheet", ignoring case and leading space. The executor SHALL reread attachments immediately before sending. A URL-only proposal SHALL block until the Part's attachment is chosen, as a file or as none.
+#### Scenario: Two approvals of one released lot
 
-#### Scenario: Datasheet proposed as a URL only
+- **GIVEN** two preparations of a lot whose claim was released
+- **WHEN** both are approved
+- **THEN** one is accepted, and the other is refused with `original_contribution_already_approved`.
 
-- **GIVEN** a confirmed Research datasheet that is only a URL, with no retained PDF in the batch
-- **WHEN** preparation runs
-- **THEN** the fill is blocked, asking the operator to add the datasheet file in Capture or to choose no attachment for the Part.
+#### Scenario: Lot refused in two rounds
 
-#### Scenario: Importer-style datasheet comment
+- **GIVEN** a lot whose stock InvenTree refused in round 1 and again in round 2
+- **WHEN** it is prepared and approved a third time
+- **THEN** round 3 claims it, and what became of it is told as round 2's.
 
-- **GIVEN** MCU-0012 with an attachment commented "Datasheet (full document)" and a lot decided as fill what's missing for it
-- **WHEN** Match checks its gaps and preparation runs
-- **THEN** the datasheet counts as present, and no datasheet fill is planned.
+### Requirement: Changes an earlier round already made
 
-#### Scenario: Product page in the link
+A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it, on every plan version that made it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
 
-- **GIVEN** MCU-0012 with a product page in its `link` and no "Datasheet" attachment
-- **WHEN** a confirmed datasheet fill runs
-- **THEN** it adds the datasheet attachment and leaves the link unchanged.
+#### Scenario: Changes made, stock refused
+
+- **GIVEN** round 1 changed a parameter, filled another and added a supplier part to a lot's Part, and InvenTree refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** the plan holds the stock and none of the three changes.
+
+#### Scenario: Fill made on a version without changes
+
+- **GIVEN** a deployment that prepares `/3` or `/4`, and round 1 filled a parameter of a lot's Part and was refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** the plan holds the stock and not the fill, and approval accepts it.
+
+#### Scenario: Undone in InvenTree
+
+- **GIVEN** the same round, and someone has since put the parameter's old value back
+- **WHEN** the lot is prepared again
+- **THEN** it is blocked with `made_change_undone` naming the round, and confirming the value again clears it.
+
+#### Scenario: Datasheet an earlier round put on a manufacturer part
+
+- **GIVEN** a round attached a lot's datasheet to its existing Part's manufacturer part, and its stock was refused
+- **WHEN** the lot is prepared again, whether or not InvenTree still has that file
+- **THEN** the plan doesn't attach it again, and nothing blocks the lot for it.
+
+#### Scenario: Datasheet a round never attached
+
+- **GIVEN** a settled round made nothing of that datasheet, and its lot can be approved again
+- **WHEN** the lot is prepared again and the manufacturer part has no datasheet
+- **THEN** the plan attaches it, with the whole document it was cut from.
+
+### Requirement: A create answered as not made is guarded when sent again
+
+A Part or draft answered as not made SHALL stay claimed while its name, parent or pair differs from what was sent. A lot answered as not made SHALL be looked for again before its new create is sent.
+
+#### Scenario: The item lands after all
+
+- **GIVEN** a stock create the operator said made nothing, whose item InvenTree then stored
+- **WHEN** the lot's next round comes to its create
+- **THEN** nothing is sent, and the line names the item it found.
+
+#### Scenario: Renamed after "Nothing was made"
+
+- **GIVEN** a new Part the operator said was never made
+- **WHEN** it is given another name and prepared again
+- **THEN** it is blocked with `claim_name_changed`, and giving it back the name it was sent with clears that.
+
+#### Scenario: Answered twice
+
+- **GIVEN** a lot answered "Nothing was made" in rounds 1 and 2, whose round 1 item InvenTree then stored
+- **WHEN** round 3 comes to its create
+- **THEN** nothing is sent, and the line names the item and round 1.

@@ -1,11 +1,15 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
-import { NEWEST_STOCK_PAGE, type inventoryTransport } from '#/inventory/transport.ts'
+import {
+  LIST_MAX_PAGE_SIZE,
+  NEWEST_STOCK_PAGE,
+  type inventoryTransport,
+} from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
-import { caseNamed } from './inventree-recordings.ts'
+import { caseNamed, recordingsOf } from './inventree-recordings.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 export type Fields = Record<string, unknown>
@@ -31,6 +35,7 @@ export const FIRST = {
   create_category_link: 14201,
   create_manufacturer: 14301,
   attachment: 13001,
+  stock_note: 13501,
   other: 9101,
 } as const
 
@@ -46,6 +51,9 @@ const price = ({ purchase_price: amount }: Fields) =>
 export function deletedReply(kind: string): Reply {
   if (kind === 'create_part' || kind === 'create_stock') {
     return gone(kind === 'create_part' ? 'part' : 'stock')
+  }
+  if (kind === 'stock_note') {
+    return recordingsOf('1.7.8').caseNamed('note_read_without_view_role').response
   }
   const model = {
     create_location: 'StockLocation',
@@ -93,6 +101,12 @@ const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_location: (pk) => ({ pk, name: `Location ${pk}` }),
 }
 
+/** The files `sendRecordFile` sends. */
+const JSON_FILES = {
+  filename: /^provenance-[0-9a-f]{8}-[0-9a-f]{12}\.json$/,
+  mediaTypes: ['application/json'],
+}
+
 type StockListed = { part: string; createdAfter: string; offset: number }
 
 /**
@@ -126,11 +140,12 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     return records.get(`create_part:${pk}`) ?? (Number(pk) < FIRST.create_part ? existing : null)
   }
 
-  const attach = (body: Buffer, contentType: string): Reply => {
-    const { modelType, modelId, comment, filename, bytes } = parseAttachmentMultipart(
-      body,
-      contentType,
-    )
+  const attach = (body: Buffer, contentType: string, uploads?: typeof JSON_FILES): Reply => {
+    const upload = parseAttachmentMultipart(body, contentType, uploads)
+    const { modelType, modelId, comment, bytes } = upload
+    const taken = files.has(`/media/attachments/${modelType}/${modelId}/${upload.filename}`)
+    // A name that is taken gets `_` and seven characters (`stock_attachment_upload_same_name.json`).
+    const filename = taken ? upload.filename.replace(/\.(\w+)$/, '_aB3dE5g.$1') : upload.filename
     const attachment = `/media/attachments/${modelType}/${modelId}/${filename}`
     files.set(attachment, bytes)
     const row = store('attachment', {
@@ -211,7 +226,11 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
           ],
         }
       }
-      const model = kind === 'parameter' ? { model_type: 'part.part' } : {}
+      const labels: Record<string, string> = {
+        parameter: 'part.part',
+        stock_note: 'stock.stockitem',
+      }
+      const model = kind in labels ? { model_type: labels[kind] } : {}
       return {
         status: 201,
         body: store(family(kind), { ...CREATED_FIELDS[kind], ...body, ...model }),
@@ -232,6 +251,17 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     sendPartAttachment: attach as never,
     sendStockAttachment: attach as never,
     sendManufacturerDatasheet: attach as never,
+    sendRecordFile: ((body: Buffer, contentType: string) =>
+      attach(body, contentType, JSON_FILES)) as never,
+    // `AttachmentList` filters by model and orders by the day of upload (common/api.py:754-807).
+    listNewestAttachments: (model: string, pk: string) => {
+      const rows = [...records.entries()]
+        .filter(([key, row]) => key.startsWith('attachment:') && row.model_type === model)
+        .map(([, row]) => ({ ...row, pk: Number(row.pk), model_id: Number(row.model_id) }))
+        .filter((row) => row.model_id === Number(pk))
+      const results = rows.reverse().slice(0, LIST_MAX_PAGE_SIZE)
+      return found({ count: rows.length, next: null, previous: null, results })
+    },
     readPartAttachmentMetadata: (pk: string) => {
       const row = records.get(`attachment:${pk}`)
       return row ? found(row) : gone('attachment')

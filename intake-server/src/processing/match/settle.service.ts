@@ -10,6 +10,7 @@ import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.se
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
@@ -651,6 +652,8 @@ export async function settleInTransaction(
       skippedStages(current?.outcome),
     )
   }
+  // The search listed the MPN and maker of the Part the operator chose or decided on.
+  await valueNotices(client, config, { capture: snapshot, lotIds: [row.lotId] })
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: row.batchId })
   return step.kind
 }

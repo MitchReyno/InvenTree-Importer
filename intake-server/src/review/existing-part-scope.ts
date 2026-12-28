@@ -19,6 +19,7 @@ import type {
   ParameterFact,
   ParameterState,
 } from './existing-part-choices.ts'
+import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 import { issue } from './issue.ts'
 
 /** A selected lot's confirmed changes, and what preparation read for them. */
@@ -27,6 +28,8 @@ export interface LotChanges {
   partSubjectId: string
   changes: LotPartChanges
   facts: ChangeFacts | undefined
+  /** What earlier rounds of the lot already made of them. */
+  made?: MadeByLot
 }
 
 /** The manufacturer part a lot's choice comes to: the one InvenTree has, or the plan's step. */
@@ -96,7 +99,8 @@ export function parameterStateIssues(
   const named = (templates: readonly string[]) => namedParameters(templates, nameOf)
 
   const changed = states.filter(({ state }) => state === 'changed')
-  const [locked, deleted, refused, unknown] = [
+  const [gone, locked, deleted, refused, unknown] = [
+    of('gone'),
     of('locked'),
     of('template_deleted'),
     of('refused'),
@@ -105,6 +109,15 @@ export function parameterStateIssues(
   const issues: ManualIssueDto[] = []
   if (changed.length) {
     issues.push(issue('existing_value_changed', changedMessage(changed, nameOf), lotId))
+  }
+  if (gone.length) {
+    issues.push(
+      issue(
+        'existing_value_gone',
+        `InvenTree has no value for ${named(gone)} that a new one could replace. Clear ${gone.length > 1 ? 'them' : 'it'} in Records.`,
+        lotId,
+      ),
+    )
   }
   if (locked.length) {
     issues.push(
@@ -135,6 +148,40 @@ export function parameterStateIssues(
   }
   return unknown.length ? [...issues, UNREAD(lotId)] : issues
 }
+
+/**
+ * What earlier rounds of a lot made and InvenTree no longer has: someone took it out, so only a
+ * later confirmation sends it again. Records takes a fill only while Match's last search found it
+ * missing.
+ */
+export function undoneIssue(
+  lotId: string,
+  undone: readonly { name: string; made: Made }[],
+  offeredByMatch = false,
+) {
+  const [first, ...others] = undone
+  if (!first) {
+    return []
+  }
+  const more = others.length ? `, with ${others.length} more` : ''
+  const it = others.length ? 'them' : 'it'
+  const recheck = offeredByMatch ? ' If it isn’t offered, check Match again.' : ''
+  const again = `Confirm ${it} again in Records, or clear ${it}.${recheck}`
+  return [
+    issue(
+      'made_change_undone',
+      `Round ${first.made.round} added ${first.name} to the Part, and it’s gone from InvenTree${more}. ${again}`,
+      lotId,
+    ),
+  ]
+}
+
+/** A value short enough that the issue for many of them keeps within its 256 characters. */
+export function undoneValue(value: string, template: string, nameOf: TemplateNames) {
+  return `“${shortened(value, 24)}” for ${namedParameters([template], nameOf)}`
+}
+
+const undone = (made: Made | undefined): made is Made => made !== undefined && !made.confirmedSince
 
 function partOf(role: CompanyChoice['role']) {
   return role === 'manufacturer' ? 'manufacturer part' : 'supplier part'
@@ -214,7 +261,7 @@ interface PlannedCompany {
 }
 
 function plannedCompanies(
-  { lotId, partSubjectId, changes, facts }: LotChanges,
+  { lotId, partSubjectId, changes, facts, made = NOTHING_MADE }: LotChanges,
   catalogue: readonly CatalogueBinding[],
 ) {
   const issues: ManualIssueDto[] = []
@@ -230,6 +277,12 @@ function plannedCompanies(
     const refused = companyIssue(lotId, choice, fact)
     if (refused) {
       issues.push(refused)
+      continue
+    }
+    const before = fact?.state === 'absent' ? made.company(part, choice) : undefined
+    if (undone(before)) {
+      const name = `the ${partOf(choice.role)} “${shortened(choice.number)}”`
+      issues.push(...undoneIssue(lotId, [{ name, made: before }]))
       continue
     }
     planned.push({
@@ -357,7 +410,7 @@ function changedValues(
 ) {
   const issues: ManualIssueDto[] = []
   const planned: ExistingPartChange[] = []
-  const wanted = lots.flatMap(({ lotId, partSubjectId, changes, facts }) => {
+  const wanted = lots.flatMap(({ lotId, partSubjectId, changes, facts, made = NOTHING_MADE }) => {
     const states = changes.parameters.map(
       ({ template_pk: template }): ParameterFact =>
         facts?.parameters.find((item) => item.template === template) ?? {
@@ -366,6 +419,14 @@ function changedValues(
         },
     )
     issues.push(...parameterStateIssues(lotId, states, nameOf))
+    const gone = new Map<string, { name: string; made: Made }>()
+    for (const [index, { template_pk: template, value }] of changes.parameters.entries()) {
+      const before = made.parameter(changes.part_pk, template, value)
+      if (states[index]!.state === 'expected' && undone(before)) {
+        gone.set(template, { name: undoneValue(value, template, nameOf), made: before })
+      }
+    }
+    issues.push(...undoneIssue(lotId, [...gone.values()]))
     return changes.parameters.map(({ template_pk: template, value, expected }, index) => ({
       lotId,
       partSubjectId,
@@ -373,7 +434,7 @@ function changedValues(
       template,
       value,
       expected: { row: expected.row_pk, data: expected.data },
-      state: states[index]!.state,
+      planned: states[index]!.state === 'expected' && !gone.has(template),
     }))
   })
   const disagreements = new Map<string, string[]>()
@@ -386,7 +447,7 @@ function changedValues(
       }
       continue
     }
-    const change = group.find(({ state }) => state === 'expected')
+    const change = group.find((item) => item.planned)
     if (change) {
       const { partSubjectId, value, expected } = change
       planned.push({ kind: 'parameter_change', partSubjectId, part, template, value, expected })

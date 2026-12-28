@@ -3,11 +3,14 @@ import { validate } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { DRAFTS, draftBindings } from '#test/support/catalogue-plan.ts'
+import { NOTHING_MADE } from './earlier-rounds.service.ts'
 import type { ChangeFacts, CompanyChoice, LotPartChanges } from './existing-part-choices.ts'
 import {
   existingPartScope,
   parameterChoiceIssue,
   parameterStateIssues,
+  undoneIssue,
+  undoneValue,
   type LotChanges,
   type LotFill,
 } from './existing-part-scope.ts'
@@ -76,6 +79,66 @@ function scope(changes: LotChanges[], fills: LotFill[] = [], priors = {}) {
 const nameOf = (pk: string) => ({ '12': 'Tolerance', '15': 'N'.repeat(100) })[pk]
 
 describe('existing-part-scope', () => {
+  test('what an earlier round made and InvenTree lost waits to be confirmed again', () => {
+    const [lot] = lots({ parameters: [value('12', '4.7 kΩ')], companies: [maker(), supplier()] })
+    const made = (confirmedSince: boolean) => {
+      const round = { runId: testId('b', 1), round: '2', confirmedSince }
+      return { ...NOTHING_MADE, parameter: () => round, company: () => round }
+    }
+
+    const undone = scope([{ ...lot!, made: made(false) }])
+    assert.isEmpty(undone.changes)
+    assert.deepEqual(undone.codes, Array(3).fill(['made_change_undone', LOTS[0]]))
+    const said = undone.issues.map(({ message }) => message).join()
+    for (const part of [
+      'Round 2',
+      '“4.7 kΩ” for Tolerance',
+      'manufacturer part “MPN-1”',
+      '“SKU-1”',
+    ]) {
+      assert.include(said, part)
+    }
+
+    const again = scope([{ ...lot!, made: made(true) }])
+    assert.isEmpty(again.issues)
+    assert.lengthOf(again.changes, 3)
+  })
+
+  test('a change an earlier round made that InvenTree still has is done, and raises nothing', () => {
+    const [lot] = lots({
+      parameters: [value('12', '4.7 kΩ')],
+      companies: [supplier()],
+      states: ['held'],
+      found: [{ state: 'held', row: '900', number: 'SKU-1' }],
+    })
+    const round = { runId: testId('b', 1), round: '1', confirmedSince: false }
+    const made = { ...NOTHING_MADE, parameter: () => round, company: () => round }
+    const { changes, issues } = scope([{ ...lot!, made }])
+    assert.isEmpty(changes)
+    assert.isEmpty(issues)
+  })
+
+  test('undone changes of one lot are named once, with how many more', () => {
+    const made = { runId: testId('b', 1), round: '1', confirmedSince: false }
+    assert.isEmpty(undoneIssue(LOTS[0]!, []))
+    const [first] = undoneIssue(LOTS[0]!, [
+      { name: '“1%”', made },
+      { name: '“2 W”', made },
+    ])
+    assert.include(first!.message, '“1%”')
+    assert.include(first!.message, '1 more')
+    assert.match(first!.message, /Confirm them again in Records, or clear them\.$/)
+    const [fill] = undoneIssue(LOTS[0]!, [{ name: '“1%”', made }], true)
+    assert.match(fill!.message, /or clear it\. If it isn’t offered, check Match again\.$/)
+
+    const name = undoneValue('9'.repeat(256), '15', nameOf)
+    const longest = { name, made: { ...made, round: '100' } }
+    for (const offered of [false, true]) {
+      const [issue] = undoneIssue(LOTS[0]!, Array(32).fill(longest), offered)
+      validate('ManualIssue', issue)
+    }
+  })
+
   test('a lot’s value and company parts are planned with what they expect', () => {
     const { changes, issues } = scope(
       lots({ parameters: [value('12', '4.7 kΩ')], companies: [maker(), supplier()] }),
@@ -171,6 +234,7 @@ describe('existing-part-scope', () => {
   test('each thing read otherwise blocks its lot by name', () => {
     const states = [
       'changed',
+      'gone',
       'locked',
       'template_deleted',
       'refused',
@@ -181,6 +245,7 @@ describe('existing-part-scope', () => {
     const [lot] = LOTS
     assert.deepEqual(scope(lots({ parameters, states: [...states] })).codes, [
       ['existing_value_changed', lot],
+      ['existing_value_gone', lot],
       ['part_locked', lot],
       ['parameter_template_deleted', lot],
       ['parameter_value_refused', lot],
@@ -296,13 +361,21 @@ describe('existing-part-scope', () => {
   test('an issue names the first parameter and counts the rest', () => {
     const all = (state: ChangeFacts['parameters'][number]['state']) =>
       ['12', '13', '14'].map((template) => ({ template, state }))
-    for (const state of ['changed', 'locked', 'template_deleted', 'refused'] as const) {
+    for (const state of ['changed', 'gone', 'locked', 'template_deleted', 'refused'] as const) {
       assert.include(said(all(state))[0], 'Tolerance and 2 more', state)
     }
     const differ = (template: string) => parameterChoiceIssue(LOTS[0]!, [template], nameOf).message
     assert.include(differ('12'), 'different values for Tolerance.')
     // The batch never read this one's template, so only its ID is known.
     assert.include(differ('13'), 'different values for parameter 13.')
+  })
+
+  test('a value with nothing left to replace can only be cleared', () => {
+    const gone = { template: '12', state: 'gone' } as const
+    assert.deepEqual(said([gone]), [
+      'InvenTree has no value for Tolerance that a new one could replace. Clear it in Records.',
+    ])
+    assert.match(said([gone, { ...gone, template: '13' }])[0]!, /Clear them in Records\.$/)
   })
 
   test('a value that moved says what InvenTree holds now, when that was read', () => {

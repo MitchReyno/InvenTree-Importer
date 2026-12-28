@@ -130,19 +130,6 @@ export function selectOtherSourceRuns(
   )
 }
 
-export function selectTransferRunPlan(client: Pool | PoolClient, row: { runId: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        plan_bytes: executorApprovals.planBytes,
-        plan_digest: executorApprovals.planDigest,
-      })
-      .from(executorRuns)
-      .innerJoin(executorApprovals, eq(executorApprovals.id, executorRuns.approvalId))
-      .where(eq(executorRuns.id, row.runId)),
-  )
-}
-
 export function selectPriorPartRunPlan(client: Pool | PoolClient, prior: { runId: string }) {
   return executeDatabaseQuery(
     queryDatabase(client)
