@@ -401,12 +401,6 @@ test.each([
     said: [/Save not confirmed/, /Save not confirmed/],
     released: false,
   },
-  {
-    name: 'because another client saved first is let go',
-    replies: [fail(412, 'revision_conflict', 'refresh')],
-    said: [/Another client saved first/],
-    released: true,
-  },
 ])('an exclusion refused $name', async ({ replies, said, released }) => {
   const user = userEvent.setup()
   const edits: { change: unknown; key: string | null }[] = []
@@ -449,6 +443,39 @@ test.each([
     expect(edits).toHaveLength(replies.length)
     expect(edits[1].key).toBe(edits[0].key)
   }
+})
+
+test('an exclusion changed after another client saved first is sent as a new save', async () => {
+  const user = userEvent.setup()
+  const keys: (string | null)[] = []
+  const server = batchServer()
+  // Any other revision is refused before anything is applied (`capture/capture.service.ts`).
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    keys.push(request.headers.get('Idempotency-Key'))
+    const { expected_revision: expected } = request.body as { expected_revision: string }
+    if (expected !== server.batch.revision) {
+      return fail(412, 'revision_conflict', 'refresh')
+    }
+    server.batch = editedRead(server.batch, (read) => read)
+    return server.batch
+  })
+  location.hash = `${batchId}/review/lots/${lotId}`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Exclude…' }))
+  const reason = screen.getByLabelText('Why leave Packet A out?')
+  await user.type(reason, 'Damaged')
+  server.batch = editedRead(server.batch, (read) => read)
+  await user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
+  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+
+  // The draft keeps the revision it was opened on, so the server refuses it again as a conflict.
+  await user.type(reason, ' leads')
+  await user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
+  await waitFor(() => expect(keys).toHaveLength(2))
+  expect(keys[1]).not.toBe(keys[0])
+  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
+  expect(reason).toHaveValue('Damaged leads')
 })
 
 test('Review offers manual lot and Part creation; a dirty editor cannot be closed silently', async () => {
