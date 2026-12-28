@@ -779,7 +779,7 @@ Searched the packages, guides, specs and open plans for the version, profile and
 
 - **Round 15** (`f6b3ef997`, the same reviewer). No findings. CI passed. Coveralls marked three levels as failed for falling by 0.3% or less; Mitch approved merging with them red.
 
-- **Before round 16.** Merged `main` for eleven more commits: #1469, #1495, #1496, #1500, #1508, #1509, #1512, #1515, #1520, #1521 and #1523. Migrations `0103` to `0110` are theirs, so this change's is now `0111`. Eighteen files conflicted. What #1469, #1520 and #1523 add is kept, with its version checks removed:
+- **Before round 16.** Merged `main` for eleven more commits: #1469, #1495, #1496, #1500, #1508, #1509, #1512, #1515, #1520, #1521 and #1523, then #1519 and #1533 with no conflict. Migrations `0103` to `0110` are theirs, so this change's is now `0111`. Eighteen files conflicted. What #1469, #1520 and #1523 add is kept, with its version checks removed:
   - `valueNotices` asked whether the lead's input was `/7`, which also skipped a batch with no lead. It now asks `leadInputProfile` whether the batch has a lead, so a batch without one is still skipped (`TODO(#1490)`).
   - `read_vocabulary` and the relied-value checks no longer check the input or accept the untyped proposal. The case that an earlier input's output names no values is gone with that input.
   - Every edit this change makes to a file was compared before and after the merge, and every test title counted.

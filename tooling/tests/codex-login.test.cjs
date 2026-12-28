@@ -220,7 +220,7 @@ test('a local InvenTree namespace includes the instance id and does not print it
   await chmod(stateDir, 0o700)
   const serverId = 'abcdef0123456789'.repeat(2)
   const instanceId = 'fedcba9876543210'.repeat(2)
-  const token = `inv-${'A'.repeat(24)}-20261107`
+  const token = `inv-2-${'a'.repeat(20)}.${'b'.repeat(40)}-20261107`
   await writeFile(join(stateDir, 'inventree-db.json'), serverState(serverId), { mode: 0o600 })
   await writeFile(
     join(stateDir, 'inventree-dev.json'),

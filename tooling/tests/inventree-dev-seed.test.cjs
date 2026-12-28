@@ -171,11 +171,12 @@ test('a fixture category missing on the server is refused', async () => {
 test('the importer runs with an empty env file and a scrubbed environment', () => {
   const command = seed.importerCommand(
     { stateDir: '/private/state', repository },
-    { tokens: { writer: 'inv-writer-20261106' } },
+    { admin_password: 'local-admin', tokens: { writer: 'local-writer' } },
     ['parameters', '--write'],
     {
       PATH: '/bin',
       HOME: '/home/x',
+      INVENTREE_TOKEN: 'real-token',
       INVENTREE_USER: 'real',
       INVENTREE_PASSWORD: 'real-secret',
       INVENTREE_URL: 'https://protected.example',
@@ -193,9 +194,10 @@ test('the importer runs with an empty env file and a scrubbed environment', () =
     '--write',
   ])
   assert.equal(command.env.INVENTREE_URL, 'http://127.0.0.1:4320')
-  assert.equal(command.env.INVENTREE_TOKEN, 'inv-writer-20261106')
-  assert.equal(command.env.INVENTREE_USER, undefined)
-  assert.equal(command.env.INVENTREE_PASSWORD, undefined)
+  // The importer would use a token before the admin's password.
+  assert.equal(command.env.INVENTREE_TOKEN, undefined)
+  assert.equal(command.env.INVENTREE_USER, 'admin')
+  assert.equal(command.env.INVENTREE_PASSWORD, 'local-admin')
   assert.equal(command.env.PATH, '/bin')
 })
 

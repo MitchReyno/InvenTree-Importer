@@ -105,9 +105,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: one run shows it can work, not that every run will.
 
-- [ ] 3.1 Run the batch once Mitch has approved it, and record what Research searched, cited and proposed.
+- [x] 3.1 Run the batch once Mitch has approved it, and record what Research searched, cited and proposed.
 
-- [ ] 3.2 Fix any wording the run calls for, or record that none is needed.
+- [x] 3.2 Fix any wording the run calls for, or record that none is needed.
 
 ## 4. Sync specs and archive
 
