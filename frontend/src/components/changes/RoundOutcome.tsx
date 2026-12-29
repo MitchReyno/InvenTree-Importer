@@ -1,14 +1,5 @@
 import styled from 'styled-components'
-import {
-  Banner,
-  Heading,
-  Link,
-  Panel,
-  Paragraph,
-  Small,
-  Button,
-  DebugDetails,
-} from '#/components/ui'
+import { Banner, Heading, Link, Panel, Paragraph, Small, DebugDetails } from '#/components/ui'
 import { Field } from '#/forms'
 import { neverStarted, onlyKept, recoverable } from '@invimport/contracts'
 import type {
@@ -38,6 +29,7 @@ import { approvalDestination, type ApprovalTarget } from '#/header/approval-targ
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
+import { CommandButton } from './CommandButton'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
 import { FixLink } from './FixLink'
@@ -452,9 +444,9 @@ export function RoundOutcome({
       {unstarted && (
         <>
           <Paragraph>Approved. Nothing has been sent to InvenTree yet.</Paragraph>
-          <Button disabled={busy} onClick={() => command(run, 'start')}>
+          <CommandButton disabled={busy} onClick={() => command(run, 'start')}>
             Queue supervised apply
-          </Button>
+          </CommandButton>
         </>
       )}
       {run.dispatch_state === 'queued' && (run.state === 'queued' || activeRequest(run)) && (
@@ -549,14 +541,14 @@ export function RoundOutcome({
             </Small>
           )}
           {operation.recovery_allowed && (
-            <Button
+            <CommandButton
               disabled={busy}
               onClick={() =>
                 command(run, 'recover', { kind: 'stock', keys: [operation.operation_key] })
               }
             >
               Resume original operation: {operation.lot_label}
-            </Button>
+            </CommandButton>
           )}
         </Row>
       ))}
@@ -585,12 +577,12 @@ export function RoundOutcome({
       {cancellable && (
         <Field>
           <Small>Cancelling stops further requests; it cannot undo one already sent.</Small>
-          <Button
+          <CommandButton
             disabled={busy || run.state === 'stopping'}
             onClick={() => command(run, 'cancel')}
           >
             Request cancellation
-          </Button>
+          </CommandButton>
         </Field>
       )}
       {run.cancellation_requested && <Small>Cancellation was requested.</Small>}

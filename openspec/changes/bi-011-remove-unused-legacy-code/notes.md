@@ -825,7 +825,7 @@ Made each field required in the contract, regenerated the clients and followed t
 
 - **Before round 1.** Tried: the notice of defaults a batch could not copy, with an empty list (it hides itself); the browser's stored batch view, which leaves the settings, drafts and session IDs out and still validates; a lot's value-change comparison, which reads both sides from one shape; the lead's brief, whose fields are the same as before; a lot whose observations were all removed (an empty list, which one test had read as true); a retried command from before the upgrade, which the write level refuses first.
 
-- **Runner image.** The guest checks a lot's manifest against the schema in its own image, so an older image refuses new lots. Managed `pnpm dev` rebuilds it; an unmanaged launcher needs `pnpm vm:setup`.
+- **Runner image.** The guest checks a lot's manifest against the schema in its own image, so an older image refuses new lots. Managed `pnpm dev` rebuilds it; another installation must rebuild its own.
 
 - **Round 1** (Opus 5.6, `acf9c7075`): no fault in code. One blocking finding: two comments or guides still said a field is left out when empty, and the new README rule missed the observation fields. Fixed. Also taken: the size figures, the runner image note, leftover fallbacks and `undefined` parameters, a test title and fixture name that said "legacy", and full agent-lot fixtures that named no session, which now use `AGENT_LOT`. Not taken: pinning the exact field set in the migration `0014` test, which the strict contract and the empty-batch test cover. Test overrides that set only `origin: 'agent'` stay (Pre-existing; no test depends on the session).
 

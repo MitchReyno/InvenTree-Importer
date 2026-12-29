@@ -162,6 +162,9 @@ describe('the VM stage profile', () => {
         ...pack.matchAll(/\n(- [^\n]*(?:values entry|relies_on\.values|value change)[^\n]*)/g),
       ]
       assert.lengthOf(values, stage === 'research' ? 3 : 0, stage)
+      if (stage === 'research') {
+        assert.match(values[0][1], /Before you write one anywhere, even in a note, call read_lot/)
+      }
       const overrides = /\n(- An inbox item with an override change[^\n]*)/.exec(pack)?.[1]
       if (stage === 'examine') {
         assert.match(overrides ?? '', /Theirs stands: don't publish that field again unless/)

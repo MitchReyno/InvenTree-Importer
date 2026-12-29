@@ -18,6 +18,7 @@ import type { ProcessingAnswerDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
   MAX_SELECTED_LOTS,
+  type ListRead,
   type ManualClient,
   type ManualStage,
   type RunAction,
@@ -36,6 +37,7 @@ import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
 import { useApprovalTarget } from '#/header/approval-target'
 import {
+  CommandWaitContext,
   useApiClients,
   useConfirmation,
   useReportRefreshing,
@@ -44,7 +46,7 @@ import {
   useBatchCommands,
 } from '#/context'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
-import { readReplacingCancels } from '#/queries/fresh-reads'
+import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 
 interface Props {
@@ -195,6 +197,8 @@ export function ManualWorkspace({
   const [selected, setSelected] = useState<string[]>([])
   const [lastPreview, setLastPreview] = useState<ManualPreviewDto | null>(null)
   const [busy, setBusy] = useState('')
+  // The last command's place in the order reads start in: only a later read shows what it made.
+  const [commandOrder, setCommandOrder] = useState(0)
   const confirm = useConfirmation()
   const [error, setError] = useState('')
   const [issueGroups, setIssueGroups] = useState<{ batchId: string; pageId: string } | null>(null)
@@ -291,6 +295,7 @@ export function ManualWorkspace({
       }
     }
 
+    setCommandOrder(freshReads(queryClient).nextOrder())
     void queryClient.invalidateQueries({
       queryKey: serverQueryKey(scope, 'operator-review', batch.id),
     })
@@ -459,7 +464,17 @@ export function ManualWorkspace({
     })
   }
 
+  const { lastRead } = workspaceFresh
+  // A command opens what it made before the list is read again, so nothing is missing until then.
+  const listLanded = !busy && lastRead !== undefined && lastRead > commandOrder
+  const notLanded: ListRead = connectionLost ? 'failed' : 'waiting'
+  const listRead = listLanded ? 'landed' : notLanded
+  // A wait alone is said on each command; a command under way or a lost connection has its banner.
+  const waitReason =
+    waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
   const disabled = Boolean(busy) || connectionLost || waitingForFirstRead
+  // Changes' commands give the wait as their reason, so it doesn't also disable them.
+  const changesDisabled = disabled && waitReason === undefined
   let content: ReactNode
   if (!workspace) {
     content = null
@@ -476,9 +491,7 @@ export function ManualWorkspace({
         processing={processingFresh.data}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
-        waitReason={
-          waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
-        }
+        waitReason={waitReason}
         selected={validSelected}
         setSelection={setSelected}
         maxSelected={MAX_SELECTED_LOTS}
@@ -501,7 +514,8 @@ export function ManualWorkspace({
         batch={batch}
         workspace={workspace}
         preview={displayedPreview}
-        busy={disabled}
+        busy={changesDisabled}
+        listRead={listRead}
         choose={choosePreparation}
         pinnedPreparationId={preparationId}
         prepareLots={prepareLots}
@@ -518,7 +532,8 @@ export function ManualWorkspace({
         workspace={workspace}
         media={mediaQuery.data}
         focusedRunId={runId}
-        busy={disabled}
+        busy={changesDisabled}
+        listRead={listRead}
         command={command}
         targetUrl={targetUrl}
         writesTo={writesTo}
@@ -579,7 +594,7 @@ export function ManualWorkspace({
           read={client.issuePage}
         />
       )}
-      {stale && workspace && (
+      {stale && workspace && lastRead !== undefined && !displayOnly && (
         <Banner tone="warn">
           Saved capture changed in another client. Your review display has not silently changed.
           <br />
@@ -598,7 +613,7 @@ export function ManualWorkspace({
         hasData={workspace !== undefined}
         skeleton={stage === 'review' ? <ReviewSkeleton /> : <ChangesSkeleton />}
       >
-        {content}
+        <CommandWaitContext.Provider value={waitReason}>{content}</CommandWaitContext.Provider>
       </ReadState>
     </>
   )

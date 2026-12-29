@@ -56,3 +56,11 @@ test('a competing lot is said not to be in InvenTree', () => {
   expect(container).toHaveTextContent('it isn’t in InvenTree')
   expect(screen.queryByLabelText(/^InvenTree has/)).toBeNull()
 })
+
+test('a Part that isn’t purchaseable says its company parts weren’t checked', () => {
+  show(matchPart({ company_parts_apply: false }))
+  const has = screen.getByLabelText('InvenTree has, for IC-1')
+
+  expect(has).toHaveTextContent('manufacturer and supplier Parts weren’t checked')
+  expect(has).not.toHaveTextContent('manufacturer Part')
+})

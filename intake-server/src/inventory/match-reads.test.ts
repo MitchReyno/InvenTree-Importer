@@ -715,6 +715,7 @@ describe('match-reads', () => {
             category: 81,
             image: '',
             variant_of: null,
+            purchaseable: operation.pk === '14' ? undefined : operation.pk === '12',
           })
         )
       },
@@ -736,8 +737,12 @@ describe('match-reads', () => {
         has_image: false,
         active: true,
         variant_of: null,
+        purchaseable: true,
       },
     })
+    const made = await reader.part('13')
+    assert.isFalse(made.kind === 'found' && made.value.purchaseable)
+    assert.deepEqual(await reader.part('14'), { kind: 'unavailable', reason: 'malformed' })
     assert.deepEqual(await reader.stock('9001'), { kind: 'unavailable', reason: 'malformed' })
     assert.deepEqual(reads, [
       { kind: 'get_category', pk: '81' },
@@ -745,6 +750,8 @@ describe('match-reads', () => {
       { kind: 'get_category', pk: '83' },
       { kind: 'get_category', pk: '84' },
       { kind: 'get_part', pk: '12' },
+      { kind: 'get_part', pk: '13' },
+      { kind: 'get_part', pk: '14' },
       { kind: 'get_stock', pk: '9001' },
     ])
     for (const pk of ['0', '-1', '01', '1.0', '9223372036854775808', '']) {
@@ -753,7 +760,7 @@ describe('match-reads', () => {
     await expect(reader.list({ kind: 'list_stock', limit: 1, offset: 0 })).rejects.toThrow(
       /list_operation_refused/,
     )
-    assert.strictEqual(reads.length, 6)
+    assert.strictEqual(reads.length, 8)
   })
   test('a change reads the Part’s flags, the template’s rules and the company’s roles', async () => {
     const answers: Record<string, unknown> = {
