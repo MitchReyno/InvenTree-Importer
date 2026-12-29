@@ -39,12 +39,7 @@ import {
   MAX_CATALOGUE_DRAFTS,
   captureCatalogueSchemas,
 } from './capture-catalogue.ts'
-import {
-  CaptureLotStockEdit,
-  CaptureStockDefaultsEdit,
-  CaptureStockDetails,
-  captureStockSchemas,
-} from './capture-stock.ts'
+import { CaptureLotStockEdit, CaptureStockDetails, captureStockSchemas } from './capture-stock.ts'
 import {
   CaptureBatchSettingsChange,
   CaptureReferenceDraftRecord,
@@ -66,7 +61,7 @@ export const CapturePartChoice = Type.Union([
   ...selection(CaptureRef).anyOf,
   object({ mode: Type.Literal('create'), spec: CapturePartSpec }),
 ])
-export const CaptureDefaults = object({ quantity: CaptureQuantity, location: CaptureLocation })
+export const CaptureDefaults = object({ location: CaptureLocation })
 export const CaptureContext = object({
   supplier: selection(mappedReference('company')),
   purchase_date: selection(calendarDate),
@@ -108,24 +103,9 @@ export const CaptureEdit = object({
   field_basis: Type.Optional(FieldBasis),
   change: Type.Union([
     object({
-      kind: Type.Literal('settings'),
-      title: Type.Optional(label),
-      quantity: Type.Optional(CaptureQuantity),
-      location: Type.Optional(CaptureLocation),
-      context: Type.Optional(CaptureContext),
-      note: Type.Optional(note),
-      note_subject_id: Type.Optional(Type.Union([Id, Type.Null()])),
-    }),
-    object({
       kind: Type.Literal('batch'),
       title: Type.Optional(label),
       archived: Type.Optional(Type.Boolean()),
-    }),
-    object({
-      kind: Type.Literal('defaults'),
-      quantity: Type.Optional(CaptureQuantity),
-      location: Type.Optional(CaptureLocation),
-      stock: Type.Optional(CaptureStockDefaultsEdit),
     }),
     object({ kind: Type.Literal('add_part'), label }),
     object({
@@ -287,7 +267,7 @@ export const CaptureSnapshot = object({
   target_context_id: Id,
   defaults: CaptureDefaults,
   context: Type.Array(CaptureContextRecord, { maxItems: 101 }),
-  /** Null until batch settings are saved; `effectiveSettingsIntent` reads the context instead. */
+  /** Null until batch settings are saved; `effectiveSettingsIntent` reads it as the empty intent. */
   settings_intent: Type.Union([CaptureSettingsIntentRecord, Type.Null()]),
   setting_notes: Type.Array(CaptureSettingNoteRecord, { maxItems: 2 }),
   reference_drafts: Type.Array(CaptureReferenceDraftRecord, { maxItems: MAX_REFERENCE_DRAFTS }),

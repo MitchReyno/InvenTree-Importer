@@ -1,16 +1,15 @@
 import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  captureIntentFromLegacy,
+  batchContextFromIntent,
   effectiveSettingsIntent,
-  legacyContextFromIntent,
+  emptySettingsIntent,
   validate,
-  type CaptureContextDto,
   type CaptureSnapshotDto,
 } from './index.ts'
 import { EMPTY_CAPTURE } from './testing/index.ts'
 
-const legacy = JSON.parse(
+const captured = JSON.parse(
   readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
 ) as CaptureSnapshotDto
 
@@ -52,46 +51,22 @@ const batchSettings = {
   },
 }
 
-test('a snapshot with context and no saved intent maps to explicit intent without inventing data', () => {
-  validate('CaptureSnapshot', legacy)
-  assert.strictEqual(legacy.settings_intent, null)
-  assert.deepEqual(effectiveSettingsIntent(legacy), {
-    supplier: { absent: false, selection: { mode: 'existing', reference: supplierRef } },
-    order: {
-      reference: { mode: 'auto' },
-      purchase_date: { mode: 'manual', value: '2026-02-28' },
-    },
-    shared_tags: { manual: ['incoming', 'Bench A'], auto: false },
+test('a batch with no saved intent reads as the empty one, whatever its context holds', () => {
+  validate('CaptureSnapshot', captured)
+  assert.isNull(captured.settings_intent)
+  assert.isNotEmpty(captured.context)
+  assert.deepEqual(effectiveSettingsIntent(captured), emptySettingsIntent())
+  validate('CaptureSettingsIntent', emptySettingsIntent())
+  assert.deepEqual(batchContextFromIntent(emptySettingsIntent()), {
+    supplier: { mode: 'unset' },
+    purchase_date: { mode: 'unset' },
+    tags: { mode: 'unset' },
   })
 })
 
-test('legacy clear, unknown and unset modes keep distinct meaning in intent', () => {
-  const cleared: CaptureContextDto = {
-    supplier: { mode: 'clear' },
-    purchase_date: { mode: 'clear' },
-    tags: { mode: 'clear' },
-  }
-  assert.deepEqual(captureIntentFromLegacy(cleared), {
-    supplier: { absent: true, selection: { mode: 'unset' } },
-    order: { reference: { mode: 'auto' }, purchase_date: { mode: 'none' } },
-    shared_tags: { manual: [], auto: false },
-  })
-  const unknown: CaptureContextDto = {
-    supplier: { mode: 'unknown' },
-    purchase_date: { mode: 'unknown' },
-    tags: { mode: 'unknown' },
-  }
-  assert.deepEqual(captureIntentFromLegacy(unknown), captureIntentFromLegacy(undefined))
-  assert.deepEqual(captureIntentFromLegacy(undefined), {
-    supplier: { absent: false, selection: { mode: 'unset' } },
-    order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-    shared_tags: { manual: [], auto: false },
-  })
-})
-
-test('derived legacy context keeps Processing inputs for every intent choice', () => {
+test('the derived batch context keeps Processing inputs for every intent choice', () => {
   validate('CaptureSettingsIntent', intent)
-  assert.deepEqual(legacyContextFromIntent(intent as never), {
+  assert.deepEqual(batchContextFromIntent(intent as never), {
     supplier: { mode: 'unknown' },
     purchase_date: { mode: 'unset' },
     tags: { mode: 'set', value: ['incoming'] },
@@ -102,13 +77,13 @@ test('derived legacy context keeps Processing inputs for every intent choice', (
     order: { reference: { mode: 'none' }, purchase_date: { mode: 'manual', value: '2026-11-03' } },
     shared_tags: { manual: [], auto: false },
   }
-  assert.deepEqual(legacyContextFromIntent(absent as never), {
+  assert.deepEqual(batchContextFromIntent(absent as never), {
     supplier: { mode: 'clear' },
     purchase_date: { mode: 'set', value: '2026-11-03' },
     tags: { mode: 'unset' },
   })
   const existing = { ...absent, supplier: { ...absent.supplier, absent: false } }
-  assert.deepEqual(legacyContextFromIntent(existing as never).supplier, {
+  assert.deepEqual(batchContextFromIntent(existing as never).supplier, {
     mode: 'set',
     value: supplierRef,
   })
@@ -204,9 +179,9 @@ test('batch settings refuse quantity mode, PO intent and malformed or cross-kind
 })
 
 test('a snapshot carries saved intent, current notes and drafts, and is refused without them', () => {
-  const actor = legacy.actor_id
+  const actor = captured.actor_id
   validate('CaptureSnapshot', {
-    ...legacy,
+    ...captured,
     settings_intent: {
       version: '9007199254740996',
       value: intent,
@@ -233,46 +208,7 @@ test('a snapshot carries saved intent, current notes and drafts, and is refused 
     ],
   })
   for (const field of Object.keys(EMPTY_CAPTURE)) {
-    const { [field as keyof CaptureSnapshotDto]: _left, ...without } = legacy
+    const { [field as keyof CaptureSnapshotDto]: _left, ...without } = captured
     assert.throws(() => validate('CaptureSnapshot', without), undefined, undefined, field)
   }
-})
-
-test('unrelated intent saves keep retained legacy modes; only changed fields are rederived', async () => {
-  const { nextLegacyContext } = await import('./index.ts')
-  const current: CaptureContextDto = {
-    supplier: { mode: 'unknown' },
-    purchase_date: { mode: 'unknown' },
-    tags: { mode: 'clear' },
-  }
-  const previous = captureIntentFromLegacy(current)
-  assert.deepEqual(nextLegacyContext(current, previous, previous), current)
-  const tagsChanged = {
-    ...previous,
-    shared_tags: { manual: ['reel'], auto: true },
-  }
-  assert.deepEqual(nextLegacyContext(current, previous, tagsChanged), {
-    supplier: { mode: 'unknown' },
-    purchase_date: { mode: 'unknown' },
-    tags: { mode: 'set', value: ['reel'] },
-  })
-  const autoOnly = { ...previous, shared_tags: { manual: [], auto: true } }
-  assert.deepEqual(
-    nextLegacyContext(current, previous, autoOnly),
-    current,
-    'Auto alone is not legacy context',
-  )
-  assert.strictEqual(
-    nextLegacyContext(undefined, previous, previous),
-    undefined,
-    'no row is invented',
-  )
-  const reordered = JSON.parse(
-    '{"shared_tags":{"auto":false,"manual":[]},"order":{"purchase_date":{"mode":"auto"},"reference":{"mode":"auto"}},"supplier":{"selection":{"mode":"unset"},"absent":false}}',
-  )
-  assert.deepEqual(
-    nextLegacyContext(current, previous, reordered),
-    current,
-    'reordered but unchanged intent keys keep retained modes',
-  )
 })

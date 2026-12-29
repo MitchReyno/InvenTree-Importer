@@ -61,7 +61,7 @@ function batchWith(extra: object = {}) {
     revision: '4',
     archived: false,
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: [],
     observations: [
       observation(901, 'Resistors', 'category', '81', { kind: 'category' }),

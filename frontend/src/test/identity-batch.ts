@@ -44,7 +44,7 @@ export function identityBatch(part?: { mode: 'unset' } | { mode: 'create'; spec:
     revision: '9',
     archived: false,
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: part ? [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice: part }] : [],
     lots: [
       {

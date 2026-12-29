@@ -1,7 +1,13 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { examineIdentity, testId, EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
+import {
+  examineIdentity,
+  testId,
+  EMPTY_CAPTURE,
+  AGENT_LOT,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
@@ -113,7 +119,7 @@ describe('correction.service', () => {
     assert.isFalse(await stands(captured(ti), matchRow(examine)))
     assert.isFalse(await correctionStands(client(undefined, []), ...captured(ti), undefined))
     // The operator's own lot has no identity of Examine's to correct.
-    assert.isFalse(await stands(captured(ti, { lot: { origin: 'operator' } })))
+    assert.isFalse(await stands(captured(ti, { lot: OPERATOR_LOT })))
   })
 
   test('on an existing Part a correction stands on what it was searched with', async () => {

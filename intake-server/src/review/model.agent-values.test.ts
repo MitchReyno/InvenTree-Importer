@@ -67,7 +67,7 @@ describe('a lot’s agent values in its plan', () => {
       updated_at: '2026-12-01T00:00:00.000Z',
       actor_id: randomUUID(),
       target_context_id: context,
-      defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref(location) } },
+      defaults: { location: { mode: 'set', value: ref(location) } },
       parts: [{ id: partId, label: 'Regulator', revision: '2', choice: { mode: 'create', spec } }],
       lots: [
         {

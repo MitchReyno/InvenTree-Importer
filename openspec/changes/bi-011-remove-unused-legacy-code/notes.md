@@ -845,6 +845,35 @@ Made each field required in the contract, regenerated the clients and followed t
 
 - **Before round 5.** Searched for every other check that one of these fields is `undefined`. Three sequence tests skipped a lot with no `observation_set_version` that way; they now check for `null`. Merged `main` (#1559, #1563, #1576, #1577): one test file conflicted, and it keeps `main`'s cases on this change's fixture. Ran the 19 test files the merge brings or these fixes touch, and the three sequence tests.
 
+- **Round 5** (Opus 5.6): nothing blocking. Its leftovers in tests (`!`, `?.` and `?? []` on required fields, and lots whose origin and session disagree) are tidied in PR-J. Merged as `6aea289fa`.
+
+## PR-J derivation (task 10.1)
+
+Each field the two kinds write, and what writes it now:
+
+| Field                                | `settings` | `defaults` | Current writer                                  |
+| ------------------------------------ | ---------- | ---------- | ----------------------------------------------- |
+| Title                                | Yes        | No         | `batch`, `batch_settings`                       |
+| A note on the batch, a Part or a lot | Yes        | No         | `note`                                          |
+| Default location                     | Yes        | Yes        | `batch_settings`                                |
+| Batch supplier, purchase date, tags  | Yes        | No         | `batch_settings`, through its intent            |
+| Stock defaults                       | No         | Yes        | `batch_settings`                                |
+| Default quantity                     | Yes        | Yes        | None: the app stopped setting it in `de5273baa` |
+
+- **The default quantity goes** (Mitch, 2026-12-30), rather than keeping a kind for it. Its readers were the lot field model and record projection, the value-in-force reader, Review's facts, the same-item recount, and the labels in Review and Capture. A lot's `inherit` quantity now means nobody gave one, and the editors' choice for it reads "Not given" instead of "Use batch default".
+
+- **What else that leaves dead.** The mapping from context to intent and the merge that kept a field's earlier mode (only the old kinds wrote context without intent), `complete: false` for stock defaults, the title-only and lot-origin queries, the `default_cannot_inherit`, `note_text_required` and `settings_intent_superseded` refusals, and the `defaults` branches of two Capture fields. `default_cannot_inherit` had no other cause: the settings contract has no such mode for a default.
+
+- **What it changes in stored data.** A sealed Processing input holds the default quantity, so inputs sealed before this fail their contract when read: batches from before this need `pnpm dev:wipe-batches --write --yes`. No migration refuses them (D6). No digest changes for a batch that never had a default quantity.
+
+- **Client level.** The edit no longer accepts the two kinds and its answer has no default quantity, so the write level moves. A tab left open across the upgrade shows failed reads until it reloads.
+
+- **RED.** The contract refuses both kinds and a snapshot with a default quantity; the HTTP route answers 400 to both kinds and changes nothing; an operator's lot with no quantity has none to place or accept.
+
+- **Test helpers.** `settingsSave` (`contracts/src/testing`) builds the complete save Batch settings sends from a snapshot, so a test names only what it changes.
+
+- **Tests removed.** Two that upgraded a batch from before migrations `0012` and `0014` (old-row tests), and one that kept context modes only the old kinds could write.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.

@@ -102,7 +102,7 @@ const capture = {
   id: id(1),
   revision: '7',
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   notes: [],
   parts: [
     { id: partA, label: 'A', revision: '1', choice: { mode: 'create', spec: specA } },
@@ -486,7 +486,7 @@ test('locations waiting on evidence groups are a decision with a reason', () => 
 test('an AI lot taking the batch quantity shows its estimate and needs it accepted', () => {
   const estimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102)
         ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent', estimated_quantity: '12' }
@@ -511,7 +511,7 @@ test('an AI lot taking the batch quantity shows its estimate and needs it accept
 test('an AI lot with no estimate asks for an exact quantity, not to accept one', () => {
   const unestimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102) ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent' } : item,
     ),
@@ -694,7 +694,7 @@ test('a stock item that takes the batch quantity shows it', () => {
     settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
-      defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+      defaults: { location: { mode: 'unset' } },
       lots: [{ ...capture.lots[0], quantity: { mode: 'inherit' } }],
     } as unknown as CaptureSnapshotDto,
     processing: undefined,

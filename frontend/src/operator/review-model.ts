@@ -423,12 +423,17 @@ export function lotLocationFact(
   }
 }
 
+/** A lot's quantity has no batch default, so one not given is unset. */
+export function quantityProvenance(quantity: CaptureSnapshotDto['lots'][number]['quantity']) {
+  return quantity.mode === 'inherit' ? 'unset' : lotProvenance(quantity, { mode: 'unset' })
+}
+
 type Selection = CaptureSnapshotDto['lots'][number]['quantity' | 'location']
 
 /** An explicit lot value overriding a set batch default is an override, not just human input. */
 export function lotProvenance(
   value: Selection,
-  defaultValue: CaptureSnapshotDto['defaults']['quantity' | 'location'],
+  defaultValue: CaptureSnapshotDto['defaults']['location'],
 ): Provenance {
   if (value.mode === 'inherit') {
     return 'inherited'

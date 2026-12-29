@@ -24,10 +24,7 @@ const snapshot: CaptureSnapshot = {
   updated_at: '2026-11-01T13:00:00Z',
   actor_id: '40000000-0000-4000-8000-000000000004',
   target_context_id: '50000000-0000-4000-8000-000000000005',
-  defaults: {
-    quantity: { mode: 'set', value: '9999999999999.999999' },
-    location: { mode: 'clear' },
-  },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   lots: [],
   observations: [],
@@ -63,7 +60,8 @@ test('typed client keeps encoded root paths, exact scalars and the URL/init inje
   const change = {
     expected_revision: '9007199254740993',
     change: {
-      kind: 'defaults' as const,
+      kind: 'lot' as const,
+      id,
       quantity: { mode: 'set' as const, value: '9999999999999.999999' },
       location: { mode: 'inherit' as const },
     },

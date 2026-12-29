@@ -62,7 +62,7 @@ describe('operator-review-model', () => {
       updated_at: '2026-11-02T00:00:00.000Z',
       actor_id: actor,
       target_context_id: context,
-      defaults: { quantity: { mode: 'unset' }, location: reference(location43) },
+      defaults: { location: reference(location43) },
       parts: [
         { id: partP, label: 'Resistor', revision: '2', choice: reference(part29) },
         { id: partQ, label: 'Resistor again', revision: '2', choice: reference(part29) },

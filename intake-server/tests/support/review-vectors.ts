@@ -21,7 +21,6 @@ export const reviewVectorSnapshot: CaptureSnapshotDto = {
   actor_id: '50000000-0000-4000-8000-000000000005',
   target_context_id: context,
   defaults: {
-    quantity: { mode: 'unset' },
     location: {
       mode: 'set',
       value: {

@@ -465,7 +465,7 @@ export function researchBriefEntries(): BriefEntryDto[] {
       kind: 'batch',
       batch_id: H.batch,
       title: 'Spill',
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
       web: { public_pages: true, prefer_datasheets: true },
     },
     {

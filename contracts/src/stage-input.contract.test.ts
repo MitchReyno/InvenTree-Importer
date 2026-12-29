@@ -58,7 +58,7 @@ function opens(...fields: object[]) {
         batch_id: batch,
         source_id: source,
         capture_revision: '2',
-        defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+        defaults: { location: { mode: 'unset' } },
         notes: [],
         observations: [],
         instruction_sha256: digest('d'),

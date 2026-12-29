@@ -68,7 +68,7 @@ These examples must not be mistaken for a complete provider protocol or approval
 Follow the server's [boundary-focused testing guidelines](../intake-server/TESTING.md) when changing these schemas. The `.cjs` generator runs directly on pinned Node and consumes this runtime TypeScript schema source through Node's native type stripping, not an application/bundler loader.
 
 `src/capture-intent.ts` owns the batch settings intent DTOs and the complete-state `batch_settings` edit, with shared building blocks in `src/capture-primitives.ts` to avoid import cycles.
-Its pure `captureIntentFromLegacy`, `legacyContextFromIntent` and `effectiveSettingsIntent` mappings are shared by browser and server so legacy context reads identically everywhere.
+Browser and server share its pure `effectiveSettingsIntent` (the saved intent, or the empty one) and `batchContextFromIntent` (the batch context a save keeps for its readers).
 Auto, None and Manual are distinct values; Manual strings are exact. Quantity mode is deliberately absent from `batch_settings`; per-lot exact quantities stay on lot edits.
 
 `src/catalogue.ts` owns the read-only catalogue search and candidate DTOs; `catalogueClient` is a separate facade so capture command doubles stay unchanged; its `search` takes an optional AbortSignal so an abandoned search ends its request.

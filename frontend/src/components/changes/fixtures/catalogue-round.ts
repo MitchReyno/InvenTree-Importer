@@ -120,9 +120,7 @@ export const catalogueBatch = {
   revision: '7',
   archived: false,
   updated_at: '2026-12-20T10:00:00.000Z',
-  defaults: {
-    quantity: { mode: 'unknown' },
-    location: { mode: 'set', value: mapped(703, 'location', '43') },
+  defaults: { location: { mode: 'set', value: mapped(703, 'location', '43') },
   },
   parts: [
     { id: PART, label: '27C256 EPROM', revision: '1', choice: { mode: 'create', spec: SPEC } },

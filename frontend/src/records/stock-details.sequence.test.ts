@@ -135,7 +135,7 @@ class Server {
 
   editDefaults(stock: CaptureStockDefaultsEditDto) {
     const current = stockDefaults(this.snapshot().stock)
-    const plan = this.planned(() => planStockDefaultsEdit(current, stock, { complete: true }))
+    const plan = this.planned(() => planStockDefaultsEdit(current, stock))
     if ('refusal' in plan) {
       return plan
     }

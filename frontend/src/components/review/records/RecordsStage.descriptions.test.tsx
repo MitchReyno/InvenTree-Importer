@@ -489,7 +489,7 @@ describe('Descriptions on records', () => {
     const draftBatch = (parent: object | null) =>
       ({
         ...batch,
-        defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+        defaults: { location: { mode: 'unset' } },
         settings_intent: { default_location_draft: draftId },
         observations: [
           ...observations,
@@ -556,7 +556,7 @@ describe('Descriptions on records', () => {
     const draftId = id(600)
     const snapshot = {
       ...batch,
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+      defaults: { location: { mode: 'unset' } },
       settings_intent: { default_location_draft: draftId },
       target_context_id: context,
       reference_drafts: [

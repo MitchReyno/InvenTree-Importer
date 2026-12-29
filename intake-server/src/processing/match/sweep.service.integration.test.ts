@@ -251,7 +251,7 @@ describe('the Match sweep', () => {
       "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
       [identity.id],
     )
-    const [observation] = crystal.evidence_observation_ids!
+    const [observation] = crystal.evidence_observation_ids
     const sources = [{ kind: 'evidence_observation', evidence_observation_id: observation }]
     // Examine names the lot's maker on the worker's writer role: only the request commits.
     await withClients(async (open) => {

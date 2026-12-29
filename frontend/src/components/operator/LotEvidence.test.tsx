@@ -25,7 +25,7 @@ const batch = {
   parts: [],
   notes: [],
   observations: [],
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
 } as unknown as CaptureSnapshotDto
 const source = {
   kind: 'note',

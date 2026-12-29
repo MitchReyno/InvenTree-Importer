@@ -32,7 +32,7 @@ function capture(extra: object = {}, lotExtra: object = {}): CaptureSnapshotDto 
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: location } },
+    defaults: { location: { mode: 'set', value: location } },
     parts: [
       {
         id: part,

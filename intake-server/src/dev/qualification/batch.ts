@@ -10,6 +10,7 @@ import type {
   ManualRunCommandDto,
   ManualRunDto,
 } from '@invimport/contracts'
+import { emptySettingsIntent } from '@invimport/contracts'
 import { atRevision, type AppApi } from './app-api.ts'
 import { until } from './wait.ts'
 
@@ -62,8 +63,12 @@ export async function openBatch(
   await edit({ kind: 'add_part', label: 'Part' })
   const partId = batch.parts[0]!.id
   await edit({
-    kind: 'defaults',
-    location: { mode: 'set', value: await observe('location', location) },
+    kind: 'batch_settings',
+    title: batch.title,
+    default_location: { mode: 'set', value: await observe('location', location) },
+    intent: emptySettingsIntent(),
+    notes: { batch: null, order: null },
+    drafts: [],
   })
   for (let lot = 1; lot <= lots; lot += 1) {
     const label = `Packet ${lot}`

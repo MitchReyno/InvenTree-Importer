@@ -102,7 +102,7 @@ const capture = {
   revision: '9',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: Object.entries(parts).map(([n, info]) => ({
     id: partId(Number(n)),
     label: info.label,

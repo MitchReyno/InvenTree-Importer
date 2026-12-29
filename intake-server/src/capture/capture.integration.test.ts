@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -135,7 +136,7 @@ describe('capture', () => {
         }
       }
       await edit({ kind: 'part', id: partId, choice: ref(part) })
-      await edit({ kind: 'defaults', quantity: { mode: 'unknown' }, location: ref(loc4) })
+      await edit(settingsSave(b, { default_location: ref(loc4) }))
       await edit({ kind: 'lot', id: a.id, quantity: { mode: 'set', value: '0.000001' } })
       await edit({
         kind: 'lot',
@@ -143,11 +144,10 @@ describe('capture', () => {
         quantity: { mode: 'set', value: '9999999999999.999999' },
         location: ref(loc8),
       })
-      await edit({ kind: 'defaults', location: ref(loc5) })
+      await edit(settingsSave(b, { default_location: ref(loc5) }))
       assert.deepEqual(b.lots.find((l) => l.id === a.id)?.location, { mode: 'inherit' })
       assert.deepEqual(b.lots.find((l) => l.id === bb.id)?.location, ref(loc8))
       assert.deepEqual(b.defaults.location, ref(loc5))
-      assert.deepEqual(b.defaults.quantity, { mode: 'unknown' })
       const retainedKey = randomUUID()
       const retainedEdit = {
         expected_revision: b.revision,
@@ -248,7 +248,7 @@ describe('capture', () => {
         (
           await http(`/batches/${other.id}/edits`, {
             expected_revision: other.revision,
-            change: { kind: 'defaults', location: ref(loc4) },
+            change: settingsSave(other, { default_location: ref(loc4) }),
           })
         ).status,
         422,
