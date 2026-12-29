@@ -14,6 +14,8 @@ import {
   TargetChip,
   groundBehindOnField,
   PageStack,
+  ReadState,
+  Skeleton,
 } from '#/components/ui'
 import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
 import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
@@ -26,7 +28,7 @@ import type {
   ManualWorkspaceDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
-import type { RunAction, RunRecoverySelection } from '#/manual/types'
+import type { ListRead, RunAction, RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
 import { waitingFor } from '#/changes/runner-waits'
@@ -40,6 +42,7 @@ interface Props {
   media?: MediaSnapshotDto
   focusedRunId?: string
   busy: boolean
+  listRead?: ListRead
   command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
   /** The InvenTree web address from the connection status, for links to added records. */
   targetUrl: string | null
@@ -75,6 +78,7 @@ export function Added({
   media: files,
   focusedRunId,
   busy,
+  listRead = 'landed',
   command,
   targetUrl,
   writesTo,
@@ -95,6 +99,8 @@ export function Added({
     ...workspace.preparations.flatMap((value) => value.effects.map((effect) => effect.lot_id)),
   ])
   const notIncluded = batch.lots.filter((lot) => !lot.retired && !placed.has(lot.id))
+  // The round an approval just made: until it is read, the list is from before that approval.
+  const opening = focusedRunId !== undefined && !focused && listRead !== 'landed'
   const shown = focusedRunId ? (focused ? [focused] : []) : runs
 
   const attention = runs.filter(needsSomebody).length
@@ -147,11 +153,15 @@ export function Added({
               ]}
             />
           )}
-          {runs.length === 0 && (
+          {runs.length === 0 && !opening && (
             <Paragraph $onField>Nothing has been added to InvenTree from this batch yet.</Paragraph>
           )}
-          {/* TODO(#1402): shows for a moment after Approve, before the new round is read. */}
-          {focusedRunId && !focused && (
+          {opening && listRead === 'waiting' && (
+            <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
+              {null}
+            </ReadState>
+          )}
+          {focusedRunId && !focused && !opening && (
             <div role="status">
               <Banner tone="warn">
                 That approval round is unavailable, and no other has been put in its place.{' '}
@@ -185,7 +195,7 @@ export function Added({
               Ready to add {plural(ready.length, 'lot')}
             </Link>
           </Panel>
-          {workspace.preparations.length > 0 && (
+          {workspace.preparations.length > 0 && !opening && (
             <Panel aria-labelledby="pending-changes">
               <Heading id="pending-changes">Pending changes</Heading>
               <Rows>
