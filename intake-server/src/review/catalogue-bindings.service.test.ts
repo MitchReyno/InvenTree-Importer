@@ -6,6 +6,7 @@ import {
   draftBindings,
   DRAFTS,
   draftedPart,
+  lotEffect,
   SMALL,
   type CatalogueRecords,
 } from '#test/support/catalogue-plan.ts'
@@ -16,7 +17,7 @@ import { RUN } from '#test/support/fake-executor.ts'
 import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
 import { SUPPLIER, supplierBinding, suppliedPlan } from '#test/support/new-supplier.ts'
-import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
+import { type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
   catalogueFor,
@@ -35,12 +36,6 @@ useSystemClock()
 
 const LOTS = [id(101), id(102)]
 
-const lotOf = (lotId: string, { subjectId }: PartBinding) =>
-  ({
-    lot_id: lotId,
-    part_operation_key: logicalEffectKey(subjectId, 'create_part'),
-  }) as ManualMaterial['effects'][number]
-
 /** The drafts as Review reads them from the batch. */
 function material(
   records: CatalogueRecords = {},
@@ -48,7 +43,7 @@ function material(
   const catalogue = [...draftBindings(records).values()].map(
     ({ specDigest: _digest, prior: _prior, ...record }) => ({ record, names: [] }),
   )
-  const effects = LOTS.map((lot) => lotOf(lot, draftedPart(records).binding))
+  const effects = LOTS.map((lot) => lotEffect(lot, draftedPart(records).binding))
   return { catalogue, companies: [], effects, partChanges: new Map() }
 }
 
@@ -150,7 +145,7 @@ describe('catalogue-bindings.service', () => {
     const prior = { pk: '8101', runId: RUN.runId, intentId: id(403) }
     const made: PartBinding = { ...needs!, subjectId: id(402), prior }
     // The first lot is of a Part an earlier round made, with its supplier part.
-    const effects = [lotOf(LOTS[0]!, made), lotOf(LOTS[1]!, needs!)]
+    const effects = [lotEffect(LOTS[0]!, made), lotEffect(LOTS[1]!, needs!)]
     const binding = supplierBinding({ onlyForParts: true })
     const code = 'prior_record_spec_changed' as const
     const issues = (of: Partial<ManualMaterial>, own = binding) =>
@@ -178,7 +173,7 @@ describe('catalogue-bindings.service', () => {
     const { binding: made } = draftedPart({ partPrior: prior, subjectId: id(402) })
     const { binding: needs, catalogue } = draftedPart()
     // The made Part's lot comes first, and still names the category its stock checks.
-    const effects = [lotOf(LOTS[0]!, made), lotOf(LOTS[1]!, needs)]
+    const effects = [lotEffect(LOTS[0]!, made), lotEffect(LOTS[1]!, needs)]
     const lot = (draft: { draftId: string }, partChanges = new Map(), parts = [made, needs]) =>
       lotOfDraft({ effects, partChanges }, parts, catalogue, draft.draftId)
 

@@ -161,19 +161,14 @@ describe('catalogue drafts through review, preparation and apply', () => {
   test('a draft’s issue is on the lot that needs it, not one whose Part is already made', async (t) => {
     const { capture, fake, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
     await applied(await prepared())
-    // Lots are taken in ID order, so more of the made Part are added until one comes before B.
-    let first: string
-    do {
-      const known = new Set(capture.batch.lots.map(({ id }) => id))
-      await edit({
-        kind: 'add_lot',
-        label: 'More',
-        note: 'Counted 5.',
-        part_subject_id: capture.partId,
-      })
-      first = capture.batch.lots.find(({ id }) => !known.has(id))!.id
-    } while (first > capture.b.id)
-    await edit({ kind: 'lot', id: first, quantity: { mode: 'set', value: '5' } })
+    const { a, b, batch, partId } = capture
+    const unmade = batch.parts.find(({ id }) => id !== partId)!.id
+    await edit({ kind: 'add_lot', label: 'More', note: 'Counted 5.', part_subject_id: unmade })
+    const more = capture.batch.lots.find(({ id }) => id !== a.id && id !== b.id)!.id
+    await edit({ kind: 'lot', id: more, quantity: { mode: 'set', value: '5' } })
+    // Lots are taken in ID order, so the first of the two gets the made Part.
+    const [first, needs] = [b.id, more].sort() as [string, string]
+    await edit({ kind: 'lot', id: first, part_subject_id: partId })
     const found = async (lots: string[]) =>
       (await issues(lots)).map((issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id])
     const rename = (from: string, to: string) =>
@@ -186,15 +181,15 @@ describe('catalogue drafts through review, preparation and apply', () => {
 
     await rename('Memory', 'RAM')
     const changed = 'prior_record_spec_changed'
-    assert.deepEqual(await found([first, capture.b.id]), [[changed, ids.memory, capture.b.id]])
+    assert.deepEqual(await found([first, needs]), [[changed, ids.memory, needs]])
     assert.deepEqual(await found([first]), [[changed, ids.memory, first]])
     await rename('RAM', 'Memory')
 
     await fake.deleteCatalogue('category', String((await sent('/api/part/'))[0]!.category))
-    assert.deepInclude(await found([first, capture.b.id]), [
+    assert.deepInclude(await found([first, needs]), [
       'inventory_read_unavailable',
       ids.memory,
-      capture.b.id,
+      needs,
     ])
   })
 

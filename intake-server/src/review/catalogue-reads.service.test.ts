@@ -7,6 +7,7 @@ import {
   DRAFTS,
   DRAFTED_SPEC,
   draftReference,
+  lotEffect,
   partBinding,
   SMALL,
   type CatalogueRecords,
@@ -16,11 +17,7 @@ import { manualClock, useClock } from '#test/support/clocks.ts'
 import { id } from '#test/support/effects-run-plan.ts'
 import { SUPPLIER, suppliedSpec, supplierBinding } from '#test/support/new-supplier.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
-import {
-  logicalEffectKey,
-  type CompanyBinding,
-  type PartBinding,
-} from '#/execution/effects/effects-plan.ts'
+import { type CompanyBinding, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import { sha256 } from '#/digest.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
@@ -33,7 +30,6 @@ import {
   observeCatalogueClashes,
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
-import type { ManualMaterial } from './model.ts'
 
 const LOT = id(101)
 const SCOPE = { batchId: id(1), commandId: id(2) }
@@ -108,11 +104,6 @@ const catalogueOf = (records: CatalogueRecords, names: DraftName[]) => {
   const bindings = draftBindings(records)
   return names.map((name) => bindings.get(DRAFTS[name].draftId)!)
 }
-const effectOf = (lotId: string, { subjectId }: Pick<PartBinding, 'subjectId'>) => ({
-  lot_id: lotId,
-  part_operation_key: logicalEffectKey(subjectId, 'create_part'),
-})
-
 /** A new Part that needs each of these drafts and no other. */
 function partOf(catalogue: CatalogueBinding[]) {
   const has = (name: DraftName) => catalogue.some(({ draftId }) => draftId === DRAFTS[name].draftId)
@@ -141,7 +132,7 @@ function plannedOf(
   companies: CompanyBinding[] = [],
   parts: PartBinding[] = [partOf(catalogue)],
 ) {
-  const effects = parts.map((part) => effectOf(LOT, part)) as ManualMaterial['effects']
+  const effects = parts.map((part) => lotEffect(LOT, part))
   return { material: { effects, partChanges: new Map() }, parts, catalogue, companies }
 }
 
