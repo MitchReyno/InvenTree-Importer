@@ -54,6 +54,8 @@ export interface FoundTemplate {
 /** A category's link to a template, as InvenTree lists it. */
 export interface FoundLink {
   pk: string
+  /** The category it is of, which is above the one listed when inherited. */
+  category: string
   template: FoundTemplate
   /** The link is to a category above the one listed. */
   inherited: boolean

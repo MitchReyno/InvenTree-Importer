@@ -14,7 +14,7 @@ See [proposal.md](proposal.md). BI-087's rules stay: only the web process reads 
 
 `agent_category_lookup` becomes `agent_catalogue_lookup`, and each request says which kind it asks for (`model`). `inventree.service.ts` holds one search and one read for each kind. The table, the web loop, expiry, settlement and saving are shared.
 
-`read_vocabulary` with a `kind` and `search` also searches InvenTree, on the first page only. With `kind` and `pk` alone, it reads one record from InvenTree and returns it, saving it when the batch doesn't hold it as it is now. If InvenTree can't be read, or no lookups are left, it returns the one the batch holds. The answer's `inventree` field says `searched`, with the kind, its results and the total, or `not_searched` with why.
+`read_vocabulary` with a `kind` and `search` also searches InvenTree, on the first page only. With `kind` and `pk` alone, it reads one record from InvenTree and returns it, saving it when the batch doesn't hold it as it is now. If InvenTree can't be read, or no lookups are left, it is refused, and `kind` alone still lists what the batch holds. The answer's `inventree` field says `searched`, with the kind, its results and the total, or `not_searched` with why.
 
 ### D2. One set of limits
 
@@ -92,6 +92,6 @@ A migration in each delivery renames or extends the lookup's table and replaces 
 - **Research may ignore the instructions.** The outcome is then today's: a new company the operator checks. Preparation doesn't catch every second company of one name (`catalogue-clashes.ts` has its rule).
 - **A maker under an unrelated name.** "TI" isn't found by "Texas Instruments". The instructions ask for a second search with other names.
 - **A short name lists many companies.** "ON Semiconductor" is also searched as "on". D3's order puts agreeing names before the rest, and the total shows the list is partial.
-- **A held record can be out of date.** InvenTree can change after the batch reads a record. So an answer gives a reference only where the batch's read agrees with what InvenTree says in the same answer, in its results, in the batch's list beside them and on that list's later pages. Reading the record by `pk` then refreshes it. A category agrees by its path, a company by its name and role, a template by its name, and a link by its template. The brief, and a list read without a search, still show what the batch last read, and preparation checks again.
+- **A held record can be out of date.** InvenTree can change after the batch reads a record. So an answer gives a reference only where the batch's read agrees with what InvenTree says in the same answer, in its results, in the batch's list beside them and on that list's later pages. Reading the record by `pk` then refreshes it. A category agrees by its path, a company by its name and role, a template by its name, and a link by its category and template. The brief, and a list read without a search, still show what the batch last read, and preparation checks again.
 - **No mark in Review for an unchecked company.** The operator sees the agent's reason only.
 - Open decisions: none.

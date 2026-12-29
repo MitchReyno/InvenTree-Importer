@@ -218,6 +218,7 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
     }
     const matches = listed.rows.map((row): FoundLink => ({
       pk: row.pk,
+      category: row.category,
       template: foundTemplate(row.template),
       inherited: row.category !== category,
     }))

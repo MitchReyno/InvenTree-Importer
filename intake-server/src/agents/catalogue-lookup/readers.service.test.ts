@@ -110,7 +110,7 @@ describe('InvenTree 1.7.8’s own replies for templates and links', () => {
 
   test('are listed and searched', async () => {
     assert.deepEqual(await links('2'), {
-      matches: [{ pk: '1', template, inherited: false }],
+      matches: [{ pk: '1', category: '2', template, inherited: false }],
       total: 1,
     })
     assert.deepEqual(await search('parameter_template', 'resistance'), {

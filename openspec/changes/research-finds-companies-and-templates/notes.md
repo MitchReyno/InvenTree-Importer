@@ -207,6 +207,13 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 5.** Searched every place that gives a vocabulary reference: the brief, `vocabularyPage`, `searched` and `heldRecord`. The brief reads no InvenTree, so it shows the last read. Tried for each kind: unchanged, renamed or moved, made unusable, gone, no room for the new read, InvenTree down, and no lookups left. A page token holds at most 25 places in a list of at most 100, so it stays under its 512 characters.
 
+- **Round 5**, Codex gpt-6.3-astra on `4b01cd0b9`: 3 blocking, 1 not. All fixed. All three were exceptions to round 4's rule.
+  - A link agreed by its template alone. Its category counts too.
+  - Asked for by ID, the batch's record was still given when InvenTree couldn't be read or the batch was full, though a link's first read may have shown it had changed. Now only a read that succeeded gives a reference, with no exception. The batch's own list, by `kind` alone, asks InvenTree nothing and still gives what it holds, and the refusal says so.
+  - Tests had reads that succeeded with no observation, which the table refuses.
+
+- **2026-12-30, impact check before round 6.** `heldRecord` now has one caller, after a read that succeeded. Every other end of a lookup is refused, so no partial result can matter. Checked the refusals' wording for all four kinds, and that `kind` alone makes no lookup.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

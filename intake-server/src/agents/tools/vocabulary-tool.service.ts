@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util'
 import {
   CATALOGUE_SEARCH_KINDS,
   VOCABULARY_KINDS,
@@ -136,10 +135,13 @@ const without = (model: VocabularyKindDto) =>
 const goOn = (model: VocabularyKindDto) =>
   `${without(model).goOn}. If a search listed the record, name it first in your ${without(model).where}, so the operator can choose it. If not, say InvenTree was not checked.`
 
+const heldList = (model: VocabularyKindDto) =>
+  `To see the records this batch already has, send kind ${model} alone.`
+
 const UNREAD = {
   code: 'tool_unavailable',
   says: ({ model }: Asked) =>
-    `InvenTree couldn't be read, so it isn't known whether it has this ${NAMES[model]}. Carry on: ${goOn(model)}`,
+    `InvenTree couldn't be read, so it isn't known whether it has this ${NAMES[model]}. ${heldList(model)} Carry on if it isn't there: ${goOn(model)}`,
 } as const
 
 /** Why a record asked for by ID has no reference to cite, by how its lookup ended. */
@@ -197,6 +199,7 @@ function agrees(match: FoundRecord, { label, path, mapping }: BriefVocabularyEnt
   return (
     match.template.usable &&
     mapping?.kind === 'category_parameter' &&
+    mapping.category_id === match.category &&
     mapping.template_id === match.template.pk
   )
 }
@@ -288,7 +291,6 @@ export async function readVocabularyTool(
   let input: SessionReadVocabularyArgsDto = {}
   let request: CatalogueLookupRequest | null = null
   let lookupId: string | null = null
-  let before: ReturnType<typeof heldRecord>
 
   // A listing's answer is InvenTree's links alone; a search's has the batch's records beside it.
   const page = (observations: readonly CaptureObservationDto[], lookup?: SettledLookup) =>
@@ -311,12 +313,11 @@ export async function readVocabularyTool(
     request = record ?? inventreeLinks(input) ?? inventreeSearch(input)
     lookupId = request && (await requestLookup(client, config, principal, request))
     if (record) {
-      before = heldRecord(observations, config.targetContextId, record)
-      return lookupId || before
-        ? ok(client, principal, before)
+      return lookupId
+        ? ok(client, principal)
         : refuse(
             'capacity_reached',
-            `This session has made all its InvenTree lookups. Choose a record the batch has, or ${goOn(record.model)}`,
+            `This session has made all its InvenTree lookups. ${heldList(record.model)} Choose one of those, or ${goOn(record.model)}`,
           )
     }
     return ok(client, principal, {
@@ -338,13 +339,11 @@ export async function readVocabularyTool(
     const observations = await observationsInTransaction(client, config, principal.batchId)
     if (input.pk !== undefined) {
       const asked = { model, pk: input.pk }
-      // Another session or the operator may have read it meanwhile, whatever kept this read back.
-      const now = heldRecord(observations, config.targetContextId, asked)
-      // With no room, a read the batch had before is of a record that has changed since.
-      const outdated =
-        ['not_found', 'parent_only', 'unusable'].includes(lookup.state) ||
-        (lookup.state === 'full' && isDeepStrictEqual(now, before))
-      const held = outdated ? undefined : now
+      // Only this read says the record is still as the batch has it.
+      const held =
+        lookup.state === 'answered'
+          ? heldRecord(observations, config.targetContextId, asked)
+          : undefined
       const { code, says } = REFUSALS[lookup.state]
       return held ? ok(client, principal, held) : refuse(code, says(asked))
     }

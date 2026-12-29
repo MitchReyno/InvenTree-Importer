@@ -4,6 +4,7 @@ import { validate } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { beforeEach, assert, describe, test, vi } from 'vitest'
 import type { SettledLookup } from '#/agents/catalogue-lookup/ask.service.ts'
+import type { FoundLink } from '#/agents/catalogue-lookup/lookup-model.ts'
 import { ToolRefusal } from './refusal.ts'
 import type { SessionToolContext } from './session-tool-context.ts'
 import { readVocabularyTool } from './vocabulary-tool.service.ts'
@@ -197,6 +198,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       observed(2, '1', { label: 'Zeners' }),
       observed(1, '1', { observed_at: later }),
     ]
+    held.settled = lookup({ observationId: testId('d', 1) })
     const { vocabulary } = await read({ kind: 'category', pk: '1' })
     assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 1))
 
@@ -291,22 +293,6 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     assert.strictEqual((await read({ kind: 'category', pk: '2' })).error, 'capacity_reached')
   })
 
-  test('one saved by another session meanwhile is given, unless InvenTree refused it', async () => {
-    const outcome = async (state: SettledLookup['state']) => {
-      held.observations = []
-      held.settled = lookup({ state })
-      held.meanwhile = () => held.observations.push(observed(7, '1'))
-      const { vocabulary } = await read({ kind: 'category', pk: '1' })
-      return vocabulary?.entries[0]?.reference.observation_id
-    }
-    for (const state of ['full', 'unavailable', 'expired'] as const) {
-      assert.strictEqual(await outcome(state), testId('d', 7), state)
-    }
-    for (const state of ['not_found', 'parent_only'] as const) {
-      assert.isUndefined(await outcome(state), state)
-    }
-  })
-
   test('a match whose reference can’t be got is still to be named', async () => {
     for (const state of ['unavailable', 'expired'] as const) {
       held.settled = lookup({ state })
@@ -340,41 +326,35 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       mapping: { kind: 'parameter_template', model_type: null, enabled },
     })
 
-  test('a record read again is given as the batch now has it, or as it had it when unread', async () => {
-    const asked = { kind: 'category', pk: '1' }
-    const outcome = async (state: SettledLookup['state'], more: object[] = []) => {
+  test('a record the batch holds is given by ID only once InvenTree says it is still so', async () => {
+    const outcome = async (more: Partial<SettledLookup>, meanwhile: object[] = []) => {
       held.observations = [observed(1, '1')]
-      held.settled = lookup({ state })
-      held.meanwhile = () => held.observations.push(...more)
-      const { vocabulary } = await read(asked)
+      held.settled = lookup(more)
+      held.meanwhile = () => held.observations.push(...meanwhile)
+      const { vocabulary } = await read({ kind: 'category', pk: '1' })
       return vocabulary?.entries.map(({ reference }) => reference.observation_id)
     }
-    const renamed = observed(2, '1', { path: 'ICs/Memories' })
-    assert.deepEqual(await outcome('answered', [renamed]), [testId('d', 2)])
-    for (const state of ['answered', 'unavailable', 'expired'] as const) {
-      assert.deepEqual(await outcome(state), [testId('d', 1)], state)
+    assert.deepEqual(await outcome({ observationId: testId('d', 1) }), [testId('d', 1)])
+    const moved = observed(2, '1', { path: 'ICs/Memories' })
+    assert.deepEqual(await outcome({ observationId: moved.id }, [moved]), [testId('d', 2)])
+    const others = ['full', 'not_found', 'parent_only', 'unavailable', 'expired'] as const
+    for (const state of others) {
+      assert.isUndefined(await outcome({ state }), state)
     }
-    // It has changed, or is gone.
-    for (const state of ['full', 'not_found', 'parent_only'] as const) {
-      assert.isUndefined(await outcome(state), state)
-    }
-    // Nothing is left to ask with.
     held.limited = true
-    assert.deepEqual(await outcome('answered'), [testId('d', 1)])
+    assert.isUndefined(await outcome({}))
+    // The batch's own list asks InvenTree nothing, so it still has the record.
+    assert.strictEqual((await read({ kind: 'category' })).vocabulary?.total, 1)
   })
 
-  test('a link the batch holds is given with its template', async () => {
+  test('a link read by ID is given with its template', async () => {
     held.observations = [linkOf(1, '81'), templateOf(2)]
+    held.settled = lookup({ observationId: testId('d', 1) })
     const { vocabulary } = await read({ kind: 'category_parameter', pk: '81' })
     assert.deepEqual(
       vocabulary?.entries.map(({ reference }) => reference.observation_id),
       [testId('d', 1), testId('d', 2)],
     )
-    held.settled = lookup({ state: 'unavailable' })
-    for (const observations of [[linkOf(1, '81')], [linkOf(1, '81'), templateOf(2, false)]]) {
-      held.observations = observations
-      assert.isFalse((await read({ kind: 'category_parameter', pk: '81' })).ok)
-    }
   })
 
   test('a held record that InvenTree now has otherwise is given nowhere in the answer', async () => {
@@ -425,14 +405,20 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     assert.strictEqual(next.vocabulary?.total, 51)
   })
 
-  test('a link to another template than the batch read gives no link reference', async () => {
+  test('a link moved since the batch read it gives no link reference', async () => {
     held.observations = [linkOf(1, '81'), templateOf(2)]
-    const template = { pk: '72', name: 'Speed', units: null, usable: true }
-    held.settled = lookup({ matches: [{ pk: '81', template, inherited: false }], total: 1 })
-    const { inventree } = await read({ kind: 'category_parameter', category: '12' })
-    assert.deepEqual((inventree as { results: object[] }).results, [
-      { pk: '81', name: 'Speed', template: '72' },
-    ])
+    const template = { pk: '71', name: 'Access Time', units: null, usable: true }
+    const other = { ...template, pk: '72', name: 'Speed' }
+    const listed = async (category: string, to: object) => {
+      const link = { pk: '81', category, template: to, inherited: false } as FoundLink
+      held.settled = lookup({ matches: [link], total: 1 })
+      const { inventree } = await read({ kind: 'category_parameter', category })
+      const [result] = (inventree as { results: Record<string, unknown>[] }).results
+      return ['reference', 'template_reference'].filter((name) => result![name])
+    }
+    assert.deepEqual(await listed('12', template), ['reference', 'template_reference'])
+    assert.deepEqual(await listed('40', template), ['template_reference'])
+    assert.deepEqual(await listed('12', other), [])
   })
 
   test('a listing gives each reference that can be cited, and none of the vocabulary', async () => {
@@ -441,9 +427,9 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     held.observations = [linkOf(1, '81'), templateOf(2), linkOf(3, '82', '5')]
     held.settled = lookup({
       matches: [
-        { pk: '81', template, inherited: false },
-        { pk: '83', template: disabled, inherited: false },
-        { pk: '82', template, inherited: true },
+        { pk: '81', category: '12', template, inherited: false },
+        { pk: '83', category: '12', template: disabled, inherited: false },
+        { pk: '82', category: '5', template, inherited: true },
       ],
       total: 3,
     })
