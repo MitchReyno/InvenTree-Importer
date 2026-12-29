@@ -228,6 +228,7 @@ function valuesLeftOut(
         revision: correctedAt,
       }
     }
+    // TODO(#1610): a session's brief doesn't hold an answer about another lot.
     if (change.kind === 'answer') {
       return {
         kind: 'answer_in_brief',
