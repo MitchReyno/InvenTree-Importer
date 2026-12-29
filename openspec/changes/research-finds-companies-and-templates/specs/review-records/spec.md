@@ -4,10 +4,11 @@
 
 ### Requirement: Match fills a maker only by its name, and only when no catalogue proposal gives one
 
-Records SHALL fill a Part's manufacturer from its lots' merged identity only when both hold:
+Records SHALL fill a Part's manufacturer from its lots' merged identities only when all of these hold:
 
-- no current `research/1` proposal about the Part or its lots gives a manufacturer, whether existing or new. A maker in an identity amendment is part of the merged identity instead;
-- exactly one manufacturer the batch has read has the merged identity's name, apart from trade and legal endings such as "Corporation".
+- no current `research/1` proposal about the Part or its lots gives a manufacturer, whether existing or new;
+- the identity that gives the Part's MPN names a maker;
+- every maker those identities name is the same one manufacturer the batch has read, by its name apart from trade and legal endings such as "Corporation".
 
 Otherwise Match SHALL fill none.
 
@@ -40,3 +41,9 @@ Otherwise Match SHALL fill none.
 - **GIVEN** a lot for which Research published twice, once with no manufacturer and once with a new one
 - **WHEN** Records proposes values for its Part
 - **THEN** no manufacturer is filled in, whichever output is read first
+
+#### Scenario: Two lots whose makers differ
+
+- **GIVEN** a Part with two lots, whose merged identities name two manufacturers the batch has read, and no `research/1` that gives one
+- **WHEN** Records proposes values for the Part
+- **THEN** no manufacturer is filled in, whichever lot comes first

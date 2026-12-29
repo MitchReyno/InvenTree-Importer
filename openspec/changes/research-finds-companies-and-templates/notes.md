@@ -63,6 +63,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:28+11:00, impact check before round 6.** Only documents, a comment and a test changed. Reread every mention of Records, Review and preparation in the change's files against the code it names.
 
+- **Round 6**, Codex gpt-6.3-astra on `4e9f1ed69`: 3 blocking.
+  - The rule covered every Research proposal, but still read only the first lot's merged maker. It is now one function, `makerFromMatch`, that reads every proposal and every lot's maker, so nothing it depends on is chosen by order.
+  - An identity amendment enters the merged identity only when Match applies it. The plan now leaves that to Match.
+  - A company search's total can be too low when two searches find different companies. The contract and design now say "at least". The use the agent makes of it holds: the total exceeds the results whenever the list is partial.
+
+- **2026-12-30T04:36+11:00, impact check before round 7.** `makerFromMatch` has one caller. Its inputs are the proposals, the lots' makers and the observations, and it reads all of each. Tried makers that differ, one the batch hasn't read, and two spellings of one name, in both lot orders. A second lot that names no maker changes nothing. When the lot giving the MPN names none, none is filled, as before.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

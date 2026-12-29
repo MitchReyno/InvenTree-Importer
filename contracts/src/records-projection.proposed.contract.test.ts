@@ -511,7 +511,11 @@ describe('the maker Match names, among the companies the batch has read', () => 
    * The company a Part's proposed MPN goes under, or undefined when the operator must choose.
    * `outputs` holds the makers in what Research published for each of the Part's lots, in order.
    */
-  function filled(makers: Record<number, string>, ...outputs: (keyof typeof given)[][]) {
+  function filled(
+    makers: Record<number, string>,
+    outputs: (keyof typeof given)[][] = [],
+    named: (string | null)[] = [agreed, agreed],
+  ) {
     const lots = [diodeLots[0], diodeLots[1]]
     const blank = captureWith(
       [
@@ -548,17 +552,19 @@ describe('the maker Match names, among the companies the batch has read', () => 
       })
       return job(700 + index, lot, 'research', proposals)
     })
-    const merged = [
-      { field: 'mpn' as const, value: 'NMC27C16Q', stage: 'examine' as const },
-      { field: 'manufacturer' as const, value: agreed, stage: 'examine' as const },
-    ].map((field) => ({ ...field, proposal_id: id(730) }))
-    for (const row of observations) {
-      validate('CaptureObservation', row)
-    }
+    const merged = (maker: string | null) =>
+      [
+        { field: 'mpn' as const, value: 'NMC27C16Q', stage: 'examine' as const },
+        ...(maker
+          ? [{ field: 'manufacturer' as const, value: maker, stage: 'examine' as const }]
+          : []),
+      ].map((field) => ({ ...field, proposal_id: id(730) }))
     const result = project({
       capture: { ...blank, observations },
       processing: processing(jobs),
-      match: match(lots.map((lot) => matchLot(lot, { merged }))),
+      match: match(
+        lots.map((lot, index) => matchLot(lot, { merged: merged(named[index] ?? null) })),
+      ),
     })
     const mpn = byKey(result, `part:${diodePart}`).proposed_values?.find(
       ({ field }) => field === 'mpn',
@@ -572,7 +578,7 @@ describe('the maker Match names, among the companies the batch has read', () => 
   test('one that differs only by an ending is filled in', () => {
     assert.strictEqual(filled({ 72: 'National Semiconductor Corporation' }), '72')
     assert.strictEqual(
-      filled({ 71: 'National Instruments', 72: agreed }, ['none', 'none'], ['none']),
+      filled({ 71: 'National Instruments', 72: agreed }, [['none', 'none'], ['none']]),
       '72',
     )
   })
@@ -585,13 +591,28 @@ describe('the maker Match names, among the companies the batch has read', () => 
     assert.isUndefined(filled({ 72: agreed, 73: 'National Semiconductor Ltd' }))
   })
 
+  test('two lots’ makers must name the same one', () => {
+    const both = { 71: 'National Instruments', 72: agreed }
+    const other = 'National Instruments'
+    assert.isUndefined(filled(both, [], [agreed, other]))
+    assert.isUndefined(filled(both, [], [other, agreed]))
+    assert.isUndefined(filled({ 72: agreed }, [], [agreed, other]))
+    assert.isUndefined(filled({ 72: agreed }, [], [other, agreed]))
+    assert.strictEqual(filled(both, [], [agreed, 'National Semiconductor Corp']), '72')
+  })
+
+  test('it goes only with the MPN of a lot that names it', () => {
+    assert.strictEqual(filled({ 72: agreed }, [], [agreed, null]), '72')
+    assert.isUndefined(filled({ 72: agreed }, [], [null, agreed]))
+  })
+
   test('none is, once any Research output for the Part gives a maker', () => {
     for (const own of ['proposed_new', 'supplier_only'] as const) {
-      assert.isUndefined(filled({ 72: agreed }, [own]), own)
-      assert.isUndefined(filled({ 72: agreed }, [own], ['none']), own)
-      assert.isUndefined(filled({ 72: agreed }, ['none'], [own]), own)
-      assert.isUndefined(filled({ 72: agreed }, [own, 'none']), own)
-      assert.isUndefined(filled({ 72: agreed }, ['none', own]), own)
+      assert.isUndefined(filled({ 72: agreed }, [[own]]), own)
+      assert.isUndefined(filled({ 72: agreed }, [[own], ['none']]), own)
+      assert.isUndefined(filled({ 72: agreed }, [['none'], [own]]), own)
+      assert.isUndefined(filled({ 72: agreed }, [[own, 'none']]), own)
+      assert.isUndefined(filled({ 72: agreed }, [['none', own]]), own)
     }
   })
 })

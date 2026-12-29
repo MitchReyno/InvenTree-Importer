@@ -538,7 +538,7 @@ const searchedKind = <K extends VocabularyKindDto, R extends TSchema>(kind: K, r
     state: Type.Literal('searched'),
     kind: Type.Literal(kind),
     results: Type.Array(result, { maxItems: CATALOGUE_LOOKUP_MAX_RESULTS }),
-    /** How many match in InvenTree; more than `results` holds means the list is partial. */
+    /** At least how many match in InvenTree; more than `results` holds means the list is partial. */
     total: Type.Integer({ minimum: 0 }),
   })
 
