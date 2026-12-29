@@ -223,9 +223,7 @@ type Lot = CaptureSnapshotDto['lots'][number]
 
 /** A lot the operator added with no evidence for Examine, whose identity is theirs. */
 export function operatorLot(lot: Lot) {
-  return (
-    lot.retired !== true && lot.origin !== 'agent' && !(lot.evidence_observation_ids ?? []).length
-  )
+  return !lot.retired && lot.origin !== 'agent' && !lot.evidence_observation_ids.length
 }
 
 /**
@@ -234,7 +232,7 @@ export function operatorLot(lot: Lot) {
  * manufacturer may be the MPN, but alone it isn't a strong key.
  */
 function draftManufacturerName(snapshot: CaptureSnapshotDto, draftId: string) {
-  const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)
+  const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === draftId)
   return draft?.kind === 'manufacturer' ? draft.value.name : undefined
 }
 

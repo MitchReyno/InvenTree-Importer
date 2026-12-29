@@ -37,7 +37,7 @@ import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memor
 import { driftedLots } from './match.repository.ts'
 import { streamHeads } from '#/db/stream.repository.ts'
 import { matchQuestion } from './questions.ts'
-import { openMatchQuestion, standingOf } from './settle.service.ts'
+import { openMatchQuestion, questionPinned, standingOf } from './settle.service.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -125,9 +125,7 @@ async function identityNow(
   lotId: string,
   row: MatchRow | undefined,
 ) {
-  const lot = snapshot.lots.find(
-    (candidate) => candidate.id === lotId && candidate.retired !== true,
-  )
+  const lot = snapshot.lots.find((candidate) => candidate.id === lotId && !candidate.retired)
   if (!lot) {
     return undefined
   }
@@ -157,7 +155,7 @@ async function identityNow(
 
 /**
  * Whether the lot's open question is an amendment's, opened with no search, that still holds: its
- * amendment current and Capture binding the lot as when it was asked.
+ * amendment current, and the lot's identity and Capture binding as when it was asked.
  */
 async function openConflict(client: PoolClient, row: MatchRow) {
   if (!row.questionId) {
@@ -169,6 +167,10 @@ async function openConflict(client: PoolClient, row: MatchRow) {
     return false
   }
   if (decodeRequest(found.request_bytes).reason !== 'amendment_question') {
+    return false
+  }
+  // A stale amendment dropped since leaves another identity, whose search asks anew.
+  if (!(await questionPinned(client, row, BigInt(found.generation), row.searchGeneration))) {
     return false
   }
   const binding = await currentBinding(client, row.lotId)

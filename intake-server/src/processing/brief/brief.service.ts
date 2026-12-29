@@ -400,7 +400,7 @@ function noteEntries(
     group_id: null,
   }))
   const mediaNotes = [...groupNotes, ...evidenceNotes].filter((note) => note.text.trim().length > 0)
-  const settingNotes: BriefEntryDto[] = (snapshot.setting_notes ?? []).flatMap((note) =>
+  const settingNotes: BriefEntryDto[] = snapshot.setting_notes.flatMap((note) =>
     note.text === null
       ? []
       : [
@@ -614,22 +614,22 @@ function lotEntries(
   snapshot: CaptureSnapshotDto,
   reasons: readonly ReexamineReason[],
 ): BriefEntryDto[] {
-  const observations = snapshot.evidence_observations ?? []
+  const observations = snapshot.evidence_observations
   return snapshot.lots.map((lot) => ({
     kind: 'lot',
     lot_id: lot.id,
     label: lot.label,
-    origin: lot.origin ?? 'operator',
-    operator_edited: lot.operator_edited === true,
-    retired: lot.retired === true,
+    origin: lot.origin,
+    operator_edited: lot.operator_edited,
+    retired: lot.retired,
     excluded: lot.excluded ?? null,
-    reexamine: lot.reexamine === true,
-    ...reexamineReasons(lot.reexamine === true ? reasons.filter((r) => r.lotId === lot.id) : []),
+    reexamine: lot.reexamine,
+    ...reexamineReasons(lot.reexamine ? reasons.filter((r) => r.lotId === lot.id) : []),
     part_subject_id: lot.part_subject_id,
     estimated_quantity: lot.estimated_quantity ?? null,
     quantity_basis: lot.quantity_basis ?? null,
-    observation_set_version: lot.observation_set_version ?? null,
-    observation_ids: lot.evidence_observation_ids ?? [],
+    observation_set_version: lot.observation_set_version,
+    observation_ids: lot.evidence_observation_ids,
     suggested_observation_ids: observations
       .filter((observation) => observation.suggested_lot_ids.includes(lot.id))
       .map((observation) => observation.id),
@@ -673,7 +673,7 @@ export function projectBrief(
   facts: BriefFacts,
 ): SessionBriefDto {
   const subjects = scopedSubjects(snapshot, scope.lotId)
-  const allObservations = snapshot.evidence_observations ?? []
+  const allObservations = snapshot.evidence_observations
   const lot = scope.lotId ? snapshot.lots.find((item) => item.id === scope.lotId) : undefined
   const lotObservationIds = new Set(lot?.evidence_observation_ids ?? [])
   const scopedObservations =

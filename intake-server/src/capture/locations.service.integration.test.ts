@@ -147,11 +147,10 @@ describe('capture locations', () => {
     lotId: string,
   ) => material.effects.find((effect) => effect.lot_id === lotId)?.location_id ?? null
 
-  test('Part and group assignments are retained, validated and omitted when absent', async () => {
+  test('Part and group assignments are retained and validated, and unset ones are left out', async () => {
     const s = await setup()
     try {
-      const legacy = s.batch
-      assert.strictEqual('group_locations' in legacy, false)
+      assert.deepEqual(s.batch.group_locations, [])
       await s.edit({ kind: 'add_part', label: 'Shared' })
       const partId = s.batch.parts[0].id
       assert.strictEqual('location' in s.batch.parts[0], false)
@@ -171,7 +170,7 @@ describe('capture locations', () => {
         { group_id: groupId, version: s.batch.revision, location: drawer },
       ])
       await s.edit({ kind: 'group_location', group_id: groupId, location: { mode: 'unset' } })
-      assert.strictEqual('group_locations' in s.batch, false)
+      assert.deepEqual(s.batch.group_locations, [])
 
       await expect(
         s.edit({ kind: 'group_location', group_id: randomUUID(), location: drawer }),
@@ -185,7 +184,7 @@ describe('capture locations', () => {
       ).rejects.toThrow(/invalid_reference/)
       await s.edit({ kind: 'group_location', group_id: groupId, location: { mode: 'clear' } })
       await s.media({ kind: 'ungroup', group_id: groupId })
-      assert.strictEqual('group_locations' in s.batch, false, 'a retired group no longer assigns')
+      assert.deepEqual(s.batch.group_locations, [], 'a retired group no longer assigns')
       await expect(
         s.edit({ kind: 'group_location', group_id: groupId, location: drawer }),
       ).rejects.toThrow(/group_not_found/)

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   CaptureSnapshotDto,
   ManualIssueDto,
@@ -48,6 +49,7 @@ const observation = (n: number, model: string, pk: string, label: string, mappin
 
 /** The batch never read Grade's template (212), so the pages have only its number. */
 export const partBatch = {
+  ...EMPTY_CAPTURE,
   id: BATCH_ID,
   source_id: id(4),
   actor_id: id(2),
@@ -70,6 +72,7 @@ export const partBatch = {
   ],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: LOT,
       label: '10 kΩ resistors (reel)',
       revision: '1',

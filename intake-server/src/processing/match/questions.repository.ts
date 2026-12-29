@@ -25,9 +25,10 @@ export function insertMatchAnswer(
 export function selectOpenQuestionRequest(client: PoolClient, questionId: string) {
   return client.query<{
     binding: MatchBindingDto | null
+    generation: string
     request_bytes: Buffer | null
   }>(
-    `SELECT q.binding, s.request_bytes FROM public.processing_match_question q
+    `SELECT q.binding, q.generation::text AS generation, s.request_bytes FROM public.processing_match_question q
      LEFT JOIN public.processing_match_search s ON s.lot_id=q.lot_id AND s.generation=q.generation
      WHERE q.id=$1 AND q.state='open'`,
     [questionId],

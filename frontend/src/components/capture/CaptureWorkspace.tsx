@@ -159,9 +159,7 @@ export function CaptureWorkspace({
           </Banner>
         </PageNotice>
       )}
-      {batch.creation_notices && (
-        <CreationNotices key={batch.id} notices={batch.creation_notices} />
-      )}
+      <CreationNotices key={batch.id} notices={batch.creation_notices} />
       <CaptureGrid data-capture-grid>
         <EvidencePanel
           batch={batch}

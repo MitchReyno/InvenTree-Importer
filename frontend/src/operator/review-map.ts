@@ -99,9 +99,7 @@ export function reviewMap(
   }
 
   const active = new Set(lots.map((lot) => lot.id))
-  const observations = (batch.evidence_observations ?? []).filter(
-    (item) => item.status === 'active',
-  )
+  const observations = batch.evidence_observations.filter((item) => item.status === 'active')
 
   const regionsOf = (file: MediaSnapshotDto['evidence'][number]): MapRegion[] => {
     const versions = new Set((file.versions ?? []).map((version) => version.id))

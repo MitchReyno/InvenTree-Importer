@@ -87,7 +87,7 @@ function currentOutput<T>(
 
 /** The lot's own context tags, else the batch's; context only proposes stock tags. */
 function contextTags(capture: CaptureSnapshotDto, lotId: string) {
-  const own = capture.context?.find((record) => record.subject_id === lotId)?.value.tags
+  const own = capture.context.find((record) => record.subject_id === lotId)?.value.tags
   if (own?.mode === 'set') {
     return [...own.value]
   }

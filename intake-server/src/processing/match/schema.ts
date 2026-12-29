@@ -29,6 +29,7 @@ export const processingMatches = pgTable('processing_match', {
   questionId: uuid('question_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull().default(1n),
+  identityContentDigest: bytea('identity_content_digest'),
 })
 
 export type MatchRowState =

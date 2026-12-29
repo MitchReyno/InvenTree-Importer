@@ -5,7 +5,12 @@ import {
   type CaptureSnapshotDto,
   type RecordOriginDto,
 } from '@invimport/contracts'
-import { batchRecords, captureLot, captureSnapshot } from '@invimport/contracts/testing'
+import {
+  batchRecords,
+  captureLot,
+  captureSnapshot,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { EXISTING_PART, id, SCOPE } from './effects-run-plan.ts'
@@ -47,6 +52,7 @@ export function planCapture(plan: EffectsPlan): CaptureSnapshotDto {
     ],
     lots: plan.operations.map((line, index) =>
       captureLot({
+        ...OPERATOR_LOT,
         id: line.operationKey,
         label: `Lot ${index + 1}`,
         contribution_key: line.contributionKey,

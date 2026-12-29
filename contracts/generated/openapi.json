@@ -14980,8 +14980,17 @@
           "actor_id",
           "target_context_id",
           "defaults",
+          "context",
+          "settings_intent",
+          "setting_notes",
+          "reference_drafts",
+          "catalogue_drafts",
+          "creation_notices",
           "parts",
+          "group_locations",
           "lots",
+          "stock",
+          "evidence_observations",
           "notes",
           "observations",
           "cursor"
@@ -15030,7 +15039,14 @@
             }
           },
           "settings_intent": {
-            "$ref": "#/components/schemas/CaptureSettingsIntentRecord"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSettingsIntentRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "setting_notes": {
             "maxItems": 2,
@@ -15114,7 +15130,15 @@
                 "contribution_key",
                 "part_subject_id",
                 "quantity",
-                "location"
+                "location",
+                "retired",
+                "origin",
+                "agent_session_id",
+                "operator_edited",
+                "reexamine",
+                "formed_at",
+                "evidence_observation_ids",
+                "observation_set_version"
               ],
               "properties": {
                 "id": {
@@ -15153,23 +15177,35 @@
                   "$ref": "#/components/schemas/CaptureLocation"
                 },
                 "retired": {
-                  "const": true,
                   "type": "boolean"
                 },
                 "origin": {
-                  "const": "agent",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "const": "operator",
+                      "type": "string"
+                    },
+                    {
+                      "const": "agent",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "agent_session_id": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "operator_edited": {
-                  "const": true,
                   "type": "boolean"
                 },
                 "reexamine": {
-                  "const": true,
                   "type": "boolean"
                 },
                 "excluded": {
@@ -15216,9 +15252,16 @@
                   }
                 },
                 "observation_set_version": {
-                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                  "format": "int64",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }
@@ -37777,6 +37820,56 @@
             "const": true,
             "type": "boolean"
           },
+          "identity_revision": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "closure": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "reason",
+              "note",
+              "closed_at"
+            ],
+            "properties": {
+              "reason": {
+                "anyOf": [
+                  {
+                    "const": "answered_by_change",
+                    "type": "string"
+                  },
+                  {
+                    "const": "invalid",
+                    "type": "string"
+                  },
+                  {
+                    "const": "redundant",
+                    "type": "string"
+                  }
+                ]
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "closed_at": {
+                "maxLength": 40,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          },
           "schema_version": {
             "const": "bench-intake-question/2",
             "type": "string"
@@ -38794,6 +38887,25 @@
                       "type": "string"
                     }
                   ]
+                },
+                "kept_from": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "kept_under": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                },
+                "patched_fields": {
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "type": "array",
+                  "items": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  }
                 },
                 "currentness": {
                   "anyOf": [
@@ -47632,6 +47744,25 @@
                                     }
                                   ]
                                 },
+                                "kept_from": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "kept_under": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "patched_fields": {
+                                  "maxItems": 64,
+                                  "uniqueItems": true,
+                                  "type": "array",
+                                  "items": {
+                                    "minLength": 1,
+                                    "maxLength": 64,
+                                    "type": "string"
+                                  }
+                                },
                                 "currentness": {
                                   "anyOf": [
                                     {
@@ -47782,6 +47913,56 @@
                                       "type": "string"
                                     }
                                   ]
+                                },
+                                "identity_revision": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "closure": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "reason",
+                                    "note",
+                                    "closed_at"
+                                  ],
+                                  "properties": {
+                                    "reason": {
+                                      "anyOf": [
+                                        {
+                                          "const": "answered_by_change",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "invalid",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "redundant",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "note": {
+                                      "anyOf": [
+                                        {
+                                          "minLength": 1,
+                                          "maxLength": 500,
+                                          "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "closed_at": {
+                                      "maxLength": 40,
+                                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                                      "type": "string"
+                                    }
+                                  }
                                 }
                               }
                             },
@@ -48173,7 +48354,7 @@
                                 },
                                 "change_kinds": {
                                   "minItems": 1,
-                                  "maxItems": 17,
+                                  "maxItems": 20,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -48228,6 +48409,18 @@
                                       },
                                       {
                                         "const": "match_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "identity_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_question",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_flag",
                                         "type": "string"
                                       },
                                       {
@@ -49039,6 +49232,25 @@
                                     }
                                   ]
                                 },
+                                "kept_from": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "kept_under": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "patched_fields": {
+                                  "maxItems": 64,
+                                  "uniqueItems": true,
+                                  "type": "array",
+                                  "items": {
+                                    "minLength": 1,
+                                    "maxLength": 64,
+                                    "type": "string"
+                                  }
+                                },
                                 "currentness": {
                                   "anyOf": [
                                     {
@@ -49189,6 +49401,56 @@
                                       "type": "string"
                                     }
                                   ]
+                                },
+                                "identity_revision": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "closure": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "reason",
+                                    "note",
+                                    "closed_at"
+                                  ],
+                                  "properties": {
+                                    "reason": {
+                                      "anyOf": [
+                                        {
+                                          "const": "answered_by_change",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "invalid",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "redundant",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "note": {
+                                      "anyOf": [
+                                        {
+                                          "minLength": 1,
+                                          "maxLength": 500,
+                                          "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "closed_at": {
+                                      "maxLength": 40,
+                                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                                      "type": "string"
+                                    }
+                                  }
                                 }
                               }
                             },
@@ -49580,7 +49842,7 @@
                                 },
                                 "change_kinds": {
                                   "minItems": 1,
-                                  "maxItems": 17,
+                                  "maxItems": 20,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -49635,6 +49897,18 @@
                                       },
                                       {
                                         "const": "match_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "identity_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_question",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_flag",
                                         "type": "string"
                                       },
                                       {
@@ -51340,6 +51614,25 @@
                                 }
                               ]
                             },
+                            "kept_from": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "kept_under": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "patched_fields": {
+                              "maxItems": 64,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "type": "string"
+                              }
+                            },
                             "currentness": {
                               "anyOf": [
                                 {
@@ -51490,6 +51783,56 @@
                                   "type": "string"
                                 }
                               ]
+                            },
+                            "identity_revision": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "closure": {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "reason",
+                                "note",
+                                "closed_at"
+                              ],
+                              "properties": {
+                                "reason": {
+                                  "anyOf": [
+                                    {
+                                      "const": "answered_by_change",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "invalid",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "redundant",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "note": {
+                                  "anyOf": [
+                                    {
+                                      "minLength": 1,
+                                      "maxLength": 500,
+                                      "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "closed_at": {
+                                  "maxLength": 40,
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                                  "type": "string"
+                                }
+                              }
                             }
                           }
                         },
@@ -51881,7 +52224,7 @@
                             },
                             "change_kinds": {
                               "minItems": 1,
-                              "maxItems": 17,
+                              "maxItems": 20,
                               "uniqueItems": true,
                               "type": "array",
                               "items": {
@@ -51936,6 +52279,18 @@
                                   },
                                   {
                                     "const": "match_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "identity_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_question",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_flag",
                                     "type": "string"
                                   },
                                   {
@@ -52747,6 +53102,25 @@
                                 }
                               ]
                             },
+                            "kept_from": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "kept_under": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "patched_fields": {
+                              "maxItems": 64,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "type": "string"
+                              }
+                            },
                             "currentness": {
                               "anyOf": [
                                 {
@@ -52897,6 +53271,56 @@
                                   "type": "string"
                                 }
                               ]
+                            },
+                            "identity_revision": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "closure": {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "reason",
+                                "note",
+                                "closed_at"
+                              ],
+                              "properties": {
+                                "reason": {
+                                  "anyOf": [
+                                    {
+                                      "const": "answered_by_change",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "invalid",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "redundant",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "note": {
+                                  "anyOf": [
+                                    {
+                                      "minLength": 1,
+                                      "maxLength": 500,
+                                      "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "closed_at": {
+                                  "maxLength": 40,
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                                  "type": "string"
+                                }
+                              }
                             }
                           }
                         },
@@ -53288,7 +53712,7 @@
                             },
                             "change_kinds": {
                               "minItems": 1,
-                              "maxItems": 17,
+                              "maxItems": 20,
                               "uniqueItems": true,
                               "type": "array",
                               "items": {
@@ -53343,6 +53767,18 @@
                                   },
                                   {
                                     "const": "match_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "identity_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_question",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_flag",
                                     "type": "string"
                                   },
                                   {
@@ -54343,6 +54779,26 @@
                 "value": {
                   "$ref": "#/components/schemas/SessionAnswerStepValue"
                 }
+              }
+            }
+          },
+          "identity": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "asked_under",
+              "now"
+            ],
+            "properties": {
+              "asked_under": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "now": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
               }
             }
           }
@@ -55370,6 +55826,132 @@
           }
         }
       },
+      "SessionKeepOutputArgs": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal_id"
+        ],
+        "properties": {
+          "proposal_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "patch": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op",
+                    "path",
+                    "value"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "set",
+                      "type": "string"
+                    },
+                    "path": {
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                            "type": "string"
+                          },
+                          {
+                            "minimum": 0,
+                            "maximum": 99,
+                            "type": "integer"
+                          }
+                        ]
+                      }
+                    },
+                    "value": {}
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op",
+                    "path"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "remove",
+                      "type": "string"
+                    },
+                    "path": {
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                            "type": "string"
+                          },
+                          {
+                            "minimum": 0,
+                            "maximum": 99,
+                            "type": "integer"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "relies_on": {
+            "$ref": "#/components/schemas/ProcessingReliance"
+          }
+        }
+      },
+      "SessionCloseQuestionArgs": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_id",
+          "reason"
+        ],
+        "properties": {
+          "question_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "const": "answered_by_change",
+                "type": "string"
+              },
+              {
+                "const": "invalid",
+                "type": "string"
+              },
+              {
+                "const": "redundant",
+                "type": "string"
+              }
+            ]
+          },
+          "note": {
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+            "type": "string"
+          }
+        }
+      },
       "LotFlags": {
         "additionalProperties": false,
         "type": "object",
@@ -56145,6 +56727,75 @@
             "type": "object",
             "required": [
               "kind",
+              "lot_id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "identity_hold",
+                "type": "string"
+              },
+              "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "lot_id",
+              "question_id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "open_question",
+                "type": "string"
+              },
+              "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "question_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "identity_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "lot_id",
+              "flag_id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "open_flag",
+                "type": "string"
+              },
+              "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "flag_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
               "lot_id",
               "why"
             ],
@@ -56524,6 +57175,59 @@
               "id": {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                 "type": "string"
+              },
+              "unchanged": {
+                "const": true,
+                "type": "boolean"
+              },
+              "kept_from": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "closure": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "reason",
+                  "note",
+                  "closed_at"
+                ],
+                "properties": {
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "const": "answered_by_change",
+                        "type": "string"
+                      },
+                      {
+                        "const": "invalid",
+                        "type": "string"
+                      },
+                      {
+                        "const": "redundant",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "maxLength": 500,
+                        "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "closed_at": {
+                    "maxLength": 40,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                    "type": "string"
+                  }
+                }
               },
               "items": {
                 "maxItems": 20,
@@ -70701,7 +71405,15 @@
                       "contribution_key",
                       "part_subject_id",
                       "quantity",
-                      "location"
+                      "location",
+                      "retired",
+                      "origin",
+                      "agent_session_id",
+                      "operator_edited",
+                      "reexamine",
+                      "formed_at",
+                      "evidence_observation_ids",
+                      "observation_set_version"
                     ],
                     "properties": {
                       "id": {
@@ -70740,23 +71452,35 @@
                         "$ref": "#/components/schemas/CaptureLocation"
                       },
                       "retired": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "origin": {
-                        "const": "agent",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "const": "operator",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "agent_session_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operator_edited": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "reexamine": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "excluded": {
@@ -70803,9 +71527,16 @@
                         }
                       },
                       "observation_set_version": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -71331,7 +72062,15 @@
                       "contribution_key",
                       "part_subject_id",
                       "quantity",
-                      "location"
+                      "location",
+                      "retired",
+                      "origin",
+                      "agent_session_id",
+                      "operator_edited",
+                      "reexamine",
+                      "formed_at",
+                      "evidence_observation_ids",
+                      "observation_set_version"
                     ],
                     "properties": {
                       "id": {
@@ -71370,23 +72109,35 @@
                         "$ref": "#/components/schemas/CaptureLocation"
                       },
                       "retired": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "origin": {
-                        "const": "agent",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "const": "operator",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "agent_session_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operator_edited": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "reexamine": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "excluded": {
@@ -71433,9 +72184,16 @@
                         }
                       },
                       "observation_set_version": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -71961,7 +72719,15 @@
                       "contribution_key",
                       "part_subject_id",
                       "quantity",
-                      "location"
+                      "location",
+                      "retired",
+                      "origin",
+                      "agent_session_id",
+                      "operator_edited",
+                      "reexamine",
+                      "formed_at",
+                      "evidence_observation_ids",
+                      "observation_set_version"
                     ],
                     "properties": {
                       "id": {
@@ -72000,23 +72766,35 @@
                         "$ref": "#/components/schemas/CaptureLocation"
                       },
                       "retired": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "origin": {
-                        "const": "agent",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "const": "operator",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "agent_session_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operator_edited": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "reexamine": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "excluded": {
@@ -72063,9 +72841,16 @@
                         }
                       },
                       "observation_set_version": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },

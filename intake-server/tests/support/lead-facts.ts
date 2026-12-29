@@ -13,8 +13,8 @@ export async function ledLot(batch: Batch, label = 'led 0603 red') {
   const { fixture, batchId, leadAttempt } = batch
   const lot = await batch.lot(label)
   const snapshot = await snapshotOf(fixture, batchId)
-  const observation = snapshot.evidence_observations!.find(
-    (item) => item.id === lot.evidence_observation_ids![0],
+  const observation = snapshot.evidence_observations.find(
+    (item) => item.id === lot.evidence_observation_ids[0],
   )!
   const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
   const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }

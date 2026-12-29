@@ -284,12 +284,14 @@ export async function markModesContinued(
 /**
  * What a restarted lot attempt starts from: the lot's merged identity (Examine's identity and
  * the amendments merged since) and its identity revision, when it is still the identity the
- * attempt was sealed with plus amendments; otherwise the sealed pins as they were.
+ * attempt was sealed with plus amendments, or says the same under the revision the attempt works
+ * under now (`worksUnder`); otherwise the sealed pins as they were.
  */
 export async function restartIdentity(
   client: PoolClient,
   lotId: string | null,
   sealedPins: readonly string[],
+  worksUnder?: string,
 ) {
   const row = lotId ? await readMatch(client, lotId) : undefined
   if (!row) {
@@ -298,10 +300,11 @@ export async function restartIdentity(
   const identity = decodeIdentity(row)
   const merged = pinsOf(identity)
   const wanted = new Set(merged)
-  if (!sealedPins.every((id) => wanted.has(id))) {
+  const revision = row.identityRevision.toString()
+  if (worksUnder !== revision && !sealedPins.every((id) => wanted.has(id))) {
     return { pins: [...sealedPins], identityRevision: undefined }
   }
-  return { pins: merged, identityRevision: row.identityRevision.toString() }
+  return { pins: merged, identityRevision: revision }
 }
 
 /**

@@ -69,7 +69,7 @@ describe('a catalogue create’s heading', () => {
   it('names what was sent after the draft is renamed', () => {
     const renamed = {
       ...catalogueBatch,
-      catalogue_drafts: catalogueBatch.catalogue_drafts!.map((draft) =>
+      catalogue_drafts: catalogueBatch.catalogue_drafts.map((draft) =>
         draft.draft_id === DRAFTS.grade
           ? { ...draft, value: { ...draft.value, name: 'Temperature grade' } }
           : draft,

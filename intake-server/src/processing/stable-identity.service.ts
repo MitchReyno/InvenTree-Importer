@@ -30,7 +30,11 @@ import {
   selectFreshJobProposals,
   selectStableLotIdentity,
 } from './attempts/attempt-currentness.repository.ts'
-import { selectProposalAttemptId, selectProposalKinds } from './proposals.repository.ts'
+import {
+  selectProposalAttemptId,
+  selectProposalKinds,
+  selectProposalValueBytes,
+} from './proposals.repository.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
 
@@ -347,6 +351,28 @@ async function firstTurnStartedNothing(
 export async function stableIdentityOf(client: PoolClient, batchId: string, lotId: string) {
   const rows = await selectStableLotIdentity(client, batchId, lotId)
   return rows.rows.map((row) => row.id)
+}
+
+/**
+ * The lot's stable identity, when its value is these bytes and it is current. A stale amendment
+ * merged into it doesn't count: Match drops that one alone and tells the sessions, while storing
+ * the identity again would drop every amendment.
+ */
+export async function identicalIdentity(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  valueBytes: Buffer,
+) {
+  const [stable] = await stableIdentityOf(client, batchId, lotId)
+  if (!stable) {
+    return undefined
+  }
+  const [stored] = (await selectProposalValueBytes(client, stable)).rows
+  if (!stored?.value_bytes.equals(valueBytes)) {
+    return undefined
+  }
+  return (await pinnedIdentityCurrent(client, [stable])) ? stable : undefined
 }
 
 /**

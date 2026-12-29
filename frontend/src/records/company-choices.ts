@@ -24,7 +24,7 @@ export function companyChoices(
 ): CompanyChoice[] {
   const drafts =
     role === 'manufacturer'
-      ? (batch.catalogue_drafts ?? []).filter((item) => item.kind === 'manufacturer')
+      ? batch.catalogue_drafts.filter((item) => item.kind === 'manufacturer')
       : []
   return [
     ...companiesFor(batch, role).map((item) => ({
@@ -48,7 +48,7 @@ export function companyIdentity(
   if (!isDraftReference(company)) {
     return { pk: company.pk }
   }
-  const draft = batch.catalogue_drafts?.find((item) => item.draft_id === company.draft_id)
+  const draft = batch.catalogue_drafts.find((item) => item.draft_id === company.draft_id)
   return { name: draft?.kind === 'manufacturer' ? draft.value.name : null }
 }
 

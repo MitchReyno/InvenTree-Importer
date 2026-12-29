@@ -174,7 +174,7 @@ export function knownObservation(
 export function knownSources(batch: CaptureSnapshotDto): KnownSources {
   return {
     batchId: batch.id,
-    observations: (batch.evidence_observations ?? []).map(knownObservation),
+    observations: batch.evidence_observations.map(knownObservation),
     notes: batch.notes.map((note) => ({ id: note.id, text: note.text })),
   }
 }

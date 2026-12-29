@@ -8,9 +8,10 @@ import {
   type CaptureContextDto,
   type CaptureSnapshotDto,
 } from './index.ts'
+import { EMPTY_CAPTURE } from './testing/index.ts'
 
 const legacy = JSON.parse(
-  readFileSync(new URL('../tests/fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
 ) as CaptureSnapshotDto
 
 const supplierRef = {
@@ -51,9 +52,9 @@ const batchSettings = {
   },
 }
 
-test('legacy snapshot baseline still validates and maps to explicit intent without inventing data', () => {
+test('a snapshot with context and no saved intent maps to explicit intent without inventing data', () => {
   validate('CaptureSnapshot', legacy)
-  assert.strictEqual(legacy.settings_intent, undefined)
+  assert.strictEqual(legacy.settings_intent, null)
   assert.deepEqual(effectiveSettingsIntent(legacy), {
     supplier: { absent: false, selection: { mode: 'existing', reference: supplierRef } },
     order: {
@@ -202,7 +203,7 @@ test('batch settings refuse quantity mode, PO intent and malformed or cross-kind
   }
 })
 
-test('snapshot exposes retained intent, current notes and drafts only as optional fields', () => {
+test('a snapshot carries saved intent, current notes and drafts, and is refused without them', () => {
   const actor = legacy.actor_id
   validate('CaptureSnapshot', {
     ...legacy,
@@ -231,6 +232,10 @@ test('snapshot exposes retained intent, current notes and drafts only as optiona
       },
     ],
   })
+  for (const field of Object.keys(EMPTY_CAPTURE)) {
+    const { [field as keyof CaptureSnapshotDto]: _left, ...without } = legacy
+    assert.throws(() => validate('CaptureSnapshot', without), undefined, undefined, field)
+  }
 })
 
 test('unrelated intent saves keep retained legacy modes; only changed fields are rederived', async () => {

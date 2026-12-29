@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureEditDto,
@@ -142,6 +143,7 @@ const lotNames = [
 ]
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -153,6 +155,7 @@ const batch: CaptureSnapshotDto = {
   defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
   parts: [],
   lots: lotNames.map((label, index) => ({
+    ...OPERATOR_LOT,
     id: lotId(index + 1),
     label,
     revision: '1',
@@ -400,7 +403,7 @@ function applyEdit(change: Change) {
   if (!agents) {
     return batch
   }
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   if (change.kind === 'observation') {
     const before = observations.find((item) => item.id === change.observation_id)
     const next = {
@@ -434,7 +437,7 @@ function applyEdit(change: Change) {
     )
     // Both lots' membership follows the move, and both count as edited.
     batch.lots = batch.lots.map((lot) => {
-      const ids = (lot.evidence_observation_ids ?? []).filter((id) => id !== change.observation_id)
+      const ids = lot.evidence_observation_ids.filter((id) => id !== change.observation_id)
       if (lot.id === change.lot_id) {
         return {
           ...lot,

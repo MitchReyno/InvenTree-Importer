@@ -949,7 +949,7 @@ test('a Capture step compares content, not key order, and a new observation need
   const withEvidence = nextCapture(lots, { events: 1, batch: 1 }, evidence)
   const rerevised = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
     ...read,
-    evidence_observations: read.evidence_observations!.map((row) => ({ ...row, revision: '3' })),
+    evidence_observations: read.evidence_observations.map((row) => ({ ...row, revision: '3' })),
   })
   assert.throws(
     () => nextCapture(withEvidence, { events: 1 }, rerevised),

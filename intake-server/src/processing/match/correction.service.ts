@@ -209,7 +209,7 @@ async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKe
  */
 export async function recordIdentityCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const corrected: string[] = []
-  const examineLots = after.lots.filter((item) => item.retired !== true && !operatorLot(item))
+  const examineLots = after.lots.filter((item) => !item.retired && !operatorLot(item))
   const subjects = [
     ...new Set(examineLots.flatMap((lot) => (lot.part_subject_id ? [lot.part_subject_id] : []))),
   ]
@@ -303,7 +303,7 @@ function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly Mat
  */
 export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const examineLots = after.lots
-    .filter((lot) => lot.retired !== true && !operatorLot(lot))
+    .filter((lot) => !lot.retired && !operatorLot(lot))
     .sort((a, b) => a.id.localeCompare(b.id))
   for (const lot of examineLots) {
     const row = await lockMatch(client, lot.id)

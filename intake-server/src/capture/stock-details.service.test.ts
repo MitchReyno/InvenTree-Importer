@@ -55,7 +55,10 @@ describe('stock-details.service', () => {
         ],
       } as unknown as ReturnType<typeof stockDetailsFrom>,
     )
-    assert.isUndefined(stockDetailsFrom(rows(['lot-1', 'quantity', set('5')])))
+    assert.deepEqual(stockDetailsFrom(rows(['lot-1', 'quantity', set('5')])), {
+      defaults: {},
+      lots: [],
+    })
   })
 
   test('a lot edit writes only the fields it changes, as the operator, at the new version', async () => {
@@ -148,7 +151,7 @@ describe('stock-details.service', () => {
       ['new', 'stock_tags', { mode: 'unknown' }],
       ['new', 'stock_notes', { mode: 'unknown' }],
     ])
-    assert.deepEqual(carriedStock(undefined, ['a']), {})
+    assert.deepEqual(carriedStock({ defaults: {}, lots: [] }, ['a']), {})
   })
 
   test('a priced active lot needs a currency of its own or by default', async () => {

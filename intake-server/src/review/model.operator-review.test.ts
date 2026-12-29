@@ -6,7 +6,7 @@ import {
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { captureNote } from '@invimport/contracts/testing'
+import { captureNote, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { canonical } from '@invimport/contracts/json'
 import { materialize, unresolvedWarnings, usesLocationDraft } from '#/review/model.ts'
 import { scopeMediaInputs } from '#/media/inputs.service.ts'
@@ -53,6 +53,7 @@ describe('operator-review-model', () => {
     const part29 = observation('part', '29')
     const location43 = observation('location', '43')
     const value: CaptureSnapshotDto = {
+      ...EMPTY_CAPTURE,
       id: randomUUID(),
       source_id: randomUUID(),
       title: 'Bench bag',
@@ -68,6 +69,7 @@ describe('operator-review-model', () => {
       ],
       lots: [
         {
+          ...OPERATOR_LOT,
           id: lotA,
           label: 'Packet A',
           revision: '2',
@@ -77,6 +79,7 @@ describe('operator-review-model', () => {
           location: { mode: 'inherit' },
         },
         {
+          ...OPERATOR_LOT,
           id: lotB,
           label: 'Packet B',
           revision: '2',

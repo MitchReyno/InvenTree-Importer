@@ -17,6 +17,9 @@ import { fieldsSuperseded } from '#/processing/currentness.service.ts'
 import { selectProposalsOnPastSets } from '#/processing/inputs.repository.ts'
 import { applyPendingIdentityWork } from './identity-work.service.ts'
 import { matchGate } from './gate.service.ts'
+import { requestDriftedSearches } from './match.service.ts'
+import { matchSearch } from './search.service.ts'
+import { settlePendingSearches } from './settle.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { matchIdentityCurrent } from './validation.service.ts'
 import { decodeIdentity, readMatch } from './state.service.ts'
@@ -86,8 +89,8 @@ async function identifying(t: TestContext) {
   const lotNow = async () => {
     const snapshot = await snapshotOf(fixture, batchId)
     const lot = snapshot.lots.find((item) => item.id === lotId)!
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const cited = {
       kind: 'evidence_observation',
@@ -126,7 +129,7 @@ async function identifying(t: TestContext) {
     )
   }
   const evidence = { confidence: 'high', sources: [note] }
-  const amend = (rests: Reliance = {}) =>
+  const amend = (rests: Reliance = {}, said: object = {}) =>
     publish(
       'research-identity/1',
       { fields: ['identity', 'research'], ...rests },
@@ -136,6 +139,7 @@ async function identifying(t: TestContext) {
         mpn_evidence: evidence,
         manufacturer: 'Diodes',
         manufacturer_evidence: evidence,
+        ...said,
       },
     )
   const research = (rests: Reliance = {}) => publish('research/1', rests, {})
@@ -241,7 +245,7 @@ async function identifying(t: TestContext) {
       return String(published.id)
     },
     /** The lead names the lot again, from its observation as it is now. */
-    publishIdentity: async () => {
+    publishIdentity: async (mpn?: string) => {
       const { lot, observation, cited } = await lotNow()
       const { note: read } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
       const set = { kind: 'observation_set', lot_id: lotId, version: lot.observation_set_version }
@@ -254,11 +258,32 @@ async function identifying(t: TestContext) {
             sources: [read],
             relies_on: { fields: ['identity'], sources: [read, set, cited] },
             markings: [{ observation_id: observation.id, text: ['TK-1N4148'] }],
-            candidates: [],
+            candidates: mpn
+              ? [
+                  {
+                    mpn,
+                    manufacturer: 'Diodes',
+                    confidence: 'high',
+                    sources: [{ kind: 'note', note_id: read.note_id }],
+                  },
+                ]
+              : [],
           },
         }),
       )
       assert.strictEqual(published.ok, true, JSON.stringify(published))
+    },
+    /** Searches as `settle` does while InvenTree can't be reached. */
+    settleOffline: async () => {
+      const { api, config } = fixture
+      await requestDriftedSearches(api.pool, config)
+      const search = matchSearch(api.pool, config, reader)
+      return settlePendingSearches(api.pool, config, async (request) => ({
+        ...(await search(request)),
+        searched: 'unavailable',
+        candidates: [],
+        verdict: 'none',
+      }))
     },
     /** The fields and reason of every revision a session was sent. */
     told: async (jobId: string) =>
@@ -485,6 +510,30 @@ describe('identity work beside stale outputs', () => {
     ['fill_gaps_1', { research: 'gaps', images: 'stock' }],
   ] as const
 
+  test('an identity saying the same after a note’s Part was accepted keeps the note and the decision, and another drops both', async (t) => {
+    const lot = await researched(t)
+    await lot.fake.seedMatch(FOUND_BY_NOTE)
+    const noted = await lot.merge(await lot.noted(), 'question')
+    assert.strictEqual((await answer(lot, 'add_stock_1')).status, 200)
+    const revision = async () =>
+      (await lot.match()).lots.find((item) => item.lot_id === lot.lotId)!.identity_revision
+    const before = await revision()
+
+    // What Research amended the lot's identity to say.
+    await lot.publishIdentity('1N4148W-7-F')
+    assert.deepEqual(await lot.settle(), ['keep'])
+    assert.strictEqual(await revision(), before)
+    assert.deepEqual(await lot.notes(), [noted])
+    assert.include(await lot.searchedKeys(), NOTED_KEY)
+    assert.deepEqual(await openQuestions(lot), [])
+
+    await lot.publishIdentity('1N4148WS')
+    await lot.settle()
+    assert.strictEqual(await revision(), String(BigInt(before!) + 1n))
+    assert.deepEqual(await lot.notes(), [])
+    assert.notInclude(await lot.searchedKeys(), NOTED_KEY)
+  })
+
   for (const [option, stages] of DECISIONS) {
     test(`${option} on the Part a match note found runs the lot’s stages, and checking again keeps it`, async (t) => {
       const lot = await researched(t)
@@ -676,6 +725,78 @@ describe('identity work beside stale outputs', () => {
     assert.strictEqual(own.ok, true, JSON.stringify(own))
     const onResearch = await lot.amend({ proposals: [String(own.id)] })
     assert.strictEqual(onResearch.error, 'validation_failed', JSON.stringify(onResearch))
+  })
+
+  test('Examine’s identity published again as it was changes nothing, and Match still drops a stale amendment', async (t) => {
+    const lot = await researched(t)
+    const again = async () => {
+      const [identity] = (await lot.batch.identities(lot.lotId)).slice(-1)
+      const stored = await lot.fixture.db.pool.query<{ value: object }>(
+        "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+        [identity.id],
+      )
+      const lead = await running(lot.fixture, lot.batch.leadAttempt)
+      const published = await result(lot.session.propose(lead, { proposal: stored.rows[0].value }))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      return { unchanged: published.unchanged, same: published.id === identity.id }
+    }
+    assert.deepEqual(await again(), { unchanged: true, same: true })
+    assert.strictEqual(await lot.gate('images'), 'allowed')
+
+    await staleAmendments(lot)
+    assert.strictEqual(await lot.gate('images'), 'held')
+    assert.deepEqual(await again(), { unchanged: true, same: true })
+    await lot.settle()
+    assert.notProperty(decodeIdentity(await lot.row()), 'amendments')
+    for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+      assert.lengthOf(await toldDropped(lot, lineage), 1)
+    }
+  })
+
+  test('Check again releases a lot whose amendment left it while another’s question was open and InvenTree was away', async (t) => {
+    const lot = await researched(t)
+    const other = await lot.amend({ fields: ['identity'] }, { mpn: 'BC547B' })
+    assert.strictEqual(other.ok, true, JSON.stringify(other))
+    assert.deepEqual(await lot.applied(), ['question'])
+    const checks = () =>
+      lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] })
+    assert.strictEqual((await checks()).status, 409)
+
+    await staleAmendments(lot)
+    assert.deepEqual(await lot.settleOffline(), ['unavailable'])
+    assert.notProperty(decodeIdentity(await lot.row()), 'amendments')
+    assert.lengthOf(await openQuestions(lot), 1)
+
+    const checked = await checks()
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    await lot.settle()
+    assert.deepEqual(await openQuestions(lot), [])
+    assert.strictEqual(await lot.gate('research'), 'allowed')
+  })
+
+  test('a stale amendment that had added nothing leaves at the same revision, by a new search', async (t) => {
+    const lot = await researched(t)
+    const second = await lot.merge(await lot.amend({ fields: ['identity'] }), 'keep')
+    await lot.acknowledge()
+    const noted = await lot.merge(await lot.noted(), 'keep')
+    const before = await lot.row()
+    assert.deepEqual(decodeIdentity(before).amendments, [lot.amendment, second])
+    await staleAmendments(lot)
+    assert.strictEqual(await lot.gate('images'), 'held')
+    await lot.settle()
+
+    const after = await lot.row()
+    assert.deepInclude(decodeIdentity(after), { amendments: [second], notes: [noted] })
+    assert.strictEqual(after.identityRevision, before.identityRevision)
+    assert.strictEqual(after.searchGeneration, before.searchGeneration + 1n)
+    assert.strictEqual(await lot.gate('images'), 'allowed')
+    for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+      const told = await toldDropped(lot, lineage)
+      assert.deepEqual(
+        told.map(({ key }) => key.split(':').at(-1)),
+        [lot.amendment],
+      )
+    }
   })
 
   test('a stale amendment leaves the identity, its sessions are told once, and Research can give another', async (t) => {

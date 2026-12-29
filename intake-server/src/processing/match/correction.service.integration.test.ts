@@ -12,6 +12,8 @@ import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot, type Led } from '#test/support/lead-facts.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { researchOutput, result, tools } from '#test/support/stage-outputs.ts'
+import { inputOf, running } from '#test/support/stage-sessions.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import {
   revisionOf,
@@ -429,6 +431,84 @@ describe('the operator correcting an identity in Records', () => {
     )
   })
 
+  test('a drafted maker replaced by the company of that name keeps the lot’s note and its own MPN', async (t) => {
+    const batch = await formedBatch(t, { identify: true, note: REEL })
+    const { fixture, batchId } = batch
+    const reader = await fakeReader(t, fixture)
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const researchNow = async () =>
+      (await batch.successors(reel.id)).find((row) => row.stage === 'research')!.attempt_id
+    await runSessionTurn(batch.deps, await researchNow(), new AbortController().signal)
+    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await settleMatch(fixture, reader)
+    const refs = await observeCompany(fixture, batchId)
+    const maker = randomUUID()
+    await edit(fixture, batchId, {
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: maker, kind: 'manufacturer', value: { name: 'Diodes Inc.' } }],
+    })
+    const spec = (company: object) => ({
+      name: '1N4148WS-7-F diode',
+      category: refs.category,
+      parameters: [],
+      manufacturer: { company, mpn: '1N4148WS-7-F' },
+      supplier: null,
+      tags: [],
+    })
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: '1N4148WS-7-F diode',
+      lot_ids: [reel.id],
+      spec: spec({ draft_id: maker, kind: 'manufacturer' }),
+    })
+    await settleMatch(fixture, reader)
+    const lotNow = async () =>
+      (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+    const mpns = async () =>
+      (await lotNow()).keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
+    const note = async (value: string) => {
+      const attempt = await researchNow()
+      const { manifest } = await inputOf(fixture, attempt)
+      const session = tools(batch)
+      const token = await running(fixture, attempt)
+      // The session takes up the mode Match last gave it before it publishes.
+      const inbox = await result(session.read_inbox(token, { after_seq: '0' }))
+      if (inbox.read_token) {
+        await session.read_inbox(token, { after_seq: '0', read_token: inbox.read_token })
+      }
+      const published = await result(
+        session.propose(token, {
+          proposal: researchOutput(reel.id, manifest, {
+            match_notes: [{ kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value } }],
+          }),
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+        'merged',
+      ])
+      await settleMatch(fixture, reader)
+    }
+    await note('1N4448')
+    const before = await lotNow()
+
+    // The same MPN and maker, now by the company's record: only the keys' form changes.
+    const draft = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === reel.id)!
+    await edit(fixture, batchId, {
+      kind: 'part',
+      id: draft.part_subject_id!,
+      choice: { mode: 'create', spec: spec(refs.company) },
+    })
+    await settleMatch(fixture, reader)
+    assert.strictEqual((await lotNow()).identity_revision, before.identity_revision)
+    assert.sameMembers(await mpns(), ['1N4148WS-7-F', '1N4448'])
+
+    await note('1N914')
+    assert.strictEqual((await lotNow()).identity_revision, before.identity_revision)
+    assert.sameMembers(await mpns(), ['1N4148WS-7-F', '1N4448', '1N914'])
+  })
+
   test('confirming the merged identity’s own MPN records no correction', async (t) => {
     const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
@@ -710,8 +790,16 @@ describe('the operator correcting an identity in Records', () => {
         },
       ],
     })
-    const examined = () =>
-      publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })
+    let readings = 0
+    const examined = () => {
+      readings += 1
+      return publishIdentity(
+        batch,
+        led,
+        { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
+        { summary: `Reading ${readings}.` },
+      )
+    }
     const mpns = (lot: ReturnType<typeof revisionOf>) =>
       lot.keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
     const openQuestions = async () =>
@@ -808,7 +896,7 @@ describe('the operator correcting an identity in Records', () => {
       })
       const after = await snapshotOf(fixture, batchId)
       const lot = after.lots.find((item) => item.id === added.id)!
-      const moved = after.evidence_observations!.find((item) => item.id === observation)!
+      const moved = after.evidence_observations.find((item) => item.id === observation)!
       return {
         ...first,
         lot,

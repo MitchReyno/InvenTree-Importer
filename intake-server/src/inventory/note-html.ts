@@ -1,5 +1,6 @@
 /** The title each note is given; InvenTree 1.7 requires one. */
 export const STOCK_NOTE_TITLE = 'Import notes'
+export const ORDER_NOTE_TITLE = 'Order notes'
 
 const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
 

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { useCallback, useState } from 'react'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { act, screen, within } from '@testing-library/react'
@@ -11,8 +12,12 @@ import { DecisionPanel, recordLinks } from './DecisionPanel'
 import { batchCommands } from '#/test/batch-commands'
 import { BatchCommandsProvider } from '#/context'
 
-const batch = { id: 'b' } as unknown as CaptureSnapshotDto
-const lot = { id: 'l', label: 'Packet A' } as unknown as CaptureSnapshotDto['lots'][number]
+const batch = { ...EMPTY_CAPTURE, id: 'b' } as unknown as CaptureSnapshotDto
+const lot = {
+  ...OPERATOR_LOT,
+  id: 'l',
+  label: 'Packet A',
+} as unknown as CaptureSnapshotDto['lots'][number]
 
 describe('recordLinks', () => {
   it('shows a stock item as existing only once a round added it', () => {
@@ -82,11 +87,13 @@ describe('the inline answer', () => {
     }) as unknown as ProcessingSnapshotDto
 
   const panelBatch = {
+    ...EMPTY_CAPTURE,
     id: 'b',
     revision: '4',
     archived: false,
     lots: [
       {
+        ...OPERATOR_LOT,
         id: 'l',
         label: 'Packet B',
         quantity: { mode: 'set', value: '17' },
@@ -276,7 +283,15 @@ describe('a lot a round has', () => {
       >
         <DecisionPanel
           batch={
-            { id: 'b', lots: [plain], parts: [], observations: [], notes: [], defaults } as never
+            {
+              ...EMPTY_CAPTURE,
+              id: 'b',
+              lots: [plain],
+              parts: [],
+              observations: [],
+              notes: [],
+              defaults,
+            } as never
           }
           lot={plain}
           part={undefined}
@@ -303,6 +318,7 @@ describe('a lot a round has', () => {
 
   const defaults = { quantity: { mode: 'unset' }, location: { mode: 'clear' } }
   const plain = {
+    ...OPERATOR_LOT,
     id: 'l',
     label: 'Packet A',
     quantity: { mode: 'set', value: '10' },
@@ -336,6 +352,7 @@ describe('a lot a round has', () => {
 
 describe('excluding a lot', () => {
   const lot = {
+    ...OPERATOR_LOT,
     id: 'l',
     label: 'Packet B',
     quantity: { mode: 'set', value: '17' },
@@ -345,6 +362,7 @@ describe('excluding a lot', () => {
 
   const batchWith = (excluded?: object) =>
     ({
+      ...EMPTY_CAPTURE,
       id: 'b',
       revision: '4',
       archived: false,

@@ -1,4 +1,5 @@
 import type { BriefView } from '#/processing/brief-view'
+import { STALE_REASON } from '#/processing/examine-fields'
 import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 
 type Dropped = BriefView['dropped'][number]
@@ -27,10 +28,14 @@ function amendmentText({ proposal, withheld, fields }: Dropped) {
 }
 
 /** Research's amendments that went stale, so the lot's identity goes on without them. */
-export function BriefDropped({ view }: { view: BriefView }) {
+export function BriefDropped({ view, lotId }: { view: BriefView; lotId: string | null }) {
   if (view.dropped.length === 0) {
     return null
   }
+
+  const lotLabel = (id: string) =>
+    view.lots.find((lot) => lot.lot_id === id)?.label ?? (id === lotId ? 'This lot' : 'A lot')
+
   return (
     <BriefSection>
       <BriefHeading>{HEADING}</BriefHeading>
@@ -38,8 +43,8 @@ export function BriefDropped({ view }: { view: BriefView }) {
         {view.dropped.map((entry) => (
           <BriefRow key={entry.proposal_id}>
             <span>
-              <b>{amendmentText(entry)}</b>
-              <BriefMuted> · stale</BriefMuted>
+              {lotLabel(entry.lot_id)} · <b>{amendmentText(entry)}</b>
+              <BriefMuted> · stale because {STALE_REASON[entry.stale_reason]}</BriefMuted>
             </span>
           </BriefRow>
         ))}

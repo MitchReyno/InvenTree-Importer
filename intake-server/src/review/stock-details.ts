@@ -40,7 +40,7 @@ function notesText(notes: string | null, approximate: boolean) {
  * details nobody set. A detail left undecided is named in `not_set`, never written.
  */
 export function lotStockDetails(
-  stock: CaptureStockDetailsDto | undefined,
+  stock: CaptureStockDetailsDto,
   lotId: string,
   agent: AgentStock | undefined,
 ): LotStockDetails {

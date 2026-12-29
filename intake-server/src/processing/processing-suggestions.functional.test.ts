@@ -105,20 +105,18 @@ describe('processing-suggestions', () => {
         ['500', 'label · same item in 2 photos'],
       )
       assert.deepEqual(suggested.quantity, { mode: 'inherit' })
-      const observed = (await batch.read()).evidence_observations!.filter(
+      const observed = (await batch.read()).evidence_observations.filter(
         (observation) => observation.evidence_version_id === batch.decoded.version.id,
       )
       assert.ok(
-        observed.some((observation) =>
-          suggested.evidence_observation_ids?.includes(observation.id),
-        ),
+        observed.some((observation) => suggested.evidence_observation_ids.includes(observation.id)),
         'the estimate rests on the decoded photo',
       )
 
       await examineLaterPhoto(batch)
       // With no count from the operator, the later photo joins the lot and it stays an estimate.
       const grown = await batch.lot(LED)
-      assert.strictEqual(grown.evidence_observation_ids?.length, 3)
+      assert.strictEqual(grown.evidence_observation_ids.length, 3)
       assert.deepEqual(grown.quantity, { mode: 'inherit' })
 
       await setQuantity(batch, '500')
@@ -139,7 +137,7 @@ describe('processing-suggestions', () => {
       await examineLaterPhoto(batch)
 
       const counted = await batch.lot(LED)
-      assert.strictEqual(counted.evidence_observation_ids?.length, 2)
+      assert.strictEqual(counted.evidence_observation_ids.length, 2)
       assert.deepEqual(counted.quantity, { mode: 'set', value: '37' })
       assert.strictEqual(counted.estimated_quantity, '500')
     },

@@ -31,7 +31,7 @@ function observed(
 
 /** The batch's catalogue drafts of `kind`, so a Part that uses one keeps it when saved here. */
 function drafted(batch: Snapshot, kind: string): PickerChoice[] {
-  return (batch.catalogue_drafts ?? [])
+  return batch.catalogue_drafts
     .filter((item) => item.kind === kind)
     .map((item) => ({
       value: `draft:${item.draft_id}`,

@@ -33,7 +33,7 @@ export function GroupLocationControl({
   const [state, setState] = useState<'idle' | 'saving' | 'failed' | 'discarding'>('idle')
   const [reloadFailed, setReloadFailed] = useState(false)
   const mounted = useMountedRef()
-  const saved = batch.group_locations?.find((item) => item.group_id === groupId)?.location
+  const saved = batch.group_locations.find((item) => item.group_id === groupId)?.location
 
   async function save(location: CaptureAssignedLocationChangeDto) {
     setDraft(location)

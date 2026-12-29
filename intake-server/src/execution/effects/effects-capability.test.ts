@@ -38,9 +38,13 @@ describe('effects-capability', () => {
   const FIFTH: CapabilityKind[] = [
     ...FOURTH,
     'stock_details',
+    'stock_note',
     'stock_tags',
     'catalogue_create',
     'existing_part_change',
+    'manufacturer_datasheet',
+    'record_file',
+    'purchase_order',
   ]
 
   /** The spec's "Target effect capability gating" table, written out independently. */

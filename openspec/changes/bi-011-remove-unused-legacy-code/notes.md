@@ -796,6 +796,55 @@ New row for the design's "Deferred spec deltas", for PR-Z:
 | ---------------------------------------------------------------------------- | ------ | ---------------- |
 | `processing-agent-sessions` "Host sessions run under the host stage profile" | None   | `native-agent/2` |
 
+## PR-I derivation (task 9.1)
+
+Made each field required in the contract, regenerated the clients and followed the type errors. Then searched for each field read by presence (`in`, `undefined`, `null`, `??`, `?.`, and a list used as true or false), and looked for fixtures cast to the snapshot type, which the compiler cannot check. The first list missed two (rounds 1 and 2).
+
+| Field                                                                                                                              | Outcome                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `context`, `setting_notes`, `reference_drafts`, `catalogue_drafts`, `creation_notices`, `group_locations`, `evidence_observations` | Always a list. No production reader told an empty list from a missing one                         |
+| `stock`                                                                                                                            | Always written, empty when nothing is set. `stockDetailsFrom` no longer returns nothing           |
+| `settings_intent`                                                                                                                  | `null` until batch settings are saved. `effectiveSettingsIntent` still reads the context then     |
+| A lot's `retired`, `operator_edited`, `reexamine`                                                                                  | Booleans                                                                                          |
+| A lot's `origin`, `agent_session_id`                                                                                               | `operator` with `null`, or `agent` with its session. The table's own check ties the two           |
+| A lot's `evidence_observation_ids`, `observation_set_version`                                                                      | A list, and `null` before the first observation joins. The brief already showed them so           |
+| A lot's `formed_at`                                                                                                                | Always written. A trigger sets it on every insert; only lots from before migration `0027` lack it |
+| Part `location`; a lot's `excluded`, `estimated_quantity`, `quantity_basis`; an observation's `mapping`, `path`, `structural`      | Stay optional: absence means something (D2), or the read did not learn it                         |
+
+- **What it changes in stored data.** A sealed Processing input and a lot's review both hold the whole lot, so inputs sealed before this fail their contract when read, and lot reviews and dismissals made before this go stale. No migration refuses them (D6): batches from before this need `pnpm dev:wipe-batches --write --yes`.
+
+- **Client level.** The capture writes answer with the snapshot, so the write level moves to 8 (D9). A tab left open across the upgrade shows failed reads until it reloads.
+
+- **Review vectors.** The expected digests were computed by a script outside this code, which first reproduced all 14 earlier values. The Part's four are unchanged; the lots' and the selections' moved.
+
+- **Size.** An untouched operator lot grows by 163 bytes, and an empty batch by 203. The snapshot's limit is unchanged, so a batch within that much of 240 KiB is now refused as `capture_capacity`.
+
+- **RED.** An empty batch's read carries every field; an untouched operator lot, an untouched agent lot and an excluded one stay distinct; the contract refuses a snapshot without any one of the nine batch fields.
+
+- **Test helpers.** `EMPTY_CAPTURE`, `OPERATOR_LOT` and `AGENT_LOT` (`contracts/src/testing`) hold what an empty batch and an untouched lot of each origin carry, so fixtures name only what they set.
+
+- **Before round 1.** Tried: the notice of defaults a batch could not copy, with an empty list (it hides itself); the browser's stored batch view, which leaves the settings, drafts and session IDs out and still validates; a lot's value-change comparison, which reads both sides from one shape; the lead's brief, whose fields are the same as before; a lot whose observations were all removed (an empty list, which one test had read as true); a retried command from before the upgrade, which the write level refuses first.
+
+- **Runner image.** The guest checks a lot's manifest against the schema in its own image, so an older image refuses new lots. Managed `pnpm dev` rebuilds it; another installation must rebuild its own.
+
+- **Round 1** (Opus 5.6, `acf9c7075`): no fault in code. One blocking finding: two comments or guides still said a field is left out when empty, and the new README rule missed the observation fields. Fixed. Also taken: the size figures, the runner image note, leftover fallbacks and `undefined` parameters, a test title and fixture name that said "legacy", and full agent-lot fixtures that named no session, which now use `AGENT_LOT`. Not taken: pinning the exact field set in the migration `0014` test, which the strict contract and the empty-batch test cover. Test overrides that set only `origin: 'agent'` stay (Pre-existing; no test depends on the session).
+
+- **Before round 2.** Rerunning every contracts file that builds a snapshot found one support fixture still in the old shape (`tests/support/lot-fields.ts`), missed because it casts a variable, not an object. Fixed, and searched for other casts of that form. Checked each caller of the functions that no longer accept `undefined`.
+
+- **Round 2** (Opus 5.6, `741940282`): one blocking finding, a second fixture in the old shape: the Processing proof page's batch (`ProcessingProof.tsx`), whose six failing tests no local run had covered. Fixed.
+
+- **Before round 3.** Listed every shared fixture, support and proof file that names the snapshot type or a contribution key. Each one that builds a snapshot now starts from the shared constants or a fixture that does; the rest build other shapes or database rows. Ran the 6 proof and 70 intake unit files that use them.
+
+- **Round 3** (Opus 5.6, `c9d850bd3`): nothing found.
+
+- **Before round 4.** Merged `main`'s shared test helpers (#1560). Six test files conflicted; each takes its helper names and keeps this change's required fields. Compared test titles on both sides and searched the added lines for hand-built snapshots. Ran the 39 integration files around the overlap.
+
+- **Round 4** (Opus 5.6, `fed9dc6b0`): nothing blocking. Some tests still put `!` or `?.` on `stock`, `context` and `evidence_observation_ids`, which changes nothing; left for the next change to those files.
+
+- **First full CI run** (`9951ed673`): every functional and end-to-end test passed. Two test files failed, both written for the old shape: a hand-built batch in `stage-plan.datasheet.test.ts` and an active lot expected to have no `retired` in `operator-media-retirement.integration.test.ts`. Fixed in the tests.
+
+- **Before round 5.** Searched for every other check that one of these fields is `undefined`. Three sequence tests skipped a lot with no `observation_set_version` that way; they now check for `null`. Merged `main` (#1559, #1563, #1576, #1577): one test file conflicted, and it keeps `main`'s cases on this change's fixture. Ran the 19 test files the merge brings or these fixes touch, and the three sequence tests.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.

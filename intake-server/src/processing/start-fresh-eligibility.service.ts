@@ -263,11 +263,6 @@ async function jobEligibility(
     match = job.retry_match ?? undefined
   } else {
     const input = { manifest_bytes: job.manifest_bytes, manifest_digest: job.manifest_digest }
-    // The lot's identity now, with the amendments merged since, as replacement seals it.
-    pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(input))).pins
-    if (!(await pinnedIdentityCurrent(client, pinned))) {
-      return refused('identity_waiting')
-    }
     // The mode the attempt works in now: one a `match` item gave it replaces the sealed one.
     match = await effectiveMatch(
       client,
@@ -275,6 +270,18 @@ async function jobEligibility(
       sealedMatch(input),
       job.subject_id ?? undefined,
     )
+    // The lot's identity now, with the amendments merged since, as replacement seals it.
+    pinned = (
+      await restartIdentity(
+        client,
+        job.subject_id,
+        pinnedProposals(input),
+        match?.identity_revision,
+      )
+    ).pins
+    if (!(await pinnedIdentityCurrent(client, pinned))) {
+      return refused('identity_waiting')
+    }
     const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
     // Work sealed without a Match outcome goes through Match before it restarts.
     if (

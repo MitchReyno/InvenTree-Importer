@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import type {
@@ -22,6 +23,7 @@ const scope = {
 }
 const lotId = '60000000-0000-4000-8000-000000000006'
 const initial: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -33,6 +35,7 @@ const initial: CaptureSnapshotDto = {
   defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
   lots: [
     {
+      ...OPERATOR_LOT,
       id: lotId,
       label: 'Packet A · opened bag',
       revision: '1',

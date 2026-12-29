@@ -114,6 +114,6 @@ export function admit(
     return null
   }
   const held = content(row.media, bytes, String(request.headers['content-type'] ?? ''))
-  const pk = new RegExp(`/${PK}/$`).exec(pathname)?.[1] ?? ''
+  const pk = new RegExp(`/${PK}/(?:[a-z]+/)?$`).exec(pathname)?.[1] ?? ''
   return held && { ...held, row, query: searchParams, pk }
 }

@@ -256,7 +256,7 @@ function mediaEventKind(change: Change): EventKind {
 }
 
 function activeLotIds(capture: CaptureSnapshotDto) {
-  return new Set(capture.lots.filter((lot) => lot.retired !== true).map((lot) => lot.id))
+  return new Set(capture.lots.filter((lot) => !lot.retired).map((lot) => lot.id))
 }
 
 /** Every item whose current group is this one, removed items included. */

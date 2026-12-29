@@ -108,7 +108,7 @@ describe('stage-outputs-asks', () => {
 
     // A conflict the earlier question didn't name asks again; evidence alone no longer does.
     const photo = (await inputOf(fixture, images.attemptId)).manifest
-    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [version.evidence_version_id],

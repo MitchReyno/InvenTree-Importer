@@ -527,7 +527,7 @@ export async function applyIdentityWork(
   if (settled.length) {
     return undefined
   }
-  const live = snapshot.lots.some((lot) => lot.id === work.lotId && lot.retired !== true)
+  const live = snapshot.lots.some((lot) => lot.id === work.lotId && !lot.retired)
   if (!row || !live || snapshot.archived) {
     await settleWork(client, work, 'superseded', row?.identityRevision ?? work.baseRevision)
     return 'superseded' as const

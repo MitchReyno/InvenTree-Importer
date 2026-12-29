@@ -47,7 +47,7 @@ export function BriefContent({ item }: { item: SessionHistoryBriefDto }) {
       )}
       <BriefStepGuidance guidance={view.stepGuidance} />
       <BriefIdentities view={view} />
-      <BriefDropped view={view} />
+      <BriefDropped view={view} lotId={brief.lot_id} />
       <BriefValues values={view.values} />
       <BriefObservations
         rows={view.observations}

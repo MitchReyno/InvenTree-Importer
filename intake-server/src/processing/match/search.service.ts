@@ -599,7 +599,7 @@ async function stockLocations(reader: MatchReader, partPk: string, deadline: num
 
 /** The supplier the batch names, which a candidate should have a supplier Part for. */
 function batchSupplierPk(snapshot: CaptureSnapshotDto) {
-  const latest = (snapshot.context ?? [])
+  const latest = snapshot.context
     .filter((record) => record.subject_id === null)
     .sort((a, b) => (BigInt(a.version) < BigInt(b.version) ? 1 : -1))[0]
   const supplier = latest?.value.supplier

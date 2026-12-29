@@ -2,16 +2,18 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import type { MatchIdentityDto } from '@invimport/contracts'
 import { testCleanup } from '@invimport/test-kit'
 import { testId } from '@invimport/contracts/testing'
+import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
+import { upsertMatchSearching } from './match.repository.ts'
 import {
+  insertSearch,
   selectPendingRequests,
   selectSearchedAmendments,
   updateRequestDeferred,
   updateSearchSettled,
 } from './searches.repository.ts'
-import { requestSearch } from './state.service.ts'
 
 useSystemClock()
 
@@ -24,16 +26,32 @@ describe('searches.repository', () => {
     const fixture = await manualFixture({ processing: true })
     testCleanup(t).after(() => fixture.dispose())
     const { batch, a, b } = await fixture.seedCapture()
+    /** Commits a request as `requestSearch` does, for proposals this batch doesn't hold. */
     const search = (lotId: string, identity: MatchIdentityDto) =>
-      transaction(fixture.api.pool, (client) =>
-        requestSearch(client, {
-          batchId: batch.id,
+      transaction(fixture.api.pool, async (client) => {
+        const rows = await upsertMatchSearching(
+          client,
           lotId,
-          identity,
-          keys: [],
-          reason: 'examine',
-        }),
-      )
+          batch.id,
+          Buffer.from(JSON.stringify(identity)),
+          '1',
+          Buffer.alloc(32),
+          1,
+          'searching',
+          ['research', 'images'],
+        )
+        const { generation } = rows.rows[0]
+        const requestBytes = Buffer.from(JSON.stringify({ identity }))
+        await insertSearch(client, {
+          lotId,
+          generation: BigInt(generation),
+          batchId: batch.id,
+          requestBytes,
+          requestDigest: sha256(requestBytes),
+          keysDigest: Buffer.alloc(32),
+        })
+        return { generation }
+      })
     return { fixture, search, lot: a.id, other: b.id }
   }
 

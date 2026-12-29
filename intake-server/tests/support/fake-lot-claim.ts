@@ -197,13 +197,14 @@ export function fakeLotClaim({
       // `upsertMatchSearching`, for a lot Match knows
       {
         match: 'INSERT INTO public.processing_match\n',
-        reply: ([lot_id, , identity, revision]) => {
+        reply: ([lot_id, , identity, revision, digest]) => {
           const row = work.find('processing_match', { lot_id })[0]!
           const generation = String(Number(row.search_generation) + 1)
           Object.assign(row, {
             search_generation: generation,
             identity_bytes: identity,
             identity_revision: revision,
+            identity_content_digest: digest,
             binding: work.rebound.get(lot_id) ?? row.binding,
           })
           return [{ generation }]

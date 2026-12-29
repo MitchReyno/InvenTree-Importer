@@ -29,6 +29,10 @@ None.
 
 - **Round 6 (`0bbd4958c`), nothing blocking, both fixed:** an amendment citing a set that still held a photo deleted before it was published was told as deleted. Now only evidence an output names, or that an identity kept, counts as known to be deleted; a lot's present set only makes it unchecked. A test listed a field its amendment didn't give.
 
+- **Round 7 (`5bbe6680b`), Introduced and fixed:** a drop while another amendment's question was open, with InvenTree unavailable, left a question that could be neither answered nor checked again. Check again now waits only for a question asked of the identity the lot has now. Processing shows each dropped amendment's lot and why it went stale.
+
+- **Merge with `revalidate-stale-lots-in-session` PR-B:** the revision now counts what the identity says, so a drop that adds nothing to it keeps the revision and Research's match notes, and still searches again. An identical identity from Examine stores nothing even while an amendment is stale: storing it dropped every amendment with nobody told, and Match drops the stale one alone.
+
 ## Open items
 
 - [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.

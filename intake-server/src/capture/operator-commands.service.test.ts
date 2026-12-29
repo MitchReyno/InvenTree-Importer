@@ -60,8 +60,8 @@ function batch() {
       return {
         quantity: lot.quantity,
         location: lot.location,
-        context: after.context?.find((found) => found.subject_id === lot_id)?.value,
-        stock: after.stock?.lots.find((found) => found.lot_id === lot_id)?.packaging,
+        context: after.context.find((found) => found.subject_id === lot_id)?.value,
+        stock: after.stock.lots.find((found) => found.lot_id === lot_id)?.packaging,
       }
     })
   }

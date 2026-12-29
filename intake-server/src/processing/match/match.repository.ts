@@ -272,23 +272,35 @@ export function upsertMatchSearching(
   batchId: string,
   identityBytes: Buffer,
   identityRevision: string,
+  identityContentDigest: Buffer,
   searchGeneration: number,
   state: MatchRowState,
   waits: MatchRow['waits'],
 ) {
   return client.query<{ generation: string }>(
     `INSERT INTO public.processing_match
-       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision)
-     VALUES ($1,$2,$5,$6,$7::text[],$3,
-       public.processing_match_binding($1),$4)
+       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision,
+        identity_content_digest)
+     VALUES ($1,$2,$6,$7,$8::text[],$3,
+       public.processing_match_binding($1),$4,$5)
      ON CONFLICT (lot_id) DO UPDATE
        SET search_generation=processing_match.search_generation+1,
            identity_bytes=EXCLUDED.identity_bytes,
            binding=EXCLUDED.binding,
            identity_revision=EXCLUDED.identity_revision,
+           identity_content_digest=EXCLUDED.identity_content_digest,
            updated_at=now()
      RETURNING search_generation::text AS generation`,
-    [lotId, batchId, identityBytes, identityRevision, searchGeneration, state, waits],
+    [
+      lotId,
+      batchId,
+      identityBytes,
+      identityRevision,
+      identityContentDigest,
+      searchGeneration,
+      state,
+      waits,
+    ],
   )
 }
 

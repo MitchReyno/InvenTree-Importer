@@ -1,0 +1,19 @@
+{
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "item_id",
+    "seq"
+  ],
+  "properties": {
+    "item_id": {
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+      "type": "string"
+    },
+    "seq": {
+      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+      "format": "int64",
+      "type": "string"
+    }
+  }
+}
