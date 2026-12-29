@@ -612,6 +612,11 @@ export async function prepareSelection(
         if (unusable.length) {
           return blockedPreparation(client, batchId, unusable)
         }
+        // Before its name is looked for: InvenTree has the company its earlier round made.
+        const changed = refusedSuppliers.find(({ binding }) => !binding.onlyForParts)
+        if (changed) {
+          fail(changed.code, 409)
+        }
         const gate = await matchStandings(client, match, selected.material, parts)
         if (gate.issues.length) {
           return blockedPreparation(client, batchId, gate.issues)

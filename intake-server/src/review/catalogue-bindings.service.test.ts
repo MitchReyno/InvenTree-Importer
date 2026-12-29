@@ -18,7 +18,12 @@ import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
-import { SUPPLIER, supplierBinding, suppliedPlan } from '#test/support/new-supplier.ts'
+import {
+  SUPPLIER,
+  supplierBinding,
+  suppliedPlan,
+  suppliedSpec,
+} from '#test/support/new-supplier.ts'
 import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
@@ -235,19 +240,28 @@ describe('catalogue-bindings.service', () => {
   test('two drafts that would be one record are named, once each', () => {
     const { grade, acme } = DRAFTS
     const prior = { runId: id(901), intentId: id(902), pk: '620' }
-    const repeats = (records: CatalogueRecords, names: string[] = [], made: string[] = []) =>
-      repeatedDraftIssues(
-        material(records),
-        [draftedPart(records).binding],
-        [...draftBindings(records).values()],
-        [...made, ...names].map((name, index) =>
-          supplierBinding({
-            draftId: id(850 + index),
-            spec: { ...SUPPLIER.spec, name },
-            prior: index < made.length ? prior : null,
-          }),
-        ),
+    const repeats = (records: CatalogueRecords, names: string[] = [], made: string[] = []) => {
+      // The first is the batch's own. Each other is there because a Part names it.
+      const suppliers = [...made, ...names].map((name, index) =>
+        supplierBinding({
+          draftId: id(850 + index),
+          spec: { ...SUPPLIER.spec, name },
+          prior: index < made.length ? prior : null,
+          ...(index ? { onlyForParts: true as const } : {}),
+        }),
       )
+      const supplied = suppliers
+        .slice(1)
+        .map(({ draftId }, index) => partBinding(suppliedSpec(draftId), null, id(860 + index)))
+      const { effects, partChanges } = material(records)
+      const more = supplied.map((part, index) => lotEffect(id(870 + index), part))
+      return repeatedDraftIssues(
+        { effects: [...effects, ...more], partChanges },
+        [draftedPart(records).binding, ...supplied],
+        [...draftBindings(records).values()],
+        suppliers,
+      )
+    }
     const issues = (...args: Parameters<typeof repeats>) =>
       repeats(...args).map((issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id])
 

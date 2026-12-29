@@ -148,17 +148,20 @@ describe('a new supplier through review, preparation and apply', () => {
     assert.include(later[0]!.message, 'Mark it as a supplier there')
   })
 
-  test('renamed after a round made it, it holds the Parts still to be made', async (t) => {
+  test('changed after a round made it, it holds the Parts still to be made', async (t) => {
     const batch = await suppliedBatch(t)
     const { capture, rockby, edit, prepared, applied, review, issues, fixture } = batch
     await applied(await prepared())
-    await edit(supplierSettings([{ ...rockby, name: 'Rockby Electronics' }]))
-    assert.strictEqual((await review([capture.b.id])).status, 200)
-    const { status, value } = await fixture.http(`/batches/${capture.batch.id}/preparations`, {
-      expected_batch_revision: capture.batch.revision,
-      selected_lot_ids: [capture.b.id],
-    })
-    assert.deepEqual([status, value.code], [409, 'prior_record_spec_changed'])
+    // With only its description changed, InvenTree has a company of its name: the one it made.
+    for (const change of [{ description: 'Reels' }, { name: 'Rockby Electronics' }]) {
+      await edit(supplierSettings([{ ...rockby, ...change }]))
+      assert.strictEqual((await review([capture.b.id])).status, 200)
+      const { status, value } = await fixture.http(`/batches/${capture.batch.id}/preparations`, {
+        expected_batch_revision: capture.batch.revision,
+        selected_lot_ids: [capture.b.id],
+      })
+      assert.deepEqual([status, value.code], [409, 'prior_record_spec_changed'])
+    }
     // Once only Parts name it, the refusal is on a lot that needs it.
     const mouser = { draft_id: randomUUID(), name: 'Mouser' }
     await edit(supplierSettings([mouser, { ...rockby, name: 'Rockby Electronics' }]))
