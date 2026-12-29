@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { processingCommandRefusal } from './command-refusal'
+
+const refused = (status: number, code: string) => new IntakeRequestError(status, code)
+
+describe('processingCommandRefusal', () => {
+  it.each([
+    [409, 'subject_retired', /successor lots/],
+    [412, 'revision_conflict', /batch changed/],
+    [412, 'stale_attempt', /session changed/],
+    [409, 'attempt_terminal', /already finished/],
+    [409, 'match_waiting', /waits for Match/],
+    [409, 'batch_archived', /Resume it first/],
+    [409, 'a_code_added_later', /was not accepted/],
+  ])('says why %i %s was refused', (status, code, words) => {
+    expect(processingCommandRefusal(refused(status, code))).toMatch(words)
+  })
+
+  it('gives Start fresh its own reasons, and other refusals the shared ones', () => {
+    const startFresh = { startFresh: true }
+
+    expect(processingCommandRefusal(refused(412, 'stale_attempt'), startFresh)).toMatch(
+      /^Start fresh was refused: The session changed/,
+    )
+    expect(processingCommandRefusal(refused(409, 'a_code_added_later'), startFresh)).toMatch(
+      /^The command was not accepted/,
+    )
+  })
+
+  it('says nothing when the outcome, or an earlier send’s, is not known', () => {
+    for (const failure of [
+      new TypeError('Failed to fetch'),
+      refused(500, 'internal_error'),
+      refused(400, 'invalid_request'),
+    ]) {
+      expect(processingCommandRefusal(failure)).toBeUndefined()
+    }
+  })
+})

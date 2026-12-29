@@ -63,6 +63,21 @@ describe('useRetainedCommand', () => {
     },
   )
 
+  it('an unconfirmed attempt stays unconfirmed when its retry is refused before the server looked for it', async () => {
+    const send = vi
+      .fn<(input: string, key: string) => Promise<string>>()
+      .mockRejectedValueOnce(new TypeError('network_failed'))
+      .mockRejectedValueOnce(new IntakeRequestError(400, 'invalid_request'))
+      .mockResolvedValueOnce('started')
+    const { result } = renderHook(() => useRetainedCommand(send))
+    await act(async () => void (await result.current.submit('start')))
+    await act(async () => void (await result.current.retry()))
+    expect(result.current.pending).toBe(true)
+    expect(result.current.message).toMatch(/The outcome is not confirmed/)
+    await act(async () => expect(await result.current.retry()).toBe('started'))
+    expect(new Set(send.mock.calls.map(([, key]) => key)).size).toBe(1)
+  })
+
   it('a first attempt refused for access is over, as nothing was recorded', async () => {
     const send = vi.fn().mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
     const { result } = renderHook(() => useRetainedCommand(send))
@@ -123,6 +138,7 @@ describe('useRetainedCommand', () => {
     let sawPreDispatchFirstReject = false
     let sawUncertainRetrySuccess = false
     let sawDiscard = false
+    let sawRefusedBeforeLookup = false
     try {
       for (const seed of seeds) {
         executed.add(seed, 48)
@@ -171,7 +187,7 @@ describe('useRetainedCommand', () => {
         for (let step = 0; step < 48; step++) {
           const current = takeInflight()
           if (current) {
-            const outcome = nextInt(5)
+            const outcome = nextInt(6)
             await act(async () => {
               if (outcome === 0) {
                 if (expectedKey !== null) {
@@ -201,6 +217,14 @@ describe('useRetainedCommand', () => {
                 expectedKey = null
                 expectedInput = null
                 current.reply.reject(new IntakeRequestError(409, 'batch_archived', 'Archived'))
+              } else if (outcome === 4) {
+                // Refused before the server looked for an earlier send, which stays unknown.
+                sawRefusedBeforeLookup ||= expectedPending
+                if (!expectedPending) {
+                  expectedKey = null
+                  expectedInput = null
+                }
+                current.reply.reject(new IntakeRequestError(400, 'invalid_request'))
               } else {
                 expectedPending = true
                 expectedBoundary = true
@@ -307,12 +331,14 @@ describe('useRetainedCommand', () => {
       sawPreDispatchFirstReject,
       sawUncertainRetrySuccess,
       sawDiscard,
+      sawRefusedBeforeLookup,
     }).toEqual({
       sawDispatchedBoundary: true,
       sawBlockedRetry: true,
       sawPreDispatchFirstReject: true,
       sawUncertainRetrySuccess: true,
       sawDiscard: true,
+      sawRefusedBeforeLookup: true,
     })
   })
 })

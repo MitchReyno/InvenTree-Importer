@@ -1,7 +1,9 @@
 import {
-  accessRefusal,
+  definiteRefusal,
   classifyFailure,
   failureMessage,
+  isRefused,
+  leavesEarlierSendUnknown,
   refusedForAccess,
 } from '#/operator/command-failure'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -72,10 +74,10 @@ export function matchStanding(
   return current.revision === pinned.revision ? 'open' : 'closed'
 }
 
-/** The server read the answer and refused it: the question moved on, or the answer was invalid. */
+/** Why the server refused a match answer, or null when its outcome is unknown. */
 export function matchAnswerRefusal(failure: unknown) {
   if (!(failure instanceof IntakeRequestError)) {
-    return accessRefusal(failure)
+    return definiteRefusal(failure)
   }
   if (failure.status === 409 && failure.code === 'stale_question') {
     return { kind: 'stale' as const }
@@ -91,7 +93,7 @@ export function matchAnswerRefusal(failure: unknown) {
     return { kind: 'invalid' as const }
   }
 
-  return accessRefusal(failure)
+  return definiteRefusal(failure)
 }
 
 /** The option the batch answer picks for each question: add stock to its first, exact Part. */
@@ -147,7 +149,7 @@ export function answerWords(question: MatchQuestionDto, answer: MatchAnswerRecor
   }
 }
 
-/** Match commands' own refusals in words; anything else leaves the outcome unknown. */
+/** What a failed Match command says: why it was refused, or that its outcome is unknown. */
 export function matchCommandFailure(failure: unknown) {
   if (refusedForAccess(failure)) {
     return failureMessage(classifyFailure(failure))
@@ -163,6 +165,9 @@ export function matchCommandFailure(failure: unknown) {
       case 'batch_archived':
         return 'The batch is archived. Resume it to change its matches.'
     }
+  }
+  if (isRefused(failure) && !leavesEarlierSendUnknown(failure)) {
+    return failureMessage(classifyFailure(failure))
   }
 
   return 'Not confirmed: the server didn’t answer. Check the lots before trying again.'

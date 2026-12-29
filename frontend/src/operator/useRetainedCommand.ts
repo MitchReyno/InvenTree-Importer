@@ -3,6 +3,7 @@ import { isBoundaryBlock, WritesBlocked } from '#/lifecycle/write-gate'
 import {
   classifyFailure,
   failureMessage,
+  leavesEarlierSendUnknown,
   refusedForAccess,
   type CommandFailure,
 } from './command-failure'
@@ -68,8 +69,11 @@ export function useRetainedCommand<I, R>(
           current.boundary = true
           shownFailure = { kind: 'boundary', code: error.reason }
         }
-      } else if (!current.dispatched || !refusedForAccess(error)) {
+      } else if (!current.dispatched || !leavesEarlierSendUnknown(error)) {
         intent.current = null
+      } else if (!refusedForAccess(error)) {
+        // It says nothing of the earlier send, which stays unconfirmed.
+        shownFailure = { kind: 'uncertain', code: classified.code }
       }
       setFailure(shownFailure)
       return null

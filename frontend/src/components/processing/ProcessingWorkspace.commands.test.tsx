@@ -6,6 +6,7 @@ import { setDebugMode } from '#/test/debug-mode'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { validate, type ProcessingSnapshotDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
@@ -344,6 +345,23 @@ test('stale running input exposes its exact cancel action, while explicit false 
     expect(screen.queryByRole('button', { name: 'Cancel this attempt' })).not.toBeInTheDocument(),
   )
   expect(client.cancel).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  ['refused', new IntakeRequestError(409, 'attempt_terminal'), /already finished.*Current status/],
+  ['with no answer', new TypeError('Failed to fetch'), /^Command not confirmed and current/],
+])('a cancel %s whose refresh then fails says which', async (_name, failure, words) => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.cancel.mockImplementationOnce(() => {
+    client.read.mockRejectedValue(new Error('read failed'))
+    return Promise.reject(failure)
+  })
+  mount(client)
+  const cancel = await screen.findByRole('button', { name: 'Cancel this attempt' })
+  await waitFor(() => expect(cancel).toBeEnabled())
+  await user.click(cancel)
+  expect(await screen.findByText(words)).toBeVisible()
 })
 
 test('a first visit shows the Processing skeleton, not a reading line', async () => {

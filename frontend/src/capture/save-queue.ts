@@ -1,4 +1,9 @@
-import { classifyFailure, refusedForAccess, type CommandFailure } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  leavesEarlierSendUnknown,
+  refusedForAccess,
+  type CommandFailure,
+} from '#/operator/command-failure'
 
 export type LaneStatus = 'saved' | 'pending' | 'saving' | 'invalid' | 'rejected'
 /** `no_access`: nothing was applied, as the operator had no access; they choose when to try again. */
@@ -438,7 +443,11 @@ export class SaveQueue {
         this.inflight = null
         const failure = classifyFailure(error)
         this.failure = failure
-        if (failure.kind === 'uncertain') {
+        // A refused retry's first attempt may still have applied, unless the refusal says not.
+        const unknown =
+          failure.kind === 'uncertain' ||
+          (this.uncertain !== null && !refusedForAccess(error) && leavesEarlierSendUnknown(error))
+        if (unknown) {
           this.uncertain = request
           this.blocked = 'unconfirmed'
         } else if (refusedForAccess(error)) {
@@ -450,11 +459,12 @@ export class SaveQueue {
           this.blocked = 'conflict'
           lane.draft ??= { payload: request.payload }
         } else {
+          this.uncertain = null
           lane.draft ??= { payload: request.payload }
           lane.rejected = { payload: request.payload }
         }
         this.changed()
-        if (failure.kind === 'rejected' && !refusedForAccess(error)) {
+        if (!unknown && failure.kind === 'rejected' && !refusedForAccess(error)) {
           lane.spec.onRejected?.(request.payload)
         }
         this.pump()

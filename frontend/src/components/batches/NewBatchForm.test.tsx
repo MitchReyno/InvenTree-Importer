@@ -59,6 +59,13 @@ test('discarding clears the input, and is offered only when there is some', asyn
   expect(onDiscard).toHaveBeenCalledTimes(1)
 })
 
+test('a create the server refused says so rather than that it may have saved', async () => {
+  const { press } = show(() => Promise.reject(new IntakeRequestError(400, 'invalid_request')))
+  await userEvent.type(title(), 'Bench bag')
+  await press('Create retained batch')
+  expect(await screen.findByRole('alert')).toHaveTextContent('did not accept this change')
+})
+
 test('a create refused for access says it wasn’t saved, unless an earlier one got no answer', async () => {
   const signedOut = new IntakeRequestError(401, 'sign_in_required')
   const replies = [signedOut, new Error('offline'), signedOut]

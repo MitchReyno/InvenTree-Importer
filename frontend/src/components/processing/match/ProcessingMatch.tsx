@@ -1,8 +1,7 @@
-import { refusedForAccess } from '#/operator/command-failure'
+import { isRefused, leavesEarlierSendUnknown } from '#/operator/command-failure'
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import { useQueryClient } from '@tanstack/react-query'
-import { IntakeRequestError } from '@invimport/contracts/client'
 import type {
   CaptureSnapshotDto,
   MatchAnswerDto,
@@ -173,9 +172,8 @@ export function ProcessingMatch({
       await work(key)
       keys.current.delete(intent)
     } catch (failure) {
-      // Refused for access before the server looked for an earlier send, which may have applied.
-      const settled = failure instanceof IntakeRequestError && failure.status < 500
-      if (settled && !refusedForAccess(failure)) {
+      // A refusal from before the server looked for an earlier send leaves that one unknown.
+      if (isRefused(failure) && !leavesEarlierSendUnknown(failure)) {
         keys.current.delete(intent)
       }
       setError(matchCommandFailure(failure))

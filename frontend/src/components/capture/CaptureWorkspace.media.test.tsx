@@ -375,7 +375,7 @@ test('an unconfirmed group location stays chosen and dirty until retried or disc
   const field = await screen.findByRole('combobox', { name: 'Location for group Bag X' })
   await waitFor(() => expect(field).toBeEnabled())
   await pickOption(user, 'Location for group Bag X', 'Explicitly no location')
-  await screen.findByText(/group location was not confirmed/)
+  await screen.findByText(/isn’t confirmed as saved/)
   expect(pickerText('Location for group Bag X')).toBe('Explicitly no location')
   expect(dirty).toHaveBeenLastCalledWith(true)
   expect(screen.getByLabelText('Batch title')).toBeDisabled()

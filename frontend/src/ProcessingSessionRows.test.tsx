@@ -643,7 +643,7 @@ test('a stale Cancel is not reported as a refused Start fresh', async () => {
   await waitFor(() => expect(cancel).not.toHaveAttribute('aria-disabled'))
   fireEvent.click(cancel)
   const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent('Command not confirmed')
+  expect(alert).toHaveTextContent('The session changed since this page read it')
   expect(alert).not.toHaveTextContent(/Start fresh/)
 })
 

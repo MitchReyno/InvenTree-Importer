@@ -1,5 +1,4 @@
 import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
-import { IntakeRequestError } from '@invimport/contracts/client'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
@@ -89,7 +88,8 @@ import {
 import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
-import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
+import { processingCommandRefusal } from '#/processing/command-refusal'
+import { startFreshReason } from '#/processing/start-fresh'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
@@ -472,14 +472,14 @@ export function ProcessingWorkspace({
     let commandFailed = false
     let refusedAnswer: ConfirmedAnswerRefusal | null = null
     let commandFailure: unknown = null
-    let refusedFresh: string | undefined
+    let refusedWhy: string | undefined
     try {
       await work()
     } catch (failure) {
       commandFailed = true
       commandFailure = failure
       refusedAnswer = answering ? confirmedAnswerRefusal(failure) : null
-      refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
+      refusedWhy = processingCommandRefusal(failure, { startFresh })
       if (refusedForAccess(failure)) {
         // A read would wait for access, and nothing changed for one to show.
         refuse(failureMessage(classifyFailure(failure)))
@@ -487,7 +487,7 @@ export function ProcessingWorkspace({
         throw failure
       }
       if (!refusedAnswer) {
-        refuse(commandFailureMessage(failure, refusedFresh))
+        refuse(refusedWhy ?? NOT_CONFIRMED)
       }
     }
 
@@ -499,7 +499,7 @@ export function ProcessingWorkspace({
       } else if (!commandFailed) {
         showSavedUnread()
       } else {
-        refuse(unreadAfterFailureMessage(refusedAnswer, refusedFresh))
+        refuse(unreadAfterFailureMessage(refusedAnswer, refusedWhy))
       }
     } finally {
       setBusy(false)
@@ -1688,33 +1688,26 @@ const NO_SESSIONS: SessionListRead = () => Promise.reject(new Error('agent_sessi
 /** A command that wasn't confirmed, or was refused, and whose following read failed too. */
 function unreadAfterFailureMessage(
   refusedAnswer: ConfirmedAnswerRefusal | null,
-  refusedFresh: string | undefined,
+  refusedWhy: string | undefined,
 ) {
   if (refusedAnswer?.kind === 'stale') {
     // The form holds the send: this answer can't be sent again, even after a refresh.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
   }
-  if (refusedAnswer) {
+  // One from before the server looked for an earlier send leaves that send unknown.
+  if (refusedAnswer && !(refusedAnswer.kind === 'retry' && refusedAnswer.beforeLookup)) {
     // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'
   }
-  if (refusedFresh) {
-    // Also confirmed: no new attempt started, so the reason still holds.
-    return `Start fresh was refused: ${refusedFresh} Current status is unavailable; refresh before trying again.`
+  if (refusedWhy) {
+    // Also confirmed, so the reason still holds.
+    return `${refusedWhy} Current status is unavailable; refresh before trying again.`
   }
   return 'Command not confirmed and current status is unavailable. Your input and original delivery identity are kept.'
 }
 
-/** What a refused or unconfirmed command says: a known refusal its reason, anything else caution. */
-function commandFailureMessage(failure: unknown, refusedFresh: string | undefined) {
-  if (refusedFresh) {
-    return `Start fresh was refused: ${refusedFresh}`
-  }
-  if (failure instanceof IntakeRequestError && failure.code === 'subject_retired') {
-    return 'A selected lot was split or merged. Choose its successor lots instead.'
-  }
-  return 'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
-}
+const NOT_CONFIRMED =
+  'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
 
 const Workspace = styled(PageStack).attrs({ as: 'section' })``
 

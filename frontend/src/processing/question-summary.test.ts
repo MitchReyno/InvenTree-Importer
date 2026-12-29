@@ -51,7 +51,15 @@ describe('question-summary', () => {
       stepId: 'count',
     })
     expect(confirmedAnswerRefusal(new IntakeRequestError(500, 'invalid_answer'))).toBeNull()
-    expect(confirmedAnswerRefusal(new IntakeRequestError(422, 'stale_question'))).toBeNull()
+    expect(confirmedAnswerRefusal(new IntakeRequestError(409, 'batch_archived'))).toEqual({
+      kind: 'retry',
+      beforeLookup: false,
+      message: 'Resume this batch before changing it.',
+    })
+    expect(confirmedAnswerRefusal(new IntakeRequestError(400, 'invalid_request'))).toMatchObject({
+      kind: 'retry',
+      beforeLookup: true,
+    })
     expect(confirmedAnswerRefusal(new TypeError('Failed to fetch'))).toBeNull()
   })
 

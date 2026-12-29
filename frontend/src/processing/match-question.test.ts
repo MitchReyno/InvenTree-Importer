@@ -56,6 +56,10 @@ describe('a refused answer', () => {
     expect(matchAnswerRefusal(refused(409, 'stale_question'))).toEqual({ kind: 'stale' })
     expect(matchAnswerRefusal(refused(409, 'match_waiting'))).toMatchObject({ kind: 'retry' })
     expect(matchAnswerRefusal(refused(422, 'invalid_match_answer'))).toEqual({ kind: 'invalid' })
+    expect(matchAnswerRefusal(refused(409, 'subject_retired'))).toMatchObject({
+      kind: 'retry',
+      beforeLookup: false,
+    })
     expect(matchAnswerRefusal(refused(500, 'stale_question'))).toBeNull()
     expect(matchAnswerRefusal(refused(500, 'match_waiting'))).toBeNull()
     expect(matchAnswerRefusal(refused(500, 'invalid_match_answer'))).toBeNull()
@@ -67,13 +71,20 @@ describe('a refused answer', () => {
     ['match_not_searchable', /nothing to search/],
     ['stale_question', /newer search/],
     ['batch_archived', /archived/],
-    ['internal_error', /^Not confirmed/],
+    ['subject_retired', /split or merged/],
+    ['a_code_added_later', /did not accept/],
   ])('of a command says what %s means', (code, words) => {
     expect(matchCommandFailure(refused(409, code))).toMatch(words)
   })
 
-  it('without a reply is not confirmed', () => {
-    expect(matchCommandFailure(new TypeError('Failed to fetch'))).toMatch(/^Not confirmed/)
+  it('is not confirmed without a reply, after a server error, or when it says nothing of an earlier send', () => {
+    for (const failure of [
+      new TypeError('Failed to fetch'),
+      refused(500, 'internal_error'),
+      refused(400, 'invalid_request'),
+    ]) {
+      expect(matchCommandFailure(failure)).toMatch(/^Not confirmed/)
+    }
   })
 })
 
