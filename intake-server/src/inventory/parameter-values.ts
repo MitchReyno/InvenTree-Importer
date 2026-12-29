@@ -93,7 +93,8 @@ export function holdsValue(parameter: Record<string, unknown>, sent: string) {
 
 /**
  * Why a template wouldn't take the value of a new parameter, or null. Any word InvenTree reads will
- * do for a checkbox. A selection list's choices aren't in the template's own read, so aren't checked.
+ * do for a checkbox.
+ * TODO(#1596): a selection list's choices and a rule that values are unique aren't checked.
  */
 export function newValueRefusal(template: TemplateValues, value: string) {
   if (template.checkbox) {
