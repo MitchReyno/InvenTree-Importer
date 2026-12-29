@@ -66,7 +66,7 @@ describe('the batch projection', () => {
     validate('CaptureSnapshot', shown)
 
     expect(shown.lots).toHaveLength(1)
-    expect(shown.lots[0]).not.toHaveProperty('agent_session_id')
+    expect(shown.lots[0]).toMatchObject({ origin: 'agent', agent_session_id: null })
     expect(shown.title).toBe(made.title)
   })
 })

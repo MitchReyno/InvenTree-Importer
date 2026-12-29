@@ -308,7 +308,7 @@ test('a Part names drafts by identity; a link must pair its parameter’s templa
 const partId = id(10)
 const snapshotWith = (spec: CapturePartSpecDto) => ({
   parts: [{ id: partId, choice: { mode: 'create', spec } }],
-  lots: [{ id: id(100), part_subject_id: partId }],
+  lots: [{ id: id(100), part_subject_id: partId, retired: false }],
   observations,
   catalogue_drafts: drafts,
 })
@@ -540,7 +540,7 @@ test('mapping a template across Parts refuses a Part whose parameter uses a draf
   const snapshot = {
     ...base,
     parts: [...base.parts, { id: other, choice: { mode: 'create', spec: mappedSpec() } }],
-    lots: [...base.lots, { id: id(101), part_subject_id: other }],
+    lots: [...base.lots, { id: id(101), part_subject_id: other, retired: false }],
     catalogue_drafts: linkOnObserved,
   }
   const map = (exclude: string[]) =>

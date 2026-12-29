@@ -146,8 +146,8 @@ describe('the values a Research output relies on', () => {
     const { lot, attemptId } = await stageJob(batch, 'led 0603 red', 'images')
     const imager = await running(fixture, attemptId)
     const snapshot = await snapshotOf(fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const version = observation.evidence_version_id
     const photo = await fixture.db.pool.query<{

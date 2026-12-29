@@ -32,7 +32,18 @@ describe('capture-settings', () => {
       let saved = await checked(
         repo.create(randomUUID(), { title: 'Original', note: 'Keep packets separate' }),
       )
-      assert.strictEqual(saved.context, undefined)
+      // A batch with nothing saved still carries every field.
+      assert.deepInclude(saved, {
+        context: [],
+        settings_intent: null,
+        setting_notes: [],
+        reference_drafts: [],
+        catalogue_drafts: [],
+        creation_notices: [],
+        group_locations: [],
+        stock: { defaults: {}, lots: [] },
+        evidence_observations: [],
+      })
       const key = randomUUID()
       const input = {
         expected_revision: saved.revision,
@@ -48,8 +59,8 @@ describe('capture-settings', () => {
       saved = await checked(repo.edit(saved.id, key, input))
       assert.strictEqual(saved.title, 'New title')
       assert.deepEqual(saved.defaults.quantity, input.change.quantity)
-      assert.deepEqual(saved.context?.[0].value, context)
-      assert.strictEqual(saved.context?.[0].actor_id, identity.actor)
+      assert.deepEqual(saved.context[0].value, context)
+      assert.strictEqual(saved.context[0].actor_id, identity.actor)
       assert.strictEqual(saved.notes.at(-1)?.text, 'Counted exactly')
       assert.deepEqual(await repo.read(saved.id), saved)
       assert.deepEqual(await repo.edit(saved.id, key, input), saved)
@@ -309,10 +320,7 @@ describe('capture-settings', () => {
       ).rejects.toThrow(/lot_retired/)
       assert.deepEqual(await repo.read(saved.id), saved)
       for (const lot of saved.lots.filter((lot) => lot.id !== originalId)) {
-        assert.deepEqual(
-          saved.context?.find((record) => record.subject_id === lot.id)?.value,
-          value,
-        )
+        assert.deepEqual(saved.context.find((record) => record.subject_id === lot.id)?.value, value)
       }
     } finally {
       await db.dispose()
@@ -370,7 +378,7 @@ describe('capture-settings', () => {
         targetContextId: identity.context,
       })
       let saved = await repo.read(batchId)
-      assert.strictEqual(saved.context, undefined)
+      assert.deepEqual(saved.context, [])
       assert.strictEqual(saved.title, 'Legacy title')
       assert.strictEqual(saved.source_id, sourceId)
       saved = await checked(

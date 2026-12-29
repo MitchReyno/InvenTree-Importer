@@ -3,6 +3,9 @@ export { TEST_IDS, testId } from './ids.ts'
 export { checked, checkedPart, type ContractName } from './checked.ts'
 export {
   captureLot,
+  EMPTY_CAPTURE,
+  AGENT_LOT,
+  OPERATOR_LOT,
   captureNote,
   captureSnapshot,
   nextCapture,

@@ -57,14 +57,14 @@ describe('review of a Part made from catalogue drafts', () => {
       assert.notStrictEqual(digest(changed, VECTOR_LOT_A), digest(plain, VECTOR_LOT_A))
     }
     const unused = catalogueSnapshot()
-    unused.catalogue_drafts = unused.catalogue_drafts!.filter(({ draft_id }) => draft_id !== UNUSED)
+    unused.catalogue_drafts = unused.catalogue_drafts.filter(({ draft_id }) => draft_id !== UNUSED)
     assert.strictEqual(digest(unused, VECTOR_PART), digest(plain, VECTOR_PART))
   })
 
   test('saving a draft again unchanged keeps the review', () => {
     const plain = catalogueSnapshot()
     const saved = catalogueSnapshot()
-    saved.catalogue_drafts = saved.catalogue_drafts!.map((draft) => ({ ...draft, version: '9' }))
+    saved.catalogue_drafts = saved.catalogue_drafts.map((draft) => ({ ...draft, version: '9' }))
     assert.strictEqual(digest(saved, VECTOR_PART), digest(plain, VECTOR_PART))
   })
 

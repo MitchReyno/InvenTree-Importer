@@ -45,7 +45,7 @@ function seals(stock: ReturnType<typeof lotStockDetails>) {
 
 describe('stock-details', () => {
   test('a lot with no selection has no details, on any deployment', () => {
-    for (const stock of [lotStockDetails(undefined, LOT, undefined), resolved()]) {
+    for (const stock of [lotStockDetails({ defaults: {}, lots: [] }, LOT, undefined), resolved()]) {
       assert.isUndefined(stock.details)
       assert.isUndefined(reviewedStockDetails(stock.details))
       assert.deepEqual(codes(stock, 'owned-fake-effects/4'), [])

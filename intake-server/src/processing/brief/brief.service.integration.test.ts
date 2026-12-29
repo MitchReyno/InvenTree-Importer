@@ -270,7 +270,7 @@ describe('brief.service', () => {
         'finished',
       )
       const led = await batch.lot('led 0603 red')
-      const [first, second] = led.evidence_observation_ids!
+      const [first, second] = led.evidence_observation_ids
       assert.ok(first && second)
       const marked = await edit(fixture, batchId, {
         kind: 'observation_same_item',
@@ -306,7 +306,7 @@ describe('brief.service', () => {
       const batch = await formedBatch(t)
       const { fixture, batchId, leadAttempt } = batch
       const led = await batch.lot('led 0603 red')
-      const observation = led.evidence_observation_ids![0]
+      const observation = led.evidence_observation_ids[0]
       const revision = (await snapshotOf(fixture, batchId)).revision
       await fixture.db.pool.query('UPDATE capture_lot SET reexamine=true WHERE id=$1', [led.id])
       await fixture.db.pool.query(
@@ -647,9 +647,9 @@ describe('brief.service', () => {
       const { fixture, batchId, leadAttempt } = batch
       const led = await batch.lot('led 0603 red')
       const crystal = await batch.lot('16 mhz crystal')
-      const observations = (await snapshotOf(fixture, batchId)).evidence_observations!
+      const observations = (await snapshotOf(fixture, batchId)).evidence_observations
       const ledObservation = observations.find(
-        (item) => item.id === led.evidence_observation_ids![0],
+        (item) => item.id === led.evidence_observation_ids[0],
       )!
       const corrected = await edit(fixture, batchId, {
         kind: 'observation',
@@ -661,7 +661,7 @@ describe('brief.service', () => {
       })
       // A correction made before readings were kept: migration 0039 lists the observations the
       // operator had edited then, and none of them has a kept reading.
-      const crystalObservation = crystal.evidence_observation_ids![0]
+      const crystalObservation = crystal.evidence_observation_ids[0]
       await fixture.db.pool.query(
         'UPDATE capture_evidence_observation SET operator_edited=true WHERE id=$1',
         [crystalObservation],

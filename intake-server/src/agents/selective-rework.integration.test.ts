@@ -163,7 +163,7 @@ describe('selective-rework', () => {
     const led = await formed.lot('led 0603 red')
     const crystal = await formed.lot('16 mhz crystal')
     const snapshot = await formed.read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     const moved = await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
@@ -221,7 +221,7 @@ describe('selective-rework', () => {
     const research = (await formed.successors(crystal.id)).find((row) => row.stage === 'research')!
     await run(formed, research.attempt_id)
     const snapshot = await formed.read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     const moved = await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
@@ -246,7 +246,7 @@ describe('selective-rework', () => {
       await run(formed, row.attempt_id)
     }
     const snapshot = await formed.read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },

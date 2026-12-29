@@ -221,11 +221,11 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Invariants and traps: D2's meaningful absence (Part `location`, `lot.excluded`, undefined estimates).
 
-- [ ] 9.1 Derive, including the presence search on every field.
+- [x] 9.1 Derive, including the presence search on every field.
 
-- [ ] 9.2 RED: an empty batch's snapshot carries each field; an untouched agent-created lot, an operator edit and an explicit clear stay distinct.
+- [x] 9.2 RED: an empty batch's snapshot carries each field; an untouched agent-created lot, an operator edit and an explicit clear stay distinct.
 
-- [ ] 9.3 Write the fields; tighten the contract; update the README; run the common gates.
+- [x] 9.3 Write the fields; tighten the contract; update the README; run the common gates.
 
 ## 10. Pre-intent capture change kinds
 

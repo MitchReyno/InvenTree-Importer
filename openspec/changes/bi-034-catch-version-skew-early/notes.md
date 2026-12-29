@@ -158,6 +158,8 @@ None yet.
 - **2026-12-30, PR-A first CI run (9eab430f8):** `Changed paths` failed. The step's condition on `github.event_name` is one its model of the workflows doesn't read. The step now runs on pushes too, as the test obligations check does with the same comparison, so it needs no condition.
   - **Impact check.** `rg -n "check-ledgers|first-parent" .github tooling` shows no other caller. On a push to `main` the first parent is the previous tip, and the checkout holds it. The `.github/scripts` tests pass.
 
+- **2026-12-30, PR-A merge of `main` at level 8.** #1579 raised `CLIENT_LEVEL` to 8 and changed what three capture writes answer with. The ledger isn't on `main` yet, so its first entry is now level 8 with that digest, and the entry for level 7 is gone. Before the entry changed, the merged tree failed the test, naming both levels and digests. The frozen inbox still matches.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

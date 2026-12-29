@@ -1,3 +1,4 @@
+import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { expect, test } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { captureEditorChange, captureEditorDefaults } from '#/capture/editor-model'
@@ -18,6 +19,7 @@ const partId = id(10)
 const [x, y] = [id(20), id(21)]
 
 const lot = (n: number, part: string | null) => ({
+  ...OPERATOR_LOT,
   id: id(100 + n),
   label: `Lot ${n}`,
   revision: '1',
@@ -28,6 +30,7 @@ const lot = (n: number, part: string | null) => ({
 })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   target_context_id: context,
   defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref('1') } },

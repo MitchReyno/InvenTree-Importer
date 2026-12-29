@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, describe, test } from 'vitest'
 import {
@@ -87,6 +88,7 @@ const diodeSpec: InventoryPartSpecDto = {
 
 function captureWith(parts: object[], lots: object[]): CaptureSnapshotDto {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '9',
     target_context_id: context,

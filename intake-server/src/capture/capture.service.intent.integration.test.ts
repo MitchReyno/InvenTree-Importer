@@ -152,12 +152,12 @@ describe('capture-intent', () => {
         }),
       )
       // Migration: legacy tags become manual intent with Auto off; nothing is rewritten.
-      assert.strictEqual(saved.settings_intent, undefined)
+      assert.strictEqual(saved.settings_intent, null)
       assert.deepEqual(effectiveSettingsIntent(saved).shared_tags, {
         manual: ['incoming', 'Bench A'],
         auto: false,
       })
-      const legacyLotContext = saved.context?.find((record) => record.subject_id === lot)
+      const legacyLotContext = saved.context.find((record) => record.subject_id === lot)
 
       const supplier = observation(f.identity.context, 'company', '9007199254740993')
       const location = observation(f.identity.context, 'location', '9007199254740994')
@@ -189,20 +189,20 @@ describe('capture-intent', () => {
       assert.deepEqual(saved.defaults.location, { mode: 'set', value: ref(location) })
       assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
       assert.deepEqual(
-        saved.setting_notes?.map((record) => [record.scope, record.text]),
+        saved.setting_notes.map((record) => [record.scope, record.text]),
         [
           ['batch', 'Line one\nLine two'],
           ['order', 'Order-scoped text'],
         ],
       )
-      const batchContext = saved.context?.find((record) => record.subject_id === null)
+      const batchContext = saved.context.find((record) => record.subject_id === null)
       assert.deepEqual(batchContext?.value, {
         supplier: { mode: 'set', value: ref(supplier) },
         purchase_date: { mode: 'set', value: '2026-11-03' },
         tags: { mode: 'set', value: ['incoming', 'reel'] },
       })
       assert.deepEqual(
-        saved.context?.find((record) => record.subject_id === lot),
+        saved.context.find((record) => record.subject_id === lot),
         legacyLotContext,
         'explicit lot overrides survive the batch change unchanged',
       )
@@ -234,7 +234,7 @@ describe('capture-intent', () => {
         ),
       )
       assert.deepEqual(
-        removedBatch.setting_notes?.map((record) => [record.scope, record.text, record.version]),
+        removedBatch.setting_notes.map((record) => [record.scope, record.text, record.version]),
         [
           ['batch', null, removedBatch.revision],
           ['order', 'Order-scoped text', saved.revision],
@@ -312,7 +312,7 @@ describe('capture-intent', () => {
       }
       saved = await checked(f.repo.edit(saved.id, randomUUID(), settings(saved, base)))
       assert.deepEqual(
-        saved.reference_drafts?.map((draft) => [draft.draft_id, draft.kind, draft.value]),
+        saved.reference_drafts.map((draft) => [draft.draft_id, draft.kind, draft.value]),
         drafts
           .map((draft) => [draft.draft_id, draft.kind, draft.value])
           .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
@@ -322,7 +322,7 @@ describe('capture-intent', () => {
       assert.deepEqual(saved.settings_intent?.value, intent)
       assert.strictEqual(saved.settings_intent?.default_location_draft, drawer)
       assert.deepEqual(
-        saved.context?.find((record) => record.subject_id === null)?.value.supplier,
+        saved.context.find((record) => record.subject_id === null)?.value.supplier,
         { mode: 'unknown' },
         'a pending new supplier is not an observed company',
       )
@@ -437,7 +437,7 @@ describe('capture-intent', () => {
       ).rejects.toThrow()
       const png = await media('image/png')
       saved = await checked(f.repo.edit(saved.id, randomUUID(), settings(saved, withLogo(png))))
-      const logoDraft = saved.reference_drafts?.find((draft) => draft.draft_id === company)
+      const logoDraft = saved.reference_drafts.find((draft) => draft.draft_id === company)
       assert.deepEqual(logoDraft?.kind === 'company' ? logoDraft.value.logo : null, png)
 
       // Omitting a draft from a complete save retires it; history stays.
@@ -454,7 +454,7 @@ describe('capture-intent', () => {
         ),
       )
       assert.deepEqual(
-        saved.reference_drafts?.map((draft) => draft.draft_id),
+        saved.reference_drafts.map((draft) => draft.draft_id),
         [drawer],
       )
       const rows = await f.db.pool.query(
@@ -487,7 +487,7 @@ describe('capture-intent', () => {
           }),
         ),
       )
-      assert.deepEqual(saved.setting_notes, undefined, 'no note version without text')
+      assert.deepEqual(saved.setting_notes, [], 'no note version without text')
       await expect(
         f.repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
@@ -563,7 +563,7 @@ describe('capture-intent', () => {
           change: { kind: 'settings', context: legacy },
         }),
       )
-      const before = saved.context?.find((record) => record.subject_id === null)
+      const before = saved.context.find((record) => record.subject_id === null)
       const mapped = effectiveSettingsIntent(saved)
       // Same values with reordered keys, as another client could serialize them.
       const intent: CaptureSettingsIntentDto = {
@@ -585,7 +585,7 @@ describe('capture-intent', () => {
         ),
       )
       assert.deepEqual(
-        saved.context?.find((record) => record.subject_id === null),
+        saved.context.find((record) => record.subject_id === null),
         before,
         'a title-only save writes no new legacy context version',
       )
@@ -602,7 +602,7 @@ describe('capture-intent', () => {
           }),
         ),
       )
-      assert.deepEqual(saved.context?.find((record) => record.subject_id === null)?.value, {
+      assert.deepEqual(saved.context.find((record) => record.subject_id === null)?.value, {
         ...legacy,
         tags: { mode: 'set', value: ['reel'] },
       })
@@ -704,29 +704,9 @@ describe('capture-intent', () => {
       }
       let repo = captureService(db.pool, binding)
       let saved = await checked(repo.read(batchId))
-      assert.deepEqual(
-        Object.keys(saved).sort(),
-        [
-          'actor_id',
-          'archived',
-          'context',
-          'cursor',
-          'defaults',
-          'id',
-          'lots',
-          'notes',
-          'observations',
-          'parts',
-          'revision',
-          'source_id',
-          'target_context_id',
-          'title',
-          'updated_at',
-        ],
-        'an upgraded legacy snapshot has exactly the pre-0014 field set',
-      )
+      assert.strictEqual(saved.settings_intent, null)
       assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
-      assert.deepEqual(saved.context?.[0].value, legacyContext)
+      assert.deepEqual(saved.context[0].value, legacyContext)
       assert.deepEqual(effectiveSettingsIntent(saved), {
         supplier: { absent: false, selection: { mode: 'existing', reference: ref(supplier) } },
         order: {
@@ -774,7 +754,7 @@ describe('capture-intent', () => {
       )
       assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
       assert.deepEqual(
-        saved.context?.find((record) => record.subject_id === null)?.value,
+        saved.context.find((record) => record.subject_id === null)?.value,
         legacyContext,
         'an unchanged effective intent does not re-version legacy context',
       )

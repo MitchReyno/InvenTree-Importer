@@ -231,7 +231,7 @@ describe('batch-defaults', () => {
       await api.saveDefaults('0', '11', '7')
       const batch = await api.createBatch()
       assert.strictEqual(batch.revision, '1')
-      assert.strictEqual(batch.creation_notices, undefined)
+      assert.strictEqual(batch.creation_notices.length, 0)
       const location = batch.observations.find((item) => item.model === 'location')!
       const supplier = batch.observations.find((item) => item.model === 'company')!
       assert.strictEqual(location.pk, '11')
@@ -373,7 +373,7 @@ describe('batch-defaults', () => {
     try {
       const batch = await api.createBatch()
       assert.strictEqual(api.state.lookups, 0)
-      assert.strictEqual(batch.settings_intent, undefined)
+      assert.strictEqual(batch.settings_intent, null)
       assert.strictEqual(batch.observations.length, 0)
       const instructions = await api.db.pool.query(
         'SELECT 1 FROM capture_instruction WHERE batch_id=$1',

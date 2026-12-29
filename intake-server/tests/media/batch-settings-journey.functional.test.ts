@@ -84,11 +84,7 @@ describe('batch-settings-journey', () => {
           change: settings(capture.batch),
         })
         assert.ok(conflict.status >= 400 && conflict.status < 500, JSON.stringify(conflict.value))
-        assert.strictEqual(
-          (await read()).settings_intent,
-          undefined,
-          'a refused save writes nothing',
-        )
+        assert.strictEqual((await read()).settings_intent, null, 'a refused save writes nothing')
         const reconnected = await read()
         const saved = await fixture.http(`/batches/${batchId}/edits`, {
           expected_revision: reconnected.revision,

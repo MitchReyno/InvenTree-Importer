@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -27,6 +28,7 @@ const location = {
 
 function capture(extra: object = {}, lotExtra: object = {}): CaptureSnapshotDto {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '9',
     target_context_id: context,

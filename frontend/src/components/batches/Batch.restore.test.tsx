@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, screen, waitFor } from '@testing-library/react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -15,6 +16,7 @@ const batchId = '10000000-0000-4000-8000-000000000001'
 const lotId = '20000000-0000-4000-8000-000000000002'
 const cursor = { stream_id: 'b0000000-0000-4000-8000-000000000002', sequence: '8' }
 const capture: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Restored reels',
@@ -29,6 +31,7 @@ const capture: CaptureSnapshotDto = {
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: lotId,
       label: 'Reel A',
       revision: '3',

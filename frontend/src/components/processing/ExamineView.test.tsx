@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
 import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
@@ -36,15 +37,16 @@ const observation = (id: string, version: string, marking: string, lot: string |
 })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: 'b',
   notes: [],
   parts: [],
   observations: [],
   lots: [
     {
+      ...AGENT_LOT,
       id: 'led',
       label: 'LED reel',
-      origin: 'agent',
       operator_edited: false,
       estimated_quantity: '500',
       quantity_basis: 'label · same item in 2 photos',
@@ -218,10 +220,10 @@ it('keeps a lot’s stale records when the evidence they came from is removed', 
 })
 
 it('renders nothing while no observation is active, and returns when they come back', () => {
-  // The server lists only a lot's active observations, and omits the field when there are none.
+  // The server lists only a lot's active observations.
   const none = {
     ...batch,
-    lots: batch.lots.map(({ evidence_observation_ids: _, ...lot }) => lot),
+    lots: batch.lots.map((lot) => ({ ...lot, evidence_observation_ids: [] })),
     evidence_observations: [],
   } as unknown as CaptureSnapshotDto
   const mounted = render(<ExamineView batch={batch} lead={lead} />)
@@ -347,8 +349,8 @@ it('corrects a photo’s readings, marking the correction and the lot to re-exam
     ...batch,
     lots: [{ ...batch.lots[0], operator_edited: true, reexamine: true }],
     evidence_observations: [
-      { ...batch.evidence_observations![0], operator_edited: true, origin: 'agent' },
-      ...batch.evidence_observations!.slice(1),
+      { ...batch.evidence_observations[0], operator_edited: true, origin: 'agent' },
+      ...batch.evidence_observations.slice(1),
     ],
   } as unknown as CaptureSnapshotDto
   render(

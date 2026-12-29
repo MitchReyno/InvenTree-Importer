@@ -72,8 +72,8 @@ async function identifying(t: TestContext) {
   const lotNow = async () => {
     const snapshot = await snapshotOf(fixture, batchId)
     const lot = snapshot.lots.find((item) => item.id === lotId)!
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const cited = {
       kind: 'evidence_observation',

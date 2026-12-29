@@ -145,7 +145,7 @@ test('a lot’s effective stock details merge its own selections with the batch 
     price: null,
     approximate: false,
   })
-  assert.strictEqual(effectiveLotStock(undefined, lot).tags.length, 0)
+  assert.strictEqual(effectiveLotStock({ defaults: {}, lots: [] }, lot).tags.length, 0)
 })
 
 test('a unit price finer than InvenTree’s six decimal places is refused, not rounded', () => {

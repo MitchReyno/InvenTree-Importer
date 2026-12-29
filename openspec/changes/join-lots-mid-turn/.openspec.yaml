@@ -1,0 +1,15 @@
+schema: bench-intake
+created: 2026-12-29
+x-planning:
+  type: Feature
+  priority: Unassessed
+  size: Unknown
+  decision: Idea
+  conditions: BI-068 delivered, and a measurement of how long late lots wait for
+    a turn to end.
+  evidence: Idea — brief recorded; not yet planned.
+  prerequisites:
+    - bi-068-join-running-lot-group-sessions
+  intent: BI-068 adds a late Research or Images lot to an existing session between
+    turns, so it can wait for a running turn to end. This hands it to the running
+    turn instead. Mitch asked for it as a follow-up on 2026-12-29.

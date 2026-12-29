@@ -37,7 +37,7 @@ async function partMade(t: TestContext, found = false) {
   }
   await settle(fixture)
   const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
-    const held = (await snapshotOf(fixture, batchId)).stock?.lots.find((lot) => lot.lot_id === a)
+    const held = (await snapshotOf(fixture, batchId)).stock.lots.find((lot) => lot.lot_id === a)
     const base = { price: held?.price ?? { mode: 'inherit' } }
     await capture.edit({ kind: 'lot', id: a, stock: { price: to, base } })
   }

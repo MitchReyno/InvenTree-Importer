@@ -4,7 +4,13 @@ import type {
   MatchKeyDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
-import { COMPANY_VECTORS, examineFacts, PART_NUMBER_VECTORS } from '@invimport/contracts/testing'
+import {
+  COMPANY_VECTORS,
+  examineFacts,
+  PART_NUMBER_VECTORS,
+  captureLot,
+  EMPTY_CAPTURE,
+} from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { LOT } from '#test/support/match-results.ts'
 import {
@@ -233,7 +239,7 @@ describe('keys', () => {
   })
 
   test('only a live lot the operator added with no evidence is theirs to identify', () => {
-    const lot = { id: LOT } as Lot
+    const lot = captureLot({ id: LOT })
 
     assert.isTrue(operatorLot(lot))
     assert.isTrue(operatorLot({ ...lot, evidence_observation_ids: [] }))
@@ -247,10 +253,11 @@ describe('keys', () => {
   })
 
   test("an operator's lot is searched by the identifiers of its draft Part", () => {
-    const lot = { id: LOT, part_subject_id: 'part' } as Lot
+    const lot = { ...captureLot({ id: LOT }), part_subject_id: 'part' }
     const keys = (spec: object, mode = 'create') =>
       operatorKeys(
         {
+          ...EMPTY_CAPTURE,
           parts: [{ id: 'part', choice: { mode, spec: { name: 'LM358 op-amp', ...spec } } }],
           observations: [
             { id: 'maker', label: 'Texas Instruments' },
@@ -282,6 +289,9 @@ describe('keys', () => {
     // The name stands in for the part number only when there is nothing better.
     assert.deepEqual(keys({}), [{ kind: 'mpn', mpn: 'LM358 op-amp' }])
     assert.deepEqual(keys({}, 'existing'), [])
-    assert.deepEqual(operatorKeys({ parts: [] } as unknown as CaptureSnapshotDto, lot), [])
+    assert.deepEqual(
+      operatorKeys({ ...EMPTY_CAPTURE, parts: [] } as unknown as CaptureSnapshotDto, lot),
+      [],
+    )
   })
 })

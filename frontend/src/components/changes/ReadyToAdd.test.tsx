@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -34,6 +35,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12,
 
 const lots = [1, 2, 3].map((n) => id(100 + n))
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   archived: false,
   defaults: {

@@ -97,7 +97,7 @@ it('shows a pixel region as a chip as wide as the region', () => {
     ...batch,
     evidence_observations: [
       {
-        ...batch.evidence_observations![0],
+        ...batch.evidence_observations[0],
         region: { kind: 'pixels', x: 0, y: 0, width: 1500, height: 1000 },
       },
     ],

@@ -160,7 +160,7 @@ export function batchMaterials(
   const reviewContext = once(() => loadReviewContext(client, snapshot.id))
   const catalogueDrafts = once(
     async () =>
-      Boolean(snapshot.catalogue_drafts?.length) && (await createsCatalogueDrafts(client, config)),
+      Boolean(snapshot.catalogue_drafts.length) && (await createsCatalogueDrafts(client, config)),
   )
   // A deployment that never had media has none to miss.
   const mediaMissing = once(

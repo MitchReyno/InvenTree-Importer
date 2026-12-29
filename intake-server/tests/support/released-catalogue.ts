@@ -7,7 +7,7 @@ export async function releasedCatalogue(t: TestContext) {
   const batch = await catalogueBatch(t)
   const { capture, edit, ids, issues } = batch
   const price = (value: typeof REFUSED_PRICE | typeof TAKEN_PRICE, lot = capture.a.id) => {
-    const held = capture.batch.stock?.lots.find((item) => item.lot_id === lot)?.price
+    const held = capture.batch.stock.lots.find((item) => item.lot_id === lot)?.price
     return edit({
       kind: 'lot',
       id: lot,

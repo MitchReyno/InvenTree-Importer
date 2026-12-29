@@ -1,5 +1,5 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, OPERATOR_LOT, testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { LOT } from '#test/support/match-results.ts'
@@ -10,7 +10,8 @@ const config = { targetContextId: CONTEXT } as ProcessingConfig
 
 function chosen(value: object, lot: object = {}, mode = 'set') {
   const snapshot = {
-    lots: [{ id: LOT, part_subject_id: 'part', ...lot }],
+    ...EMPTY_CAPTURE,
+    lots: [{ ...OPERATOR_LOT, id: LOT, part_subject_id: 'part', ...lot }],
     parts: [
       {
         id: 'part',

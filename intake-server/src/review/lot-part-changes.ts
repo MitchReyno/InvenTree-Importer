@@ -25,7 +25,7 @@ export function lotPartChanges(
     .filter((item) => item.lotId === lotId && item.partPk === part)
     .map(({ role, choice: { company, number } }): LotPartChanges['companies'][number] => {
       if (isDraftReference(company)) {
-        const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === company.draft_id)
+        const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === company.draft_id)
         const name = draft?.kind === 'manufacturer' ? draft.value.name : ''
         return { role, company: { draft_id: company.draft_id }, name, number }
       }

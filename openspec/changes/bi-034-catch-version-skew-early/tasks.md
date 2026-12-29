@@ -49,7 +49,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Prerequisites: None.
 
-- Acceptance: the digest matches the ledger at the current level (7 when it was added); each negative control fails, naming what differs, expected and actual; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
+- Acceptance: the digest matches the ledger at the current level (8 when it was added); each negative control fails, naming what differs, expected and actual; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
 
 - TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on copies of a small document of the test's own; then script tests on temporary ledger pairs.
 

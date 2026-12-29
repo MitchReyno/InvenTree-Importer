@@ -36,7 +36,7 @@ For the byte-keeping forks, each document keeps its newest version identifier an
 | Review subject          | `manual-subject-review/3` | Always wrapped, with empty `dispositions` and `predecessorLotIds`. The fact digest dismissals key on keeps its meaning |
 | Selection               | `manual-selection/3`      | `records` (`{ locations: [], companies: [] }` when empty)                                                              |
 | Media input manifest    | `media-inputs/3`          | `context`, with empty `groups` and `evidenceNotes` when nothing is relevant                                            |
-| Capture snapshot (PR-I) | Unversioned fields        | The fields omitted "so legacy bytes are unchanged", except those below                                                 |
+| Capture snapshot (PR-I) | Unversioned fields        | Every field but those below: empty lists, an empty `stock`, `settings_intent` as `null`, a lot's flags as `false`      |
 
 Absence that means something stays. Known cases, each a trap a derivation by literal search would miss:
 

@@ -312,7 +312,7 @@ export async function settleOutcomeStages(
   keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  if (!lot || lot.retired === true || snapshot.archived) {
+  if (!lot || lot.retired || snapshot.archived) {
     return []
   }
   const plan = await reconcileOutcomeStages(
@@ -484,7 +484,7 @@ export async function settleInTransaction(
     ? peek
     : await lockCaptureForInputs(client, config, request.batch_id)
   const snapshot = capture.snapshot
-  const live = snapshot.lots.some((lot) => lot.id === request.lot_id && lot.retired !== true)
+  const live = snapshot.lots.some((lot) => lot.id === request.lot_id && !lot.retired)
   const media =
     live && !snapshot.archived
       ? (await lotsMedia(client, config, snapshot, [request.lot_id])).get(request.lot_id)

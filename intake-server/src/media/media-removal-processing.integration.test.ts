@@ -67,7 +67,7 @@ describe('media-removal-processing', () => {
     ).rows[0]
     const frozen = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
     const before = await formed.read()
-    assert.ok(before.evidence_observations?.length)
+    assert.ok(before.evidence_observations.length)
 
     const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
     const removed = await media.applied({ kind: 'remove', evidence_ids: [tray.id] })
@@ -102,8 +102,8 @@ describe('media-removal-processing', () => {
 
     // Review and new inputs leave it out; frozen inputs keep it.
     const after = await formed.read()
-    assert.strictEqual(after.evidence_observations, undefined)
-    assert.ok(after.lots.every((lot) => !lot.evidence_observation_ids))
+    assert.strictEqual(after.evidence_observations.length, 0)
+    assert.ok(after.lots.every((lot) => !lot.evidence_observation_ids.length))
     const inputs = await transaction(fixture.api.pool, (client) =>
       resolveMediaInputs(client, fixture.config, batchId, [led.id]),
     )
@@ -152,7 +152,7 @@ describe('media-removal-processing', () => {
       (await fixture.http(`/batches/${batchId}/processing`)).value as { jobs: Job[] }
     ).jobs.find((job) => job.id === research.job_id)!
     assert.ok(stillStale.proposals.every((p) => p.currentness?.state === 'stale'))
-    assert.ok((await formed.read()).evidence_observations?.length, 'observations come back')
+    assert.ok((await formed.read()).evidence_observations.length, 'observations come back')
 
     // A second removal is told again, under its own revision.
     const again = await media.applied({ kind: 'remove', evidence_ids: [tray.id] })
@@ -243,7 +243,7 @@ describe('media-removal-processing', () => {
     const batch = await twoPhotoLot(t)
     const { fixture, batchId, root, store, led, photo, other, session, token, sourceOf } = batch
     const leadToken = await running(fixture, batch.leadAttempt)
-    const observation = (await batch.read()).evidence_observations!.find(
+    const observation = (await batch.read()).evidence_observations.find(
       (item) => item.evidence_version_id === photo.version,
     )!
     const observationId = observation.id
@@ -311,7 +311,7 @@ describe('media-removal-processing', () => {
           summary: `again ${name}`,
           sources: [cited],
           relies_on: { fields: ['markings'], sources: [cited] },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       })

@@ -5,13 +5,13 @@
  * of the same live protocol can't send a write the server reads differently. Level 5 sends the value
  * each record edit was made from, which the server requires; level 6 sends a message to the session
  * it names alone, or to that session's Start fresh replacement; level 7 starts Research and Images
- * alone.
+ * alone; level 8 reads a Capture write's reply with every snapshot field present.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 7
+export const CLIENT_LEVEL = 8
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
