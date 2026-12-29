@@ -156,7 +156,8 @@ After the attempts it clears faults, lands every lost link and applies offered r
 
 `inventree-1.7.8/` holds every request recorded from 1.5.0, sent again, and the requests 1.7 adds. Template creates, attachment deletes and the scan history are now sent by a superuser, and stock details no longer include `notes`. The `/5` behaviour answers from it. `src/inventory/inventree-1.7.8-recordings.test.ts` pins what the app has to follow.
 
-- `minimal` is a non-staff writer with the roles designation asks for, plus add and change on part categories, and nothing else. Record a new write with it, so any other missing permission shows.
+- `minimal` is a non-staff writer with the roles designation asks for, plus add and change on part categories, and nothing else. Record a new write with it, so any other missing permission shows. The purchase order recordings are the exception: they were made on the local stack, whose writer holds every role.
+- Purchase orders are in the `*order*` and `sequence_receive*` files. `src/inventory/inventree-1.7.8-order-recordings.test.ts` pins what they show.
 - `docs/InvenTree API.yaml` is 1.7.8's schema. The 1.5.0 tests read the statuses its schema declared from `inventree-1.5.0-statuses.json`.
 
 ## Browser fixtures

@@ -58,17 +58,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A finding that contradicts the design changes the design and specs in this PR. D2 and D5 rest on it most.
 
-- [ ] 1.1 Note the server's version, settings and record counts. Record an order create with a tag, supplier number, date and currency, one with no number, and the lookup by tag, by search and by primary key.
+- [x] 1.1 Note the server's version, settings and record counts. Record an order create with a tag, supplier number, date and currency, one with no number, and the lookup by tag, by search and by primary key.
 
-- [ ] 1.2 Record line creates: two of one supplier part, one refused, one with a pack size, and the list of an order's lines. Show whether a refused line can be stored.
+- [x] 1.2 Record line creates: two of one supplier part, one refused, one with a pack size, and the list of an order's lines. Show whether a refused line can be stored.
 
-- [ ] 1.3 Record issue, receive and complete, each repeated, in the wrong state and with automatic completion on and off. For receive also record a barcode in use, no location, a zero price, a price in another currency, no packaging, a virtual Part and a custom status.
+- [x] 1.3 Record issue, receive and complete, each repeated, in the wrong state and with automatic completion on and off. For receive also record a barcode in use, no location, a zero price, a price in another currency, no packaging, a virtual Part and a custom status.
 
-- [ ] 1.4 Record a stock create that names an order and a supplier part, with and without a pack size, an order note, an order attachment, and the four global settings read by the reader and the writer. Show whether duplicating an order in InvenTree copies its tags.
+- [x] 1.4 Record a stock create that names an order and a supplier part, with and without a pack size, an order note, an order attachment, and the four global settings read by the reader and the writer. Show whether duplicating an order in InvenTree copies its tags.
 
-- [ ] 1.5 Remove the recording's own records, and check the settings and counts against 1.1.
+- [x] 1.5 Remove the recording's own records, and check the settings and counts against 1.1.
 
-- [ ] 1.6 Correct the proposal, design and specs from what was recorded.
+- [x] 1.6 Correct the proposal, design and specs from what was recorded.
 
 ## 2. Order reads, sends and the fake
 
