@@ -12,9 +12,9 @@ See [proposal.md](proposal.md). BI-087's rules stay: only the web process reads 
 
 ### D1. One lookup for every kind
 
-`agent_category_lookup` becomes `agent_catalogue_lookup`, and each request says which kind it asks for (`model`). `inventree.service.ts` holds one search and one read for each kind. The table, the web loop, expiry, settlement and saving are shared.
+`agent_category_lookup` becomes `agent_catalogue_lookup`, and each request says which kind it asks for (`model`). `inventree.service.ts` holds a read for each kind, a search for each but links, and the listing of a category's links (D4). The table, the web loop, expiry, settlement and saving are shared.
 
-`read_vocabulary` with a `kind` and `search` also searches InvenTree, on the first page only. With `kind` and `pk` alone, it reads one record from InvenTree and returns it, saving it when the batch doesn't hold it as it is now. If InvenTree can't be read, or no lookups are left, it is refused, and `kind` alone still lists what the batch holds. The answer's `inventree` field says `searched`, with the kind, its results and the total, or `not_searched` with why.
+`read_vocabulary` with a `search` and the `kind` category, company or parameter template also searches InvenTree, on the first page only. With links it searches only the batch's own. With `kind` and `pk` alone, it reads one record from InvenTree and returns it, saving it when the batch doesn't hold it as it is now. If InvenTree can't be read, or no lookups are left, it is refused, and `kind` alone still lists what the batch holds. The answer's `inventree` field says `searched`, with the kind, its results and the total, or `not_searched` with why.
 
 ### D2. One set of limits
 
@@ -59,7 +59,7 @@ Rejected: saving all of a category's links at once. A category can have 100, and
 
 ### D5. "Couldn't look" is never "doesn't exist"
 
-A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused, with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. When a search already listed the record, the proposal names it instead, whatever kept its reference back: a failed read, a full batch or no lookups left. Only InvenTree's own 404 for that record says it has none: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
+A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused, with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. When a search already listed the record, the proposal names it instead, whatever kept its reference back: a failed read, a full batch or no lookups left. Only InvenTree's own 404 for that record says it has none, or for a link its template's, since InvenTree deletes a template's links with it: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
 
 ## State, authority and failure behavior
 

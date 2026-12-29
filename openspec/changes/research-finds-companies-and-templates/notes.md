@@ -251,6 +251,10 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 13.** Every list read by `inventree.service.ts`: categories, templates and both company pages go through `unrepeated`, and links through `proveCompleteList`.
 
+- **Round 13**, Codex gpt-6.3-astra on `b850a7846`: 1 blocking, 1 not, both in the design. D1 said a search of links asks InvenTree, and D5 didn't say that a missing template means its link is gone. Both corrected. No code changed.
+
+- **2026-12-30, impact check before round 14.** Read D1 to D5 against `inventree.service.ts`, `serve.service.ts`, the tool and `server.ts`. The tool's own description already said which kinds a search asks InvenTree for.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
