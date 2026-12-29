@@ -34,6 +34,7 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 17 reads what Research's InvenTree searches established about a new category's name,
  * and where a brief's categories sit;
  * level 18 reads the lot values a proposal used, and those a Research session's brief gave it;
+ * level 19 reads that a Part a match question offers takes no manufacturer or supplier Parts;
  * level 20 reads which round made a batch's new record, and its number in InvenTree.
  */
 export const READ_LEVEL = 20

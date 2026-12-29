@@ -18495,6 +18495,8 @@ export interface components {
                 name?: string;
             })[];
             parameters_known: boolean;
+            /** @constant */
+            company_parts_apply?: false;
             stock: {
                 /** Format: int64 */
                 pk: string;

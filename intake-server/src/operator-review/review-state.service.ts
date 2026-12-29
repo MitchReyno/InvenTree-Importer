@@ -3,7 +3,7 @@ import { batchReviews } from '#/review/reads.service.ts'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { verifyBytes } from '#/db/authority.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from '#/review/media/media-material.service.ts'
+import { batchMaterials } from '#/review/media/media-material.service.ts'
 import type { ManualMaterial, SubjectDependency } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
 
@@ -27,13 +27,14 @@ export async function batchDependencies(
   snapshot: CaptureSnapshotDto,
   context: CaptureReviewContext,
 ): Promise<BatchDependencies> {
+  const materialOf = batchMaterials(client, config, snapshot)
   const lots = new Map<string, LotMaterial>()
   const subjects = new Map<string, SubjectDependency>()
   for (const lot of snapshot.lots) {
     if (context.retiredLotIds.has(lot.id)) {
       continue
     }
-    const material = await materializeWithMedia(client, config, snapshot, [lot.id], false)
+    const material = await materialOf([lot.id])
     lots.set(lot.id, { lotId: lot.id, material })
     for (const subject of material.subjects) {
       subjects.set(subject.subjectId, subject)

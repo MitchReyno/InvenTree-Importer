@@ -84,6 +84,10 @@ describe('keys and candidates', () => {
     expect(presentWords(part([]))).toEqual(['image', 'manufacturer Part', 'datasheet'])
     expect(presentWords(part([], false))).toEqual(['manufacturer Part', 'datasheet'])
     expect(presentWords(part(all))).toEqual([])
+    expect(presentWords({ ...part([]), company_parts_apply: false })).toEqual([
+      'image',
+      'datasheet',
+    ])
   })
 })
 

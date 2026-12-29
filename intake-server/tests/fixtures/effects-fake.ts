@@ -1,5 +1,5 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
-import { fullPart } from './inventory-match-lists.ts'
+import { fullPart, unpurchaseablePart } from './inventory-match-lists.ts'
 import { ownRecordExists } from './inventree-1.5.0-fake.ts'
 import {
   FIRST_PKS,
@@ -146,7 +146,10 @@ export async function effectsFakeRequest(
     const unsent = { description: '', category: null, image: null, active: true, variant_of: null }
     const whole =
       behaviour === 'inventree-1.5.0'
-        ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk })
+        ? {
+            ...fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk }),
+            purchaseable: !(await unpurchaseablePart(pool, String(row.pk))),
+          }
         : {}
     response.end(
       JSON.stringify({

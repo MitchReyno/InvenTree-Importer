@@ -72723,6 +72723,10 @@
               "parameters_known": {
                 "type": "boolean"
               },
+              "company_parts_apply": {
+                "const": false,
+                "type": "boolean"
+              },
               "stock": {
                 "maxItems": 5,
                 "type": "array",

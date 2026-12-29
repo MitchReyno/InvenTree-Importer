@@ -1,5 +1,6 @@
 import type { EffectAnswerDto, EffectAnswersDto } from '@invimport/contracts'
-import { Button, Paragraph, Small } from '#/components/ui'
+import { Paragraph, Small } from '#/components/ui'
+import { CommandButton } from './CommandButton'
 
 type Check = NonNullable<EffectAnswersDto['check']>
 
@@ -43,12 +44,12 @@ export function RecordCheck({ check, noun, busy, answer }: Props) {
             Keeping it ends this step: this round writes nothing more to it, and sends nothing that
             needs it.
           </Small>
-          <Button
+          <CommandButton
             disabled={busy}
             onClick={() => answer({ kind: 'keep_as_found', remote_pk: check.remote_pk })}
           >
             Keep #{check.remote_pk} as it is
-          </Button>
+          </CommandButton>
         </>
       )}
     </>

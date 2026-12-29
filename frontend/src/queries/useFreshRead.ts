@@ -41,6 +41,11 @@ export interface FreshRead<T> {
   commandsReady: boolean
   /** Identifies the verified read shown; it changes with each new one, even of equal data. */
   verifiedRead?: number
+  /**
+   * The start order of the last network read made since this observer mounted. Unlike `verified`, a
+   * later failure keeps it, so it says what the page has learned, not what a command may rely on.
+   */
+  lastRead?: number
   /** Commands ready on a read that started after the last live hint, for commands with no revision. */
   settledAfterHint: boolean
   reason?: FreshReason
@@ -120,6 +125,9 @@ export function useFreshRead<T>({
   })
 
   const renderedRead = registry.adoptedOrder(queryKey)
+  const lastRead = registry.lastReadOrder(queryKey)
+  const readSinceMount =
+    enabled && mountOrder !== undefined && lastRead !== undefined && lastRead > mountOrder
 
   // At dispatch the cache must still hold the read this render showed: a newer one may have
   // changed what the command would act on, so the operator sees it first.
@@ -145,6 +153,7 @@ export function useFreshRead<T>({
     phase,
     verified,
     verifiedRead: verified ? renderedRead : undefined,
+    lastRead: readSinceMount ? lastRead : undefined,
     commandsReady: verified && !failed,
     settledAfterHint: settledAfterHint && !failed,
     reason: freshReason(failed, verified),

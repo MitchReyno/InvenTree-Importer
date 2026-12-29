@@ -117,6 +117,16 @@ describe('outcome', () => {
     )
   })
 
+  test('a Part that stops being purchaseable asks afresh, and keeps a decision made', () => {
+    const before = matchResult({ candidates: [partCandidate()], verdict: 'exact' })
+    const after = matchResult({
+      candidates: [partCandidate({ company_parts_apply: false })],
+      verdict: 'exact',
+    })
+    assert.notStrictEqual(questionCoveredOf(after), questionCoveredOf(before))
+    assert.strictEqual(coveredOf(after), coveredOf(before))
+  })
+
   test('a lost target stays asked about, weak operator keys ask, and a new identity re-clears', () => {
     const found = matchResult({ candidates: [partCandidate()], verdict: 'exact' })
     const added = decided('add_stock', coveredOf(found)).outcome!.outcome

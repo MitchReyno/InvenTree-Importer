@@ -7,8 +7,9 @@ import type {
 } from '@invimport/contracts'
 import { answerMinute } from '#/changes/answer-due'
 import { typedRecord, type LostRecord } from '#/changes/lost-records'
-import { Button, EventTime, Link, Paragraph, Small } from '#/components/ui'
+import { EventTime, Link, Paragraph, Small } from '#/components/ui'
 import { Form, TextField } from '#/forms'
+import { CommandButton } from './CommandButton'
 import { MatchingStockList } from './MatchingStockList'
 
 interface Props {
@@ -84,9 +85,9 @@ export function LostRecordAnswers({
           disabled={busy}
           onChange={(event) => setTyped(event.target.value)}
         />
-        <Button type="submit" disabled={busy || !typed.trim()}>
+        <CommandButton type="submit" disabled={busy || !typed.trim()}>
           Check it
-        </Button>
+        </CommandButton>
       </LookUp>
       <Small>
         If it isn’t there, say so. This round then sends neither this step nor anything that needs
@@ -98,14 +99,14 @@ export function LostRecordAnswers({
           </>
         )}
       </Small>
-      <Button
+      <CommandButton
         disabled={busy || !ready}
         onClick={() =>
           answer({ kind: 'settle_not_made', not_these: matching.map((item) => item.pk) })
         }
       >
         {matching.length ? 'Nothing was made: none of these is it' : 'Nothing was made'}
-      </Button>
+      </CommandButton>
     </>
   )
 }
