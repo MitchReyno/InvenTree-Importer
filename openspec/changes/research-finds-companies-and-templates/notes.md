@@ -40,6 +40,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:06+11:00, impact check before round 3.** Followed `own` in `mpnCandidate` through each case: no Research manufacturer, one that applies, one of another target, a supplier only and a new one. Only the first uses Match's maker. A stale proposal isn't read there, so Match's maker returns, as before this change.
 
+- **Round 3**, Codex gpt-6.3-astra on `87d04d76a`: 3 blocking, 1 not.
+  - Records looked at only the first lot's Research, so a maker Research left open on a second lot could still be filled. This is the class from rounds 1 and 2 a third time. The rule now reads every current Research output for the Part, and one test covers each kind of maker in each lot order.
+  - The design promised a picker choice and a link offer without their conditions. Both now state them.
+  - The new tests' batch lacked the observations its Part cites. It now keeps them, and each observation is checked against the contract.
+
+- **2026-12-30T04:16+11:00, impact check before round 4.** The rule's inputs are now all of Research's outputs for the Part and Match's merged maker. `git grep currentOutput` lists the other readers: each picks one lot's values to show, and none fills a company. Tried: the maker on the first lot, the second lot and the only lot; no maker on either; the old rule, which fails the new test.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

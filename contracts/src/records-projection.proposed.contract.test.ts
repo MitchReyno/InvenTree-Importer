@@ -498,94 +498,91 @@ test('the merged identity proposes an MPN with the observed company its maker na
 
 describe('the maker Match names, among the companies the batch has read', () => {
   const agreed = 'National Semiconductor'
-  /** The company a Part's proposed MPN goes under, or undefined when the operator must choose. */
-  function filled(makers: Record<number, string>, researched?: 'proposed_new' | 'supplier_only') {
+  const said = { sources: [note], confidence: 'medium' }
+  const supplierOnly = { ...ref(909, 'company'), observation_id: id(960), pk: '63' }
+  /** What Research gives as a lot's maker; `supplier_only` is a company the batch holds as one. */
+  const given = {
+    none: null,
+    proposed_new: { choice: 'proposed_new', name: agreed, reason: 'It may be another.', ...said },
+    supplier_only: { choice: 'existing', reference: supplierOnly, ...said },
+  }
+
+  /**
+   * The company a Part's proposed MPN goes under, or undefined when the operator must choose.
+   * `outputs` holds what Research published for each of the Part's lots, in order.
+   */
+  function filled(makers: Record<number, string>, ...outputs: (keyof typeof given)[]) {
+    const lots = [diodeLots[0], diodeLots[1]]
     const blank = captureWith(
       [
         {
-          id: crystalPart,
-          label: 'Crystal',
+          id: diodePart,
+          label: 'Diode',
           revision: '2',
           choice: { mode: 'create', spec: { ...diodeSpec, manufacturer: null } },
         },
       ],
-      [agentLot(crystalLot, crystalPart, 'Crystal')],
+      lots.map((lot, index) => agentLot(lot, diodePart, `Reel ${index}`)),
     )
-    const [like] = blank.observations.filter(({ model }) => model === 'company')
-    const observations = Object.entries(makers).map(([pk, label], index) => ({
-      ...like!,
-      id: id(950 + index),
+    const like = blank.observations.find(({ model }) => model === 'company')!
+    const company = (observationId: string, pk: string, label: string, manufacturer = true) => ({
+      ...like,
+      id: observationId,
       pk,
       label,
-      mapping: { kind: 'company' as const, manufacturer: true, supplier: false },
-    }))
-    const supplier = { ...like!, id: id(960), pk: '63', label: agreed }
-    if (researched === 'supplier_only') {
-      const mapping = { kind: 'company' as const, manufacturer: false, supplier: true }
-      observations.push({ ...supplier, mapping })
-    }
-    const maker =
-      researched === 'supplier_only'
-        ? {
-            choice: 'existing',
-            reference: {
-              observation_id: supplier.id,
-              target_context_id: supplier.target_context_id,
-              model: 'company',
-              pk: supplier.pk,
-            },
-          }
-        : { choice: 'proposed_new', name: agreed, reason: 'It may be another.' }
-    const said = { sources: [note], confidence: 'medium' }
-    const proposed = research(crystalLot, {
-      manufacturer: { company: { ...maker, ...said }, mpn: 'HC49-16', ...said },
+      mapping: { kind: 'company' as const, manufacturer, supplier: !manufacturer },
     })
+    const observations = [
+      ...blank.observations,
+      company(supplierOnly.observation_id, supplierOnly.pk, agreed, false),
+      ...Object.entries(makers).map(([pk, label], index) => company(id(950 + index), pk, label)),
+    ]
+    const jobs = outputs.map((output, index) => {
+      const maker = given[output]
+      const manufacturer = maker && { company: maker, mpn: 'NMC27C16Q', ...said }
+      const value = research(lots[index]!, { manufacturer }) as typeof crystalResearch
+      return job(700 + index, lots[index]!, 'research', [proposal(710 + index, value)])
+    })
+    const merged = [
+      { field: 'mpn' as const, value: 'NMC27C16Q', stage: 'examine' as const },
+      { field: 'manufacturer' as const, value: agreed, stage: 'examine' as const },
+    ].map((field) => ({ ...field, proposal_id: id(730) }))
+    for (const row of observations) {
+      validate('CaptureObservation', row)
+    }
     const result = project({
       capture: { ...blank, observations },
-      ...(researched
-        ? {
-            processing: processing([
-              job(700, crystalLot, 'research', [proposal(710, proposed as typeof crystalResearch)]),
-            ]),
-          }
-        : {}),
-      match: match([
-        matchLot(crystalLot, {
-          merged: [
-            { field: 'mpn', value: 'HC49-16', stage: 'examine', proposal_id: id(730) },
-            { field: 'manufacturer', value: agreed, stage: 'examine', proposal_id: id(730) },
-          ],
-        }),
-      ]),
+      processing: processing(jobs),
+      match: match(lots.map((lot) => matchLot(lot, { merged }))),
     })
-    const mpn = byKey(result, `part:${crystalPart}`).proposed_values?.find(
+    const mpn = byKey(result, `part:${diodePart}`).proposed_values?.find(
       ({ field }) => field === 'mpn',
     )
-    assert.strictEqual(mpn?.value, 'HC49-16')
+    assert.strictEqual(mpn?.value, 'NMC27C16Q')
     const operation = mpn?.confirm?.kind === 'record' ? mpn.confirm.operation : undefined
-    const company = operation && 'company' in operation ? operation.company : undefined
-    return company && 'pk' in company ? company.pk : undefined
+    const chosen = operation && 'company' in operation ? operation.company : undefined
+    return chosen && 'pk' in chosen ? chosen.pk : undefined
   }
 
   test('one that differs only by an ending is filled in', () => {
-    assert.strictEqual(filled({ 62: 'National Semiconductor Corporation' }), '62')
-    assert.strictEqual(filled({ 61: 'National Instruments', 62: agreed }), '62')
+    assert.strictEqual(filled({ 72: 'National Semiconductor Corporation' }), '72')
+    assert.strictEqual(filled({ 71: 'National Instruments', 72: agreed }, 'none', 'none'), '72')
   })
 
   test('one that only starts the same is not', () => {
-    assert.isUndefined(filled({ 61: 'National Instruments' }))
+    assert.isUndefined(filled({ 71: 'National Instruments' }))
   })
 
   test('two of the same name are left to the operator', () => {
-    assert.isUndefined(filled({ 62: agreed, 63: 'National Semiconductor Ltd' }))
+    assert.isUndefined(filled({ 72: agreed, 73: 'National Semiconductor Ltd' }))
   })
 
-  test('none is, once Research calls the maker new', () => {
-    assert.isUndefined(filled({ 62: agreed }, 'proposed_new'))
-  })
-
-  test('none replaces a company Research chose that can’t be the maker', () => {
-    assert.isUndefined(filled({ 62: agreed }, 'supplier_only'))
+  test('none is, once Research gives a maker of its own for either lot', () => {
+    for (const own of ['proposed_new', 'supplier_only'] as const) {
+      assert.isUndefined(filled({ 72: agreed }, own), own)
+      assert.isUndefined(filled({ 72: agreed }, own, 'none'), own)
+      assert.isUndefined(filled({ 72: agreed }, 'none', own), own)
+    }
   })
 })
 
