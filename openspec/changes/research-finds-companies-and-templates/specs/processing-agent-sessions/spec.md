@@ -157,7 +157,7 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 
 ### Requirement: A lookup cites a record only as InvenTree has it now
 
-An answer that InvenTree was asked for SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results and the batch's own list beside them, which leaves out any record InvenTree didn't list.
+A search or listing that InvenTree answered, and a read by ID, SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results and the batch's own list beside them, which leaves out any record InvenTree didn't list. A search InvenTree didn't answer lists the batch's records as last read.
 
 #### Scenario: A record its old name no longer finds
 
