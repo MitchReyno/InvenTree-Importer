@@ -41,6 +41,7 @@ import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fa
 import {
   FakeBadRequest,
   fullPart,
+  unpurchaseablePart,
   listsMatch,
   matchList,
   UNDEFINED_TABLE,
@@ -645,12 +646,6 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
       )
     }
   })
-}
-
-/** Whether a test marked this Part as one InvenTree doesn't buy. */
-async function unpurchaseablePart(pool: Pool, pk: string) {
-  const marked = await pool.query('SELECT 1 FROM fake_unpurchaseable_part WHERE pk = $1', [pk])
-  return marked.rowCount === 1
 }
 
 /** Refuses a company part list of a Part that isn't purchaseable, as `choiceRefusal` does for `/5`. */
