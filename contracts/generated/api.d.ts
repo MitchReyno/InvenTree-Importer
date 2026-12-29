@@ -12642,6 +12642,8 @@ export interface components {
                 value: components["schemas"]["StageProposal"];
                 category_check?: "checked" | "name_exists" | "unchecked";
                 kept_from?: string;
+                /** Format: int64 */
+                kept_under?: string;
                 patched_fields?: string[];
                 currentness?: {
                     /** @constant */
@@ -14069,6 +14071,8 @@ export interface components {
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
                         kept_from?: string;
+                        /** Format: int64 */
+                        kept_under?: string;
                         patched_fields?: string[];
                         currentness: {
                             /** @constant */
@@ -14177,7 +14181,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 } | {
                     id: string;
@@ -14307,6 +14311,8 @@ export interface components {
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
                         kept_from?: string;
+                        /** Format: int64 */
+                        kept_under?: string;
                         patched_fields?: string[];
                         currentness: {
                             /** @constant */
@@ -14415,7 +14421,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 };
                 agent_note: components["schemas"]["SessionLatestStatus"] | null;
@@ -14642,6 +14648,8 @@ export interface components {
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
                     kept_from?: string;
+                    /** Format: int64 */
+                    kept_under?: string;
                     patched_fields?: string[];
                     currentness: {
                         /** @constant */
@@ -14750,7 +14758,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                 };
             } | {
                 id: string;
@@ -14880,6 +14888,8 @@ export interface components {
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
                     kept_from?: string;
+                    /** Format: int64 */
+                    kept_under?: string;
                     patched_fields?: string[];
                     currentness: {
                         /** @constant */
@@ -14988,7 +14998,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                 };
             })[];
             briefs?: components["schemas"]["SessionHistoryBriefRef"][];
@@ -15151,6 +15161,12 @@ export interface components {
                 step_id: string;
                 value: components["schemas"]["SessionAnswerStepValue"];
             }[];
+            identity?: {
+                /** Format: int64 */
+                asked_under: string;
+                /** Format: int64 */
+                now: string;
+            };
         };
         SessionReplyArgs: {
             inbox_item_id: string;
@@ -15506,6 +15522,18 @@ export interface components {
             /** @constant */
             kind: "identity_hold";
             lot_id: string;
+        } | {
+            /** @constant */
+            kind: "open_question";
+            lot_id: string;
+            question_id: string;
+            /** Format: int64 */
+            identity_revision?: string;
+        } | {
+            /** @constant */
+            kind: "open_flag";
+            lot_id: string;
+            flag_id: string;
         } | {
             /** @constant */
             kind: "lot_left";

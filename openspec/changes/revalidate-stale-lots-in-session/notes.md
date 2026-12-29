@@ -586,8 +586,16 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 ### PR-A (task 1)
 
 - **2026-12-29T17:40+11:00, readers (1.1).** Only `changeWords` (`frontend/src/processing/revision-words.ts`) switches over every change kind. The control lane's SQL (`group-lanes.repository.ts`, `session-reads.repository.ts`) and the group prompt (`session-runner.service.ts`) name `match_hold` themselves and learn `identity_hold` in task 4. Tools are declared in `TOOLS` (`agents/tools/server.ts`) and offered by the lists in `session-runner.service.ts`.
+
 - **2026-12-29T17:40+11:00, departures.** The applier refuses a protected path, not the schema (design D6). No fixture builders, since nothing would call one yet. The kept and closure fields are on session history's entries as well as the Processing read, because task 9 shows them in both. `closure` carries the reason, the note and the time; the closing attempt and revision stay in the table.
+
 - **2026-12-29T17:40+11:00, impact check.** Every new field is optional and no server code writes one, so today's replies are unchanged. A test walks both output schemas and fails if a later field is out of a patch path's reach. Tried on the applier: inherited member names, an index on an object, a member name on a list, an index past the end, and a value shared between the patch and the result.
+
+- **2026-12-29T18:20+11:00, review round 1** (Opus 5.6 subagent on `92eef71a1`): two blocking findings, both fixed here. The answer payload had no place for the two identity revisions design D8 promises, and a retained kept output did not say which revision it was kept under. Of six others, all fixed: the decision notice's questions and flags became change kinds, since `reason` is cut without an error; D14 now follows Match's sweep, which also covers the claim's basis repair; the drop's decision notice follows D5; documents that disagreed; the schema walk fails on a keyword it can't follow; and a patch value's missing type is checked live in task 12.
+
+- **2026-12-29T18:20+11:00, #1282's PR changed shape.** Its drop runs in Match's sweep (`requestDriftedSearches`), not in the transaction that staled the amendment. Checked against the hold rule: a `stale` hold at `g` is answered at the drop's later generation, and a drop no currentness call saw sends its own `search` hold.
+
+- **2026-12-29T18:20+11:00, impact check for round 2.** The added fields are optional and unwritten. The two new kinds reach only `changeWords`, which now words them.
 
 ## Open items
 

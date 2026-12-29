@@ -134,8 +134,13 @@ interface SchemaNode {
   maxItems?: number
 }
 
+/** Ways to hold values that `paths` doesn't follow, so a schema that starts using one fails here. */
+const UNFOLLOWED = ['patternProperties', 'allOf', 'oneOf', 'prefixItems', '$ref', 'not']
+
 /** Every path into a schema's values, with the longest list on the way. */
 function paths(node: SchemaNode, path: string[] = []): { path: string[]; longest: number }[] {
+  assert.doesNotHaveAnyKeys(node, UNFOLLOWED)
+  assert.isNotArray(node.items)
   const members = Object.entries(node.properties ?? {}).flatMap(([name, child]) =>
     paths(child, [...path, name]),
   )

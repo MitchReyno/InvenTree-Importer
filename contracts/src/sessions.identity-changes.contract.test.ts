@@ -20,6 +20,16 @@ describe('a revision’s identity changes', () => {
     )
   })
 
+  test('an open question or flag to decide on is a change of its own', () => {
+    const question = { kind: 'open_question', lot_id: id(10), question_id: id(3) }
+    validate('RevisionChange', question)
+    validate('RevisionChange', { ...question, identity_revision: '3' })
+    validate('RevisionChange', { kind: 'open_flag', lot_id: id(10), flag_id: id(8) })
+    assert.throws(() => validate('RevisionChange', { ...question, identity_revision: '0' }))
+    assert.throws(() => validate('RevisionChange', { kind: 'open_question', lot_id: id(10) }))
+    assert.throws(() => validate('RevisionChange', { kind: 'open_flag', lot_id: id(10) }))
+  })
+
   test('an identity can stay at its revision with nothing changed', () => {
     const change = { kind: 'identity', lot_id: id(10), from: '3', to: '3', fields: [] }
     validate('RevisionChange', change)
@@ -127,6 +137,21 @@ describe('a tool’s result', () => {
   })
 })
 
+describe('an answer', () => {
+  test('can say which identity its question was asked under and which the lot has now', () => {
+    const answer = {
+      question_id: id(3),
+      answer_id: id(9),
+      steps: [{ step_id: 'count', value: { kind: 'text', text: '12' } }],
+    }
+    validate('SessionAnswerPayload', answer)
+    validate('SessionAnswerPayload', { ...answer, identity: { asked_under: '3', now: '4' } })
+    assert.throws(() =>
+      validate('SessionAnswerPayload', { ...answer, identity: { asked_under: '3' } }),
+    )
+  })
+})
+
 describe('what is retained', () => {
   const closure = {
     reason: 'answered_by_change',
@@ -165,13 +190,17 @@ describe('what is retained', () => {
     assert.throws(() => validate('ProcessingQuestion', { ...question, closure: { note: 'x' } }))
   })
 
-  test('a kept output names its source and the members its patch changed', () => {
+  test('a kept output names its source, its identity and the members its patch changed', () => {
     const job = (kept: object) =>
       processingJob({ stage: 'research', proposals: [{ ...proposal, ...kept }] as never })
-    assert.deepInclude(job({ kept_from: id(2), patched_fields: ['name', 'notes'] }).proposals[0], {
-      kept_from: id(2),
-      patched_fields: ['name', 'notes'],
-    })
+    assert.deepInclude(
+      job({ kept_from: id(2), kept_under: '4', patched_fields: ['name', 'notes'] }).proposals[0],
+      {
+        kept_from: id(2),
+        kept_under: '4',
+        patched_fields: ['name', 'notes'],
+      },
+    )
     assert.doesNotThrow(() => job({ kept_from: id(2), patched_fields: [] }))
     assert.doesNotThrow(() => job({}))
     assert.throws(() => job({ kept_from: id(2), patched_fields: ['name', 'name'] }))

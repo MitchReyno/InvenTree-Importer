@@ -445,6 +445,8 @@ export const SessionAnswerPayload = object({
     minItems: 1,
     maxItems: 4,
   }),
+  /** The lot's identity revision when the question was asked and now, when they differ. */
+  identity: Type.Optional(object({ asked_under: Revision, now: Revision })),
 })
 const inboxBase = {
   id: Id,
@@ -594,6 +596,16 @@ export const RevisionChange = Type.Union([
    * working on the others; a later `match` or `identity` change says when it can run again.
    */
   object({ kind: Type.Literal('identity_hold'), lot_id: Id }),
+  /** The session's own open question on the lot, to close if the identity change settled it. */
+  object({
+    kind: Type.Literal('open_question'),
+    lot_id: Id,
+    question_id: Id,
+    /** The identity revision it was asked under. */
+    identity_revision: Type.Optional(Revision),
+  }),
+  /** The session's own open flag on the lot, to withdraw if the identity change settled it. */
+  object({ kind: Type.Literal('open_flag'), lot_id: Id, flag_id: Id }),
   /**
    * A lot left the group: released (its identity changed, or Start fresh moved it to another
    * session), finished (Match skips its stage) or cancelled. Publish nothing more for it.

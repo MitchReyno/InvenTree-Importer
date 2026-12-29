@@ -38788,6 +38788,11 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                   "type": "string"
                 },
+                "kept_under": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                },
                 "patched_fields": {
                   "maxItems": 64,
                   "uniqueItems": true,
@@ -47639,6 +47644,11 @@
                                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                                   "type": "string"
                                 },
+                                "kept_under": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                },
                                 "patched_fields": {
                                   "maxItems": 64,
                                   "uniqueItems": true,
@@ -48240,7 +48250,7 @@
                                 },
                                 "change_kinds": {
                                   "minItems": 1,
-                                  "maxItems": 18,
+                                  "maxItems": 20,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -48299,6 +48309,14 @@
                                       },
                                       {
                                         "const": "identity_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_question",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_flag",
                                         "type": "string"
                                       },
                                       {
@@ -49114,6 +49132,11 @@
                                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                                   "type": "string"
                                 },
+                                "kept_under": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                },
                                 "patched_fields": {
                                   "maxItems": 64,
                                   "uniqueItems": true,
@@ -49715,7 +49738,7 @@
                                 },
                                 "change_kinds": {
                                   "minItems": 1,
-                                  "maxItems": 18,
+                                  "maxItems": 20,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -49774,6 +49797,14 @@
                                       },
                                       {
                                         "const": "identity_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_question",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "open_flag",
                                         "type": "string"
                                       },
                                       {
@@ -51483,6 +51514,11 @@
                               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                               "type": "string"
                             },
+                            "kept_under": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
                             "patched_fields": {
                               "maxItems": 64,
                               "uniqueItems": true,
@@ -52084,7 +52120,7 @@
                             },
                             "change_kinds": {
                               "minItems": 1,
-                              "maxItems": 18,
+                              "maxItems": 20,
                               "uniqueItems": true,
                               "type": "array",
                               "items": {
@@ -52143,6 +52179,14 @@
                                   },
                                   {
                                     "const": "identity_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_question",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_flag",
                                     "type": "string"
                                   },
                                   {
@@ -52958,6 +53002,11 @@
                               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                               "type": "string"
                             },
+                            "kept_under": {
+                              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
                             "patched_fields": {
                               "maxItems": 64,
                               "uniqueItems": true,
@@ -53559,7 +53608,7 @@
                             },
                             "change_kinds": {
                               "minItems": 1,
-                              "maxItems": 18,
+                              "maxItems": 20,
                               "uniqueItems": true,
                               "type": "array",
                               "items": {
@@ -53618,6 +53667,14 @@
                                   },
                                   {
                                     "const": "identity_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_question",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "open_flag",
                                     "type": "string"
                                   },
                                   {
@@ -54618,6 +54675,26 @@
                 "value": {
                   "$ref": "#/components/schemas/SessionAnswerStepValue"
                 }
+              }
+            }
+          },
+          "identity": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "asked_under",
+              "now"
+            ],
+            "properties": {
+              "asked_under": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "now": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
               }
             }
           }
@@ -56554,6 +56631,57 @@
                 "type": "string"
               },
               "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "lot_id",
+              "question_id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "open_question",
+                "type": "string"
+              },
+              "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "question_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "identity_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "kind",
+              "lot_id",
+              "flag_id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "open_flag",
+                "type": "string"
+              },
+              "lot_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "flag_id": {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                 "type": "string"
               }

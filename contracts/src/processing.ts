@@ -883,6 +883,8 @@ export const questionIdentityFields = {
 export const keptOutputFields = {
   /** The earlier output this one was kept from. */
   kept_from: Type.Optional(Id),
+  /** The lot's identity revision it was kept under. */
+  kept_under: Type.Optional(Revision),
   /** The output's own members the patch changed, sorted; none when it was kept whole. */
   patched_fields: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {

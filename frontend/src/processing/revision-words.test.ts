@@ -46,6 +46,8 @@ describe('revisionWords', () => {
     ['match', 'Match outcome'],
     ['match_hold', 'lot held for Match'],
     ['identity_hold', 'lot held for its new identity'],
+    ['open_question', 'open question'],
+    ['open_flag', 'open flag'],
     ['lot_left', 'lot left the session'],
     ['identity', 'lot identity'],
     ['override', 'a value it gave'],
