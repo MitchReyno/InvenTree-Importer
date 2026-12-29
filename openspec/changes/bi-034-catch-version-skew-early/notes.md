@@ -84,6 +84,12 @@ None yet.
   - **Readers.** `rg -n "CLIENT_LEVEL\b"`: `client-policy.ts`, the server's `api/client-level.ts` and test support read the constant, which doesn't change. The packages job's checkout is now two commits deep; no other step there reads history.
   - **Limit.** Two branches that raise the level without changing the document could each append the same line, which merges cleanly as one level. The comment on `CLIENT_LEVEL`, which both would edit, conflicts instead.
 
+- **2026-12-29T17:55+11:00, PR-A review round 1 (7d91ff580, Codex gpt-6.3-astra):** four blocking findings, all introduced here, verified and fixed.
+  - Two controls in the contracts test would fail a correct change: one annotated a field that a registered schema turns into a reference, the other took a path's `summary` for a method.
+  - The history check read any failed `git show` as "not on the base yet". It now lists the base's tree first, and a listed file it can't read is an error.
+  - Its message told someone who had overwritten the current entry to append theirs, which repeats the level. It now says to raise `CLIENT_LEVEL` too.
+  - **Impact check.** `fileAt` has one caller in the script now, `textAt`, used by the ledger and frozen checks alike. The other controls were searched for the same faults (`rg -n "properties\\.|parameters!" client-level.contract.test.ts`): each replaces a field or parameter whole rather than editing inside it, so a reference there does no harm. Both printed messages were followed by hand from an overwritten entry and end with a passing test and check.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

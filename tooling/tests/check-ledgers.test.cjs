@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const test = require('node:test')
@@ -69,7 +69,10 @@ for (const [change, entries, entry] of [
     write(root, { [LEDGER]: entries })
     const found = problems(root)
     assert.equal(found.length, 1)
-    assert.match(found[0], new RegExp(`${LEDGER}: entry ${entry}, .*append yours after them`))
+    assert.match(
+      found[0],
+      new RegExp(`${LEDGER}: entry ${entry}, .*set CLIENT_LEVEL to the level after`),
+    )
   })
 }
 
@@ -81,6 +84,18 @@ test('a missing or unreadable ledger is refused', (t) => {
   assert.match(problems(root)[0], /is not a JSON array/)
   rmSync(join(root, LEDGER))
   assert.match(problems(root)[0], /is missing/)
+})
+
+test('a base file that is listed but cannot be read fails the check', (t) => {
+  const root = repository(t)
+  for (const path of [LEDGER, REQUEST]) {
+    const blob = execFileSync('git', ['rev-parse', `HEAD:${path}`], { cwd: root, encoding: 'utf8' })
+    const object = join(root, '.git/objects', blob.slice(0, 2), blob.trim().slice(2))
+    renameSync(object, `${object}.gone`)
+    assert.throws(() => problems(root), new RegExp(`${path} at HEAD can't be read`))
+    renameSync(`${object}.gone`, object)
+  }
+  assert.deepEqual(problems(root), [])
 })
 
 test('a frozen file edited in place or removed is refused', (t) => {

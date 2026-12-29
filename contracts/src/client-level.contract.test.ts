@@ -22,6 +22,7 @@ const LEDGER = 'contracts/tests/fixtures/client-write-levels.json'
 const BATCHES = '/api/v1/batches'
 const EDITS = '/api/v1/batches/{id}/edits'
 const ORIGINALS = '/api/v1/batches/{batchId}/media/originals'
+const HTTP_METHODS = new Set('get put post delete options head patch trace'.split(' '))
 const INBOX = '/api/v1/batches/{id}/processing/{jobId}/inbox'
 
 function readJson(path: string): unknown {
@@ -55,7 +56,7 @@ function ledgerProblem(entries: LedgerEntry[], level: number, current: string): 
   if (gap > 0) {
     return (
       `${LEDGER} goes from level ${entries[gap - 1].level} to ${entries[gap].level}. ` +
-      `Levels rise by one. If main took your level, keep main's entries and give yours the next one.`
+      `Levels rise by one. If main took your level, keep main's entries, then set yours and CLIENT_LEVEL to the next one.`
     )
   }
   const last = entries.at(-1)
@@ -92,7 +93,7 @@ describe('client-level', () => {
     const covered = Object.keys(writeContracts(document).operations)
     const methods = Object.entries(document.paths).flatMap(([path, item]) =>
       Object.keys(item)
-        .filter((key) => key !== 'parameters')
+        .filter((key) => HTTP_METHODS.has(key))
         .map((method) => `${method.toUpperCase()} ${path}`),
     )
     const writes = methods.filter((name) => !/^(?:GET|HEAD|OPTIONS) /.test(name))
@@ -169,7 +170,9 @@ describe('the write contract digest', () => {
           $comment: 'Reworded.',
           examples: [{}],
         })
-        component(copy, 'BatchCreate').properties.title.description = 'Reworded.'
+        const { properties } = component(copy, 'BatchCreate')
+        const title = effectiveSchema(properties.title, copy.components.schemas) as SchemaObject
+        properties.title = { ...title, description: 'Reworded.' }
         copy.paths[EDITS].parameters![0].description = 'Reworded.'
       },
     ],

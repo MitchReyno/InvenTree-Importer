@@ -30,32 +30,6 @@ function parseLedger(text) {
   }
 }
 
-function ledgerProblems(root, commit, path) {
-  const file = join(root, path)
-  if (!existsSync(file)) {
-    return [`${path} is missing. Restore it: later checks compare with its entries.`]
-  }
-  const entries = parseLedger(readFileSync(file, 'utf8'))
-  if (entries === null) {
-    return [`${path} is not a JSON array.`]
-  }
-  const baseText = fileAt(root, commit, path)
-  if (baseText === null) {
-    return []
-  }
-  const baseEntries = parseLedger(baseText)
-  if (baseEntries === null) {
-    return [`${path} at ${commit} is not a JSON array.`]
-  }
-  const changed = baseEntries.findIndex((entry, index) => !isDeepStrictEqual(entry, entries[index]))
-  return changed === -1
-    ? []
-    : [
-        `${path}: entry ${changed + 1}, ${JSON.stringify(baseEntries[changed])}, was edited, moved or removed. ` +
-          "Put the base branch's entries back as they were and append yours after them.",
-      ]
-}
-
 /** The files at or under the path in the commit. */
 function filesAt(root, commit, path) {
   const args = ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit, '--', path]
@@ -66,6 +40,42 @@ function filesAt(root, commit, path) {
   return listed.stdout.split('\0').filter((file) => file !== '')
 }
 
+/** The text of a file the commit lists, so one that can't be read is a fault, not an absence. */
+function textAt(root, commit, path) {
+  const text = fileAt(root, commit, path)
+  if (text === null) {
+    throw new Error(`${path} at ${commit} can't be read`)
+  }
+  return text
+}
+
+function ledgerProblems(root, commit, path) {
+  const file = join(root, path)
+  if (!existsSync(file)) {
+    return [`${path} is missing. Restore it: later checks compare with its entries.`]
+  }
+  const entries = parseLedger(readFileSync(file, 'utf8'))
+  if (entries === null) {
+    return [`${path} is not a JSON array.`]
+  }
+  if (!filesAt(root, commit, path).includes(path)) {
+    return []
+  }
+  const baseEntries = parseLedger(textAt(root, commit, path))
+  if (baseEntries === null) {
+    return [`${path} at ${commit} is not a JSON array.`]
+  }
+  const changed = baseEntries.findIndex((entry, index) => !isDeepStrictEqual(entry, entries[index]))
+  return changed === -1
+    ? []
+    : [
+        `${path}: entry ${changed + 1}, ${JSON.stringify(baseEntries[changed])}, was edited, moved or removed. ` +
+          "Put the base branch's entries back as they were. If this branch changes a write, set CLIENT_LEVEL " +
+          "to the level after the base's last entry and append an entry for it; contracts' " +
+          'client-level.contract.test.ts prints the entry.',
+      ]
+}
+
 function frozenProblems(root, commit, path) {
   if (!existsSync(join(root, path))) {
     return [`${path} is missing. Restore it: a frozen file stays as it was merged.`]
@@ -73,7 +83,7 @@ function frozenProblems(root, commit, path) {
   return filesAt(root, commit, path)
     .filter((file) => {
       const current = join(root, file)
-      return !existsSync(current) || readFileSync(current, 'utf8') !== fileAt(root, commit, file)
+      return !existsSync(current) || readFileSync(current, 'utf8') !== textAt(root, commit, file)
     })
     .map((file) => `${file} was edited or removed. A frozen file stays as it was merged.`)
 }
