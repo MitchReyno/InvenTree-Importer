@@ -59,7 +59,7 @@ function hasOnly(value: object, names: readonly string[]) {
 }
 
 /**
- * The path of one order read. The lists name no ordering: InvenTree lists orders by number and
+ * The path of one order read. The lists name no ordering: InvenTree lists orders last number first and
  * lines by primary key (`sequence_order_line_create`), and adds the key to any ordering
  * (`get_ordering`, InvenTree/filters.py).
  */
@@ -137,8 +137,9 @@ const price: Check = (value) => matches(PRICE)(value) && priceFits(value as stri
 
 const currency = matches(/^[A-Z]{3}$/)
 
+/** InvenTree's dates have no year 0. */
 function realDay(value: unknown) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false
   }
   const day = new Date(`${value}T00:00:00Z`)

@@ -63,8 +63,8 @@ export function recordedRow(name: string): Json {
   return (recorded(name) as unknown as Json[])[0]!
 }
 
-export function without(value: Json, keys: string[]): Json {
-  const copy = { ...value }
+export function without(value: unknown, keys: string[]): Json {
+  const copy = { ...(value as Json) }
   for (const key of keys) {
     delete copy[key]
   }

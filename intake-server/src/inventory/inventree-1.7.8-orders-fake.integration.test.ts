@@ -3,6 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { recordingsOf, type RecordedStep } from '#test/support/inventree-recordings.ts'
 
@@ -110,10 +111,6 @@ describe('inventree-1.7.8-orders-fake', () => {
     })
     const text = await response.text()
     return { status: response.status, body: (text ? JSON.parse(text) : null) as unknown }
-  }
-
-  function without(value: Json, keys: string[]): Json {
-    return Object.fromEntries(Object.entries(value).filter(([name]) => !keys.includes(name)))
   }
 
   /** Sends a recorded request, naming the fake's own order and line. */
@@ -355,6 +352,9 @@ describe('inventree-1.7.8-orders-fake', () => {
 
     const again = await replay(sent, pks)
     assert.deepEqual(again, { status: 400, body: steps[6]!.response.body })
+    await fake.fault('order_receive_raced')
+    const raced = stepsOf('sequence_receive_twice_at_once')[1]!.response
+    assert.deepEqual(await replay(sent, pks), { status: raced.status, body: raced.body })
     assert.strictEqual((await replay(steps[8]!, pks)).status, 201)
     const [stored] = (await fake.orders()).filter((each) => each.pk === order)
     assert.strictEqual((stored!.lines as Json[])[0]!.received, 13)

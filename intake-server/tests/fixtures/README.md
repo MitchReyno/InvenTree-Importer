@@ -90,6 +90,7 @@ These faults store the write, then lose its reply: `category_create_lost`, `temp
 `attachment_refused_<model_type>` answers that upload with a plugin's 400 and stores nothing. `attachment_refused_kept_<model_type>` stores it first, as `Attachment.save` does before the save a plugin can refuse.
 `category_malformed`, `template_malformed`, `category_link_malformed`, `maker_malformed`, `stock_note_malformed`, `order_malformed`, `order_line_malformed` and `order_note_malformed` store the create and answer with its `pk` alone, so the record's key is kept but nothing confirms it.
 `stock_tags_deferred` loses the reply and holds the update until `fake.commitDeferredTags()` lands it or `fake.dropDeferredTags()` drops it. `stock_tags_partial` leaves the last tag out of tags reads.
+`order_receive_raced` refuses a receipt whose key is taken in the words InvenTree uses when two receipts race.
 `reject_stock_tags` refuses a tags `PATCH` with the 400 a validation plugin causes, read from the source, not recorded. `reject_stock_note` refuses a note naming its `content`, in the words recorded for one that is too long.
 `parameter_changes_after_read` answers the next parameter detail read, then changes the value to another its template takes and clears itself; with no such value it answers 501.
 Every `/5` list, but not the connection probe `GET /api/part/?limit=1`, also takes two of the owned fake's faults: `list_count_ahead` counts one row more than any page will hold, and `list_duplicate_first` repeats the first row in place of the rest.

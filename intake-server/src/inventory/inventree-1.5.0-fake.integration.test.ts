@@ -1,3 +1,4 @@
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
@@ -33,14 +34,6 @@ describe('inventree-1.5.0-fake', () => {
 
   function recordedSteps(name: string): RecordedStep[] {
     return sequenceNamed(name).steps
-  }
-
-  function without(value: unknown, keys: string[]): Json {
-    const copy = { ...(value as Json) }
-    for (const key of keys) {
-      delete copy[key]
-    }
-    return copy
   }
 
   /** A reply whose items' creation times keep only their form, since each run makes new items. */

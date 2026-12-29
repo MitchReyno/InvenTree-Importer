@@ -170,7 +170,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A second order, line or item is the worst outcome. The sequence test exists to rule it out.
 
-- [ ] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted.
+- [ ] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted. A receive whose key is taken is refused in both of InvenTree's wordings.
 
 - [ ] 5.2 GREEN: apply the order, its note, lines, issue and completion.
 

@@ -1,6 +1,8 @@
 import { assert, describe, expect, test } from 'vitest'
 import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { LINE, ORDER, ORDER_NOTE, ORDER_TAG, RECEIVED } from '#test/support/order-bodies.ts'
 import type { OrderRead } from './order-requests.ts'
 import { inventoryTransport, type TargetProfile } from './transport.ts'
 
@@ -35,43 +37,8 @@ function recording(effectsCapability: string) {
   return { calls, transport }
 }
 
-const TAG = `bench-order-${'0a'.repeat(12)}`
-const ORDER = {
-  supplier: '4',
-  description: 'Bench Intake: March & April',
-  supplier_reference: 'SO <1001',
-  creation_date: '2026-11-30',
-  order_currency: 'AUD',
-  tags: [TAG],
-}
-const LINE = {
-  order: '7',
-  part: '5',
-  quantity: '2.5',
-  reference: `bench-line-${'1b'.repeat(16)}`,
-  merge_items: false,
-  auto_pricing: false,
-  purchase_price: '0.25',
-  purchase_price_currency: 'AUD',
-}
-const NOTE = {
-  model_type: 'purchaseorder',
-  model_id: 7,
-  title: 'Order notes',
-  content: '<p>Paid</p>',
-}
-const ITEM = {
-  line_item: '9',
-  quantity: '2',
-  location: '3',
-  barcode: `bi1:${SOURCE}:${LOT}`,
-  status: 10,
-  batch_code: '9402',
-  packaging: 'Tube',
-}
+const ITEM = { ...RECEIVED, barcode: `bi1:${SOURCE}:${LOT}` }
 const FILE = 'multipart/form-data; boundary=bench-0a'
-const without = (value: object, name: string) =>
-  Object.fromEntries(Object.entries(value).filter(([key]) => key !== name))
 const receive = (item: object) => JSON.stringify({ items: [item] })
 
 describe('transport-orders', () => {
@@ -79,7 +46,7 @@ describe('transport-orders', () => {
     const { calls, transport } = recording('inventree-effects/1')
     const page = { limit: 100, offset: 0 }
     await transport.readOrders(binding, { kind: 'get_order', pk: '7' })
-    await transport.readOrders(binding, { kind: 'list_tagged_orders', tag: TAG, ...page })
+    await transport.readOrders(binding, { kind: 'list_tagged_orders', tag: ORDER_TAG, ...page })
     await transport.readOrders(binding, {
       kind: 'search_supplier_orders',
       supplier: '4',
@@ -94,7 +61,7 @@ describe('transport-orders', () => {
     await transport.listNewestAttachments(binding, 'purchaseorder', '7')
     assert.deepEqual(calls, [
       'GET /api/order/po/7/',
-      `GET /api/order/po/?tag_name=${TAG}&limit=100&offset=0`,
+      `GET /api/order/po/?tag_name=${ORDER_TAG}&limit=100&offset=0`,
       'GET /api/order/po/?supplier=4&search=SO+1%262&limit=100&offset=0',
       'GET /api/order/po-line/?order=7&limit=100&offset=0',
       'GET /api/settings/global/PURCHASEORDER_AUTO_COMPLETE/',
@@ -108,7 +75,7 @@ describe('transport-orders', () => {
       const { calls, transport } = recording(capability)
       await transport.sendSupported(binding, 'create_order', JSON.stringify(ORDER))
       await transport.sendSupported(binding, 'create_order_line', JSON.stringify(LINE))
-      await transport.sendSupported(binding, 'order_note', JSON.stringify(NOTE))
+      await transport.sendSupported(binding, 'order_note', JSON.stringify(ORDER_NOTE))
       await transport.sendOrderAction(binding, 'issue', '7', '{}')
       await transport.sendReceive(binding, '7', receive(ITEM))
       await transport.sendOrderAction(binding, 'complete', '7', '{}')
@@ -119,7 +86,7 @@ describe('transport-orders', () => {
       assert.deepEqual(calls, [
         `POST /api/order/po/ ${JSON.stringify(ORDER)}`,
         `POST /api/order/po-line/ ${JSON.stringify(LINE)}`,
-        `POST /api/note/ ${JSON.stringify(NOTE)}`,
+        `POST /api/note/ ${JSON.stringify(ORDER_NOTE)}`,
         'POST /api/order/po/7/issue/ {}',
         `POST /api/order/po/7/receive/ ${receive(ITEM)}`,
         'POST /api/order/po/7/complete/ {}',
@@ -152,12 +119,12 @@ describe('transport-orders', () => {
       order_send_refused: [
         () => send('create_order', { ...ORDER, status: 20 }),
         () => send('create_order_line', { ...LINE, merge_items: true }),
-        () => send('order_note', { ...NOTE, model_type: 'stockitem' }),
+        () => send('order_note', { ...ORDER_NOTE, model_type: 'stockitem' }),
         () => transport.sendReceive(binding, '7', receive({ ...ITEM, barcode: 'X' })),
         // Another run's key.
         () =>
           transport.sendReceive(binding, '7', receive({ ...ITEM, barcode: `bi1:${LOT}:${LOT}` })),
-        () => transport.sendReceive(binding, '7', receive(without(ITEM, 'barcode'))),
+        () => transport.sendReceive(binding, '7', receive(without(ITEM, ['barcode']))),
         () => transport.sendReceive(binding, '7/../8', receive(ITEM)),
       ],
       order_file_send_refused: [
@@ -201,7 +168,7 @@ describe('transport-orders', () => {
       const sends = {
         create_order: () => transport.sendSupported(binding, 'create_order', JSON.stringify(ORDER)),
         line: () => transport.sendSupported(binding, 'create_order_line', JSON.stringify(LINE)),
-        note: () => transport.sendSupported(binding, 'order_note', JSON.stringify(NOTE)),
+        note: () => transport.sendSupported(binding, 'order_note', JSON.stringify(ORDER_NOTE)),
         issue: () => transport.sendOrderAction(binding, 'issue', '7', '{}'),
         receive: () => transport.sendReceive(binding, '7', receive(ITEM)),
         complete: () => transport.sendOrderAction(binding, 'complete', '7', '{}'),

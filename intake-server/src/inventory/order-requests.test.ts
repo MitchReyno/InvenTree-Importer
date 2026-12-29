@@ -1,4 +1,6 @@
 import { assert, describe, test } from 'vitest'
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { LINE, ORDER, ORDER_NOTE, ORDER_TAG, RECEIVED } from '#test/support/order-bodies.ts'
 import {
   orderReadPath,
   requireLinkedStock,
@@ -15,43 +17,8 @@ const CHECKS: ReadChecks = {
   validPage: ({ limit, offset }) => limit === 100 && offset === 0,
 }
 const PAGE = { limit: 100, offset: 0 }
-const TAG = `bench-order-${'0a'.repeat(12)}`
 const KEY = 'bi1:own'
-const ORDER = {
-  supplier: '4',
-  description: 'Bench Intake: March & April',
-  supplier_reference: 'SO <1001',
-  creation_date: '2026-11-30',
-  order_currency: 'AUD',
-  tags: [TAG],
-}
-const LINE = {
-  order: '7',
-  part: '5',
-  quantity: '2.5',
-  reference: `bench-line-${'1b'.repeat(16)}`,
-  merge_items: false,
-  auto_pricing: false,
-  purchase_price: '0.25',
-  purchase_price_currency: 'AUD',
-}
-const NOTE = {
-  model_type: 'purchaseorder',
-  model_id: 7,
-  title: 'Order notes',
-  content: '<p>Paid</p>',
-}
-const ITEM = {
-  line_item: '9',
-  quantity: '2',
-  location: '3',
-  barcode: KEY,
-  status: 10,
-  batch_code: '9402',
-  packaging: 'Tube',
-}
-const without = (value: object, ...names: string[]) =>
-  Object.fromEntries(Object.entries(value).filter(([key]) => !names.includes(key)))
+const ITEM = { ...RECEIVED, barcode: KEY }
 
 describe('order-requests', () => {
   function create(kind: OrderCreateKind, body: unknown) {
@@ -62,7 +29,7 @@ describe('order-requests', () => {
   function refusesEach(kind: OrderCreateKind, body: object, changes: object[], required: string[]) {
     const bodies = [
       ...changes.map((change) => ({ ...body, ...change })),
-      ...required.map((name) => without(body, name)),
+      ...required.map((name) => without(body, [name])),
       [body],
       null,
       'text',
@@ -79,10 +46,10 @@ describe('order-requests', () => {
       { kind: 'get_order', pk: '7/../8' },
       { kind: 'get_order', pk: '7', tags: 'true' },
       { kind: 'list_tagged_orders', tag: 'someone-else', ...PAGE },
-      { kind: 'list_tagged_orders', tag: TAG.toUpperCase(), ...PAGE },
-      { kind: 'list_tagged_orders', tag: [TAG], ...PAGE },
-      { kind: 'list_tagged_orders', tag: TAG },
-      { kind: 'list_tagged_orders', tag: TAG, limit: 101, offset: 0 },
+      { kind: 'list_tagged_orders', tag: ORDER_TAG.toUpperCase(), ...PAGE },
+      { kind: 'list_tagged_orders', tag: [ORDER_TAG], ...PAGE },
+      { kind: 'list_tagged_orders', tag: ORDER_TAG },
+      { kind: 'list_tagged_orders', tag: ORDER_TAG, limit: 101, offset: 0 },
       { kind: 'search_supplier_orders', supplier: '4', ...PAGE },
       { kind: 'search_supplier_orders', search: 'SO', ...PAGE },
       { kind: 'list_order_lines', ...PAGE },
@@ -103,11 +70,14 @@ describe('order-requests', () => {
 
   test('only what an order, a line or a receive may leave out can be left out', () => {
     create('create_order', ORDER)
-    create('create_order', without(ORDER, 'supplier_reference', 'creation_date', 'order_currency'))
+    create(
+      'create_order',
+      without(ORDER, ['supplier_reference', 'creation_date', 'order_currency']),
+    )
     create('create_order_line', LINE)
-    create('create_order_line', without(LINE, 'purchase_price', 'purchase_price_currency'))
-    create('order_note', NOTE)
-    for (const item of [ITEM, without(ITEM, 'status', 'batch_code', 'packaging')]) {
+    create('create_order_line', without(LINE, ['purchase_price', 'purchase_price_currency']))
+    create('order_note', ORDER_NOTE)
+    for (const item of [ITEM, without(ITEM, ['status', 'batch_code', 'packaging'])]) {
       requireReceive(JSON.stringify({ items: [item] }), CHECKS, (value) => value === KEY)
     }
   })
@@ -115,7 +85,7 @@ describe('order-requests', () => {
   test('an order with another tag, its own number, or text InvenTree would change is refused', () => {
     const changes = [
       { tags: [] },
-      { tags: [TAG, 'other'] },
+      { tags: [ORDER_TAG, 'other'] },
       { tags: ['other'] },
       { reference: 'PO-0001' },
       { status: 20 },
@@ -128,6 +98,7 @@ describe('order-requests', () => {
       { description: 'x'.repeat(251) },
       { creation_date: '2026-02-30' },
       { creation_date: '30/11/2026' },
+      { creation_date: '0000-01-01' },
       { order_currency: 'aud' },
     ]
     refusesEach('create_order', ORDER, changes, ['supplier', 'description', 'tags'])
@@ -158,7 +129,7 @@ describe('order-requests', () => {
       { content: '' },
       { primary: true },
     ]
-    refusesEach('order_note', NOTE, changes, Object.keys(NOTE))
+    refusesEach('order_note', ORDER_NOTE, changes, Object.keys(ORDER_NOTE))
   })
 
   test('a receive without the lot’s own key, of two lines or with another field is refused', () => {
@@ -175,7 +146,7 @@ describe('order-requests', () => {
     const bodies = [
       ...changes,
       ...['barcode', 'location', 'quantity', 'line_item'].map((name) => ({
-        items: [without(ITEM, name)],
+        items: [without(ITEM, [name])],
       })),
       { items: [ITEM, ITEM] },
       { items: [] },

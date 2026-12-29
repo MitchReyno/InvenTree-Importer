@@ -94,6 +94,14 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - A received item's serial number is empty text, and a created item's is null. The replay caught the fake giving null to both.
 - The fake starts with automatic completion on, as InvenTree does. A test that forgets the setting sees the order close.
 - Two refusals at once, two lines in one receipt and an entity without its semicolon were never recorded, so each gets a 501.
-- The `/5` manifests are compared field by field in `effects-capability.test.ts`, which didn't change, so their digests are the same.
+- The `/5` manifests are compared field by field in `effects-capability.test.ts`, by a test this change leaves alone, so their digests are the same.
 - Stock notes and order notes share one table. The delete of an item's notes now names its model, so an order with the same key keeps its own.
 - The test of the gating table left out four of the fifth version's kinds, this one among them. It now checks every kind.
+
+**Round 1 (`ece6afa29`, Claude Opus 5.6).** Nothing in the app's code blocks. All findings were right and are fixed.
+
+- A test helper was copied into three more files. The tests now share one, and two older copies are gone as well.
+- A sentence above said a test file hadn't changed when it had.
+- The fake could word a refused barcode in only one of InvenTree's two ways. The `order_receive_raced` fault gives the other, and task 5 now names both.
+- Minor: an import in two parts, a comment on the order of a list, and a date in year 0.
+- Not changed: a description with half of a surrogate pair passes the check all stored text shares. Normal input can't hold one.

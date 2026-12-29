@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { INVENTREE_UPLOAD_LIMIT_BYTES, MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
 import { Digest, Id, PositivePk } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
@@ -12,7 +12,6 @@ import {
 } from '#/execution/effects/effects-capability.ts'
 import { MAX_RECORD_FILE_BYTES, RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
-import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
 import {
   isOrderCreate,

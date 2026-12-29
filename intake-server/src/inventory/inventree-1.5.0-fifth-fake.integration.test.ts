@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http'
 import { companyMultipart } from '#/execution/company-wire.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { matchListPath, type MatchListOperation } from '#/inventory/transport.ts'
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FRONT_DOOR, LOST_REPLIES } from '#test/fixtures/inventree-1.5.0-fifth-fake.ts'
@@ -183,12 +184,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
 
   function only(value: unknown, fields: string[]): Json {
     return Object.fromEntries(fields.map((name) => [name, (value as Json)[name]]))
-  }
-
-  function without(value: unknown, keys: string[]): Json {
-    return Object.fromEntries(
-      Object.entries(value as Json).filter(([name]) => !keys.includes(name)),
-    )
   }
 
   /** `within` is the record a `<field>_detail` describes, whose own `pk` that field names. */

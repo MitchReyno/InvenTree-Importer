@@ -10,6 +10,7 @@ import { locationKnown } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
   missingPk,
+  recordedIn178,
   relatedPk,
   unmodelledAnswer,
   type Answer,
@@ -29,6 +30,8 @@ import {
   ZERO_REFUSED,
   type LineRow,
 } from './inventree-1.7.8-orders.ts'
+
+const RACED = recordedIn178('sequence_receive_twice_at_once', 1)
 
 // Receiving one line of an order under `/5` (`PurchaseOrder.receive_line_items`, order/models.py).
 
@@ -108,8 +111,17 @@ async function receivedPrice(client: Client, line: LineRow, pack: number): Promi
  * Receives one line (`sequence_receive.json`, `sequence_receive_values.json`). A line takes more
  * than was ordered. What makes a repeat harmless is the barcode: one any item holds is refused. A
  * quantity is in the supplier part's packs, and the item's in pieces.
+ *
+ * `order_receive_raced` words that refusal as InvenTree does when the first receipt lands between its
+ * two checks (`sequence_receive_twice_at_once.json`), which requests taking turns can't show.
  */
-export async function receiveOrder({ client, pk, body, requestId }: Turn): Promise<Answer> {
+export async function receiveOrder({
+  client,
+  pk,
+  body,
+  requestId,
+  fault,
+}: Turn): Promise<Answer> {
   const item = itemOf(body)
   if (!item) {
     return unmodelledAnswer('receive_body')
@@ -122,13 +134,15 @@ export async function receiveOrder({ client, pk, body, requestId }: Turn): Promi
   await lockBarcodes(client)
   const hash = barcodeHash(item.barcode)
   const line = await lineRow(client, item.line)
+  const taken = Boolean(await keyOwner(client, hash))
+  const raced = taken && fault === 'order_receive_raced'
   const refused: Json = {
     ...(line ? {} : { line_item: [missingPk(item.line)] }),
     ...((await locationKnown(client, item.location))
       ? {}
       : { location: [missingPk(item.location)] }),
     ...(Number(item.quantity) > 0 ? {} : { quantity: ZERO_REFUSED }),
-    ...((await keyOwner(client, hash)) ? { barcode: ['Barcode is already in use'] } : {}),
+    ...(taken && !raced ? { barcode: ['Barcode is already in use'] } : {}),
     ...('refused' in item.details ? item.details.refused : {}),
   }
   if (Object.keys(refused).length > 1) {
@@ -140,6 +154,9 @@ export async function receiveOrder({ client, pk, body, requestId }: Turn): Promi
   if (order.status !== PLACED) {
     const reason = "Lines can only be received against an order marked as 'PLACED'"
     return { status: 400, body: { non_field_errors: [reason] } }
+  }
+  if (raced) {
+    return { status: 400, body: RACED }
   }
   const part = await supplierPartRow(client, line.supplier_part)
   if (line.purchase_order !== order.pk || !part) {
