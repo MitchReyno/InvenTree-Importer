@@ -55,7 +55,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Verification: the new contracts and tooling tests, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; `pnpm db:intake test:files src/agents/session-tools.integration.test.ts` for the PG replay case; the full tiers and the CI step's first run on the PR.
 
-- Risks and decisions: the history check compares with the base as fetched at the start of the run, so two PRs appending the same level both pass until one merges; a TypeBox upgrade that reorders output changes digests, which then needs a bump.
+- Risks and decisions: the history check compares with the first parent of the run's merge commit, so two PRs appending the same level both pass until one merges, and a rerun keeps the older base; the other then conflicts in the ledger and needs a new merge with `main`; a TypeBox upgrade that reorders output changes digests, which then needs a bump.
 
 - [x] 1.1 Confirm which operations are non-GET, and how `generate.cjs` emits path-item parameters, operation parameters, request bodies, media constraints and success responses.
 

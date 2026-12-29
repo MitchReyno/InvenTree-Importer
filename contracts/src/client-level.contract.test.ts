@@ -360,6 +360,7 @@ describe('the ledger', () => {
     assert.isNull(ledgerRepair(repair.entries, repair.level, digest))
 
     const steps = repairSteps(repair, entries)
+    assert.include(steps, `1. Check that ${LEDGER} starts with every entry main has`)
     assert.include(steps, `Set CLIENT_LEVEL in contracts/src/client-level.ts to ${to}.`)
     if (repair.entries !== entries) {
       assert.include(steps, `{ "level": ${to}, "digest": "${digest}" }`)

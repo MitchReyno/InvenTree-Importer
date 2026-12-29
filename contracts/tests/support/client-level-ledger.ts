@@ -71,7 +71,12 @@ export function ledgerRepair(
 
 /** The repair as steps for the contributor whose change made the test fail. */
 export function repairSteps(repair: LedgerRepair, entries: LedgerEntry[]): string {
-  const steps = [`Set CLIENT_LEVEL in contracts/src/client-level.ts to ${repair.level}.`]
+  // The test can't see main's ledger, so an entry lost in a conflict has to be ruled out first.
+  const steps = [
+    `Check that ${LEDGER} starts with every entry main has: git diff origin/main -- ${LEDGER}. ` +
+      'If one is missing or edited, put it back and run this test again, because the steps below will differ.',
+    `Set CLIENT_LEVEL in contracts/src/client-level.ts to ${repair.level}.`,
+  ]
   if (repair.entries !== entries) {
     const added = repair.entries.at(-1)!
     const entry = `{ "level": ${added.level}, "digest": "${added.digest}" }`
@@ -85,9 +90,8 @@ export function repairSteps(repair: LedgerRepair, entries: LedgerEntry[]): strin
     )
     if (before) {
       steps.push(
-        "Keep main's entries first and as they are: CI refuses an edit to one. Only if this branch " +
-          `added the level ${before.level} entry and main has none, keep level ${before.level} instead ` +
-          `and set that entry's digest to "${added.digest}".`,
+        `Only if this branch added the level ${before.level} entry and main has none, keep level ` +
+          `${before.level} instead and set that entry's digest to "${added.digest}".`,
       )
     }
   }

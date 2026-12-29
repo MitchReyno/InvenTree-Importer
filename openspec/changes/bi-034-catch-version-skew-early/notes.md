@@ -123,6 +123,11 @@ None yet.
   - **Rule.** Both sides are read the same way, from Git: frozen files by blob ID, as the plan first said, and ledgers by text. This also ends the class round 1 found in the same check, where the two sides had different ideas of "missing".
   - **Impact check.** The script no longer reads the working tree at all (`rg -n "readFile|existsSync" tooling/ci`: no match). A change must be committed before a local run sees it, which its header says; CI always checks a commit.
 
+- **2026-12-29T21:00+11:00, PR-A review round 9 (3d0b96303, Codex gpt-6.3-astra):** two blocking findings, both fixed.
+  - With the ledger emptied in a conflict, the steps gave an entry that CI then refuses. The test can't see what `main` holds, so the same could follow from any lost entry. Every repair now starts by comparing the ledger with `main` and running the test again if one is missing.
+  - Task 1's risk still said the base is fetched when the run starts. It is the merge commit's first parent, as the design says.
+  - **Impact check.** `rg -n -i "fetched|fetches"` over task 1, PR-A's rows, the design section and the proposal's CI lines found no other statement of the old comparison.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
