@@ -40,6 +40,7 @@ A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.cont
 - **Generated clients.** `tests/client-types.ts`, `client-media-types.ts` and `client-processing-types.ts` are compile-only cases: a changed API must stop an incompatible caller from type-checking.
 - **The client level.** `src/client-level.contract.test.ts` compares a digest of what every browser write accepts and answers, `ErrorDto` included, with the last entry of `tests/fixtures/client-write-levels.json`.
   Any change to it, an added response field included, needs the next `CLIENT_LEVEL` and an entry appended in the same change; the failure prints both. Rewording a description or registering a nested schema doesn't move the digest.
+  A new level doesn't protect the routes the server exempts from it, such as signing in and out under `/api/v1/session/`: older tabs still use them, so keep those shapes readable to them.
   `tooling/ci/check-ledgers.cjs` refuses a pull request that edits an entry its base has, or either frozen schema of the inbox receipt that is replayed to tabs of every level.
 - **Fixtures.** `tests/fixtures/` holds recorded documents, such as a capture snapshot in an older form, that a reader must still accept.
 

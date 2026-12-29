@@ -204,6 +204,10 @@ describe('the write contract digest', () => {
     ['a deadline', (copy) => (item(copy).post['x-intake-client'].timeoutMs = 1)],
     ['a read', (copy) => Reflect.deleteProperty(item(copy), 'get')],
     [
+      'a member of a path that only reads',
+      (copy) => Object.assign(copy.paths, { '/reads': { get: item(copy).get, servers: [] } }),
+    ],
+    [
       'a path parameter the operation replaces',
       (copy) => (item(copy).parameters[1].schema.type = 'boolean'),
     ],

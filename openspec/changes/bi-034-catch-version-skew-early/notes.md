@@ -107,6 +107,11 @@ None yet.
   - Below the bar: a reference to another part of the document with a prefix of the same length would have resolved to a component. The prefix is now checked.
   - **Impact check.** `ledgerRepair` is the only reader of entries in contracts, and all its branches now start from the good ones. The history check compares whole entries, so it needs no shape of its own.
 
+- **2026-12-29T19:20+11:00, PR-A review round 5 (2f94e6313, Codex gpt-6.3-astra):** two blocking findings, both fixed.
+  - A path with no write was held to the list of known members. Only paths with a write are now.
+  - Pre-existing (#1350): the design and proposal left out the sign-in and sign-out writes, which the server also exempts from the level. Both now name them. `contracts/TESTING.md` says that a new level doesn't protect exempt routes.
+  - **Impact check.** The other member checks run only inside a write already. `rg -n "SESSION_ROUTES|readsOnly|replaysReceipts" intake-server/src/api` gives the three exemptions the documents now list. A `$ref` on a path hides its methods from both the digest and the list of writes; the generator needs each method inline, so it can't emit one.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

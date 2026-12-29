@@ -156,8 +156,11 @@ function effectiveOperation(operation: Operation, shared: Parameter[], component
 export function writeContracts(document: OpenApiDocument) {
   const components = document.components.schemas
   const operations = Object.entries(document.paths).flatMap(([path, item]) => {
-    requireKnownMembers('path', item)
-    return WRITE_METHODS.filter((method) => item[method]).map((method) => [
+    const methods = WRITE_METHODS.filter((method) => item[method])
+    if (methods.length > 0) {
+      requireKnownMembers('path', item)
+    }
+    return methods.map((method) => [
       `${method.toUpperCase()} ${path}`,
       effectiveOperation(item[method] as Operation, item.parameters ?? [], components),
     ])
