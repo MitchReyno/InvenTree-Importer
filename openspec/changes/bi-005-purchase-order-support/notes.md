@@ -230,3 +230,9 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed:** a lot whose lost receipt found its line received, or its barcode taken, was said to be added and then deleted. It now says that its stock may be there.
 - **Fixed in the tests:** both order promises are also checked for an order that was sent. The seeded test loses more order creates, then has someone rename or copy the order, and put it right before the next round. CI runs a fixed list of seeds, since no short run of them reaches every outcome.
 - **For PR-F:** a lot ruled out by an order kept as found is told to choose another record. For an order that means starting a new one.
+
+**PR-E, round 3** (`42241b0c1` and the merge of `main`, `dc6457065`, the same reviewer). Nothing blocking. Round 2's fix held under two longer sequences. Three small findings, all introduced here.
+
+- **Fixed:** after an order was deleted, or kept as found, and the batch's settings then changed, preparing said to set them back, which couldn't help. It now says what became of the order and how to start another.
+- **Fixed:** a code comment and the guide misdescribed a step that was sent and then stopped.
+- **For PR-F:** Review and Records still say "already added" of a lot whose lost receipt can't be told apart from one received by hand. It is right to hold the lot.

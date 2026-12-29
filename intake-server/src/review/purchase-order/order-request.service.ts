@@ -58,12 +58,7 @@ async function priorOrder(
   if (typeof found !== 'string') {
     return found
   }
-  if (found === 'prior_record_spec_changed') {
-    return refusal(
-      'order_differs',
-      'This batch’s order was made with another supplier, number or date. Set them back in Batch settings, or turn the order off and on there to start a new one.',
-    )
-  }
+  // Neither of these takes another lot, whatever the settings now say.
   const live = orders.get(draftId)?.live
   if (live?.outcome === 'gone') {
     return refusal(
@@ -74,6 +69,12 @@ async function priorOrder(
   if (live?.outcome === 'kept') {
     const kept = `You kept order #${live.state?.remotePks[0]} as it is, though it isn’t what this batch asked for.`
     return refusal('order_differs', `${kept} ${NEW_ORDER_ADVICE}`)
+  }
+  if (found === 'prior_record_spec_changed') {
+    return refusal(
+      'order_differs',
+      'This batch’s order was made with another supplier, number or date. Set them back in Batch settings, or turn the order off and on there to start a new one.',
+    )
   }
   return refusal(
     'prior_record_unconfirmed',

@@ -24,8 +24,8 @@ import {
 export type { ClaimSource } from './claims.repository.ts'
 
 /**
- * What became of a claimed step. `gone` was made, or may have been, and InvenTree says its record
- * or what it was on was deleted. `waiting` was never sent and still can be.
+ * What became of a claimed step. `gone` was sent and no later run may repeat it, though its record
+ * can't be used: that, or what it was on, was deleted, or it may be there unproven. `waiting` was never sent and still can be.
  */
 export type ClaimOutcome = 'made' | 'gone' | 'kept' | 'unknown' | 'waiting' | 'not_made'
 
@@ -72,7 +72,7 @@ export function outcomeOf(state: SupportedState): ClaimOutcome {
   if (neverMade(state)) {
     return 'not_made'
   }
-  // A step sent and then settled by any other conflict: what it wrote, or its Part, was deleted.
+  // A step sent and then settled by any other conflict: what it wrote was deleted, or may be there.
   return state.conflict ? 'gone' : 'waiting'
 }
 
