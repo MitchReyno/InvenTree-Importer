@@ -55,6 +55,14 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:23+11:00, impact check before round 5.** `currentOutput` returns what it did, as the first of all outputs. Tried every pair of outputs (none, new, supplier only) on one lot and on two, in both orders.
 
+- **Round 5**, Codex gpt-6.3-astra on `91833abbf`: 3 blocking, 1 not.
+  - Two more statements of what Records shows were wrong in some state, as in rounds 1 to 4. The plan no longer describes behaviour this change doesn't touch: it names the code that decides, or says it is unchanged.
+  - "Research output" could mean an identity amendment, whose maker is already in the merged identity. The rule now names `research/1`.
+  - A company's role can change in InvenTree after the batch read it, so a search and the held record can differ. Recorded as a risk: categories have the same limit.
+  - The new test built an absent manufacturer as null. It now leaves it out, and each proposal is checked against the contract.
+
+- **2026-12-30T04:28+11:00, impact check before round 6.** Only documents, a comment and a test changed. Reread every mention of Records, Review and preparation in the change's files against the code it names.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

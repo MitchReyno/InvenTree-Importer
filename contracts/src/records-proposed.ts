@@ -746,7 +746,7 @@ function mpnCandidate(
   const mergedMpn = mergedValue(input, merged.mpn)
   const mergedMaker = mergedValue(input, merged.manufacturer)
   const own = research?.value.manufacturer
-  // Once any Research output gives a maker, usable or not, another is the operator's choice.
+  // Once any catalogue proposal gives a maker, usable or not, another is the operator's choice.
   const makerGiven = currentOutputs<ResearchV1Dto>(input, 'research/1').some(
     ({ value }) => value.manufacturer,
   )

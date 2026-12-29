@@ -541,8 +541,9 @@ describe('the maker Match names, among the companies the batch has read', () => 
       const lot = lots[index]!
       const proposals = published.map((output, order) => {
         const maker = given[output]
-        const manufacturer = maker && { company: maker, mpn: 'NMC27C16Q', ...said }
-        const value = research(lot, { manufacturer }) as typeof crystalResearch
+        const manufacturer = { company: maker, mpn: 'NMC27C16Q', ...said }
+        const value = research(lot, maker ? { manufacturer } : {}) as typeof crystalResearch
+        validate('ResearchV1', value)
         return proposal(710 + index * 10 + order, value)
       })
       return job(700 + index, lot, 'research', proposals)

@@ -31,7 +31,7 @@
 
 - **GIVEN** InvenTree holding the template "Access Time", which "Memory" doesn't link
 - **WHEN** Research searches templates for "access" and asks for it by ID
-- **THEN** its reference is returned, and a parameter that cites it without a link is accepted, and shown to the operator as missing its link
+- **THEN** its reference is returned, and a proposal whose parameter cites it without a link is accepted
 
 #### Scenario: Asked for twice
 
