@@ -18,7 +18,10 @@ import {
 useSystemClock()
 
 const [LOT, OTHER_LOT] = LOTS as [string, string]
+/** The quantity the lot had already. */
+const SAME = { step_id: 'count', value: { kind: 'number', value: '10', basis: 'counted' } } as const
 const inWords = { step_id: 'count', value: { kind: 'text', text: 'About a dozen' } } as const
+type Count = typeof COUNTED | typeof SAME | typeof inWords
 const byLot = () => fakeQuestion({ about: LOT, asker: LOT })
 /** The quantity Capture holds for the lot, as its latest selection. */
 const quantityOf = ({ tables }: ReturnType<typeof fakeQuestion>) => {
@@ -49,7 +52,7 @@ describe('session-answers.service', () => {
   })
 
   describe('another session relying on the field', () => {
-    const changesTold = async (count: typeof COUNTED | typeof inWords) => {
+    const changesTold = async (count: Count) => {
       const setup = byLot()
       setup.state.relied = LOT
       await setup.answer([count, PLACED])
@@ -73,9 +76,7 @@ describe('session-answers.service', () => {
     })
 
     test('is told the answer alone where the quantity stands', async () => {
-      const same = { ...COUNTED, value: { ...COUNTED.value, value: '10' } } as unknown
-
-      for (const count of [inWords, same as typeof COUNTED]) {
+      for (const count of [inWords, SAME]) {
         assert.deepEqual(
           (await changesTold(count)).map(({ kind }) => kind),
           ['answer'],
@@ -85,13 +86,9 @@ describe('session-answers.service', () => {
   })
 
   describe('another session whose work names the quantity', () => {
-    const toldOf = async (
-      count: typeof COUNTED | typeof inWords,
-      named: string,
-      owner = RELYING,
-    ) => {
+    const toldOf = async (count: Count, owner = RELYING) => {
       const setup = byLot()
-      Object.assign(setup.state, { relied: LOT, named, owner })
+      Object.assign(setup.state, { relied: LOT, named: '10', owner })
       await setup.answer([count, PLACED])
       return {
         staled: setup.staled,
@@ -104,7 +101,7 @@ describe('session-answers.service', () => {
     }
 
     test('is told every step beside its new value, once', async () => {
-      const { first, ...rest } = await toldOf(COUNTED, '10')
+      const { first, ...rest } = await toldOf(COUNTED)
 
       assert.deepInclude(first, { kind: 'answer', steps: [COUNTED, PLACED] })
       assert.deepEqual(rest, {
@@ -115,16 +112,16 @@ describe('session-answers.service', () => {
     })
 
     test('is told every step of an answer that confirms it, its work still current', async () => {
-      const { first, ...rest } = await toldOf(COUNTED, '12')
+      const { first, ...rest } = await toldOf(SAME)
 
-      assert.deepInclude(first, { kind: 'answer', steps: [COUNTED, PLACED] })
-      assert.deepEqual(rest, { staled: [], kinds: [['answer', 'field']], asker: 1 })
+      assert.deepInclude(first, { kind: 'answer', steps: [SAME, PLACED] })
+      assert.deepEqual(rest, { staled: [], kinds: [['answer']], asker: 1 })
     })
 
     test('is told nothing more when it is the one that asked', async () => {
-      for (const named of ['10', '12']) {
-        const { kinds, asker } = await toldOf(COUNTED, named, ASKER)
-        assert.deepEqual([kinds, asker], [[], 1], named)
+      for (const count of [COUNTED, SAME]) {
+        const { kinds, asker } = await toldOf(count, ASKER)
+        assert.deepEqual([kinds, asker], [[], 1], count.value.value)
       }
     })
   })

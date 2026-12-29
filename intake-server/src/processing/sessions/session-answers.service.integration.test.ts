@@ -48,17 +48,28 @@ async function counted(t: TestContext) {
       ),
     }))
 
-  return { batch, research, answer, told }
+  /** The steps of each answer to its own question a session was given. */
+  const answers = async (lineageId: string) => {
+    const { rows } = await fixture.db.pool.query<{ steps: { step_id: string }[] }>(
+      `SELECT payload->'steps' AS steps FROM agent_session_inbox
+       WHERE session_lineage_id=$1 AND kind='answer' ORDER BY seq`,
+      [lineageId],
+    )
+    return rows.map(({ steps }) => steps.map(({ step_id }) => step_id))
+  }
+
+  return { batch, research, answer, told, answers }
 }
 
 describe('an answer that gives the quantity an output named', () => {
   test('stales the asker’s output, and the asker gets the answer alone', async (t) => {
-    const { batch, research, answer, told } = await counted(t)
+    const { batch, research, answer, told, answers } = await counted(t)
     const output = await research.publish([research.relied('quantity', '500')])
 
     await answer(research.attemptId, '480')
 
     assert.strictEqual(await staleReason(batch, output), 'answer_received')
+    assert.deepEqual(await answers(research.jobId), [['left', 'packing']])
     assert.deepEqual(await told(research.jobId), [])
   })
 
