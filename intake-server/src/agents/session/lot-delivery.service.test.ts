@@ -9,8 +9,8 @@ import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { acknowledgeSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { manualClock, useSystemClock, withClock } from '#test/support/clocks.ts'
-import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import { fakeLotWork, outcomeRow } from '#test/support/fake-lot-work.ts'
+import { GROUP, LOTS, membership } from '#test/support/fake-lot-group.ts'
+import { fakeLotWork, lotInput, outcomeRow } from '#test/support/fake-lot-work.ts'
 import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 import type { Row } from '#test/support/fake-tables.ts'
 import { startLogCapture } from '#test/support/logs.ts'
@@ -44,7 +44,12 @@ const group: LotGroup = {
   lotsPerSession: 3,
 }
 /** A lot worked on by a session of its own, which no group holds. */
-const OWN = { attempt: testId('a', 2), job: testId('2', 9), lot: testId('1', 9) }
+const OWN = {
+  attempt: testId('a', 2),
+  job: testId('2', 9),
+  lot: testId('1', 9),
+  input: testId('3', 9),
+}
 const ownSession: DeliverySession = { attemptId: OWN.attempt, jobId: OWN.job }
 const groupSession: DeliverySession = { attemptId: GROUP.attempt, jobId: GROUP.lineage, group }
 /** The changes that say which lots the group can work on; they have a lane of their own. */
@@ -229,7 +234,14 @@ async function world() {
     subject_id: OWN.lot,
     current_attempt_id: OWN.attempt,
   })
-  attempts!.push({ ...attempts![0], id: OWN.attempt, job_id: OWN.job })
+  attempts!.push({ ...attempts![0], id: OWN.attempt, job_id: OWN.job, input_id: OWN.input })
+  fake.tables.processing_attempt_lot!.push(membership(OWN.attempt, OWN.job, OWN.input))
+  const { bytes, digest } = lotInput(OWN.lot)
+  fake.tables.processing_input!.push({
+    id: OWN.input,
+    manifest_bytes: bytes,
+    manifest_digest: digest,
+  })
   sessions!.push({
     ...sessions![0],
     id: testId('f', 2),
