@@ -16,12 +16,12 @@ export type Quantity = Snapshot['lots'][number]['quantity']
 export type Reference = Snapshot['lots'][number]['location']
 /**
  * Plans an edit again on the batch as it is now, for a save refused only because the batch moved
- * on: an agent's publish does that. Nothing when the batch no longer takes the edit. Only for an
+ * on: an agent's publish does that. A problem when the batch no longer takes the edit. Only for an
  * edit whose own meaning the server checks, or one that changes nothing already there.
  */
 export type Replan = (
   batch: CaptureSnapshotDto,
-) => Pick<CaptureEditDto, 'change' | 'field_basis'> | undefined
+) => Pick<CaptureEditDto, 'change' | 'field_basis'> | { problem: string }
 /**
  * Resolves false when the change was not saved; the host shows why. `Batch` resolves the accepted
  * snapshot, so a follow-up command can use what the save created.

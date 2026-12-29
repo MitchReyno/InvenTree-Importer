@@ -15,7 +15,7 @@ import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
 import type { CaptureEditDto, CaptureSnapshotDto, FieldAnswerDto } from '@invimport/contracts'
-import { DEFAULT_DECISION_SETTINGS, projectRecords } from '@invimport/contracts'
+import { DEFAULT_DECISION_SETTINGS, editedManufacturer, projectRecords } from '@invimport/contracts'
 import {
   captureSnapshot,
   examineFacts,
@@ -581,112 +581,155 @@ test('Review’s questions filter keeps a lot whose only question is about a fie
   expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeVisible()
 })
 
-test('an identity answer whose manufacturer another session just read asks which one it is', async () => {
-  const user = userEvent.setup()
-  const { server } = examinedServer('manufacturer')
+test.each([
+  ['', false],
+  [', and moved the batch on,', true],
+])(
+  'an identity answer whose manufacturer another session just read%s asks which one it is',
+  async (_name, moved) => {
+    const user = userEvent.setup()
+    const { server } = examinedServer('manufacturer')
 
-  const reference = <M extends 'category' | 'company'>(n: number, model: M, pk: string) => ({
-    observation_id: testId('e', n),
-    target_context_id: fixture.target_context_id,
-    model,
-    pk,
-  })
+    const reference = <M extends 'category' | 'company'>(n: number, model: M, pk: string) => ({
+      observation_id: testId('e', n),
+      target_context_id: fixture.target_context_id,
+      model,
+      pk,
+    })
 
-  const read = (
-    n: number,
-    model: 'category' | 'company',
-    pk: string,
-    label: string,
-  ): CaptureSnapshotDto['observations'][number] => ({
-    id: testId('e', n),
-    model,
-    pk,
-    label,
-    target_context_id: fixture.target_context_id,
-    observed_at: '2026-11-02T00:00:00.000Z',
-    mapping:
-      model === 'company' ? { kind: model, manufacturer: true, supplier: false } : { kind: model },
-  })
+    const read = (
+      n: number,
+      model: 'category' | 'company',
+      pk: string,
+      label: string,
+    ): CaptureSnapshotDto['observations'][number] => ({
+      id: testId('e', n),
+      model,
+      pk,
+      label,
+      target_context_id: fixture.target_context_id,
+      observed_at: '2026-11-02T00:00:00.000Z',
+      mapping:
+        model === 'company'
+          ? { kind: model, manufacturer: true, supplier: false }
+          : { kind: model },
+    })
 
-  // Two reads and the Part's spec.
-  server.batch = nextCapture(
-    server.batch,
-    { events: 3, batch: 1, parts: { [partId]: 1 } },
-    (batch) => ({
-      ...batch,
-      parts: batch.parts.map((part) => ({
-        ...part,
-        choice: {
-          mode: 'create' as const,
-          spec: {
-            name: 'Red LED',
-            category: reference(1, 'category', '5'),
-            parameters: [],
-            manufacturer: null,
-            supplier: null,
-            tags: [],
-          },
-        },
-      })),
-      observations: [read(1, 'category', '5', 'LEDs'), read(2, 'company', '61', 'Lite-On')],
-    }),
-  )
-  const basis = 'a'.repeat(64)
-  server.on('GET /api/v1/batches/{id}/field-questions', () => ({
-    batch_id: batchId,
-    capture_revision: server.batch.revision,
-    questions: [
-      {
-        lot_id: lotId,
-        field: 'manufacturer',
-        prompt: 'Who made it?',
-        step: {
-          id: 'manufacturer',
-          prompt: 'Who made it?',
-          assumption: 'Held until answered.',
-          answer: { kind: 'text' },
-        },
-        identity: { options: [], mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
-        basis,
-      },
-    ],
-  }))
-  const sent: CaptureEditDto[] = []
-  // As `checkNamedManufacturer` refuses it (intake-server/src/capture/capture.service.ts).
-  server.on('POST /api/v1/batches/{id}/edits', (request) => {
-    const edit = request.body as CaptureEditDto
-    sent.push(edit)
-    if (edit.field_basis?.manufacturer_name === null) {
-      return server.batch
+    const spec = {
+      name: 'Red LED',
+      category: reference(1, 'category', '5'),
+      parameters: [],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
     }
-    const refused = fail(409, 'manufacturer_ambiguous', 'none')
-    const companies = [
-      { pk: '61', name: 'Lite-On' },
-      { pk: '62', name: 'LITE-ON' },
-    ]
-    return { ...refused, body: { ...(refused.body as object), companies } }
-  })
+    // Two reads and the Part's spec.
+    server.batch = nextCapture(
+      server.batch,
+      { events: 3, batch: 1, parts: { [partId]: 1 } },
+      (batch) => ({
+        ...batch,
+        parts: batch.parts.map((part) => ({
+          ...part,
+          choice: {
+            mode: 'create' as const,
+            spec,
+          },
+        })),
+        observations: [read(1, 'category', '5', 'LEDs'), read(2, 'company', '61', 'Lite-On')],
+      }),
+    )
+    const basis = 'a'.repeat(64)
 
-  location.hash = `${batchId}/processing/examine`
-  render(<App />)
-  await user.click(await screen.findByRole('button', { name: /^Answer Manufacturer/ }))
-  await user.click(await screen.findByRole('button', { name: 'Check and answer' }))
-  // Another session reads it, with no new revision.
-  server.batch = {
-    ...server.batch,
-    observations: [...server.batch.observations, read(3, 'company', '62', 'LITE-ON')],
-  }
-  await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
-  expect(await screen.findByText(/Lite-On \(#61\), LITE-ON \(#62\)/)).toBeVisible()
+    const saved = () => {
+      const [{ choice }] = server.batch.parts
+      return choice.mode === 'create' ? choice.spec.manufacturer : null
+    }
 
-  await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)')
-  await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
-  await waitFor(() => expect(sent).toHaveLength(2))
-  expect(sent[1]).toMatchObject({
-    field_basis: { lot_id: lotId, basis, manufacturer_name: null },
-    change: { operation: { op: 'set_mpn', company: reference(3, 'company', '62') } },
-  })
-})
+    server.on('GET /api/v1/batches/{id}/field-questions', () => ({
+      batch_id: batchId,
+      capture_revision: server.batch.revision,
+      questions: saved()
+        ? []
+        : [
+            {
+              lot_id: lotId,
+              field: 'manufacturer',
+              prompt: 'Who made it?',
+              step: {
+                id: 'manufacturer',
+                prompt: 'Who made it?',
+                assumption: 'Held until answered.',
+                answer: { kind: 'text' },
+              },
+              identity: { options: [], mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
+              basis,
+            },
+          ],
+    }))
+    const sent: CaptureEditDto[] = []
+    // As `lockCaptureForEdit` and `checkNamedManufacturer` take or refuse it
+    // (intake-server/src/capture/capture.service.ts).
+    server.on('POST /api/v1/batches/{id}/edits', (request) => {
+      const edit = request.body as CaptureEditDto
+      sent.push(edit)
+      if (edit.expected_revision !== server.batch.revision) {
+        return fail(412, 'revision_conflict', 'refresh')
+      }
+      const manufacturer = editedManufacturer(edit.change)
+      if (edit.field_basis?.manufacturer_name !== null || !manufacturer) {
+        const refused = fail(409, 'manufacturer_ambiguous', 'none')
+        const companies = [
+          { pk: '61', name: 'Lite-On' },
+          { pk: '62', name: 'LITE-ON' },
+        ]
+        return { ...refused, body: { ...(refused.body as object), companies } }
+      }
+      server.batch = nextCapture(
+        server.batch,
+        { events: 1, batch: 1, parts: { [partId]: 1 } },
+        (batch) => ({
+          ...batch,
+          parts: batch.parts.map((part) => ({
+            ...part,
+            choice: {
+              mode: 'create' as const,
+              spec: { ...spec, manufacturer: { company: manufacturer, mpn: 'LTST-C191KRKT' } },
+            },
+          })),
+        }),
+      )
+      return server.batch
+    })
+
+    location.hash = `${batchId}/processing/examine`
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: /^Answer Manufacturer/ }))
+    await user.click(await screen.findByRole('button', { name: 'Check and answer' }))
+    // A read is an event with no new revision (`observe`).
+    server.batch = nextCapture(server.batch, { events: 1 }, (batch) => ({
+      ...batch,
+      observations: [...batch.observations, read(3, 'company', '62', 'LITE-ON')],
+    }))
+    if (moved) {
+      server.batch = editedRead(server.batch, (batch) => batch)
+    }
+    await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
+    expect(await screen.findByText(/Lite-On \(#61\), LITE-ON \(#62\)/)).toBeVisible()
+    expect(saved()).toBeNull()
+
+    await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)')
+    await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
+    await waitFor(() =>
+      expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKT' }),
+    )
+    expect(sent.at(-1)!.field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: null })
+    // Its question ends with it.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confirm identity' })).toBeNull(),
+    )
+  },
+)
 
 function examinedServer(field?: 'manufacturer') {
   const { server, ...asked } = askedQuantityServer(field)

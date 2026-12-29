@@ -368,7 +368,7 @@ export function Batch({
       replan &&
         ((latest) => {
           const planned = replan(latest)
-          return planned && { expected_revision: latest.revision, ...planned }
+          return 'problem' in planned ? planned : { expected_revision: latest.revision, ...planned }
         }),
     )
   }
@@ -401,7 +401,7 @@ export function Batch({
     command: 'edit' | 'answer',
     first: T,
     send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
-    rebase?: (latest: CaptureSnapshotDto) => T | undefined,
+    rebase?: (latest: CaptureSnapshotDto) => T | { problem: string },
   ): Promise<CaptureSnapshotDto | false> {
     let request = first
     try {
@@ -457,10 +457,13 @@ export function Batch({
           if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
-          if (!next) {
+          if (!next || 'problem' in next) {
             setError(
-              'The batch changed while your answer was being saved, so it was not applied. Your answer is kept: check it and save again.',
+              `The batch changed while your answer was being saved, so it was not applied. Your answer is kept. ${next?.problem ?? 'Check it and save again.'}`,
             )
+            if (latest) {
+              takeObservations(latest)
+            }
             return false
           }
           request = next
@@ -489,7 +492,10 @@ export function Batch({
         // Nothing was applied: the answer stays, and its form offers the companies this reads.
         editIntent.current = null
         setError(refusal.message)
-        await readObservations()
+        const latest = await client.read(id).catch(() => undefined)
+        if (latest) {
+          takeObservations(latest)
+        }
       } else if (refusal.kind === 'refused') {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key,
         // unless an earlier send of this one may still have been saved.
@@ -515,13 +521,9 @@ export function Batch({
     return false
   }
 
-  /** Takes the records the batch has read since, which no revision tells of. */
-  async function readObservations() {
-    const latest = await client.read(id).catch(() => undefined)
-    if (latest) {
-      const { observations } = latest
-      setAccepted((current) => current && { ...current, batch: { ...current.batch, observations } })
-    }
+  /** Takes the records the batch has read since, so a kept answer can choose from them. */
+  function takeObservations({ observations }: CaptureSnapshotDto) {
+    setAccepted((current) => current && { ...current, batch: { ...current.batch, observations } })
   }
 
   async function observe(

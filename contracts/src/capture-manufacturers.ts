@@ -1,21 +1,25 @@
 import type { CaptureEditDto, CaptureObservationDto, CaptureSnapshotDto } from './capture.ts'
 
 /**
- * The manufacturers the batch has read that a name could mean, each as last read. InvenTree can
- * hold names that differ only in case, so there may be several, and only the operator can choose.
+ * The manufacturers the batch has read that a name could mean, each as last read under it.
+ * InvenTree can hold names that differ only in case, so there may be several, and only the operator
+ * can choose. A name a company was read under still means it after a rename, so a later read never
+ * takes a company away from an answer being saved.
  */
 export function manufacturersNamed(
   capture: Pick<CaptureSnapshotDto, 'observations'>,
   name: string,
 ): CaptureObservationDto[] {
+  // The browser's locale could differ from the server's, which must agree with it.
   const key = name.trim().toLowerCase()
-  const latest = new Map(
-    capture.observations.filter((item) => item.model === 'company').map((item) => [item.pk, item]),
+  const named = capture.observations.filter(
+    ({ model, label, mapping }) =>
+      model === 'company' &&
+      mapping?.kind === 'company' &&
+      mapping.manufacturer &&
+      label.trim().toLowerCase() === key,
   )
-  return [...latest.values()].filter(
-    ({ label, mapping }) =>
-      mapping?.kind === 'company' && mapping.manufacturer && label.trim().toLowerCase() === key,
-  )
+  return [...new Map(named.map((item) => [item.pk, item])).values()]
 }
 
 /** The manufacturer an edit gives a Part, if it gives one. */

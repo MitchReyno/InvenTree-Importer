@@ -155,7 +155,7 @@ export function useIdentityAnswer({
     const plan = (on: CaptureSnapshotDto) => {
       const planned = identityAnswerEdits(on, lotId, draft, () => crypto.randomUUID(), batch)
       if ('problem' in planned) {
-        return undefined
+        return planned
       }
       const [change, then] = planned.edits
       last = !then
@@ -176,7 +176,11 @@ export function useIdentityAnswer({
 
     const step = async (on: CaptureSnapshotDto, after?: string) => {
       const next = plan(on)
-      return next ? send(next.change, next.field_basis, after, plan) : false
+      if ('problem' in next) {
+        setProblem(next.problem)
+        return false
+      }
+      return send(next.change, next.field_basis, after, plan)
     }
 
     const saved = await step(batch)

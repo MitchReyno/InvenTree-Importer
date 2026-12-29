@@ -23,7 +23,7 @@ const named = (name: string, ...observations: CaptureObservationDto[]) =>
   manufacturersNamed({ observations }, name).map(({ id }) => id)
 
 describe('the manufacturers a name could mean', () => {
-  test('are every one with it in any case, each as last read', () => {
+  test('are every one with it in any case, each as last read under it', () => {
     const first = company(1, '61', 'Lite-On')
     const again = company(2, '61', 'Lite-On')
     const other = company(3, '62', 'LITE-ON')
@@ -32,9 +32,15 @@ describe('the manufacturers a name could mean', () => {
     assert.deepEqual(named('Lite', first), [])
   })
 
-  test('go by what InvenTree called a company when it was last read', () => {
-    const renamed = company(2, '61', 'Lite-On Semiconductor')
-    assert.deepEqual(named('Lite-On', company(1, '61', 'Lite-On'), renamed), [])
+  test('keep a company renamed, or no longer a manufacturer, since it was read under the name', () => {
+    const first = company(1, '61', 'Lite-On')
+    const supplier = { kind: 'company' as const, manufacturer: false, supplier: true }
+    for (const later of [
+      company(2, '61', 'Lite-On Semiconductor'),
+      company(2, '61', 'Lite-On', { mapping: supplier }),
+    ]) {
+      assert.deepEqual(named('Lite-On', first, later), [first.id])
+    }
   })
 
   test('leave out suppliers and other records', () => {

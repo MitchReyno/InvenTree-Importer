@@ -31,7 +31,7 @@ import { ExamineView } from './ExamineView'
  * intake-server `capture.service.ts`), and one whose manufacturer isn't the only one its name could
  * be (`checkNamedManufacturer`, there too), so only a save it could accept is accepted here. A
  * company a session reads joins the server's batch with no new revision (`observe`, there too), and
- * `Batch.tsx` takes what was read since once a name is refused (`readObservations`). Agents'
+ * `Batch.tsx` takes what was read since once an answer needs a choice (`takeObservations`). Agents'
  * publishes move the batch's revision on while the page keeps the one it opened with; the server
  * refuses a save naming an older one (`lockCaptureForEdit`), and `Batch.tsx` has it planned again.
  */
@@ -399,13 +399,16 @@ async function run(seed: number, steps: number) {
         out !== null && (out.revision !== server.revision || makerVerdict() === 'moved on'),
       act: async () => {
         const next = out!.replan(server)
-        if (!next) {
+        if ('problem' in next) {
           // Several companies have the name now, which only the operator can settle.
           expect(manufacturersNamed(server, answer!.maker).length).toBeGreaterThan(1)
           const { reply: sent } = out!
           out = null
+          batch = { ...batch, observations: server.observations }
+          rerender(view())
           await act(async () => sent.resolve(false))
           refused = true
+          expect(whichMaker(), 'the companies to choose from').toBeDefined()
           return
         }
         out = {
