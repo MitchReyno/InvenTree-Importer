@@ -454,7 +454,7 @@ describe('match-reads', () => {
     assert.strictEqual(reader.targetContextId, CONTEXT)
   })
 
-  test('the lists a new catalogue record is checked against keep only what decides a clash', async () => {
+  test('the lists a new catalogue record is checked against keep only what is read of them', async () => {
     const first = { limit: 100, offset: 0 }
     const rowOf = (name: string) => {
       const { body } = caseNamed(name).response as { body: { results: object[] } | object }
@@ -477,7 +477,13 @@ describe('match-reads', () => {
     )
     const company = rowOf('manufacturer_create') as { name: string }
     const companies = { kind: 'list_companies', name: company.name, ...first } as const
-    const maker = { pk: '7', name: company.name, email: null, is_manufacturer: true }
+    const maker = {
+      pk: '7',
+      name: company.name,
+      email: null,
+      is_manufacturer: true,
+      is_supplier: false,
+    }
     assert.deepEqual(await read(companies, [company]), { kind: 'found', count: 1, rows: [maker] })
 
     // A row the filter should have left out says the answer is not for this question.

@@ -53,6 +53,7 @@ const foundTemplate = (template: ListedTemplate): FoundTemplate => ({
   name: template.name,
   units: template.units,
   usable: usableForParts(template),
+  model_type: template.model_type,
 })
 
 /** Enough of a short name's matches to put those that agree with the full name first. */
@@ -69,10 +70,11 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
     if (page.kind !== 'found' || page.rows.some(({ name }) => tooLong(name))) {
       throw new Error('company_search_unavailable')
     }
-    const matches = page.rows.map(({ pk, name, is_manufacturer: manufacturer }): FoundCompany => ({
-      pk,
-      name,
-      manufacturer,
+    const matches = page.rows.map((row): FoundCompany => ({
+      pk: row.pk,
+      name: row.name,
+      manufacturer: row.is_manufacturer,
+      supplier: row.is_supplier,
     }))
     return { matches, total: page.count }
   }

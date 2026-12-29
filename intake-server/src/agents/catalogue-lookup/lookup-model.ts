@@ -40,6 +40,7 @@ export interface FoundCompany {
   pk: string
   name: string
   manufacturer: boolean
+  supplier: boolean
 }
 
 /** An InvenTree parameter template as a search found it. */
@@ -49,6 +50,8 @@ export interface FoundTemplate {
   units: string | null
   /** Enabled, and for Parts or any model. */
   usable: boolean
+  /** The model it is for; null for any. */
+  model_type: string | null
 }
 
 /** A category's link to a template, as InvenTree lists it. */

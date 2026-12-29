@@ -181,20 +181,27 @@ const templateFacts = ({ units, usable }: FoundTemplate) => ({
 
 /**
  * Whether the batch's read of a match still says what InvenTree says now. Only then is its reference
- * given: a proposal citing another would name a record that has changed.
+ * given. Preparation refuses a choice whose label or mapping has changed (`target_choice_changed`), so
+ * this compares all of both that InvenTree's lists can change.
  */
 function agrees(match: FoundRecord, { label, path, mapping }: BriefVocabularyEntryDto) {
   if ('structural' in match) {
-    return !match.structural && path === match.path
+    return !match.structural && label === match.name && path === match.path
   }
   if ('usable' in match) {
-    return match.usable && label === match.name
+    return (
+      match.usable &&
+      label === match.name &&
+      mapping?.kind === 'parameter_template' &&
+      mapping.model_type === match.model_type
+    )
   }
   if ('manufacturer' in match) {
     return (
       label === match.name &&
       mapping?.kind === 'company' &&
-      mapping.manufacturer === match.manufacturer
+      mapping.manufacturer === match.manufacturer &&
+      mapping.supplier === match.supplier
     )
   }
   return (

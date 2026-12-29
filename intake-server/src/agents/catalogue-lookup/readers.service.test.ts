@@ -106,7 +106,13 @@ describe('InvenTree 1.7.8’s own replies for templates and links', () => {
       },
     }),
   )
-  const template = { pk: '2', name: 'bi085-recording-resistance', units: 'ohm', usable: true }
+  const template = {
+    pk: '2',
+    name: 'bi085-recording-resistance',
+    units: 'ohm',
+    usable: true,
+    model_type: null,
+  }
 
   test('are listed and searched', async () => {
     assert.deepEqual(await links('2'), {

@@ -158,6 +158,7 @@ export interface MatchCompany {
   /** Null for a company with none, which InvenTree stores as empty text. */
   email: string | null
   is_manufacturer: boolean
+  is_supplier: boolean
 }
 
 export interface MatchRowsByKind {
@@ -362,14 +363,12 @@ function projectLinkedTemplate(value: unknown): LinkedTemplate {
 
 function projectCompany(value: unknown): MatchCompany {
   const row = object(value)
-  if (typeof row.is_manufacturer !== 'boolean') {
-    malformed()
-  }
   return {
     pk: pk(row.pk),
     name: requiredText(row.name),
     email: blankAsNull(row.email),
-    is_manufacturer: row.is_manufacturer,
+    is_manufacturer: flag(row.is_manufacturer),
+    is_supplier: flag(row.is_supplier),
   }
 }
 

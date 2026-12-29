@@ -185,8 +185,8 @@ describe('a Research session looks the catalogue up in InvenTree through the web
     // Not linked to the category, so it is found by name and cited alone.
     const found = await look({ kind: 'parameter_template', search: 'access' })
     assert.deepEqual(found.inventree?.state === 'searched' && found.inventree.results, [
-      { pk: '72', name: 'Access Time', units: 'ns' },
       { pk: '73', name: 'Access Mode', unusable: true },
+      { pk: '72', name: 'Access Time', units: 'ns' },
     ])
     const unlinked = await look({ kind: 'parameter_template', pk: '72' })
 

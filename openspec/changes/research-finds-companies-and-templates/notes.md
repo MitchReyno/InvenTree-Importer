@@ -229,6 +229,12 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 8.** Every place a reference is given, by search for `reference` in `vocabulary-tool.service.ts`: by ID (the lookup's own observations), a match (`agrees`), the list beside a search (`unconfirmed`), and a listing's template (`agrees`). The brief and a list read without a search ask InvenTree nothing. A search that InvenTree didn't answer still lists all the batch has. Changed the readers of `observeMissing`'s answer, now one observation for each read. The runner can't set the new column.
 
+- **Round 8**, Codex gpt-6.3-astra on `da550eafb`: 1 blocking, 1 not. Both fixed.
+  - A template whose model changed from any to Parts still agreed, and preparation would have refused it. Agreement had compared chosen fields. It now covers every field preparation compares, which adds a company's supplier role and a category's own name too.
+  - The catalogue fixture listed templates and companies in its own order, not by name.
+
+- **2026-12-30, impact check before round 9.** Compared `agrees` with what `prepare-selection.service.ts` compares (label and the whole mapping), kind by kind. A link's label is made from its category and template, so comparing those two is enough. `MatchCompany` gains `is_supplier`, which every recorded company row has. Searched for its readers: the clash check and the lookup, and neither stores a row whole.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

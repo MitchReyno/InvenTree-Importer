@@ -2,7 +2,7 @@ import { catalogueLookupServer } from '#/agents/catalogue-lookup/serve.service.t
 import { lookupReaders } from '#/agents/catalogue-lookup/readers.service.ts'
 import type { ListOperation, MatchListOperation, ReadOperation } from '#/inventory/transport.ts'
 import { COMPANY_SEARCHED } from '#test/fixtures/inventree-1.5.0-catalogue-fake.ts'
-import { found } from '#test/fixtures/inventree-1.5.0-search.ts'
+import { byName, found } from '#test/fixtures/inventree-1.5.0-search.ts'
 import type { Batch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
 import { result, tools } from './stage-outputs.ts'
@@ -131,13 +131,13 @@ export function inventreeCatalogue(targetContextId: string) {
         case 'list_companies': {
           const { kind, search = '', limit } = operation
           return answer(`${kind} ${search}`, () =>
-            page(found(COMPANIES, COMPANY_SEARCHED, search), limit),
+            page(found(COMPANIES, COMPANY_SEARCHED, search).sort(byName), limit),
           )
         }
         case 'search_parameter_templates': {
           const { kind, search, limit } = operation
           return answer(`${kind} ${search}`, () =>
-            page(found(TEMPLATES, TEMPLATE_SEARCHED, search), limit),
+            page(found(TEMPLATES, TEMPLATE_SEARCHED, search).sort(byName), limit),
           )
         }
         case 'list_category_parameters': {

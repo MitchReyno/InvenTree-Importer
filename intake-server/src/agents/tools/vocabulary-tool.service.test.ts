@@ -226,8 +226,8 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     ]
     held.settled = lookup({
       matches: [
-        { pk: '7', name: 'Rockby', manufacturer: false },
-        { pk: '8', name: 'Rockwell', manufacturer: true },
+        { pk: '7', name: 'Rockby', manufacturer: false, supplier: true },
+        { pk: '8', name: 'Rockwell', manufacturer: true, supplier: false },
       ],
       total: 2,
     })
@@ -372,13 +372,23 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       label: 'Acme',
       mapping: { kind: 'company' as const, manufacturer: true, supplier: false },
     }
-    const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true }
+    const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true, model_type: null }
     const category = { pk: '1', name: 'Memory', path: 'ICs/Memory 1', structural: false }
-    const maker = { pk: '7', name: 'Acme', manufacturer: true }
+    const maker = { pk: '7', name: 'Acme', manufacturer: true, supplier: false }
     const cases = [
-      ['parameter_template', templateOf(1), template, [{ usable: false }, { name: 'Speed' }]],
+      [
+        'parameter_template',
+        templateOf(1),
+        template,
+        [{ usable: false }, { name: 'Speed' }, { model_type: 'part.part' }],
+      ],
       ['category', observed(1, '1'), category, [{ structural: true }, { path: 'ROM/Memory' }]],
-      ['company', observed(1, '7', company), maker, [{ manufacturer: false }, { name: 'Acme 2' }]],
+      [
+        'company',
+        observed(1, '7', company),
+        maker,
+        [{ manufacturer: false }, { supplier: true }, { name: 'Acme 2' }],
+      ],
     ] as const
     for (const [kind, observation, match, changes] of cases) {
       held.observations = [observation]
@@ -414,7 +424,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
 
   test('a link moved since the batch read it gives no link reference', async () => {
     held.observations = [linkOf(1, '81'), templateOf(2)]
-    const template = { pk: '71', name: 'Access Time', units: null, usable: true }
+    const template = { pk: '71', name: 'Access Time', units: null, usable: true, model_type: null }
     const other = { ...template, pk: '72', name: 'Speed' }
     const listed = async (category: string, to: object) => {
       const link = { pk: '81', category, template: to, inherited: false } as FoundLink
@@ -425,12 +435,13 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     }
     assert.deepEqual(await listed('12', template), ['reference', 'template_reference'])
     assert.deepEqual(await listed('40', template), ['template_reference'])
+    assert.deepEqual(await listed('12', { ...template, model_type: 'part.part' }), ['reference'])
     assert.deepEqual(await listed('12', other), [])
   })
 
   test('a listing gives each reference that can be cited, and none of the vocabulary', async () => {
-    const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true }
-    const disabled = { pk: '73', name: 'Access Mode', units: null, usable: false }
+    const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true, model_type: null }
+    const disabled = { pk: '73', name: 'Access Mode', units: null, usable: false, model_type: null }
     held.observations = [linkOf(1, '81'), templateOf(2), linkOf(3, '82', '5')]
     held.settled = lookup({
       matches: [
