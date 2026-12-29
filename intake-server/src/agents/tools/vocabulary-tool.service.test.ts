@@ -169,7 +169,11 @@ describe('reading the vocabulary, and InvenTree with it', () => {
 
   test('a held category is given at once, its latest read when there are two', async () => {
     // The later read sorts first by ID and by name.
-    held.observations = [observed(2, '1', { label: 'Zeners' }), observed(1, '1')]
+    const later = '2026-12-27T00:00:01.000Z'
+    held.observations = [
+      observed(2, '1', { label: 'Zeners' }),
+      observed(1, '1', { observed_at: later }),
+    ]
     const { vocabulary } = await read({ kind: 'category', pk: '1' })
     assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 1))
     assert.deepEqual(held.asked, [])
@@ -241,7 +245,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     const said = {
       not_found: ['validation_failed', /no category 1/],
       parent_only: ['validation_failed', /only subcategories/],
-      full: ['capacity_reached', /no room/],
+      full: ['capacity_reached', /InvenTree has category 1, .* name category 1 in your reason/],
       unavailable: ['tool_unavailable', /Carry on/],
       expired: ['tool_unavailable', /Carry on/],
     } as const
@@ -279,7 +283,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
   })
 
   test('a match whose reference can’t be got is still to be named', async () => {
-    for (const state of ['full', 'unavailable', 'expired'] as const) {
+    for (const state of ['unavailable', 'expired'] as const) {
       held.settled = lookup({ state })
       assert.match((await read({ kind: 'company', pk: '7' })).message!, /name it in your reason/)
     }

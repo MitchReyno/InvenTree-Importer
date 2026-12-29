@@ -100,8 +100,8 @@ const REFUSALS = {
   },
   full: {
     code: 'capacity_reached',
-    says: ({ model }: { model: string }) =>
-      `This batch has no room for another ${model}. Choose one it has, or ${PROPOSE_NEW}`,
+    says: ({ model, pk }: { model: string; pk: string }) =>
+      `InvenTree has ${model} ${pk}, but this batch has no room for another record. Choose one it has, or propose yours as new and name ${model} ${pk} in your reason, so the operator can choose it.`,
   },
   unavailable: UNREAD,
   expired: UNREAD,

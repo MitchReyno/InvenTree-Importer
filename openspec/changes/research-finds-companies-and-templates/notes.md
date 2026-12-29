@@ -113,6 +113,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:23+11:00, impact check before round 13.** Checked each lookup state against a record saved meanwhile. The guide's digests were computed again.
 
+- **Round 13**, Codex gpt-6.3-astra on `c525a44d9`: 1 blocking, 2 not.
+  - Round 11's shared sentence told Research that InvenTree wasn't checked when a full batch kept back a record InvenTree had just given. That refusal now says InvenTree has it, and names its ID.
+  - The sequence test never got near 60 lookups (Pre-existing). Half its seeds now start three short of it, with both kinds.
+  - A test called the earlier of two records the latest (Pre-existing). Its times now agree with their order.
+
+- **2026-12-30T05:29+11:00, impact check before round 14.** Read each refusal against what the lookup knew when it ended: InvenTree has it, hasn't it, or wasn't read. Counting only one kind towards the limit fails the sequence test.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
