@@ -17,12 +17,12 @@ export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>>
   },
   'shared-vm-agent/4': {
     examine: 'd5eb73860d4f151506fcc7b54cfedb46a5ee35e30afb780a5ae376cb76485b22',
-    research: '9ad212fc82dba96e30d197022574df3d6b7c89e701743b078fb25f1798fba290',
+    research: '15f09107b6e329d4960a4c8c3025c894f8a450876482482574f64edce79b28cc',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
   'native-agent/3': {
     examine: 'ee633c15fbf97e22eacad1b042547d400908ce7e744f9f4e67d1c55808963458',
-    research: 'ca84f1c9930838ee07c1f039b4c8fb34e5eeca99e2ada20b9991efd0d4a500f4',
+    research: '4c78bb102701d8872a4d01243bbc313aada40bb456b9626b88314923ea11a406',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
 }
@@ -42,12 +42,12 @@ export const stageGuides: Record<SessionProfileId, Record<BriefStageDto, string>
   },
   'shared-vm-agent/4': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '42622093668e03695f1c995c53b2d28cbe6efbcedbd0bec9fe88c673d88d9ed1',
+    research: '5f53924fd41f1f66e1a5561e1005e0be49497306ab62a0829a24e2bd36e345fc',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
   'native-agent/3': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '6bca6183dc30032fb4e4e98c74eb91d8fbd25da6aa3259cc51800bee05c13603',
+    research: '942fc11d73a3540ba8e149cf46057f787ae2a75776c755f2e6c225c61652d906',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
 }

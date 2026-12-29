@@ -245,7 +245,10 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     const said = {
       not_found: ['validation_failed', /no category 1/],
       parent_only: ['validation_failed', /only subcategories/],
-      full: ['capacity_reached', /InvenTree has category 1, .* name category 1 in your reason/],
+      full: [
+        'capacity_reached',
+        /InvenTree has category 1, .* name category 1 first in your reason/,
+      ],
       unavailable: ['tool_unavailable', /Carry on/],
       expired: ['tool_unavailable', /Carry on/],
     } as const
@@ -285,10 +288,16 @@ describe('reading the vocabulary, and InvenTree with it', () => {
   test('a match whose reference can’t be got is still to be named', async () => {
     for (const state of ['unavailable', 'expired'] as const) {
       held.settled = lookup({ state })
-      assert.match((await read({ kind: 'company', pk: '7' })).message!, /name it in your reason/)
+      assert.match(
+        (await read({ kind: 'company', pk: '7' })).message!,
+        /name it first in your reason/,
+      )
     }
     held.limited = true
-    assert.match((await read({ kind: 'company', pk: '7' })).message!, /name it in your reason/)
+    assert.match(
+      (await read({ kind: 'company', pk: '7' })).message!,
+      /name it first in your reason/,
+    )
   })
 
   test('a call InvenTree can’t take is refused before it is asked', async () => {

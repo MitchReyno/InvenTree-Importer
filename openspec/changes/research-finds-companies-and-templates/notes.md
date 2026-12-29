@@ -120,6 +120,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:29+11:00, impact check before round 14.** Read each refusal against what the lookup knew when it ended: InvenTree has it, hasn't it, or wasn't read. Counting only one kind towards the limit fails the sequence test.
 
+- **Round 14**, Codex gpt-6.3-astra on `b0ccd10a6`: none blocking, 3 not. All fixed.
+  - The full-batch refusal said the batch had no room, though 20 observations stay for the operator. It now says Research can add no more.
+  - A numeric category search could still be lost when its read of that ID failed another way (Pre-existing). Research's search no longer makes that read.
+  - Records shows the first 512 characters of a reason, so a match named late could be cut off (Pre-existing). The pack, guide and refusals now ask for it first.
+
+- **2026-12-30T05:35+11:00, impact check before round 15.** Both profiles' pack and guide digests were computed again from migrated rows. The pickers still read the ID.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

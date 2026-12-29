@@ -7,7 +7,7 @@ import { lookupReaders } from './readers.service.ts'
 useSystemClock()
 
 const unexpected = async (): Promise<Response> => {
-  throw new Error('no list is read')
+  throw new Error('not read')
 }
 
 /** What a read of record 999 comes to when InvenTree's address answers with `body`. */
@@ -54,7 +54,7 @@ describe('a record InvenTree’s address answers 404 for', () => {
     assert.strictEqual(await refusal(read('company', missing, 503)), 'company_read_unavailable')
   })
 
-  test('a numeric search keeps its matches when something else answers for that ID', async () => {
+  test('a numeric search reads only the list, so nothing else can lose its matches', async () => {
     const row = { pk: 7, name: '18650', pathstring: 'Batteries/18650', description: '' }
     const results = [{ ...row, parent: null, structural: false }]
     const page = { count: 1, next: null, previous: null, results }
@@ -63,7 +63,7 @@ describe('a record InvenTree’s address answers 404 for', () => {
         targetContextId: '1c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03',
         list: async () => Response.json(page),
         matchList: unexpected,
-        read: async () => new Response('<html>404 Not Found</html>', { status: 404 }),
+        read: unexpected,
       }),
     )
     const { matches } = await search('category', '18650')
