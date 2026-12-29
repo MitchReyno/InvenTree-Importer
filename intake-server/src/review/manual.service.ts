@@ -16,7 +16,7 @@ import type { CaptureRead } from '#/capture/routes.ts'
 import { deploymentBinding, currentReviews, type ManualConfig } from './authority.service.ts'
 import { issue } from './model.ts'
 import { redactRuns } from './run-access.service.ts'
-import { materializeWithMedia } from './media/media-material.service.ts'
+import { batchMaterials } from './media/media-material.service.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 import {
   accountsForPlan,
@@ -245,15 +245,10 @@ export function manualService(
           (value) => value.state === 'queued' || value.state === 'recovery_required',
         )
         const blockingRunId = history.activeRunId ?? blockingRun?.runId
+        const materialOf = batchMaterials(client, config, capture.snapshot)
         const lots: ManualWorkspaceDto['lots'] = []
         for (const lot of capture.snapshot.lots) {
-          const material = await materializeWithMedia(
-            client,
-            config,
-            capture.snapshot,
-            [lot.id],
-            false,
-          )
+          const material = await materialOf([lot.id])
           const issues = [...material.issues]
           if (!binding) {
             issues.push(
@@ -309,13 +304,7 @@ export function manualService(
         let truncated = preparationsResult.length > LISTED_PREPARATIONS
         for (const row of preparationsResult.slice(0, LISTED_PREPARATIONS)) {
           const retained = await retainedPreparation(client, config, row.id)
-          const material = await materializeWithMedia(
-            client,
-            config,
-            capture.snapshot,
-            retained.preview.selected_lot_ids,
-            false,
-          )
+          const material = await materialOf(retained.preview.selected_lot_ids)
           const reviews = await currentReviews(client, batchId, material)
           const previouslyApproved = material.effects.some((value) =>
             Boolean(history.lots.get(value.contribution_key)?.live),

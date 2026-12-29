@@ -26,20 +26,23 @@ export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
     // `active_jobs` counts queued jobs too, so this does not claim an agent has started.
     return <Pill status="processing">Processing</Pill>
   }
-  if (workflow.open_questions > 0) {
+  const round = workflow.latest_round
+  const added = workflow.lots > 0 && workflow.approved >= workflow.lots
+  // A question may be left when its lot is approved, so it never hides how the round went.
+  const outranked = added || (round && RECOVERY.has(round.state))
+  if (workflow.open_questions > 0 && !outranked) {
     return <Pill status="needs-answer">{workflow.open_questions} need you</Pill>
   }
   if (workflow.lots === 0) {
     return <Pill status="draft">Draft</Pill>
   }
-  const round = workflow.latest_round
   if (round && RECOVERY.has(round.state)) {
     return <Pill status="failed">Needs recovery</Pill>
   }
   if (round && !SETTLED.has(round.state)) {
     return <Pill status="processing">Working in InvenTree</Pill>
   }
-  if (workflow.approved >= workflow.lots) {
+  if (added) {
     return addedComplete(workflow) ? (
       <Pill status="complete">Complete</Pill>
     ) : (

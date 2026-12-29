@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { runs } from '@invimport/test-kit'
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { BatchMatchDto, CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { catalogue, type Batch } from '#test/support/field-figures.ts'
@@ -14,6 +14,7 @@ import { running } from '#test/support/stage-sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
+import { inboxProjection } from '#/inbox/projection.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
@@ -52,6 +53,33 @@ describe('field questions in the header', () => {
     const { api, config } = batch.fixture
     const read = await recordsReader(api.pool, config, config, true).withProcessing(batch.batchId)
     return { asked: read.fieldQuestions.length, steps: read.stageWork!.steps }
+  }
+
+  /** What the Batches page counts for the batch, sharing the header's remembered counts. */
+  async function listed(batch: Batch, memory: Memory) {
+    const { config, db } = batch.fixture
+    const manual = { ...config, mediaEnabled: true }
+    const { batches } = await inboxProjection(
+      db.pool,
+      manual,
+      { archived: 'include' },
+      config,
+      memory,
+    )
+    return batches.find(({ id }) => id === batch.batchId)!.workflow.open_questions
+  }
+
+  /** The questions of the batch that its own reads list as open, apart from its fields'. */
+  async function otherQuestions({ fixture, batchId }: Batch) {
+    const processing = (await fixture.http(`/batches/${batchId}/processing`))
+      .value as ProcessingSnapshotDto
+    const match = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+    const open = (questions: readonly { state: string }[]) =>
+      questions.filter(({ state }) => state === 'open').length
+    return {
+      agents: open(processing.jobs.flatMap((job) => job.questions)),
+      match: open(match.questions),
+    }
   }
 
   const lotOf = (snapshot: CaptureSnapshotDto, label = LED) =>
@@ -156,6 +184,7 @@ describe('field questions in the header', () => {
     )
     assert.deepEqual(asking.batchSteps[0].steps, (await page(batch)).steps)
     assert.isFalse(asking.waitingTruncated)
+    assert.strictEqual(await listed(batch, memory), 2)
 
     // A page open on the batch has it already, and an archived batch waits for nobody.
     await edit(batch.fixture, batch.batchId, { kind: 'batch', archived: true })
@@ -171,6 +200,7 @@ describe('field questions in the header', () => {
     })
     assert.strictEqual((await page(batch)).asked, 0)
     assert.deepEqual((await outside(batch, memory)).batchSteps, [])
+    assert.strictEqual(await listed(batch, memory), 0)
   })
 
   const SEEDS = runs('intake/header-questions')
@@ -434,6 +464,13 @@ describe('field questions in the header', () => {
         moves.opened += Number(now.asked > was)
         moves.closed += Number(now.asked < was)
         pages.set(each.batchId, now)
+
+        const { agents, match } = await otherQuestions(each)
+        assert.strictEqual(
+          await listed(each, memory),
+          agents + (archived ? 0 : match) + now.asked,
+          'the Batches page',
+        )
       }
 
       for (const entry of header.batchSteps) {

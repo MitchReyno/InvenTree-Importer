@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { DATASHEET_FETCH_REFUSALS } from '@invimport/contracts/media'
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
-import { classifyFailure, failureMessage, leavesEarlierSendUnknown } from './command-failure'
+import {
+  classifyFailure,
+  definiteRefusal,
+  failureMessage,
+  isRefused,
+  leavesEarlierSendUnknown,
+  outcomeUnknown,
+} from './command-failure'
 
 const refused = (status: number, code: string) =>
   classifyFailure(new IntakeRequestError(status, code))
@@ -68,6 +75,44 @@ describe('failureMessage', () => {
     expect(failureMessage({ kind: 'boundary', code: 'unlisted' })).toMatch(/database was restored/)
     expect(failureMessage({ kind: 'conflict', code: null })).toMatch(/^Another client saved first/)
     expect(failureMessage({ kind: 'uncertain', code: null })).toMatch(/exact same request and key/)
+  })
+
+  it('tells a definite refusal from an outcome not known', () => {
+    for (const error of [
+      new IntakeRequestError(409, 'batch_archived'),
+      new IntakeRequestError(412, 'revision_conflict'),
+      new IntakeRequestError(503, 'setup_required'),
+      new WritesBlocked('no_database'),
+    ]) {
+      expect(isRefused(error), error.message).toBe(true)
+    }
+    for (const error of [
+      new IntakeRequestError(500, 'internal_error'),
+      new TypeError('Failed to fetch'),
+      new HistoryChanged(200),
+    ]) {
+      expect(isRefused(error), error.message).toBe(false)
+      expect(definiteRefusal(error), error.message).toBeNull()
+    }
+    expect(definiteRefusal(new IntakeRequestError(409, 'batch_archived'))).toEqual({
+      kind: 'retry',
+      beforeLookup: false,
+      message: 'Resume this batch before changing it.',
+    })
+    expect(definiteRefusal(new IntakeRequestError(400, 'invalid_request'))).toMatchObject({
+      beforeLookup: true,
+    })
+  })
+
+  it('leaves an unanswered send unknown until a refusal settles it', () => {
+    const outdated = new WritesBlocked('update_required')
+    const archived = new IntakeRequestError(409, 'batch_archived')
+    expect([outcomeUnknown(outdated, false), outcomeUnknown(outdated, true)]).toEqual([false, true])
+    expect([outcomeUnknown(archived, false), outcomeUnknown(archived, true)]).toEqual([
+      false,
+      false,
+    ])
+    expect(outcomeUnknown(new TypeError('Failed to fetch'), false)).toBe(true)
   })
 
   it('says which refusals leave an earlier send of the same command unknown', () => {

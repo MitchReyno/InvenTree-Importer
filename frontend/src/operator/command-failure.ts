@@ -101,6 +101,7 @@ const FETCH_REFUSALS: Record<DatasheetFetchRefusal, string> = {
 
 const REJECTION_MESSAGES: Record<string, string> = {
   lot_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
+  subject_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
   lot_excluded: 'One of these lots is excluded. Include it again to review or add it.',
   lot_already_approved:
     'A lot that is already approved can’t be changed this way. Its original run keeps its identity.',
@@ -195,12 +196,29 @@ const REJECTION_MESSAGES: Record<string, string> = {
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 
-/** An answer refused for want of access: nothing was saved, and it may be sent again. */
-export function accessRefusal(error: unknown) {
-  return refusedForAccess(error)
+/** Whether the server, or this page before sending, definitely refused a command. */
+export function isRefused(error: unknown) {
+  const { kind } = classifyFailure(error)
+  return kind === 'rejected' || kind === 'conflict'
+}
+
+/**
+ * Whether a request may still have been saved after this failure. `unanswered`: an earlier send of
+ * the same request got no answer, which a refusal that says nothing of it doesn't settle.
+ */
+export function outcomeUnknown(error: unknown, unanswered: boolean) {
+  return !isRefused(error) || (unanswered && leavesEarlierSendUnknown(error))
+}
+
+/**
+ * A command definitely refused, which may be sent again once the reason passes. Null when the
+ * outcome is unknown.
+ */
+export function definiteRefusal(error: unknown) {
+  return isRefused(error)
     ? {
         kind: 'retry' as const,
-        beforeLookup: true,
+        beforeLookup: leavesEarlierSendUnknown(error),
         message: failureMessage(classifyFailure(error)),
       }
     : null

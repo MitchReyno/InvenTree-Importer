@@ -10,7 +10,10 @@ import { captureInTransaction, listCaptureBatches } from '#/capture/capture.serv
 import { transaction } from '#/db/database.ts'
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import type { FieldQuestionMemory } from '#/processing/field-question-memory.ts'
+import { appQuestionCount } from '#/processing/open-questions.service.ts'
 import { inboxProcessing } from '#/processing/read.service.ts'
+import { doubtfulBatches } from '#/processing/reads.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
 import { latestInboxRound } from '#/review/manual.service.ts'
@@ -38,11 +41,14 @@ export async function inboxProjection(
   config: ManualConfig,
   query: CaptureListQueryDto,
   processingConfig: ProcessingConfig,
+  /** Each batch's field questions as last worked out, shared with the header. */
+  memory: FieldQuestionMemory,
 ): Promise<InboxListDto> {
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     await prepareMediaTransaction(client)
     const listed = await listCaptureBatches(client, config, query, INBOX_PAGE_SIZE)
+    let doubtful: Set<string> | undefined
     const batches: InboxListDto['batches'] = []
     for (const batch of listed.batches) {
       const capture = await captureInTransaction(client, config, batch.id)
@@ -55,6 +61,19 @@ export async function inboxProjection(
         (lot) => lot.review_state === 'reviewed' && !blocked.includes(lot),
       )
       const processing = await inboxProcessing(client, processingConfig, capture.snapshot)
+      // Only a batch with an Examine job can have a value in doubt.
+      if (processing.steps?.examine.jobs) {
+        doubtful ??= new Set(
+          (await doubtfulBatches(client, processingConfig, undefined)).map((row) => row.batch_id),
+        )
+      }
+      const appQuestions = await appQuestionCount(
+        client,
+        processingConfig,
+        capture.snapshot,
+        doubtful?.has(batch.id) ?? false,
+        memory,
+      )
       batches.push({
         ...batch,
         workflow: {
@@ -64,6 +83,7 @@ export async function inboxProjection(
           blocked: blocked.length,
           approved: review.lots.filter((lot) => lot.approved).length,
           ...processing,
+          open_questions: processing.open_questions + appQuestions,
           latest_round: await latestInboxRound(client, config, batch.id),
           thumbnail: config.mediaEnabled ? await inboxThumbnail(client, batch.id) : null,
           ...(config.mediaEnabled ? { evidence: await inboxEvidenceCounts(client, batch.id) } : {}),

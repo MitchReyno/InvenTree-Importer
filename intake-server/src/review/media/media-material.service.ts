@@ -9,8 +9,7 @@ import {
   type MediaKinds,
   stockSources,
 } from '@invimport/contracts'
-import { lotAgentOutcomes, type PartAgentUse } from '#/processing/field-questions.service.ts'
-import type { SessionBlocks } from '#/processing/flags/session-blocks.ts'
+import { batchAgentState, lotAgentOutcomes } from '#/processing/field-questions.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
@@ -32,25 +31,11 @@ import { createsCatalogueDrafts, type ManualConfig } from '#/review/authority.se
 const MAX_APPROVED_MEDIA_VERSIONS = 64
 const MAX_APPROVED_MEDIA_BYTES = 256n * 1024n * 1024n
 
-async function unavailableMedia(
-  client: PoolClient,
-  config: ManualConfig,
-  snapshot: CaptureSnapshotDto,
-  material: ManualMaterial,
-) {
-  if (config.mediaEnabled === undefined) {
-    return material
-  }
-  const retained = await mediaBatch(client, snapshot.id)
-  if (retained.length) {
-    material.issues.push(
-      issue(
-        'media_storage_unavailable',
-        'Restore the configured private media store before preparing this batch. Retained selections cannot be omitted.',
-      ),
-    )
-  }
-  return material
+function storageUnavailable() {
+  return issue(
+    'media_storage_unavailable',
+    'Restore the configured private media store before preparing this batch. Retained selections cannot be omitted.',
+  )
 }
 
 /**
@@ -83,50 +68,41 @@ export function requireBoundedClosure(
   return unique.size <= MAX_APPROVED_MEDIA_VERSIONS && totalBytes <= MAX_APPROVED_MEDIA_BYTES
 }
 
+/** What every lot's stage inputs are worked out from. */
+async function batchStageState(
+  client: PoolClient,
+  config: ManualConfig,
+  snapshot: CaptureSnapshotDto,
+  options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
+) {
+  const batchId = snapshot.id
+  // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
+  const lotIds = snapshot.lots.map((lot) => lot.id)
+  const confirmed = await parameterConfirmations(client, batchId, lotIds)
+  const fills = fillsOf(confirmed)
+  const companies = await companyPartChoices(client, batchId, snapshotTargets(snapshot, lotIds))
+  const agents = await batchAgentState(client, config, snapshot, {
+    lock: options.lock,
+    fillConfirmations: fills,
+    ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
+  })
+  const selections = options.mediaEnabled ? await currentImageSelections(client, batchId) : []
+  return { confirmed, fills, companies, agents, selections }
+}
+
 /**
  * The selected lots' confirmed images (with media) and confirmed key-parameter fills, which a
  * plan uses: each lot's own review facts bind them. A lot with neither has no entry.
  */
-async function lotStageInputs(
-  client: PoolClient,
-  config: ManualConfig,
+function lotStageInputs(
+  { confirmed, fills, companies, agents, selections }: Awaited<ReturnType<typeof batchStageState>>,
   snapshot: CaptureSnapshotDto,
   selectedIds: readonly string[],
-  options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
-): Promise<{
-  inputs: Map<string, LotStageInputs>
-  parts: Map<string, PartAgentUse>
-  blocks: Map<string, SessionBlocks>
-}> {
-  const batchId = snapshot.id
-  const selected = new Set(selectedIds)
-  // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
-  const confirmed = await parameterConfirmations(
-    client,
-    batchId,
-    snapshot.lots.map((lot) => lot.id),
-  )
-  const allFills = fillsOf(confirmed)
-  const companies = await companyPartChoices(
-    client,
-    batchId,
-    snapshotTargets(snapshot, selectedIds),
-  )
-  const fills = allFills.filter((fill) => selected.has(fill.lot_id))
-  const { outcomes, parts, blocks } = await lotAgentOutcomes(
-    client,
-    config,
-    snapshot,
-    [...selected].sort(),
-    {
-      lock: options.lock,
-      fillConfirmations: allFills,
-      ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
-    },
-  )
-  const selections = options.mediaEnabled ? await currentImageSelections(client, batchId) : []
+) {
+  const lotIds = [...new Set(selectedIds)].sort()
+  const { outcomes, parts } = lotAgentOutcomes(agents, snapshot, lotIds)
   const inputs = new Map<string, LotStageInputs>()
-  for (const lotId of [...selected].sort()) {
+  for (const lotId of lotIds) {
     const images = (selections.find((selection) => selection.lotId === lotId)?.images ?? []).map(
       (image) => ({
         role: image.role,
@@ -158,10 +134,66 @@ async function lotStageInputs(
       })
     }
   }
-  return { inputs, parts, blocks }
+  return { inputs, parts, blocks: agents.blocks }
 }
 
-/** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
+/** Reads on the first call and answers every later one from that read. */
+function once<T>(read: () => Promise<T>): () => Promise<T> {
+  let result: Promise<T> | undefined
+  return () => (result ??= read())
+}
+
+/** Builds the exact material of any selection of one batch's lots. */
+export type BatchMaterials = (selectedIds: string[]) => Promise<ManualMaterial>
+
+/**
+ * Materials for a transaction that asks about many selections of one batch. What they share is
+ * read once, on first use, so nothing may write to the batch between two calls. `lock` holds the
+ * media and settings, for a transaction that plans with them.
+ */
+export function batchMaterials(
+  client: PoolClient,
+  config: ManualConfig,
+  snapshot: CaptureSnapshotDto,
+  lock = false,
+): BatchMaterials {
+  const reviewContext = once(() => loadReviewContext(client, snapshot.id))
+  const catalogueDrafts = once(
+    async () =>
+      Boolean(snapshot.catalogue_drafts.length) && (await createsCatalogueDrafts(client, config)),
+  )
+  // A deployment that never had media has none to miss.
+  const mediaMissing = once(
+    async () =>
+      config.mediaEnabled !== undefined && (await mediaBatch(client, snapshot.id)).length > 0,
+  )
+  const batchMedia = once(async () => {
+    if (lock) {
+      await lockMediaRevision(client, snapshot.id)
+    }
+    return mediaSnapshot(client, config, snapshot.id)
+  })
+  const stageState = once(async () =>
+    batchStageState(
+      client,
+      config,
+      snapshot,
+      config.mediaEnabled
+        ? { mediaEnabled: true, lock, mediaKinds: mediaKindsOf(await batchMedia()) }
+        : { mediaEnabled: false, lock },
+    ),
+  )
+  return (selectedIds) =>
+    materialOf(snapshot, selectedIds, Boolean(config.mediaEnabled), {
+      reviewContext,
+      catalogueDrafts,
+      mediaMissing,
+      batchMedia,
+      stageState,
+    })
+}
+
+/** One selection's material, for a transaction that asks about no other. */
 export async function materializeWithMedia(
   client: PoolClient,
   config: ManualConfig,
@@ -169,14 +201,29 @@ export async function materializeWithMedia(
   selectedIds: string[],
   lock = true,
 ): Promise<ManualMaterial> {
-  const context = await loadReviewContext(client, snapshot.id)
-  const createsCatalogue =
-    Boolean(snapshot.catalogue_drafts.length) && (await createsCatalogueDrafts(client, config))
-  if (!config.mediaEnabled) {
-    const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
-      mediaEnabled: false,
-      lock,
-    })
+  return batchMaterials(client, config, snapshot, lock)(selectedIds)
+}
+
+/** Each part of a batch's shared state, read when a material first needs it. */
+interface BatchReads {
+  reviewContext: () => ReturnType<typeof loadReviewContext>
+  catalogueDrafts: () => Promise<boolean>
+  mediaMissing: () => Promise<boolean>
+  batchMedia: () => Promise<MediaSnapshotDto>
+  stageState: () => ReturnType<typeof batchStageState>
+}
+
+/** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
+async function materialOf(
+  snapshot: CaptureSnapshotDto,
+  selectedIds: string[],
+  mediaEnabled: boolean,
+  reads: BatchReads,
+): Promise<ManualMaterial> {
+  const context = await reads.reviewContext()
+  const createsCatalogue = await reads.catalogueDrafts()
+  if (!mediaEnabled) {
+    const stage = lotStageInputs(await reads.stageState(), snapshot, selectedIds)
     const base = materialize(
       snapshot,
       selectedIds,
@@ -192,7 +239,10 @@ export async function materializeWithMedia(
     if (base.companies.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
     }
-    return unavailableMedia(client, config, snapshot, base)
+    if (await reads.mediaMissing()) {
+      base.issues.push(storageUnavailable())
+    }
+    return base
   }
   const base = materialize(
     snapshot,
@@ -206,10 +256,7 @@ export async function materializeWithMedia(
     undefined,
     createsCatalogue,
   )
-  if (lock) {
-    await lockMediaRevision(client, snapshot.id)
-  }
-  const media = await mediaSnapshot(client, config, snapshot.id)
+  const media = await reads.batchMedia()
   const inputsBySubject = new Map<string, MediaInputs>()
   const digests = new Map<string, string>()
   for (const subject of base.subjects) {
@@ -243,11 +290,7 @@ export async function materializeWithMedia(
     )
     return base
   }
-  const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
-    mediaEnabled: true,
-    lock,
-    mediaKinds: mediaKindsOf(media),
-  })
+  const stage = lotStageInputs(await reads.stageState(), snapshot, selectedIds)
   const material = materialize(
     snapshot,
     selectedIds,

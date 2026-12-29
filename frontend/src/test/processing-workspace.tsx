@@ -135,13 +135,13 @@ export function deferredRead() {
 }
 
 // The job reads its marking, so its attempt detail is on the Examine step page.
-export function mount(client: ProcessingClient, cache = createServerQueryClient()) {
+export function mount(client: ProcessingClient, cache = createServerQueryClient(), shown = batch) {
   const dirty = vi.fn()
   const navigate = vi.fn()
   const view = render(
     <ServerStateProvider scope={scope} client={cache}>
       <ProcessingWorkspace
-        batch={batch}
+        batch={shown}
         client={client}
         view="examine"
         questionId={questionId}

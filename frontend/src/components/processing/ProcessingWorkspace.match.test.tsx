@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import {
   validate,
   type BatchMatchDto,
@@ -472,7 +473,7 @@ describe('Processing › Match', () => {
     await whenAvailable(send)
     await user.click(send)
 
-    expect(await within(form).findByText(/Match is searching again/)).toBeInTheDocument()
+    expect(await within(form).findByText(/Match has to search this lot again/)).toBeInTheDocument()
     expect(option).toBeChecked()
     await whenAvailable(within(form).getByRole('button', { name: 'Send answer' }))
     await user.click(within(form).getByRole('button', { name: 'Send answer' }))
@@ -680,6 +681,26 @@ describe('Processing › Match', () => {
     expect(new Set(keys).size).toBe(1)
   })
 
+  test('a check blocked by an update says so, unless an earlier one got no answer', async () => {
+    const user = userEvent.setup()
+    const client = clientFor(midway())
+    const outdated = new WritesBlocked('update_required')
+    client.checkMatches
+      .mockRejectedValueOnce(outdated)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(outdated)
+    mount(client)
+
+    const all = await screen.findByRole('button', { name: 'Check InvenTree again' })
+    for (const said of [/reload the page/, /^Not confirmed/, /^Not confirmed/]) {
+      await whenAvailable(all)
+      await user.click(all)
+      expect(await screen.findByText(said)).toBeVisible()
+    }
+    const [, second, third] = client.checkMatches.mock.calls.map((call) => call[2])
+    expect(third).toBe(second)
+  })
+
   test('a refused Change says Match is still waiting', async () => {
     const user = userEvent.setup()
     const client = clientFor(midway())
@@ -692,7 +713,9 @@ describe('Processing › Match', () => {
     await whenAvailable(change)
     await user.click(change)
     expect(
-      await screen.findByText('Match is still searching or waiting for your answer for this lot.'),
+      await screen.findByText(
+        'Match can’t do that for this lot yet: it is still searching, waiting for your answer, or couldn’t search InvenTree.',
+      ),
     ).toBeInTheDocument()
   })
 

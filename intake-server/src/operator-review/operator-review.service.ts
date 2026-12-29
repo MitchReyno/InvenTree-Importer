@@ -28,7 +28,7 @@ import {
   type StructuralOutcome,
 } from '#/capture/operator-commands.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from '#/review/media/media-material.service.ts'
+import { batchMaterials } from '#/review/media/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
 import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.service.ts'
 import { operatorReview, sourceHistory } from './projection.service.ts'
@@ -63,9 +63,10 @@ async function preparationCurrency(
   snapshot: CaptureSnapshotDto,
   preparations: PendingPreparation[],
 ) {
+  const materialOf = batchMaterials(client, config, snapshot)
   const currency = new Map<string, boolean>()
   for (const preparation of preparations) {
-    const material = await materializeWithMedia(client, config, snapshot, preparation.lotIds, false)
+    const material = await materialOf(preparation.lotIds)
     const current =
       !material.issues.length &&
       !unresolvedWarnings(material).length &&
