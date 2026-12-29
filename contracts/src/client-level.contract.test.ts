@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import {
   LEDGER,
   type LedgerEntry,
@@ -31,26 +32,47 @@ const frozenInbox = {
 }
 
 function inboxMedia(source: OpenApiDocument) {
-  const { requestBody, responses } = source.paths[INBOX].post as Operation
+  const inbox = source.paths[INBOX]?.post as Operation | undefined
   return {
-    request: requestBody!.content['application/json'],
-    response: responses['200'].content!['application/json'],
+    request: inbox?.requestBody?.content['application/json'],
+    response: inbox?.responses['200']?.content?.['application/json'],
   }
 }
 
-function inboxShapes(source: OpenApiDocument) {
+/** Whether the inbox still takes and answers what a tab of any level sends and reads. */
+function inboxKept(source: OpenApiDocument) {
   const { request, response } = inboxMedia(source)
   const { schemas } = source.components
-  return {
-    request: effectiveSchema(request.schema, schemas),
-    response: effectiveSchema(response.schema, schemas),
+  return (
+    request !== undefined &&
+    response !== undefined &&
+    isDeepStrictEqual(effectiveSchema(request.schema, schemas), frozenInbox.request) &&
+    isDeepStrictEqual(effectiveSchema(response.schema, schemas), frozenInbox.response)
+  )
+}
+
+/**
+ * What to do about a changed document, or null. The one source of advice, so its steps can't
+ * contradict another failure's: a new level can't protect the inbox, so that comes first.
+ */
+function diagnosis(source: OpenApiDocument, entries: LedgerEntry[], level: number) {
+  if (!inboxKept(source)) {
+    return (
+      `The request or receipt of POST ${INBOX} changed. The receipt is replayed to tabs of every level, ` +
+      'so both are frozen in contracts/tests/fixtures/inbox-*.json and a new CLIENT_LEVEL does not help. ' +
+      'Undo the change, or give the replay a version of its own first. Leave CLIENT_LEVEL and the ledger ' +
+      'until then, and run this test again.\n' +
+      'To see what changed: git diff origin/main -- contracts/generated/openapi.json'
+    )
   }
+  const repair = ledgerRepair(entries, level, writeContractDigest(source))
+  return repair && repairSteps(repair, entries)
 }
 
 describe('client-level', () => {
-  test('the ledger ends at the current level and the current write contracts', () => {
-    const repair = ledgerRepair(ledger, CLIENT_LEVEL, writeContractDigest(document))
-    assert.isNull(repair, repair ? repairSteps(repair, ledger) : '')
+  test('the write contracts keep the frozen inbox and match the last level in the ledger', () => {
+    const problem = diagnosis(document, ledger, CLIENT_LEVEL)
+    assert.isNull(problem, problem ?? '')
   })
 
   test('every write in the document is covered', () => {
@@ -67,23 +89,31 @@ describe('client-level', () => {
     assert.sameMembers(covered, writes)
   })
 
-  // A tab of any level can have its committed receipt replayed, so neither shape can move.
-  test('the replayed inbox receipt keeps its frozen request and response', () => {
-    assert.deepEqual(
-      inboxShapes(document),
-      frozenInbox,
-      'These shapes are replayed to tabs of every level, so they are frozen in contracts/tests/fixtures. ' +
-        'Undo the change, or give the replay a version of its own first.',
-    )
+  test.each(['request', 'response'] as const)(
+    'a field added to the inbox %s is told to undo it, not to raise the level',
+    (part) => {
+      const copy = structuredClone(document)
+      const media = inboxMedia(copy)[part]!
+      const shape = effectiveSchema(media.schema, copy.components.schemas) as { properties: object }
+      media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
+
+      const problem = diagnosis(copy, ledger, CLIENT_LEVEL)!
+      assert.include(problem, 'Undo the change')
+      assert.notInclude(problem, 'append')
+      assert.notInclude(problem, 'Set CLIENT_LEVEL')
+    },
+  )
+
+  test('an inbox route that moved is told the same', () => {
+    const copy = structuredClone(document)
+    delete copy.paths[INBOX]
+    assert.include(diagnosis(copy, ledger, CLIENT_LEVEL), 'Undo the change')
   })
 
-  test.each(['request', 'response'] as const)('a field added to the inbox %s is caught', (part) => {
+  test('another write that changed is told the ledger steps', () => {
     const copy = structuredClone(document)
-    const media = inboxMedia(copy)[part]
-    const shape = effectiveSchema(media.schema, copy.components.schemas) as { properties: object }
-    media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
-
-    assert.notDeepEqual(inboxShapes(copy)[part], frozenInbox[part])
+    delete copy.paths['/api/v1/batches'].post
+    assert.include(diagnosis(copy, ledger, CLIENT_LEVEL), `append { "level": ${CLIENT_LEVEL + 1}`)
   })
 })
 

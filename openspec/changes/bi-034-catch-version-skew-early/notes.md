@@ -142,6 +142,11 @@ None yet.
 - **2026-12-29T22:45+11:00, PR-A review round 14 (e6f670d19, Codex gpt-6.3-astra):** one blocking finding, fixed. The choice for a branch changing its own unmerged level came last, after steps it contradicts. It is now worked out as a state of its own, checked like the main repair, and offered as step 2, ending with "stop here".
   - **Impact check.** `repairSteps` now has two paths, and each is one state the test proves passes. The steps of the other path never depend on the first having been followed. The alternative is left out where the digest didn't move, since a raised level is then the change itself.
 
+- **2026-12-30, PR-A review round 15 (fadd02ac0, after merging `main` twice, Codex gpt-6.3-astra):** one blocking finding, fixed. A changed inbox shape failed two tests whose advice conflicted: raise the level, and undo the change.
+  - **Shared cause.** Rounds 2, 9, 10, 11, 14 and 15 are all advice that another check contradicts. The contracts test now has one `diagnosis`, which gives a single next action: the frozen inbox first, and the ledger only once that holds. The history check defers to it. No other check of this change tells its reader what to edit.
+  - **Impact check.** `rg -n "Undo the change|CLIENT_LEVEL in|append|Put the base" contracts/src/client-level.contract.test.ts contracts/tests/support tooling/ci` lists every line of advice: the diagnosis, the steps it prints and the history check's deferral.
+  - The merges left level 7 and its digest as they were.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
