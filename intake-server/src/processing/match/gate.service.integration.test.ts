@@ -1,10 +1,10 @@
 import { assert, describe, test, vi } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { catalogue, ledLot, type Batch, type Led } from '#test/support/field-figures.ts'
-import { formedBatch, settleClear, settleMatch } from '#test/support/lot-pipeline.ts'
+import { catalogue } from '#test/support/field-figures.ts'
+import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { edit, result, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -12,6 +12,8 @@ import { readStageHolds } from '#/processing/field-questions.service.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { matchGate } from './gate.service.ts'
 import { readMatch } from './state.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
+import { ledLot, type Led } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 

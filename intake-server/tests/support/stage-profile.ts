@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type { Fixture } from './lot-pipeline.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
 
 export const STAGE_ONLY_PROFILES = ['shared-vm-agent/4', 'native-agent/3'] as const
 
@@ -13,23 +12,6 @@ export const EXAMINE_GUIDE = [
   'logo-look-alikes',
   'same-part',
 ]
-
-export async function attemptInput(fixture: Fixture, attemptId: string) {
-  const rows = await fixture.db.pool.query<{
-    id: string
-    manifest_bytes: Buffer
-    manifest_digest: Buffer
-  }>(
-    `SELECT i.id,i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-    [attemptId],
-  )
-  const row = rows.rows[0]
-  return {
-    inputId: row.id,
-    manifest: decodeSessionInput(row.manifest_bytes, row.manifest_digest),
-  }
-}
 
 export async function packText(fixture: Fixture, profileId: string, stage: string) {
   const rows = await fixture.db.pool.query<{ text: string }>(

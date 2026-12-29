@@ -18,14 +18,14 @@ import {
   ackLog,
   full,
 } from '#test/support/answered-questions.ts'
-import { call, withSessions } from '#test/support/session-questions.ts'
+import { callOnce, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 
 describe('reading answered questions', () => {
   test('an answered question reads its summary and effects, waiting, then read at the advance', async () => {
     await withSessions(async ({ fixture, capture, url, a }) => {
-      const asked = await call(
+      const asked = await callOnce(
         url,
         a.token,
         'ask',
@@ -70,12 +70,12 @@ describe('reading answered questions', () => {
       assert.deepEqual(waiting.delivery, { state: 'waiting', read_at: null })
 
       const before = await sessionChanges(fixture, capture.batch.id)
-      const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
       const seq = read.items!.find((item) => item.kind === 'answer')!.seq
-      await call(url, a.token, 'read_inbox', { after_seq: seq })
+      await callOnce(url, a.token, 'read_inbox', { after_seq: seq })
       assert.strictEqual(await sessionChanges(fixture, capture.batch.id), before + 1)
       // Reading again at the same cursor logs nothing and publishes nothing.
-      await call(url, a.token, 'read_inbox', { after_seq: seq })
+      await callOnce(url, a.token, 'read_inbox', { after_seq: seq })
       assert.strictEqual(await sessionChanges(fixture, capture.batch.id), before + 1)
       const log = await ackLog(fixture, a.job)
       assert.deepEqual(
@@ -89,7 +89,7 @@ describe('reading answered questions', () => {
 
   test('an answer acknowledged before read times were kept still reads with no time later', async () => {
     await withSessions(async ({ fixture, capture, url, a }) => {
-      const asked = await call(url, a.token, 'ask', ask(capture.packetA.id, [choiceStep]))
+      const asked = await callOnce(url, a.token, 'ask', ask(capture.packetA.id, [choiceStep]))
       await answer(fixture, capture, a, asked.id!, {
         schema_version: 'bench-intake-answer/2',
         steps: [{ step_id: 'labels', value: { kind: 'choice', option_id: 'verified' } }],

@@ -1,14 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { assert } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import type {
-  BatchMatchDto,
-  CaptureObservationDto,
-  CaptureSnapshotDto,
-  ManualIssueDto,
-  ManualPreviewDto,
-  MediaLitViewRecipeDto,
-} from '@invimport/contracts'
+import type { ManualIssueDto, ManualPreviewDto, MediaLitViewRecipeDto } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
@@ -17,13 +10,10 @@ import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
-import { manualFixture } from './manual.ts'
+import { manualFixture, type ManualFixture } from './manual.ts'
 import { seedStoredPhoto } from './media-removal.ts'
-
-export type StageFixture = Awaited<ReturnType<typeof manualFixture>>
-
-export const MPN = 'RC0603FR-0710KL'
-export const MAKER = '61'
+import { snapshotOf, matchOf, observe, prepare } from './batch-routes.ts'
+import { MPN, MAKER } from './known-parts.ts'
 
 /** RES-0144 under the lot's MPN and maker, with no image and no datasheet. */
 export function res0144(image: string | null = null): MatchFakeRecords {
@@ -46,7 +36,7 @@ export function besidePart(image: string | null): MatchFakeRecords {
   }
 }
 
-export function processing(fixture: StageFixture) {
+export function processing(fixture: ManualFixture) {
   return fixture.config as unknown as ProcessingConfig
 }
 
@@ -67,7 +57,7 @@ export async function stageFixture(
   return fixture
 }
 
-export async function settle(fixture: StageFixture) {
+export async function settle(fixture: ManualFixture) {
   const looked = driftMemory(systemClock)
   for (;;) {
     const scan = await requestDriftedSearches(fixture.api.pool, processing(fixture), looked)
@@ -82,22 +72,8 @@ export async function settle(fixture: StageFixture) {
   }
 }
 
-export async function observe<
-  M extends 'category' | 'company' | 'location' | 'parameter_template' | 'category_parameter',
->(fixture: StageFixture, batchId: string, model: M, pk: string) {
-  const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-  assert.strictEqual(response.status, 201, JSON.stringify(response.value))
-  const observed = response.value as CaptureObservationDto
-  return {
-    observation_id: observed.id,
-    target_context_id: observed.target_context_id,
-    model,
-    pk: observed.pk,
-  }
-}
-
 /** The fixture's lots, and `extra` more, on one draft Part the operator confirms with MPN and maker. */
-export async function draftLots(fixture: StageFixture, extra = 0) {
+export async function draftLots(fixture: ManualFixture, extra = 0) {
   const capture = await fixture.seedCapture()
   const batchId = capture.batch.id
   const category = await observe(fixture, batchId, 'category', '81')
@@ -133,16 +109,8 @@ export async function draftLots(fixture: StageFixture, extra = 0) {
   return { capture, batchId, lots }
 }
 
-export async function snapshot(fixture: StageFixture, batchId: string) {
-  return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-}
-
-export async function matchOf(fixture: StageFixture, batchId: string) {
-  return (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
-}
-
 export async function answer(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   lotId: string,
   option: string,
@@ -160,27 +128,7 @@ export async function answer(
   assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
 }
 
-export async function prepare(fixture: StageFixture, batchId: string, lotIds: string[]) {
-  const scope = {
-    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
-    selected_lot_ids: lotIds,
-  }
-  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-  assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
-  const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-  assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
-  return prepared.value as
-    | { status: 'prepared'; preparation: ManualPreviewDto }
-    | { status: 'blocked'; issues: ManualIssueDto[] }
-}
-
-export async function prepared(fixture: StageFixture, batchId: string, lotIds: string[]) {
-  const result = await prepare(fixture, batchId, lotIds)
-  assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
-  return (result as { preparation: ManualPreviewDto }).preparation
-}
-
-export async function blockedCodes(fixture: StageFixture, batchId: string, lotIds: string[]) {
+export async function blockedCodes(fixture: ManualFixture, batchId: string, lotIds: string[]) {
   const result = await prepare(fixture, batchId, lotIds)
   assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
   return [
@@ -188,7 +136,7 @@ export async function blockedCodes(fixture: StageFixture, batchId: string, lotId
   ].sort()
 }
 
-export async function plan(fixture: StageFixture, preview: ManualPreviewDto) {
+export async function plan(fixture: ManualFixture, preview: ManualPreviewDto) {
   const row = (
     await fixture.db.pool.query('SELECT plan_bytes FROM manual_preparation WHERE id=$1', [
       preview.id,
@@ -211,7 +159,7 @@ export async function plan(fixture: StageFixture, preview: ManualPreviewDto) {
 }
 
 /** Lots decided as add stock to RES-0144 (or fill what's missing), Match settled. */
-export async function decided(fixture: StageFixture, option: 'add_stock_1' | 'fill_gaps_1') {
+export async function decided(fixture: ManualFixture, option: 'add_stock_1' | 'fill_gaps_1') {
   const batch = await draftLots(fixture)
   await settle(fixture)
   for (const lotId of batch.lots) {
@@ -222,7 +170,7 @@ export async function decided(fixture: StageFixture, option: 'add_stock_1' | 'fi
 
 /** A media command through the public route, at the batch's current media revision. */
 export async function mediaCommand(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   change: Record<string, unknown>,
 ) {
@@ -236,7 +184,7 @@ export async function mediaCommand(
 
 /** A decoded photo of the batch, linked to the lot through the public media command. */
 export async function lotPhoto(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   lotId: string,
   seed: number,
@@ -262,7 +210,7 @@ export async function lotPhoto(
 }
 
 export async function selectImages(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   lotId: string,
   partImage: MediaLitViewRecipeDto | null,
@@ -278,13 +226,13 @@ export async function selectImages(
 
 /** The PDF the operator selects as the Part attachment of the lot's Part: its datasheet. */
 export async function selectDatasheet(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   lotId: string,
   choice: { version: string } | 'declined' | 'unset',
 ) {
   const [mode, version] = typeof choice === 'string' ? [choice, null] : ['selected', choice.version]
-  const partSubjectId = (await snapshot(fixture, batchId)).lots.find(
+  const partSubjectId = (await snapshotOf(fixture, batchId)).lots.find(
     (lot) => lot.id === lotId,
   )!.part_subject_id!
   await fixture.db.pool.query(

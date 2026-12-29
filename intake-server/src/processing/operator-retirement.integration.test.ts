@@ -1,3 +1,4 @@
+import { processingOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -14,10 +15,8 @@ describe('operator-retirement', () => {
 
   const LED = 'led 0603 red'
 
-  async function read(batch: Batch): Promise<ProcessingSnapshotDto> {
-    const response = await batch.fixture.http(`/batches/${batch.batchId}/processing`)
-    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-    return response.value as ProcessingSnapshotDto
+  function read(batch: Batch) {
+    return processingOf(batch.fixture, batch.batchId)
   }
 
   /** Trusted setup through the real operator restructure command; Processing sees only capture. */

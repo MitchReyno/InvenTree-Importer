@@ -5,19 +5,9 @@ import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
 import { approveOf } from './rounds.ts'
 import { confirmImages, crops } from './stage-images.ts'
-import {
-  answer,
-  decided,
-  matchOf,
-  observe,
-  prepare,
-  prepared,
-  res0144,
-  settle,
-  snapshot,
-  stageFixture,
-  type StageFixture,
-} from './stage-preparation.ts'
+import { answer, decided, res0144, settle, stageFixture } from './stage-preparation.ts'
+import { snapshotOf, matchOf, observe, prepare, prepared } from './batch-routes.ts'
+import type { ManualFixture } from './manual.ts'
 
 /** Part 144 as InvenTree holds it: an image, two values, and room for two makers and a supplier. */
 export const PART_144 = {
@@ -36,7 +26,7 @@ interface Options {
   reader?: (reader: MatchReader) => MatchReader
 }
 
-async function seedPart(fixture: StageFixture) {
+async function seedPart(fixture: ManualFixture) {
   const { tolerance, grade, power, maker, supplier } = PART_144
   await fixture.fake.seedCatalogue({
     templates: [
@@ -85,7 +75,7 @@ export async function existingPartBatch(
   /** Edits the batch at its current revision, and gives the answer. */
   const edit = async (change: object) =>
     fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: (await snapshot(fixture, batchId)).revision,
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
       change,
     })
   const accepted = async (change: object) => {

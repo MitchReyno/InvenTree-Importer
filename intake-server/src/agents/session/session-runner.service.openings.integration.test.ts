@@ -7,12 +7,16 @@ import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
 import { triggeredLeads, seedPhoto } from '#test/support/sessions.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { receiptAttempts, inputOf } from '#test/support/stage-sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { openingText, runSessionTurn } from './session-runner.service.ts'
-import { bothProviders, queueLotAttempt, sealedInput } from '#test/support/agent-settings-batch.ts'
+import {
+  bothProviders,
+  queueLotAttempt,
+  inputManifest,
+} from '#test/support/agent-settings-batch.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
@@ -20,13 +24,12 @@ import {
   RESEARCH_A,
   RESEARCH_B,
   saveInstructions,
-  inputOf,
   THREE_LOTS,
   researchLots,
   guidanceOf,
 } from '#test/support/step-instructions.ts'
 import { successorOf } from '#test/support/stage-briefs.ts'
-import { attemptInput } from '#test/support/stage-profile.ts'
+
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import type { BriefEntryDto } from '@invimport/contracts'
 
@@ -92,7 +95,7 @@ describe('what a session is opened with', () => {
         'SELECT input_id FROM processing_attempt WHERE id=$1',
         [lead.attempt],
       )
-      const manifest = await sealedInput(fixture, input.rows[0].input_id)
+      const manifest = await inputManifest(fixture, input.rows[0].input_id)
       assert.strictEqual(manifest.part_description_style, style)
       const resumed = openingText(manifest, 1, true, lead.attempt)
       assert.strictEqual(resumed.includes(style), false)
@@ -192,7 +195,7 @@ describe('what a session is opened with', () => {
       })
       const capture = await fixture.seedCapture()
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
-      const text = openingText(await sealedInput(fixture, host.inputId), 0, false, host.attemptId)
+      const text = openingText(await inputManifest(fixture, host.inputId), 0, false, host.attemptId)
       assert.notMatch(text, /Public web pages|manufacturer datasheets/)
     } finally {
       await fixture.dispose()
@@ -319,7 +322,7 @@ describe('what a session is opened with', () => {
         'Your brief is in brief',
         'Check read_inbox whenever pending_inbox is above zero',
       ]
-      const stageLead = (await attemptInput(stage.fixture, stage.leadAttempt)).manifest
+      const stageLead = (await inputOf(stage.fixture, stage.leadAttempt)).manifest
       const stageOpening = openingText(stageLead, 0, false, stage.leadAttempt)
       for (const rule of sealedRules) {
         assert.strictEqual(stageOpening.includes(rule), false, rule)
@@ -330,7 +333,7 @@ describe('what a session is opened with', () => {
       // No /4 opening names a publishing tool: the Images pack publishes with propose_images.
       for (const stageName of ['research', 'images'] as const) {
         const { row } = await successorOf(stage, 'led 0603 red', stageName)
-        const lot = (await attemptInput(stage.fixture, row.attempt_id)).manifest
+        const lot = (await inputOf(stage.fixture, row.attempt_id)).manifest
         const opening = openingText(lot, 0, false, row.attempt_id)
         assert.strictEqual(opening.includes('publish proposals with propose'), false, stageName)
         assert.ok(opening.includes('Your brief is in brief'), stageName)

@@ -15,6 +15,7 @@ import { fakeManualBatch, observation, selection } from './fake-manual-batch.ts'
 import { FAKE_BINDING, FAKE_STREAM } from './fake-media-batch.ts'
 import type { Row } from './fake-tables.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
+import { MPN } from './known-parts.ts'
 
 type PartChoice = CaptureSnapshotDto['parts'][number]['choice']
 type DraftSpec = Extract<PartChoice, { mode: 'create' }>['spec']
@@ -58,7 +59,6 @@ export const existing = {
 export const keysOf = (mpn: string): MatchKeyDto[] => [
   { kind: 'mpn', mpn, manufacturer: 'Yageo', manufacturer_pk: MAKER_PK },
 ]
-export const MPN = 'RC0603FR-0710KL'
 
 /** A company InvenTree has; a drafted one has no key yet. */
 const pkOf = (company?: object) => (company && 'pk' in company ? company.pk : null)

@@ -6,7 +6,7 @@ import { settleRun } from '#/execution/apply.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { generator } from '#test/support/continuation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
-import { manualFixture } from '#test/support/manual.ts'
+import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
 import {
   attemptDispatch,
   chooseEffect,
@@ -17,7 +17,6 @@ import {
   selectedRecoveries,
   startedDispatch,
   writer,
-  type Fixture,
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import type { DispatchWork } from './runner.service.ts'
@@ -76,7 +75,7 @@ function refuseLost(world: World) {
 
 /** The runner's work, with apply in this process and events landing between its calls. */
 function work(
-  fixture: Fixture,
+  fixture: ManualFixture,
   dispatch: StartedDispatch,
   world: World,
   between: (call: string, events?: readonly Event[]) => Event | null,
@@ -127,7 +126,7 @@ function work(
 }
 
 /** Requests that write to InvenTree, by path; a key scan posts but stores nothing. */
-async function writes(fixture: Fixture) {
+async function writes(fixture: ManualFixture) {
   const records = await fixture.fake.records()
   const count = (path: string) =>
     records.filter((row) => row.method === 'POST' && row.path === path).length
@@ -135,7 +134,7 @@ async function writes(fixture: Fixture) {
 }
 
 /** What the operator can choose for an effect that isn't confirmed yet. */
-async function offers(fixture: Fixture, runId: string) {
+async function offers(fixture: ManualFixture, runId: string) {
   const run = await readRun(fixture, runId)
   return run.supported_effects!.filter(
     ({ certainty, recovery_action }) => recovery_action && certainty !== 'confirmed',
@@ -150,7 +149,7 @@ async function offers(fixture: Fixture, runId: string) {
  *   that is settled;
  * - a held source has a way forward, unless its unknown create named no record to check.
  */
-async function invariants(fixture: Fixture, runId: string, world: World, resends: number) {
+async function invariants(fixture: ManualFixture, runId: string, world: World, resends: number) {
   const rows = await dispatchRows(fixture, runId)
   assert.ok(
     rows.every(({ state }) => state === 'finished' || state === 'interrupted'),

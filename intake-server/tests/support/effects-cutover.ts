@@ -18,6 +18,7 @@ import { inProcessDispatchApply } from './in-process-apply.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from './manual.ts'
+import { approval } from './batch-routes.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -109,16 +110,6 @@ export async function cutoverFixture(fixture: Fixture) {
     retain,
     provisionStage,
     activation: async () => readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'),
-  }
-}
-
-export function approval(preview: ManualPreviewDto) {
-  return {
-    preparation_id: preview.id,
-    expected_plan_sha256: preview.plan_sha256,
-    expected_review_fingerprint: preview.review_fingerprint,
-    selected_lot_ids: preview.selected_lot_ids,
-    expected_target_revision: preview.target_revision,
   }
 }
 

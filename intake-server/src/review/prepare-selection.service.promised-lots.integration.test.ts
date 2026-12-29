@@ -13,7 +13,8 @@ import { releasedBatch } from '#test/support/released-batch.ts'
 import { releasedCatalogue } from '#test/support/released-catalogue.ts'
 import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
-import { besidePart, observe, snapshot } from '#test/support/stage-preparation.ts'
+import { besidePart } from '#test/support/stage-preparation.ts'
+import { snapshotOf, observe } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -303,7 +304,7 @@ const CASES: Record<LotPromise, Case | Record<string, Case>> = {
   async added_as_new(t) {
     const batch = await wronglyDisowned(t)
     const { accepted, batchId, fixture, a } = batch
-    const { lots } = await snapshot(fixture, batchId)
+    const { lots } = await snapshotOf(fixture, batchId)
     const lot = lots.find(({ id }) => id === a)!
     await accepted({ kind: 'lot_exclusion', lot_id: a, reason: 'Added as a new lot' })
     await accepted({
@@ -312,7 +313,9 @@ const CASES: Record<LotPromise, Case | Record<string, Case>> = {
       note: '3 counted.',
       part_subject_id: lot.part_subject_id,
     })
-    const added = (await snapshot(fixture, batchId)).lots.find(({ label }) => label === 'Packet C')!
+    const added = (await snapshotOf(fixture, batchId)).lots.find(
+      ({ label }) => label === 'Packet C',
+    )!
     await accepted({ kind: 'lot', id: added.id, quantity: { mode: 'set', value: '3' } })
     await batch.decide(added.id)
     const images = await crops(fixture, batchId, added.id, 1)
@@ -367,7 +370,7 @@ const CASES: Record<LotPromise, Case | Record<string, Case>> = {
     await batch.price(TAKEN_PRICE, a)
     const waiting = await lastRound(batch, a)
     assert.deepInclude(waiting, { outcome: 'not_made', live: true })
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const scope = { expected_batch_revision: revision, selected_lot_ids: [a] }
     assert.isAtLeast((await fixture.http(`/batches/${batchId}/reviews`, scope)).status, 400)
 
@@ -384,7 +387,7 @@ const CASES: Record<LotPromise, Case | Record<string, Case>> = {
     const exclusion = (reason: string | null) =>
       accepted({ kind: 'lot_exclusion', lot_id: a, reason })
     await exclusion('Damaged leads')
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const scope = { expected_batch_revision: revision, selected_lot_ids: [a] }
     assert.isAtLeast((await fixture.http(`/batches/${batchId}/reviews`, scope)).status, 400)
 

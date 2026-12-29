@@ -10,15 +10,14 @@ import { approveContribution } from '#test/support/contribution-approval.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import {
-  MPN,
   RES_0144,
   matchFixture,
   operatorLots,
-  readMatch,
   stageJobs,
   answer,
-  openQuestion,
 } from '#test/support/match-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -27,7 +26,7 @@ describe('answering a Match question', () => {
     const { fixture, fake, reader } = await matchFixture(t, RES_0144)
     const { capture, part, a, b } = await operatorLots(fixture, MPN)
     assert.deepEqual(await settleMatch(fixture, reader), ['question', 'question'])
-    let match = await readMatch(fixture, capture.batch.id)
+    let match = await matchOf(fixture, capture.batch.id)
     const lotA = match.lots.find((lot) => lot.lot_id === a.id)!
     assert.strictEqual(lotA.verdict, 'exact')
     assert.deepEqual(lotA.waits, ['research', 'images'])
@@ -88,7 +87,7 @@ describe('answering a Match question', () => {
       ['part', '144', fixture.config.targetContextId],
     )
     // Add stock skips Research; Images takes stock photos only, the Part having an image.
-    match = await readMatch(fixture, capture.batch.id)
+    match = await matchOf(fixture, capture.batch.id)
     const decided = match.lots.find((lot) => lot.lot_id === a.id)!
     assert.strictEqual(decided.state, 'decided')
     assert.deepEqual(decided.outcome?.research, { stage: 'research', mode: 'skipped' })
@@ -115,13 +114,11 @@ describe('answering a Match question', () => {
     })
     assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     assert.strictEqual(
-      (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
+      (await matchOf(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'searching',
     )
     assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
-    const kept = (await readMatch(fixture, capture.batch.id)).lots.find(
-      (lot) => lot.lot_id === a.id,
-    )!
+    const kept = (await matchOf(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!
     assert.strictEqual(kept.outcome?.revision, decided.outcome?.revision)
     assert.strictEqual((await stageJobs(fixture, a.id))[0].attemptId, images)
 
@@ -131,7 +128,7 @@ describe('answering a Match question', () => {
       {},
     )
     assert.strictEqual(reopened.status, 200, JSON.stringify(reopened.value))
-    const reasked = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const reasked = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const renewed = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${reasked.id}/answers`,
       answer(reasked, 'new_part'),
@@ -158,7 +155,7 @@ describe('answering a Match question', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a, b } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const match = await readMatch(fixture, capture.batch.id)
+    const match = await matchOf(fixture, capture.batch.id)
     const questions = [openQuestion(match, a.id)!, openQuestion(match, b.id)!]
     const answered = await fixture.http(`/batches/${capture.batch.id}/match/answers`, {
       answers: questions.map((question) => ({
@@ -193,7 +190,7 @@ describe('answering a Match question', () => {
       contextId: fixture.config.targetContextId,
     })
     await settleMatch(fixture, reader)
-    const match = await readMatch(fixture, capture.batch.id)
+    const match = await matchOf(fixture, capture.batch.id)
     const hitA = openQuestion(match, a.id)!
     assert.strictEqual(hitA.kind, 'contribution')
     assert.deepEqual(hitA.contribution, {
@@ -219,7 +216,7 @@ describe('answering a Match question', () => {
       answer(hitA, 'already_imported'),
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    const decided = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const decided = (await matchOf(fixture, capture.batch.id)).lots.find(
       (lot) => lot.lot_id === a.id,
     )!
     assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'already_imported' })
@@ -269,7 +266,7 @@ describe('answering a Match question', () => {
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, batchId), crystal.id)!
+    const question = openQuestion(await matchOf(fixture, batchId), crystal.id)!
     assert.strictEqual(question.kind, 'candidates')
     // Capture moves on under the identity (as a regroup does): it is stale before any republish.
     const [current] = (await batch.identities(crystal.id)).filter((row) => row.stale === null)
@@ -293,7 +290,7 @@ describe('answering a Match question', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const first = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const first = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const added = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${first.id}/answers`,
       answer(first, 'add_stock_1'),
@@ -302,7 +299,7 @@ describe('answering a Match question', () => {
     // Review's Move lots with no destination leaves the lot on no Part.
     await fixture.db.pool.query('UPDATE capture_lot SET part_subject_id=NULL WHERE id=$1', [a.id])
     await settleMatch(fixture, reader)
-    const again = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const again = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const renewed = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${again.id}/answers`,
       answer(again, 'new_part'),
@@ -326,7 +323,7 @@ describe('answering a Match question', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, part, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const asked = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const asked = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     // The operator confirms the MPN spelled another way: the same Part matches, but the lot's
     // identifiers and keys are new.
     const spec = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
@@ -346,7 +343,7 @@ describe('answering a Match question', () => {
       })
     }
     await settleMatch(fixture, reader)
-    const now = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const now = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     assert.notStrictEqual(now.id, asked.id)
     const stale = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${asked.id}/answers`,

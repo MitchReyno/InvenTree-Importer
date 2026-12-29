@@ -1,6 +1,6 @@
 # revalidate-stale-lots-in-session
 
-Status: in progress. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch decided RV-1 to RV-7 on 2026-12-21; RV-8 was decided on 2026-12-29 ([notes](notes.md#decisions)). Split out of [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) on 2026-12-21, when Mitch decided its NS-3 and NS-7 ([notes](../bi-072-notify-sessions-of-overrides/notes.md#decisions)).
+Status: in progress. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch decided RV-1 to RV-7 on 2026-12-21; RV-8 was decided on 2026-12-29 ([notes](notes.md#decisions)). Split out of [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) on 2026-12-21, when Mitch decided its NS-3 and NS-7 ([notes](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/notes.md#decisions)).
 
 ## Intended outcome
 
@@ -38,7 +38,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 ## Relation to other work
 
-- Needs [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072): its notices, quiet period, steering check and session responses.
+- Needs [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) (BI-072): its notices, quiet period, steering check and session responses.
 - [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068) lists this change as a prerequisite, since both change how lots stay in running sessions.
 
 ## Decisions
