@@ -577,6 +577,13 @@ describe('session-tools', () => {
       )
       assert.deepEqual(resent.value, sent.value)
       const chatPath = `/batches/${capture.batch.id}/processing/${a.job}/inbox`
+      const pinned = {
+        idempotency_key: randomUUID(),
+        text: 'And the lead spacing.',
+        attempt_id: a.attempt,
+      }
+      const sentPinned = await fixture.http(chatPath, pinned)
+      assert.strictEqual(sentPinned.status, 200, JSON.stringify(sentPinned.value))
       const countInbox = async () =>
         (
           await fixture.db.pool.query<{ count: string }>(
@@ -601,12 +608,26 @@ describe('session-tools', () => {
       ]
       const oldTabSends = frozenInboxValidator('inbox-replay-request')
       const oldTabReads = frozenInboxValidator('inbox-receipt-response')
-      assert.isTrue(oldTabSends(chat), JSON.stringify(oldTabSends.errors))
+      const committed = [
+        { body: chat, receipt: sent.value },
+        { body: pinned, receipt: sentPinned.value },
+      ]
+      const { attempt_id: _attempt, ...unpinned } = pinned
+      const otherSessions = [unpinned, { ...pinned, attempt_id: randomUUID() }]
       for (const oldLevel of [...withoutHistoryLevels, ...outdatedLevels]) {
-        const replayed = await fixture.http(chatPath, chat, undefined, oldLevel)
-        assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
-        assert.deepEqual(replayed.value, sent.value)
-        assert.isTrue(oldTabReads(replayed.value), JSON.stringify(oldTabReads.errors))
+        for (const { body, receipt } of committed) {
+          assert.isTrue(oldTabSends(body), JSON.stringify(oldTabSends.errors))
+          const replayed = await fixture.http(chatPath, body, undefined, oldLevel)
+          assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
+          assert.deepEqual(replayed.value, receipt)
+          assert.isTrue(oldTabReads(replayed.value), JSON.stringify(oldTabReads.errors))
+        }
+        // The same message for another session, or for none, is not the one committed.
+        for (const body of otherSessions) {
+          const refused = await fixture.http(chatPath, body, undefined, oldLevel)
+          assert.strictEqual(refused.status, 409)
+          assert.strictEqual((refused.value as { code: string }).code, 'update_required')
+        }
       }
       for (const oldLevel of withoutHistoryLevels) {
         const freshOld = await fixture.http(
@@ -674,7 +695,7 @@ describe('session-tools', () => {
       assert.strictEqual(wrongOutdated.status, 409)
       assert.strictEqual((wrongOutdated.value as { code: string }).code, 'update_required')
       assert.strictEqual(await countInbox(), inboxBefore)
-      assert.strictEqual(await countInbox(), '2')
+      assert.strictEqual(await countInbox(), '3')
       assert.strictEqual(await countEvents(), eventsBefore)
     })
   })

@@ -112,6 +112,11 @@ None yet.
   - Pre-existing (#1350): the design and proposal left out the sign-in and sign-out writes, which the server also exempts from the level. Both now name them. `contracts/TESTING.md` says that a new level doesn't protect exempt routes.
   - **Impact check.** The other member checks run only inside a write already. `rg -n "SESSION_ROUTES|readsOnly|replaysReceipts" intake-server/src/api` gives the three exemptions the documents now list. A `$ref` on a path hides its methods from both the digest and the list of writes; the generator needs each method inline, so it can't emit one.
 
+- **2026-12-29T19:45+11:00, PR-A review round 6 (f173d4e6c, Codex gpt-6.3-astra):** one blocking finding and one below the bar, both fixed.
+  - Moving the controls to their own document in round 2 lost two that tasks 1.4.6 and 1.4.8 name: a field added to an answer, and a changed inbox shape. Both are back.
+  - Below the bar: the replay case sent only a message for no session, while the browser always names one. It now also replays a message sent to a session, and refuses the same message for another session or for none.
+  - **Impact check.** Each item of task 1.4 was matched to a control: 1.4.1 a request field, 1.4.2 a path parameter, 1.4.3 whether a body is required, 1.4.4 a media constraint, 1.4.5 the fields named title and description, 1.4.6 a field added to an answer, 1.4.7 the shared error, 1.4.8 the two inbox cases and the PostgreSQL case.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

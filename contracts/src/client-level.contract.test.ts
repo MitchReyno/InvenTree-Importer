@@ -25,6 +25,28 @@ function readJson(path: string): unknown {
 const document = readJson('../generated/openapi.json') as OpenApiDocument
 const ledger = readJson('../tests/fixtures/client-write-levels.json') as LedgerEntry[]
 
+const frozenInbox = {
+  request: readJson('../tests/fixtures/inbox-replay-request.json'),
+  response: readJson('../tests/fixtures/inbox-receipt-response.json'),
+}
+
+function inboxMedia(source: OpenApiDocument) {
+  const { requestBody, responses } = source.paths[INBOX].post as Operation
+  return {
+    request: requestBody!.content['application/json'],
+    response: responses['200'].content!['application/json'],
+  }
+}
+
+function inboxShapes(source: OpenApiDocument) {
+  const { request, response } = inboxMedia(source)
+  const { schemas } = source.components
+  return {
+    request: effectiveSchema(request.schema, schemas),
+    response: effectiveSchema(response.schema, schemas),
+  }
+}
+
 describe('client-level', () => {
   test('the ledger ends at the current level and the current write contracts', () => {
     const repair = ledgerRepair(ledger, CLIENT_LEVEL, writeContractDigest(document))
@@ -47,22 +69,21 @@ describe('client-level', () => {
 
   // A tab of any level can have its committed receipt replayed, so neither shape can move.
   test('the replayed inbox receipt keeps its frozen request and response', () => {
-    const { requestBody, responses } = document.paths[INBOX].post as Operation
-    const { schemas } = document.components
-    const message =
-      'This shape is replayed to tabs of every level, so it is frozen in contracts/tests/fixtures. ' +
-      'Undo the change, or give the replay a version of its own first.'
+    assert.deepEqual(
+      inboxShapes(document),
+      frozenInbox,
+      'These shapes are replayed to tabs of every level, so they are frozen in contracts/tests/fixtures. ' +
+        'Undo the change, or give the replay a version of its own first.',
+    )
+  })
 
-    assert.deepEqual(
-      effectiveSchema(requestBody!.content['application/json'].schema, schemas),
-      readJson('../tests/fixtures/inbox-replay-request.json'),
-      message,
-    )
-    assert.deepEqual(
-      effectiveSchema(responses['200'].content!['application/json'].schema, schemas),
-      readJson('../tests/fixtures/inbox-receipt-response.json'),
-      message,
-    )
+  test.each(['request', 'response'] as const)('a field added to the inbox %s is caught', (part) => {
+    const copy = structuredClone(document)
+    const media = inboxMedia(copy)[part]
+    const shape = effectiveSchema(media.schema, copy.components.schemas) as { properties: object }
+    media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
+
+    assert.notDeepEqual(inboxShapes(copy)[part], frozenInbox[part])
   })
 })
 
@@ -155,6 +176,11 @@ describe('the write contract digest', () => {
         (copy.components.schemas.ItemEdit.properties = {
           title: { type: 'string', maxLength: 9 },
         }),
+    ],
+    [
+      'an optional field added to an answer',
+      (copy) =>
+        Object.assign(copy.components.schemas.Item.properties, { added: { type: 'string' } }),
     ],
     [
       'a success field reached through three references',
