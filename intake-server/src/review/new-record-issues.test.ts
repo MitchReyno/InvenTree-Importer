@@ -20,7 +20,9 @@ import {
 } from './new-record-issues.ts'
 
 const LOTS = [id(101), id(102)]
-const LONG = '𝄞'.repeat(300)
+/** The longest name and units InvenTree's template schema allows. */
+const LONG_NAME = '𝄞'.repeat(100)
+const LONG_UNITS = '𝄞'.repeat(25)
 const PRIOR = { runId: id(901), intentId: id(902), pk: '610' }
 const [PULL_UP, GRADED, EXISTING] = DRAFTED_SPEC.parameters
 
@@ -99,7 +101,7 @@ describe('new-record-issues', () => {
     })
 
     test('fits an issue however long the parameter’s name', () => {
-      const observations = [{ ...snapshot.observations[0]!, label: LONG }]
+      const observations = [{ ...snapshot.observations[0]!, label: LONG_NAME }]
       assert.lengthOf(said({ parameters: [{ ...EXISTING!, value: '<b>' }] }, observations), 1)
     })
   })
@@ -193,10 +195,10 @@ describe('new-record-issues', () => {
     })
 
     test('fits an issue however long the names, value and units', () => {
-      const values = { ...rules, choices: [], units: LONG }
+      const values = { ...rules, choices: [], units: LONG_UNITS }
       const value = 'x'.repeat(256)
       const spec = { parameters: [{ ...EXISTING!, value }] }
-      assert.lengthOf(said('11', { spec }, { label: LONG, values }), 1)
+      assert.lengthOf(said('11', { spec }, { label: LONG_NAME, values }), 1)
     })
   })
 })

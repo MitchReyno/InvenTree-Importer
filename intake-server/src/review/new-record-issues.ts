@@ -148,7 +148,10 @@ export interface ReadTemplate {
   values: TemplateValues
 }
 
-/** The values of new Parts that a template InvenTree already has wouldn't take. */
+/**
+ * The values of new Parts that a template InvenTree already has wouldn't take.
+ * TODO(#1598): a Part that names one template by its draft and by its PK isn't caught.
+ */
 export function existingTemplateIssues(
   material: Effects,
   parts: readonly PartBinding[],
