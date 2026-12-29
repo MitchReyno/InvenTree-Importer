@@ -111,7 +111,11 @@ const read = async (args: object) =>
     error?: string
     message?: string
     issues?: object[]
-    vocabulary?: { entries: { reference: { observation_id: string } }[]; total: number }
+    vocabulary?: {
+      entries: { reference: { observation_id: string } }[]
+      total: number
+      next_page_token?: string
+    }
     inventree?: unknown
   }
 
@@ -186,7 +190,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     assert.strictEqual(vocabulary?.total, 2)
   })
 
-  test('a held category is given at once, its latest read when there are two', async () => {
+  test('a category read twice is given as it was last read', async () => {
     // The later read sorts first by ID and by name.
     const later = '2026-12-27T00:00:01.000Z'
     held.observations = [
@@ -195,9 +199,8 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     ]
     const { vocabulary } = await read({ kind: 'category', pk: '1' })
     assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 1))
-    assert.deepEqual(held.asked, [])
 
-    const match = { pk: '1', name: 'Memory', path: 'ICs/Memory', structural: false }
+    const match = { pk: '1', name: 'Memory', path: 'ICs/Memory 1', structural: false }
     held.settled = lookup({ matches: [match], total: 1 })
     const { inventree } = await read({ kind: 'category', search: 'memory' })
     const [found] = (inventree as { results: { reference: { observation_id: string } }[] }).results
@@ -337,35 +340,98 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       mapping: { kind: 'parameter_template', model_type: null, enabled },
     })
 
-  test('a link the batch holds is given with its template, or is asked for', async () => {
+  test('a record read again is given as the batch now has it, or as it had it when unread', async () => {
+    const asked = { kind: 'category', pk: '1' }
+    const outcome = async (state: SettledLookup['state'], more: object[] = []) => {
+      held.observations = [observed(1, '1')]
+      held.settled = lookup({ state })
+      held.meanwhile = () => held.observations.push(...more)
+      const { vocabulary } = await read(asked)
+      return vocabulary?.entries.map(({ reference }) => reference.observation_id)
+    }
+    const renamed = observed(2, '1', { path: 'ICs/Memories' })
+    assert.deepEqual(await outcome('answered', [renamed]), [testId('d', 2)])
+    for (const state of ['answered', 'unavailable', 'expired'] as const) {
+      assert.deepEqual(await outcome(state), [testId('d', 1)], state)
+    }
+    // It has changed, or is gone.
+    for (const state of ['full', 'not_found', 'parent_only'] as const) {
+      assert.isUndefined(await outcome(state), state)
+    }
+    // Nothing is left to ask with.
+    held.limited = true
+    assert.deepEqual(await outcome('answered'), [testId('d', 1)])
+  })
+
+  test('a link the batch holds is given with its template', async () => {
     held.observations = [linkOf(1, '81'), templateOf(2)]
     const { vocabulary } = await read({ kind: 'category_parameter', pk: '81' })
     assert.deepEqual(
       vocabulary?.entries.map(({ reference }) => reference.observation_id),
       [testId('d', 1), testId('d', 2)],
     )
-    assert.deepEqual(held.asked, [])
-    const incomplete = [[linkOf(1, '81')], [linkOf(1, '81'), templateOf(2, false)]]
-    for (const observations of incomplete) {
+    held.settled = lookup({ state: 'unavailable' })
+    for (const observations of [[linkOf(1, '81')], [linkOf(1, '81'), templateOf(2, false)]]) {
       held.observations = observations
-      held.asked = []
-      await read({ kind: 'category_parameter', pk: '81' })
-      assert.deepEqual(held.asked, [{ model: 'category_parameter', pk: '81' }])
+      assert.isFalse((await read({ kind: 'category_parameter', pk: '81' })).ok)
     }
   })
 
-  test('a search leaves out a held record that no Part can use now', async () => {
-    held.observations = [templateOf(1)]
-    const template = { pk: '71', name: 'Access Time', units: 'ns' }
-    const search = async (usable: boolean) => {
-      held.settled = lookup({ matches: [{ ...template, usable }], total: 1 })
-      return read({ kind: 'parameter_template', search: 'access' })
+  test('a held record that InvenTree now has otherwise is given nowhere in the answer', async () => {
+    const company = {
+      ...other,
+      model: 'company' as const,
+      label: 'Acme',
+      mapping: { kind: 'company' as const, manufacturer: true, supplier: false },
     }
-    assert.strictEqual((await search(true)).vocabulary?.total, 1)
-    const { vocabulary, inventree } = await search(false)
-    assert.deepEqual(vocabulary, { entries: [], total: 0 })
+    const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true }
+    const category = { pk: '1', name: 'Memory', path: 'ICs/Memory 1', structural: false }
+    const maker = { pk: '7', name: 'Acme', manufacturer: true }
+    const cases = [
+      ['parameter_template', templateOf(1), template, [{ usable: false }, { name: 'Speed' }]],
+      ['category', observed(1, '1'), category, [{ structural: true }, { path: 'ROM/Memory' }]],
+      ['company', observed(1, '7', company), maker, [{ manufacturer: false }, { name: 'Acme 2' }]],
+    ] as const
+    for (const [kind, observation, match, changes] of cases) {
+      held.observations = [observation]
+      const shown = async (more: object) => {
+        held.settled = lookup({ matches: [{ ...match, ...more }], total: 1 })
+        const { vocabulary, inventree } = await read({ kind, search: 'm' })
+        const [found] = (inventree as { results: { reference?: object }[] }).results
+        return [vocabulary?.total, found?.reference !== undefined]
+      }
+      const labelled = observation.label.toLowerCase().includes('m') ? 1 : 0
+      assert.deepEqual(await shown({}), [labelled, true], kind)
+      for (const change of changes) {
+        assert.deepEqual(await shown(change), [0, false], JSON.stringify(change))
+      }
+    }
+  })
+
+  test('what a first page leaves out stays out of the next', async () => {
+    held.observations = Array.from({ length: 52 }, (_, index) =>
+      observed(index + 1, String(index + 1)),
+    )
+    const match = { pk: '52', name: 'Memory', path: 'ROM/Memory', structural: false }
+    held.settled = lookup({ matches: [match], total: 1 })
+    const search = { kind: 'category', search: 'memory' }
+    const first = await read(search)
+    assert.deepEqual([first.vocabulary?.entries.length, first.vocabulary?.total], [50, 51])
+    const next = await read({ ...search, page_token: first.vocabulary!.next_page_token })
+    assert.deepEqual(
+      next.vocabulary?.entries.map(({ reference }) => reference.observation_id),
+      [testId('d', 51)],
+    )
+    assert.strictEqual(next.vocabulary?.total, 51)
+  })
+
+  test('a link to another template than the batch read gives no link reference', async () => {
+    held.observations = [linkOf(1, '81'), templateOf(2)]
+    const template = { pk: '72', name: 'Speed', units: null, usable: true }
+    held.settled = lookup({ matches: [{ pk: '81', template, inherited: false }], total: 1 })
+    const { inventree } = await read({ kind: 'category_parameter', category: '12' })
     assert.deepEqual((inventree as { results: object[] }).results, [
-      { ...template, unusable: true },
+      { pk: '81', name: 'Speed', template: '72' },
     ])
   })
 

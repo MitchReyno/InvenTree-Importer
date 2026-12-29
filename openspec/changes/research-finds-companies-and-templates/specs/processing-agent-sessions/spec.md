@@ -13,7 +13,7 @@
 
 ### Requirement: Research looks the catalogue up in InvenTree
 
-`read_vocabulary` with a search and the kind category, company or parameter template SHALL also search the configured InvenTree for that kind. With a kind and a record's ID, it SHALL read that record into the batch, unless the batch holds it, and return its entry with the reference to cite.
+`read_vocabulary` with a search and the kind category, company or parameter template SHALL also search the configured InvenTree for that kind. With a kind and a record's ID, it SHALL read that record from InvenTree and return its entry with the reference to cite, saving it unless the batch holds it as InvenTree has it now. When InvenTree can't be read or no lookups are left, it SHALL return the entry the batch holds, if any.
 
 #### Scenario: An existing category in a new batch
 
@@ -61,7 +61,7 @@
 
 - **GIVEN** a category the batch already holds from the current InvenTree
 - **WHEN** Research asks for it by ID
-- **THEN** the held entry is returned with no InvenTree read and no second observation
+- **THEN** the held entry is returned, with no second observation
 
 #### Scenario: A category that holds only subcategories
 
@@ -154,6 +154,16 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 - **THEN** the search still counts as unanswered, because the agent never saw the result
 
 ## ADDED Requirements
+
+### Requirement: A lookup cites a record only as InvenTree has it now
+
+An answer that InvenTree was asked for SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results, the batch's own list beside them and that list's later pages.
+
+#### Scenario: A record changed since the batch read it
+
+- **GIVEN** a batch holding the template "Access Time", disabled or renamed in InvenTree since
+- **WHEN** Research searches for it
+- **THEN** the match shows how it is now, no reference to the earlier read is given, and asking for it by ID reads it again or refuses it
 
 ### Requirement: A catalogue search lists its matches
 

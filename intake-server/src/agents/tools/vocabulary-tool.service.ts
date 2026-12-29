@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import {
   CATALOGUE_SEARCH_KINDS,
   VOCABULARY_KINDS,
@@ -20,6 +21,7 @@ import {
   type FoundCategory,
   type FoundCompany,
   type FoundLink,
+  type FoundRecord,
   type FoundTemplate,
 } from '#/agents/catalogue-lookup/lookup-model.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
@@ -83,20 +85,11 @@ function heldRecords(
   targetContextId: string,
   kind: VocabularyKindDto,
 ) {
-  const entries = new Map(
-    catalogueVocabulary(observations, targetContextId).map((entry) => [
-      entry.reference.observation_id,
-      entry,
-    ]),
+  return new Map(
+    catalogueVocabulary(observations, targetContextId).flatMap((entry) =>
+      entry.reference.model === kind ? [[entry.reference.pk, entry]] : [],
+    ),
   )
-  const latest = new Map<string, BriefVocabularyEntryDto>()
-  for (const { id, model } of observations) {
-    const entry = model === kind ? entries.get(id) : undefined
-    if (entry) {
-      latest.set(entry.reference.pk, entry)
-    }
-  }
-  return latest
 }
 
 /**
@@ -183,6 +176,37 @@ const templateFacts = ({ units, usable }: FoundTemplate) => ({
   ...(usable ? {} : { unusable: true as const }),
 })
 
+/**
+ * Whether the batch's read of a match still says what InvenTree says now. Only then is its reference
+ * given: a proposal citing another would name a record that has changed.
+ */
+function agrees(match: FoundRecord, { label, path, mapping }: BriefVocabularyEntryDto) {
+  if ('structural' in match) {
+    return !match.structural && path === match.path
+  }
+  if ('usable' in match) {
+    return match.usable && label === match.name
+  }
+  if ('manufacturer' in match) {
+    return (
+      label === match.name &&
+      mapping?.kind === 'company' &&
+      mapping.manufacturer === match.manufacturer
+    )
+  }
+  return (
+    match.template.usable &&
+    mapping?.kind === 'category_parameter' &&
+    mapping.template_id === match.template.pk
+  )
+}
+
+/** Whether InvenTree's matches say otherwise of a record the batch holds. */
+function disagreed(lookup: SettledLookup, entry: BriefVocabularyEntryDto) {
+  const match = (lookup.matches ?? []).find(({ pk }) => pk === entry.reference.pk)
+  return match !== undefined && !agrees(match, entry)
+}
+
 /** What InvenTree answered a search or listing with, each match with its reference when the batch holds it. */
 function searched(
   model: VocabularyKindDto,
@@ -196,27 +220,28 @@ function searched(
   const total = lookup.total!
   const own = held(model)
 
-  const cited = (pk: string) => {
-    const reference = own.get(pk)?.reference
-    return reference ? { reference } : {}
+  const cited = (match: FoundRecord) => {
+    const entry = own.get(match.pk)
+    return entry && agrees(match, entry) ? { reference: entry.reference } : {}
   }
 
   switch (model) {
     case 'company': {
-      const results = (lookup.matches as FoundCompany[]).map(({ pk, name, manufacturer }) => ({
-        pk,
-        name,
-        ...(manufacturer ? {} : { not_manufacturer: true as const }),
-        ...cited(pk),
+      const results = (lookup.matches as FoundCompany[]).map((company) => ({
+        pk: company.pk,
+        name: company.name,
+        ...(company.manufacturer ? {} : { not_manufacturer: true as const }),
+        ...cited(company),
       }))
       return { state, kind: model, results, total }
     }
     case 'category': {
-      const results = (lookup.matches as FoundCategory[]).map(({ pk, name, path, structural }) => ({
-        pk,
-        name,
-        path,
-        ...(structural ? { parent_only: true as const } : cited(pk)),
+      const results = (lookup.matches as FoundCategory[]).map((category) => ({
+        pk: category.pk,
+        name: category.name,
+        path: category.path,
+        ...(category.structural ? { parent_only: true as const } : {}),
+        ...cited(category),
       }))
       return { state, kind: model, results, total }
     }
@@ -225,51 +250,28 @@ function searched(
         pk: template.pk,
         name: template.name,
         ...templateFacts(template),
-        ...(template.usable ? cited(template.pk) : {}),
+        ...cited(template),
       }))
       return { state, kind: model, results, total }
     }
     case 'category_parameter': {
       const templates = held('parameter_template')
-      const results = (lookup.matches as FoundLink[]).map(({ pk, template, inherited }) => {
-        const reference = template.usable ? templates.get(template.pk)?.reference : undefined
+      const results = (lookup.matches as FoundLink[]).map((link) => {
+        const { template, inherited } = link
+        const own = templates.get(template.pk)
         return {
-          pk,
+          pk: link.pk,
           name: template.name,
           template: template.pk,
           ...templateFacts(template),
           ...(inherited ? { inherited: true as const } : {}),
-          ...(template.usable && !inherited ? cited(pk) : {}),
-          ...(reference ? { template_reference: reference } : {}),
+          ...(inherited ? {} : cited(link)),
+          ...(own && agrees(template, own) ? { template_reference: own.reference } : {}),
         }
       })
       return { state, kind: model, results, total }
     }
   }
-}
-
-/**
- * The batch's records, without those the search beside them shows no Part can use now. The batch
- * may have read them before that changed.
- */
-function withoutUnusable(
-  { vocabulary }: Partial<ReturnType<typeof vocabularyPage>>,
-  lookup: SettledLookup,
-) {
-  if (!vocabulary) {
-    return {}
-  }
-  const unusable = new Set(
-    (lookup.matches ?? [])
-      .filter(
-        (match) =>
-          ('usable' in match && !match.usable) || ('structural' in match && match.structural),
-      )
-      .map(({ pk }) => pk),
-  )
-  const entries = vocabulary.entries.filter(({ reference }) => !unusable.has(reference.pk))
-  const total = vocabulary.total - (vocabulary.entries.length - entries.length)
-  return { vocabulary: { ...vocabulary, entries, total } }
 }
 
 /**
@@ -286,10 +288,18 @@ export async function readVocabularyTool(
   let input: SessionReadVocabularyArgsDto = {}
   let request: CatalogueLookupRequest | null = null
   let lookupId: string | null = null
+  let before: ReturnType<typeof heldRecord>
 
   // A listing's answer is InvenTree's links alone; a search's has the batch's records beside it.
-  const page = (observations: readonly CaptureObservationDto[]) =>
-    input.category === undefined ? vocabularyPage(observations, config.targetContextId, input) : {}
+  const page = (observations: readonly CaptureObservationDto[], lookup?: SettledLookup) =>
+    input.category === undefined
+      ? vocabularyPage(
+          observations,
+          config.targetContextId,
+          input,
+          (entry) => lookup !== undefined && disagreed(lookup, entry),
+        )
+      : {}
 
   const first = await withSession(context, token, { capture: false }, async (client, principal) => {
     input = validated<SessionReadVocabularyArgsDto>('SessionReadVocabularyArgs', args)
@@ -298,15 +308,12 @@ export async function readVocabularyTool(
     }
     const observations = await observationsInTransaction(client, config, principal.batchId)
     const record = inventreeRecord(input)
-    const held = record && heldRecord(observations, config.targetContextId, record)
-    if (held) {
-      return ok(client, principal, held)
-    }
     request = record ?? inventreeLinks(input) ?? inventreeSearch(input)
     lookupId = request && (await requestLookup(client, config, principal, request))
     if (record) {
-      return lookupId
-        ? ok(client, principal)
+      before = heldRecord(observations, config.targetContextId, record)
+      return lookupId || before
+        ? ok(client, principal, before)
         : refuse(
             'capacity_reached',
             `This session has made all its InvenTree lookups. Choose a record the batch has, or ${goOn(record.model)}`,
@@ -332,8 +339,12 @@ export async function readVocabularyTool(
     if (input.pk !== undefined) {
       const asked = { model, pk: input.pk }
       // Another session or the operator may have read it meanwhile, whatever kept this read back.
-      const refused = ['not_found', 'parent_only', 'unusable'].includes(lookup.state)
-      const held = refused ? undefined : heldRecord(observations, config.targetContextId, asked)
+      const now = heldRecord(observations, config.targetContextId, asked)
+      // With no room, a read the batch had before is of a record that has changed since.
+      const outdated =
+        ['not_found', 'parent_only', 'unusable'].includes(lookup.state) ||
+        (lookup.state === 'full' && isDeepStrictEqual(now, before))
+      const held = outdated ? undefined : now
       const { code, says } = REFUSALS[lookup.state]
       return held ? ok(client, principal, held) : refuse(code, says(asked))
     }
@@ -342,7 +353,7 @@ export async function readVocabularyTool(
       return refuse(REFUSALS.not_found.code, REFUSALS.not_found.says(asked))
     }
     return ok(client, principal, {
-      ...withoutUnusable(page(observations), lookup),
+      ...page(observations, lookup),
       inventree: searched(model, lookup, (kind) =>
         heldRecords(observations, config.targetContextId, kind),
       ),

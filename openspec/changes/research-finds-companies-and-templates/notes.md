@@ -200,6 +200,13 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 4.** A page token is made from the whole list, before anything is left out, so later pages still continue. Of the mock's other link reads, only the list lacked the template.
 
+- **Round 4**, Codex gpt-6.3-astra on `0332f9708`: 3 blocking, 1 not. All fixed.
+  - A search's second page could still give what its first left out, and a listing could pair a link's old reference with the reference of the template it is to now.
+  - Rounds 1 to 4 kept finding one class: a reference to a read that no longer matches InvenTree. The rule is now one function, `agrees`: an answer gives a reference only where the batch's read agrees with InvenTree's match in that answer. It covers results, the batch's list and its later pages, for all four kinds. The vocabulary gives each record once, as last read, and asking for a record by ID always reads InvenTree again, where BI-087 returned the held one unread.
+  - The fixture README still said link rows have no template. Two tests shared a copied helper.
+
+- **2026-12-30, impact check before round 5.** Searched every place that gives a vocabulary reference: the brief, `vocabularyPage`, `searched` and `heldRecord`. The brief reads no InvenTree, so it shows the last read. Tried for each kind: unchanged, renamed or moved, made unusable, gone, no room for the new read, InvenTree down, and no lookups left. A page token holds at most 25 places in a list of at most 100, so it stays under its 512 characters.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

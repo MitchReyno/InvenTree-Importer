@@ -28,7 +28,7 @@ const noPartCanUse = ({ model, structural, mapping }: CaptureObservationDto) =>
 /**
  * The batch's catalogue vocabulary: its retained category, parameter template, category mapping
  * and company observations in the current target context, each with the reference a proposal
- * cites. Ordered by kind, then label, then observation, so pages are stable. A Part or location
+ * cites, as it was last read. Ordered by kind, then label, then observation, so pages are stable. A Part or location
  * observation is not vocabulary, and one from an earlier target context can't be cited. Nor can a
  * category that holds only subcategories or a template that is disabled or for another model, which
  * no Part can use.
@@ -38,21 +38,14 @@ export function catalogueVocabulary(
   targetContextId: string,
 ): BriefVocabularyEntryDto[] {
   const entries: BriefVocabularyEntryDto[] = []
-  // Oldest first, so a record read again goes by its latest read.
-  const unusable = new Map(
+  // Oldest first, so each record keeps its latest read.
+  const latest = new Map(
     observations.flatMap((item) =>
-      item.target_context_id === targetContextId ? [[recordKey(item), noPartCanUse(item)]] : [],
+      item.target_context_id === targetContextId ? [[recordKey(item), item]] : [],
     ),
   )
-  for (const observation of observations) {
-    if (!isVocabularyKind(observation.model)) {
-      continue
-    }
-    if (observation.target_context_id !== targetContextId) {
-      continue
-    }
-    // An earlier read keeps what it said, so one made while no Part could use it stays out too.
-    if (noPartCanUse(observation) || unusable.get(recordKey(observation))) {
+  for (const observation of latest.values()) {
+    if (!isVocabularyKind(observation.model) || noPartCanUse(observation)) {
       continue
     }
     entries.push({

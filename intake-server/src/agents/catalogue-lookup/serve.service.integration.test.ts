@@ -29,10 +29,18 @@ const companies = (length: number) =>
     mapping: { kind: 'company', manufacturer: true, supplier: false },
   }))
 
+/** Asserts that a call is refused, with its code and words. */
+const refusals =
+  (look: Awaited<ReturnType<typeof researching>>['look']) =>
+  async (args: object, code: string, says: RegExp) => {
+    const answer = await look(args)
+    assert.strictEqual(answer.error, code)
+    assert.match(answer.message!, says)
+  }
+
 describe('a Research session looks the catalogue up in InvenTree through the web process', () => {
   test('a new batch’s session finds an existing category, reads it and cites it', async (t) => {
-    const { fixture, look, session, token, target, attemptId, lot, observations } =
-      await researching(t)
+    const { fixture, look, session, token, attemptId, lot, observations } = await researching(t)
     const found = await look({ kind: 'category', search: 'memory' })
     assert.strictEqual(found.vocabulary!.total, 0)
     assert.deepEqual(found.inventree, {
@@ -55,7 +63,7 @@ describe('a Research session looks the catalogue up in InvenTree through the web
       [entry.reference.observation_id, '34', 'Modules/Memory', false],
     )
 
-    // Found again it has its reference, and reading it again asks InvenTree nothing.
+    // Found again it has its reference, and reading it again saves nothing more.
     const again = await look({ kind: 'category', search: 'memory' })
     assert.deepEqual(
       again.inventree?.state === 'searched' &&
@@ -65,9 +73,8 @@ describe('a Research session looks the catalogue up in InvenTree through the web
         ['34', saved.id],
       ],
     )
-    const asked = target.asked.length
     assert.deepEqual((await look({ kind: 'category', pk: '34' })).vocabulary, read.vocabulary)
-    assert.strictEqual(target.asked.length, asked)
+    assert.lengthOf(await observations(), 1)
     for (const { image_items: _images, ...answer } of [found, read, again] as (typeof found &
       Partial<{ image_items: number }>)[]) {
       validate('SessionToolResult', answer)
@@ -92,8 +99,7 @@ describe('a Research session looks the catalogue up in InvenTree through the web
   })
 
   test('a maker written in full is found by its shorter name, read and cited', async (t) => {
-    const { fixture, look, session, token, attemptId, lot, observations, target } =
-      await researching(t)
+    const { fixture, look, session, token, attemptId, lot, observations } = await researching(t)
     const found = await look({ kind: 'company', search: 'National Semiconductor Corporation' })
     // Every match is listed: which one is the maker is for Research, then the operator.
     assert.deepEqual(found.inventree, {
@@ -119,9 +125,8 @@ describe('a Research session looks the catalogue up in InvenTree through the web
       [reference.observation_id, 'company', 'National Semiconductor'],
     )
     assert.deepEqual(saved.mapping, { kind: 'company', manufacturer: true, supplier: false })
-    const asked = target.asked.length
     assert.deepEqual((await look({ kind: 'company', pk: '62' })).vocabulary, read.vocabulary)
-    assert.strictEqual(target.asked.length, asked)
+    assert.lengthOf(await observations(), 1)
 
     const { manifest } = await inputOf(fixture, attemptId)
     const { note } = citations(manifest)
@@ -141,8 +146,7 @@ describe('a Research session looks the catalogue up in InvenTree through the web
   })
 
   test('a category’s templates are listed, read with their links and cited', async (t) => {
-    const { fixture, look, session, token, attemptId, lot, observations, target } =
-      await researching(t)
+    const { fixture, look, session, token, attemptId, lot, observations } = await researching(t)
     const category = await look({ kind: 'category', pk: '12' })
     const listing = { kind: 'category_parameter', category: '12' }
     const listed = await look(listing)
@@ -172,12 +176,11 @@ describe('a Research session looks the catalogue up in InvenTree through the web
       reference: link,
       template_reference: template,
     })
-    const asked = target.asked.length
     assert.deepEqual(
       (await look({ kind: 'category_parameter', pk: '81' })).vocabulary,
       read.vocabulary,
     )
-    assert.strictEqual(target.asked.length, asked)
+    assert.lengthOf(await observations(), 3)
 
     // Not linked to the category, so it is found by name and cited alone.
     const found = await look({ kind: 'parameter_template', search: 'access' })
@@ -281,11 +284,7 @@ describe('a Research session looks the catalogue up in InvenTree through the web
 
   test('each reason for no template or link is said', async (t) => {
     const { look, target, rows, observations } = await researching(t)
-    const refused = async (args: object, code: string, says: RegExp) => {
-      const answer = await look(args)
-      assert.strictEqual(answer.error, code)
-      assert.match(answer.message!, says)
-    }
+    const refused = refusals(look)
     const links = { kind: 'category_parameter' }
     await refused({ ...links, category: '99' }, 'validation_failed', /no category 99/)
     await refused({ ...links, pk: '99' }, 'validation_failed', /List the category’s links again/)
@@ -327,11 +326,7 @@ describe('a Research session looks the catalogue up in InvenTree through the web
 
   test('each reason a category has no reference is said, and none is saved', async (t) => {
     const { look, target, rows, observations } = await researching(t)
-    const refused = async (args: object, code: string, says: RegExp) => {
-      const answer = await look(args)
-      assert.strictEqual(answer.error, code)
-      assert.match(answer.message!, says)
-    }
+    const refused = refusals(look)
     await refused({ kind: 'category', pk: '99' }, 'validation_failed', /no category 99/)
     await refused({ kind: 'category', pk: '5' }, 'validation_failed', /only subcategories/)
     await refused({ kind: 'category', pk: '12', search: 'memory' }, 'validation_failed', /alone/)
