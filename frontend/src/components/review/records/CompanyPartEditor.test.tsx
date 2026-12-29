@@ -138,7 +138,10 @@ describe('CompanyPartEditor', () => {
     rerender(editor({ change, save, batch: yageoReadAgain({}) }))
     expect(add()).toBeEnabled()
     expect(pickerText('Manufacturer')).toBe(`Yageo (#${YAGEO.pk})`)
-    await pick('Manufacturer', `Yageo (#${YAGEO.pk})`)
+    // The batch keeps both reads, so the one company is listed twice.
+    await userEvent.click(screen.getByRole('combobox', { name: 'Manufacturer' }))
+    const [same] = screen.getAllByRole('option', { name: `Yageo (#${YAGEO.pk})` })
+    await userEvent.click(same!)
     await userEvent.click(add())
     expect(save).toHaveBeenCalledExactlyOnceWith({
       ...picked,
