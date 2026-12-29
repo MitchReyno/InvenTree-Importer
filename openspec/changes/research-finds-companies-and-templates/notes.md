@@ -94,6 +94,12 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:58+11:00, impact check before round 10.** `vocabularyPage` and `heldRecords` have one caller, the tool, and no longer read the database. A page token still goes stale when the records change. Tried a record saved between the two old reads, and a page of 25 in place of 100: each fails its test.
 
+- **Round 10**, Codex gpt-6.3-astra on `1c387d04e`: 1 blocking, 1 not.
+  - A numeric category search also reads that ID, so round 7's stricter 404 could lose the search. Only reads by ID are strict now.
+  - Two web-loop tests answered searches with fields missing (Pre-existing). One typed builder now makes them.
+
+- **2026-12-30T05:06+11:00, impact check before round 11.** The strict read has two callers, a category and a company asked for by ID. No list or search uses it: companies are searched through Match's list, which reads no ID.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

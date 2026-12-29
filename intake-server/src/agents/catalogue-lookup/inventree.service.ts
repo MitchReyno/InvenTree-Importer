@@ -11,7 +11,7 @@ import type { FoundCompany, FoundRecord } from './lookup-model.ts'
 
 /** The read-only InvenTree readers a lookup uses: the pickers' for categories, Match's for the rest. */
 export interface LookupReaders {
-  catalogue: CatalogueReader
+  catalogue: Pick<CatalogueReader, 'search' | 'record'>
   match: Pick<MatchReader, 'list' | 'company'>
 }
 
