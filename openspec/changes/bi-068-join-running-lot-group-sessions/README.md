@@ -75,6 +75,6 @@ All settled on 2026-12-29:
 
 - **Joining mid-turn:** no. The lot waits for the turn to end, and [`join-lots-mid-turn`](../join-lots-mid-turn/) follows (Mitch, JL-1).
 - **Finished sessions:** a setting: always, within an hour of finishing, or never (Mitch, JL-2).
-- **A session that has lost its provider conversation:** releases a lot it was never told about ([D6](design.md#d6-a-session-that-cant-go-on)).
+- **A session that has lost its provider conversation:** goes back to how it was, and the lot gets a new session ([D6](design.md#d6-a-failed-introduction-leaves-no-trace-on-the-session)).
 - **A released lot rejoining the session it left:** no ([D3](design.md#d3-which-session-matches)).
 - **How the media pin grows:** it doesn't need to ([D5](design.md#d5-no-media-pin-for-a-joined-lot)).

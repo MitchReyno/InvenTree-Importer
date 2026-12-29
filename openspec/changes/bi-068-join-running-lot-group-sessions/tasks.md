@@ -35,19 +35,19 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-A.
 
-- Outcome: a lot with a join row wakes its session, is introduced by the next turn that runs, and is released if the session can't go on (design D2, D6).
+- Outcome: a lot with a join row wakes its session, is introduced by the next turn, and given a new session if that turn fails, with its first session put back as it was (design D2, D6).
 
-- Scope and approach: the migration for `processing_lot_join` with its guard and grants; the helper for "waiting to be introduced" and its SQL twin; `resumeOwed`, `resumeWithdrawn` and `groupNeedsWake` (`agents/session/lot-delivery.service.ts`), `selectPendingGroups`, `claimTurn`, `openingChanged` and settlement; `memberClaim`; the resumed prompt with `groupBrief`; the release in `settleFailedGroups`' sweep; `canCancelProcessingAttempt`; the synthetic driver, which must work on lots a resumed turn introduces.
+- Scope and approach: the migration for `processing_lot_join` with its guard and grants; the helper for "waiting to be introduced" and its SQL twin; `resumeOwed`, `resumeWithdrawn` and `groupNeedsWake` (`agents/session/lot-delivery.service.ts`), `selectPendingGroups`, `claimTurn`, `openingChanged` and settlement; `memberClaim`; the resumed prompt with `groupBrief`; D6's helper in settlement and `interruptSessionState`, and the release in `settleFailedGroups`' sweep; `sessionSlotsToSpare`; `canCancelProcessingAttempt`; the synthetic driver, which must work on lots a resumed turn introduces.
 
 - Prerequisites: `revalidate-stale-lots-in-session` PR-C and PR-D.
 
-- Acceptance: "A joined lot is introduced by the session's next turn", except its history, and "A lot never told to its session is released when the session can't go on".
+- Acceptance: "A joined lot is introduced by the session's next turn", except its history, and "A failed introduction leaves the session as it was".
 
-- TDD approach: RED: PostgreSQL cases that seed a joined lot in a queued, waiting and finished session and expect a wake, a prompt with only that lot's section, and a mark after settlement. Then a crashed, timed-out and put-back turn (no mark), a held lot (no wake), a lot gone before the claim (idled) and before the send (put back), each lost conversation and missing sign-in (the lot released, done lots still `ready`, the others kept), Cancel before the wake, and a session with no join rows, unchanged.
+- TDD approach: RED: PostgreSQL cases that seed a joined lot in a queued, waiting and finished session and expect a wake, a prompt with only that lot's section, and a mark after settlement. Then a put-back turn and a startup timeout (still owed), a held lot (no wake), a lot gone before the claim (idled) and before the send (put back), Cancel before the wake, and a session with no join rows, unchanged. D6's rule is one table test: every ending in `classifyTurnEnd` and a lost worker, each with and without other work, with done, held, waiting and unfinished lots beside the joined one, compared with the state before the join.
 
 - Verification: the new cases and the existing lot-group, turn-claim and settlement files in CI; `pnpm test`; `pnpm test:obligations`.
 
-- Risks and decisions: the claim's role runs the release, so the test uses that role.
+- Risks and decisions: the claim's role runs the release and the worker's role the restore, so the tests use those roles.
 
 - [ ] 1.1 Recheck design D2, D3 and D6 against `memberClaim`, the release paths and "Lots leave a group only for these causes" as `revalidate-stale-lots-in-session` merged them, and correct the design first. List every reader of memberships (`grep -rn "memberWork(\|attemptMembers(\|processing_attempt_lot\|processing_lot_work" intake-server/src`) and of the turn count (`grep -rn "turnCount\|turn_count" intake-server/src`) and say for each whether a lot not yet introduced changes it.
 
@@ -153,7 +153,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 5.2 Run `pnpm openspec:overlap --change bi-068-join-running-lot-group-sessions`, then sync the delta specs into the main specs. "Lots leave a group only for these causes", which `revalidate-stale-lots-in-session` adds, must then also name a joined lot released because its session can't go on.
+- [ ] 5.2 Run `pnpm openspec:overlap --change bi-068-join-running-lot-group-sessions`, then sync the delta specs into the main specs. "Lots leave a group only for these causes", which `revalidate-stale-lots-in-session` adds, must then also name a joined lot whose introduction failed.
 
 - [ ] 5.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 

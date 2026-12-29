@@ -30,7 +30,7 @@ A session can take a late lot only when it was sealed with the provider, sign-in
 
 ### Requirement: Some queued lots always get a new session
 
-A lot queued by Start fresh, after its session failed, or after leaving a session before a turn introduced it, SHALL get a new session.
+A lot queued by Start fresh, after its session failed, or after a session's turn failed to introduce it, SHALL get a new session.
 
 #### Scenario: Start fresh gets a new session
 
@@ -56,7 +56,7 @@ A lot SHALL NOT join a session whose turn is running. When only a running sessio
 
 ### Requirement: A joined lot is introduced by the session's next turn
 
-A lot that joins a session SHALL wake it. The session's next turn SHALL open with the lot's own brief, within the opening's budget and naming where the rest is, and SHALL say that the lot has joined. The lot SHALL stay owed that turn until a turn given its brief has run to its end. A joined lot Match holds SHALL NOT wake the session on its own.
+A lot that joins a session SHALL wake it. The session's next turn SHALL open with the lot's own brief, within the opening's budget and naming where the rest is, and SHALL say that the lot has joined. The lot SHALL stay owed that turn while the turn is put back before it is sent. A joined lot Match holds SHALL NOT wake the session on its own.
 
 The session's history SHALL show when each late lot joined, the same through every lot.
 
@@ -66,33 +66,39 @@ The session's history SHALL show when each late lot joined, the same through eve
 - **WHEN** lot B joins
 - **THEN** the session's conversation is resumed with lot B's brief in its first prompt, B's result is published by the same session, and A's result is unchanged.
 
-#### Scenario: The turn crashes
-
-- **GIVEN** a joined lot whose first turn stops before it ends
-- **WHEN** the session runs again
-- **THEN** that turn opens with the lot's brief again.
-
 #### Scenario: The lot leaves before its first turn
 
 - **GIVEN** a finished session woken only by a joined lot
 - **WHEN** the lot is retired before the turn starts
 - **THEN** no turn runs, and the session returns to finished.
 
-### Requirement: A lot never told to its session is released when the session can't go on
+### Requirement: A failed introduction leaves the session as it was
 
-When a session's conversation can't be resumed or it waits for a sign-in, each joined lot that no turn has introduced SHALL be released and queued again for a new session, and each lot already done SHALL stay done with its output. Its other lots SHALL need Start fresh, as they do without a join.
+When the turn that introduces a joined lot fails for any reason but the operator's cancel, the lot SHALL be queued again for a new session, unless it already has a current output from that turn. When the turn had no other work, the session SHALL return to the state it was in before the lot joined, and its other lots SHALL keep their state, their outputs and what the operator can do with them. The session's history SHALL keep the turn's failure.
 
-#### Scenario: Conversation lost
+#### Scenario: Provider signed out
+
+- **GIVEN** three finished sessions with room, whose lots are done, and a provider that is signed out
+- **WHEN** a late lot joins the first and its turn needs a sign-in
+- **THEN** that session is finished again with its lots done, the late lot goes to a new session that waits for the sign-in, and the other two sessions are untouched.
+
+#### Scenario: The conversation is lost
 
 - **GIVEN** a finished session holding lot A, which is done, and lot B, which has just joined
 - **WHEN** the session's conversation can't be resumed
-- **THEN** B is queued again and goes to a new session, and A still reads as done with its result.
+- **THEN** B goes to a new session, and A still reads as done and is told of later corrections as before.
 
-#### Scenario: Several finished sessions and no sign-in
+#### Scenario: The worker stops during the turn
 
-- **GIVEN** three finished sessions with room, and a provider that is signed out
-- **WHEN** a late lot joins the first and its turn needs a sign-in
-- **THEN** the lot goes to a new session, which waits for the sign-in, and the other two finished sessions are untouched.
+- **GIVEN** a finished session whose only work is introducing lot B
+- **WHEN** the worker is lost in the middle of the turn and another starts
+- **THEN** the session is finished again, and B goes to a new session.
+
+#### Scenario: The turn had other work
+
+- **GIVEN** a session with an unread message for lot A, which lot B has joined
+- **WHEN** the turn crashes
+- **THEN** B goes to a new session, and the session is interrupted with the message still pending, as without a join.
 
 ### Requirement: Finished sessions take late lots by setting
 
