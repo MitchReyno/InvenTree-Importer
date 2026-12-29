@@ -84,7 +84,7 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
 `session/worker-passes.ts` runs the session worker's steps in order, every half second: queue Examine leads, merge identity work, claim lots, dispatch, relay instructions and wake sessions.
 A step that fails on a database timeout, lost connection or conflict is logged once as `session_worker_step_retrying` and left for the next pass, so the turns keep running. Every step must be safe to repeat after a commit whose answer was lost.
 Any other failure, or brief ones that last (`db/brief-failures.ts`), stops the worker as `session_agent_failed`, unless the failure has a code of its own (`session/worker-stop.ts`). Losing the supervisor lock ends the loop before its next step.
-The instruction relay, the identity work and the lot claim are exceptions: they log their own failures, whatever they are, and try again next pass, so the relay never stops the worker and the other two do only for a failure outside their own handling.
+This covers only failures that reach the loop. The relay logs its own, whatever they are, and tries again next pass. So do the Examine trigger for each batch, and the identity work and lot claim for their scans and each piece of work.
 
 ### Held capacity at startup
 

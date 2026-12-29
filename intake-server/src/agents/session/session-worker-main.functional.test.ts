@@ -265,7 +265,16 @@ describe('session-worker', () => {
       }
       await until(() => output.includes('session supervisor ready'), 'ready')
 
-      // Every pass's dispatch reads the commands, so it waits here until its statement is cancelled.
+      /** The worker's whole log records of an event so far. */
+      const records = (event: string) =>
+        output
+          .slice(0, output.lastIndexOf('\n') + 1)
+          .split('\n')
+          .filter((line) => line.startsWith('{'))
+          .map((line) => JSON.parse(line) as { event?: string; code?: string; step?: string })
+          .filter((record) => record.event === event)
+
+      // Dispatch and wake both read the commands, so one waits here until its statement is cancelled.
       const holder = await fixture.db.pool.connect()
       own(async () => holder.release(true))
       await holder.query('BEGIN')
@@ -277,19 +286,19 @@ describe('session-worker', () => {
          WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))`,
         [pid],
       )
-      await until(() => output.includes('session_worker_step_retrying'), 'the step is retried')
+      const retried = () => records('session_worker_step_retrying')[0]?.step
+      await until(() => retried() !== undefined, 'the step is retried')
       await holder.query('ROLLBACK')
-      await until(() => output.includes('session_worker_step_recovered'), 'the step recovers')
+      await until(
+        () => records('session_worker_step_recovered').some(({ step }) => step === retried()),
+        'the same step recovers',
+      )
       assert.isNull(worker.exitCode, output)
 
       // A table gone from under the worker is no brief failure.
       await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
       await until(() => worker.exitCode !== null, 'the worker stops')
-      const stopped = output
-        .split('\n')
-        .filter((line) => line.startsWith('{'))
-        .map((line) => JSON.parse(line) as { event?: string; code?: string })
-        .find((record) => record.event === 'session_agent_stopped')
+      const [stopped] = records('session_agent_stopped')
       assert.strictEqual(stopped?.code, 'session_agent_failed', output)
     },
   )

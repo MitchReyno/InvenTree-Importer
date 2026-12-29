@@ -2506,7 +2506,7 @@ Every surface that says how a session continues SHALL render only the continuati
 
 ### Requirement: A brief database failure doesn't end a turn or stop the worker
 
-A host inbox read, or a step of the session worker's loop that doesn't handle its own failures, that fails with a database timeout, a lost connection or a conflict SHALL be tried again at its next poll or pass, and SHALL count as failed only once such failures have come five in a row over at least a minute. Any other failure SHALL count at once. A failed step SHALL NOT hold up the pass's other steps. A read tried again SHALL give each item once and in order, also when the connection was lost after its commit. Losing the supervisor lock SHALL stop the worker at once. A worker that fails once it is ready SHALL stop with `session_agent_failed`, unless the failure has a code of its own, and never with `session_agent_startup_refused`.
+A host inbox read, or a step of the session worker's loop that doesn't handle its own failures, that fails with a database timeout, a lost connection or a conflict SHALL be tried again at its next poll or pass, and SHALL count as failed only once such failures have come five in a row over at least a minute. Any other failure SHALL count at once. A failed step SHALL NOT hold up the pass's other steps. A read tried again SHALL neither lose an item nor give one twice, also when the connection was lost after its commit. Losing the supervisor lock SHALL stop the worker at once. A worker that fails once it is ready SHALL stop with `session_agent_failed`, unless the failure has a code of its own, and never with `session_agent_startup_refused`.
 
 #### Scenario: One slow inbox read
 
@@ -2518,7 +2518,7 @@ A host inbox read, or a step of the session worker's loop that doesn't handle it
 
 - **GIVEN** a running turn whose inbox read commits and then loses its connection before the answer comes
 - **WHEN** the next poll reads the inbox
-- **THEN** the turn is given that read's item, once
+- **THEN** that read's item is still waiting, and the turn is given it once, in its place by the usual order, unless it was acknowledged, withdrawn or held meanwhile
 
 #### Scenario: A worker step times out
 
