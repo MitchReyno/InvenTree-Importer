@@ -478,12 +478,14 @@ describe('lot-delivery.service', () => {
               const left = [...calls]
               const lostCommits = [...commits]
               let ends = false
+              // Counted, not asserted: the loop would report a throw here as the turn's failure.
+              let lateReads = 0
               const faulty = faultyPool(pool, (statement) => {
                 // `transaction` drops the client when its rollback fails, and throws the first error.
                 if (statement === 'ROLLBACK') {
                   return 'none'
                 }
-                assert.isFalse(ends, 'nothing is read once the turn must end')
+                lateReads += ends ? 1 : 0
                 const { fault, arrives } = left.shift() ?? { fault: 'none', arrives: undefined }
                 if (arrives) {
                   arrive(arrives as keyof typeof lanes)
@@ -527,7 +529,11 @@ describe('lot-delivery.service', () => {
               turn.abort()
               await stop()
 
+              assert.strictEqual(lateReads, 0, 'nothing is read once the turn must end')
               assert.lengthOf(failures, ends ? 1 : 0)
+              if (ends) {
+                assert.match(String(failures[0]), /permission denied|the CLI refused the write/)
+              }
               for (const items of Object.values(lanes)) {
                 const got = sent.filter((item) => items.includes(item))
                 const due = ends ? items.slice(0, got.length) : items

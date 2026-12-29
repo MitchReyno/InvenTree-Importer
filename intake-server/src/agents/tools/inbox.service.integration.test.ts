@@ -163,6 +163,7 @@ describe('acknowledging a steered turn’s items', () => {
                 for (const item of items) {
                   dropping.drop()
                   assert.isUndefined(await turn.nextDelivery())
+                  assert.strictEqual(await releases(item), 1, 'the lost read had committed')
                   const next = await turn.nextDelivery()
                   assert.include(next?.text, item)
                   assert.strictEqual(await releases(item), 1)

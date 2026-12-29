@@ -127,10 +127,13 @@ describe('worker-passes', () => {
             /** Each step's failures since it last went through, by when they came. */
             const failures = new Map<string, number[]>(STEPS.map((name) => [name, []]))
             let ending: 'stop' | 'reject' | undefined
+            // Counted, not asserted: the loop would reject with a throw here, as it may have to.
+            let lateSteps = 0
+            const expectedLogs: string[] = []
             const steps = STEPS.map((name) => ({
               name,
               run: async () => {
-                assert.isUndefined(ending, 'no step runs once the loop must end')
+                lateSteps += ending ? 1 : 0
                 const event = left.shift() ?? { outcome: 'ok', ms: 0, stops: true }
                 ran.push(name)
                 time.advance(event.ms)
@@ -139,6 +142,9 @@ describe('worker-passes', () => {
                   ending = 'stop'
                 }
                 if (event.outcome === 'ok') {
+                  if (failures.get(name)!.length > 0) {
+                    expectedLogs.push(`${name} session_worker_step_recovered`)
+                  }
                   failures.set(name, [])
                   return
                 }
@@ -148,6 +154,8 @@ describe('worker-passes', () => {
                   run.length >= LASTING_FAILURES && run.at(-1)! - run[0]! >= LASTING_FAILURE_MS
                 if (event.outcome === 'fatal' || lasting) {
                   ending = 'reject'
+                } else if (run.length === 1) {
+                  expectedLogs.push(`${name} session_worker_step_retrying`)
                 }
                 throw event.outcome === 'fatal' ? new Error('fatal') : timeout()
               },
@@ -167,6 +175,7 @@ describe('worker-passes', () => {
               await nextTurn()
               time.advance(500)
             }
+            assert.strictEqual(lateSteps, 0, 'no step runs once the loop must end')
             assert.strictEqual(ended, ending)
             assert.isFalse(startedLate, 'nothing starts beside a pass once the loop must end')
             assert.deepEqual(
@@ -174,18 +183,12 @@ describe('worker-passes', () => {
               ran.map((_, index) => STEPS[index % STEPS.length]!),
               'every step runs in its turn',
             )
-            for (const name of STEPS) {
-              const events = logs.records
-                .filter((record) => record.step === name)
-                .map((record) => record.event)
-              assert.deepEqual(
-                events,
-                events.map((_, index) =>
-                  index % 2 ? 'session_worker_step_recovered' : 'session_worker_step_retrying',
-                ),
-                'each run of failures is logged once at each end',
-              )
-            }
+            const logged = logs.records.map(({ event, step }) => `${String(step)} ${String(event)}`)
+            assert.deepEqual(
+              logged,
+              expectedLogs,
+              'each run of failures is logged once at each end',
+            )
           })
         } finally {
           logs.stop()
