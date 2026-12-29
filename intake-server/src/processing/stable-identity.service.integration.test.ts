@@ -62,7 +62,7 @@ describe('a stable identity and its successors', () => {
   async function named(t: TestContext) {
     const batch = await formedBatch(t)
     const led = await batch.lot('led 0603 red')
-    const [observation] = led.evidence_observation_ids!
+    const [observation] = led.evidence_observation_ids
     const sources = [{ kind: 'evidence_observation', evidence_observation_id: observation }]
     const naming = (mpn: string, confidence = 'medium') => ({
       candidates: [{ mpn, manufacturer: 'Texas Instruments', confidence, sources }],

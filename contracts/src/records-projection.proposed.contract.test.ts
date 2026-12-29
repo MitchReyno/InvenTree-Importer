@@ -92,10 +92,7 @@ function captureWith(parts: object[], lots: object[]): CaptureSnapshotDto {
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: {
-      quantity: { mode: 'unset' },
-      location: { mode: 'set', value: ref(913, 'location') },
-    },
+    defaults: { location: { mode: 'set', value: ref(913, 'location') } },
     parts,
     lots,
     notes: [],

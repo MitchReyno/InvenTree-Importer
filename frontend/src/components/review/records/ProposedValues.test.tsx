@@ -27,7 +27,7 @@ const batch = {
   revision: '9',
   archived: false,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: [
     {

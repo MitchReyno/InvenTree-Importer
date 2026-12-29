@@ -3,11 +3,10 @@ import { Field, Input, Label, Select } from '#/forms'
 import type { Quantity } from '#/capture/types'
 type QuantityFieldProps = {
   value: Quantity
-  defaults: boolean
   onChange: (value: Quantity) => void
 }
 
-export function QuantityField({ value, defaults, onChange }: QuantityFieldProps) {
+export function QuantityField({ value, onChange }: QuantityFieldProps) {
   return (
     <Field>
       <Label>
@@ -22,7 +21,7 @@ export function QuantityField({ value, defaults, onChange }: QuantityFieldProps)
             )
           }
         >
-          {!defaults && <option value="inherit">Use batch default</option>}
+          <option value="inherit">Not given</option>
           <option value="unset">Not selected</option>
           <option value="unknown">Explicitly unknown</option>
           <option value="clear">Explicitly clear</option>

@@ -554,7 +554,7 @@ async function run(
           trace.push(`  paired, ${named?.ok ? `published ${named.id}` : named?.error}`)
           fresh = await snapshotOf(fixture, batchId)
         }
-        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids ?? []
+        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids
         if (!first || !second) {
           trace.push('  one observation')
           break

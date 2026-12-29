@@ -166,7 +166,7 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
           Quantity
           <Select {...register('quantityMode')}>
             <option value="set">Exact quantity</option>
-            <option value="inherit">Use batch default</option>
+            <option value="inherit">Not given</option>
             <option value="unknown">Explicitly unknown</option>
             <option value="clear">Explicitly cleared</option>
             <option value="unset">Not selected</option>

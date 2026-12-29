@@ -102,7 +102,7 @@ describe('the inline answer', () => {
       },
     ],
     parts: [],
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+    defaults: { location: { mode: 'clear' } },
     observations: [],
     notes: [],
   } as unknown as CaptureSnapshotDto
@@ -316,7 +316,7 @@ describe('a lot a round has', () => {
       </BatchCommandsProvider>,
     )
 
-  const defaults = { quantity: { mode: 'unset' }, location: { mode: 'clear' } }
+  const defaults = { location: { mode: 'clear' } }
   const plain = {
     ...OPERATOR_LOT,
     id: 'l',
@@ -368,7 +368,7 @@ describe('excluding a lot', () => {
       archived: false,
       lots: [{ ...lot, ...(excluded ? { excluded } : {}) }],
       parts: [],
-      defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
       observations: [],
       notes: [],
     }) as unknown as CaptureSnapshotDto

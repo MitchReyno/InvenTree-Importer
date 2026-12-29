@@ -25,7 +25,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: 'fixture',
   actor_id: batchId,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [{ id: partId, label: 'Shared resistor', revision: '1', choice: { mode: 'unset' } }],
   lots: [],
   notes: [],

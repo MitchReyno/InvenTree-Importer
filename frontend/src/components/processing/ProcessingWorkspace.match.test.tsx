@@ -51,7 +51,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-27T13:00:00Z',
   actor_id: id(3),
   target_context_id: id(4),
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],

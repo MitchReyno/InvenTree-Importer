@@ -96,7 +96,6 @@ describe('brief.service', () => {
       cursor: { stream_id: IDS.batch, sequence: '1' },
       defaults: {
         location: { mode: 'unset' },
-        quantity: { mode: 'unset' },
       },
       notes: [
         {

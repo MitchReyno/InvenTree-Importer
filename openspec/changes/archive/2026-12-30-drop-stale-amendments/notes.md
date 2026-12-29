@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers the drop, its notices and the brief entry. The archive (PR-Z) remains.
+PR-A ([#1587](https://github.com/MitchReyno/InvenTree-Importer/pull/1587)) delivered the drop, its notices and the brief entry. PR-Z syncs the specs and archives the change.
 
 ## Changes to the plan
 
@@ -63,7 +63,21 @@ None.
 
 - **Round 16 (`a967ed385`):** nothing meets the bar; three others, all Introduced and fixed. A Research brief also looked up the drops the lead was told of for other lots, before leaving them out. A test gave an amendment that cites no observation the reason of one that left the lot. Processing said evidence "left the lot" when it was deleted; the shared wording in `examine-fields.ts` now covers both, as the server's does. A feature test now opens a session's brief with one amendment given and one withheld.
 
+- **Round 17 (`9113933e6`):** nothing meets the bar; two others, both Introduced, in test fixtures only and fixed in PR-Z. The feature test's brief counted no entry in its Match section though it held two, and a match-notes test put an amendment under a lot its proposal didn't name.
+
+- **Merge with #1611, #1614 and #1617:** no interaction. The patch was unchanged by `git range-diff`.
+
+- **PR-Z round 1 (`daf3c391f`), all Introduced and fixed:** the sentence added while syncing, that a replaced identity tells no drop, also covered an identity from Examine that replaces nothing because the operator's correction stands. The spec put the unread notice in the brief, and it is in the inbox. The two fixtures were still briefs the server can't give: one had no Match entry or values, the other listed another lot in a Research brief. How a brief names a lot, written twice, is now one function with its own test.
+
+- **PR-Z round 2 (`9310fb112`), in the spec, Introduced and fixed:** the scenario for a waiting amendment didn't say that the drop has to change what the identity says. The next scenario covers a drop that doesn't. Four more were in the feature test's brief, all fixed: Match's generation and merged fields, the values' references, the time it was queued, and a photo's second observation. As both rounds found ways that one hand-written brief differs from the server's, the coordinator narrowed the bar for a fixture on 2026-12-30: it blocks only if it breaks the contract, counts its sections wrongly or could hide a display defect.
+
+- **PR-Z round 3 (`b1acda8da`), Introduced and fixed:** the answer scenario said the lead stays idle without saying that Examine's work didn't rely on the question. Every new scenario was then checked for a missing condition: two more assumed that only the amendment went stale, and now say so.
+
+- **PR-Z round 4 (`f6f7ef1e1`), Introduced and fixed:** two promises in `processing-match` now say that the new match has to let Research run, and one scenario that the waiting amendment itself stays current.
+
 ## Open items
+
+All are in merged behaviour, none was introduced by this change, and each issue owns its fix.
 
 - [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.
 - [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605) (Low, Pre-existing): Check again is refused while a stale amendment waits for the sweep beside another's question.

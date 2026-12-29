@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -160,15 +161,9 @@ describe('value notices for the facts Examine gave', () => {
 
   test('a batch default the lot inherits overrides its packaging', async (t) => {
     const { batch, told } = await counted(t)
-    await edit(batch.fixture, batch.batchId, {
-      kind: 'defaults',
-      quantity: { mode: 'unset' },
-      location: { mode: 'unset' },
-      stock: {
-        packaging: { mode: 'set', value: { kind: 'tube' } },
-        base: { packaging: { mode: 'unset' } },
-      },
-    })
+    const tube = { mode: 'set' as const, value: { kind: 'tube' } }
+    const read = await snapshotOf(batch.fixture, batch.batchId)
+    await edit(batch.fixture, batch.batchId, settingsSave(read, { stock: { packaging: tube } }))
     assert.deepEqual(await told(), [['packaging: bag, opened -> tube (edit)']])
   })
 
@@ -424,7 +419,7 @@ describe('value notices at the other writers', () => {
       },
     )
     const merged = await ledLot(batch, 'Merged')
-    const held = (await snapshotOf(fixture, batchId)).stock!.lots
+    const held = (await snapshotOf(fixture, batchId)).stock.lots
     assert.deepEqual(held.find((item) => item.lot_id === merged.lot.id)?.packaging, {
       mode: 'unknown',
     })

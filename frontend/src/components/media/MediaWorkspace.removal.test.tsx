@@ -44,7 +44,7 @@ const batch = {
   revision: '1',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [lot(lotA, 'Packet A'), lot(lotB, 'Loose reel')],
   parts: [{ id: partX, label: '1N4148', revision: '1', choice: { mode: 'unset' } }],
   notes: [],
