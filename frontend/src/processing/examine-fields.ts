@@ -23,7 +23,7 @@ export type StaleReason = Extract<
 export const STALE_REASON: Record<StaleReason, string> = {
   answer_received: 'an answer changed what it relied on',
   operator_correction: 'you corrected what it relied on',
-  evidence_removed: 'evidence it cited left the lot',
+  evidence_removed: 'evidence it cited was deleted or left the lot',
   lot_regrouped: 'the lot was regrouped',
   source_superseded: 'a source it relied on changed',
   subject_retired: 'the lot was retired',

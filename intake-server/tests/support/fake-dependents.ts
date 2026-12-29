@@ -38,9 +38,13 @@ const JOBS = [
 
 /**
  * A batch whose sessions published `proposals`, each resting on observations or on another. The
- * statements that ask what a change leaves stale, and whom to tell, are answered from them.
+ * statements that ask what a change leaves stale, and whom to tell, are answered from them, after
+ * the test's own `routes`.
  */
-export function fakeDependents(proposals: readonly FakeProposal[]) {
+export function fakeDependents(
+  proposals: readonly FakeProposal[],
+  { routes: own = [] }: { routes?: readonly Route[] } = {},
+) {
   const state = {
     /** Whether this deployment has Processing. */
     visible: true,
@@ -70,6 +74,7 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
       ? fields.filter((field) => field !== 'quantity')
       : fields
   const routes: Route[] = [
+    ...own,
     // `selectProposalsVisible`
     { match: 'has_table_privilege', reply: () => [{ visible: state.visible }] },
     // `selectLineageFacts`

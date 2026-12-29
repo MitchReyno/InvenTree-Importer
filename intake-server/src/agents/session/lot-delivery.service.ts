@@ -9,7 +9,7 @@ import {
   type InboxAcknowledgement,
   deliverablePayload,
   INBOX_READ_LIMIT,
-  pendingSessionInbox,
+  settlingSessionInbox,
   wakingSessionInbox,
   releaseInboxItems,
 } from '#/agents/tools/inbox.service.ts'
@@ -140,7 +140,8 @@ export async function resumeOwed(
 
 /**
  * Whether an idle session that isn't owed a turn yet holds value notices still settling, which will
- * wake it: every other pending item would have. Session reads show it as waiting for them.
+ * wake it: every other pending item would have, or waits for another turn (`wakingInboxItem`).
+ * Session reads show it as waiting for them.
  */
 export async function noticesSettling(
   client: PoolClient,
@@ -151,7 +152,7 @@ export async function noticesSettling(
 ) {
   const pending = group
     ? await groupPendingInbox(client, group, false, prepared, false)
-    : await pendingSessionInbox(client, lineageId, attemptId)
+    : await settlingSessionInbox(client, lineageId, attemptId)
   return pending > 0
 }
 
