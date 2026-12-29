@@ -367,7 +367,7 @@ describe('useIdentityAnswer', () => {
           draft_id: draftId,
           kind: 'manufacturer',
           value: { name: 'Kingbright' },
-          version: '10',
+          version: revision,
           actor_id: identityId(4),
           created_at: '2026-12-01T00:00:00.000Z',
         },
@@ -432,9 +432,9 @@ describe('useIdentityAnswer', () => {
   }
 
   it('starts the Part when a retry is answered for a manufacturer draft sent before it', async () => {
-    // The draft the page knows was removed, and a new one was sent in its place.
+    // The draft the page knows was removed, and a new one sent in its place: two edits.
     const redrafted = identityId(701)
-    const { save } = await answerWithDraft(identityId(700), withMaker(redrafted, '11'))
+    const { save } = await answerWithDraft(identityId(700), withMaker(redrafted, '12'))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     expect(save.mock.calls[1]).toEqual([
       expect.objectContaining({
@@ -447,7 +447,7 @@ describe('useIdentityAnswer', () => {
         }),
       }),
       expect.anything(),
-      '11',
+      '12',
     ])
   })
 

@@ -2259,7 +2259,7 @@ On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered
 
 ### Requirement: An identity answer never picks between like-named manufacturers
 
-An identity answer SHALL carry the manufacturer name the operator gave, or say they chose the company itself. Under the batch's lock, the server SHALL find the companies the batch has read with that name in any case. With several, it SHALL refuse the answer and name each, and the form SHALL offer them. With one or none, an answer giving another manufacturer SHALL be refused as made on an older batch.
+An identity answer SHALL carry the manufacturer name the operator gave, or say they chose the company itself. Under the batch's lock, the server SHALL find the companies the batch has read with that name in any case. With several, it SHALL refuse the answer and name each, and the form SHALL offer them. With one, an answer that doesn't give it SHALL be refused as made on an older batch, as SHALL one giving a company when none has the name.
 
 #### Scenario: Another session reads a like-named company
 
