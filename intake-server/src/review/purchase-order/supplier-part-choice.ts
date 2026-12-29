@@ -18,10 +18,8 @@ export type SupplierPartChoice =
   | { kind: 'missing'; numbers: string[] }
   | { kind: 'unclear'; numbers: string[] }
 
-/** The first source that has any: what was confirmed, then what was read, then Research. */
-function lotNumbers({ confirmed, read, researched }: LotNumbers) {
-  return [confirmed, read, researched].find((numbers) => numbers.length > 0) ?? []
-}
+/** What was confirmed for the lot, or else what was read from it. */
+const lotNumbers = ({ confirmed, read }: LotNumbers) => (confirmed.length ? confirmed : read)
 
 /** InvenTree can hold two that differ only in case or spaces, so an exact match decides then. */
 function matching(numbers: readonly string[], available: readonly AvailablePart[]) {

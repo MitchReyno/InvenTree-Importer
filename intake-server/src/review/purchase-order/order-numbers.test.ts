@@ -8,10 +8,7 @@ const supplier = {
   supplierLabel: 'Mouser Electronics',
 }
 const numbers = (sources: Partial<NumberSources>, asked: typeof supplier | object = supplier) =>
-  lotNumbers(
-    { given: [], shared: false, read: [], researched: [], ...sources },
-    { ...supplier, ...asked },
-  )
+  lotNumbers({ given: [], shared: false, read: [], ...sources }, { ...supplier, ...asked })
 const sku = (value: string, whose: object = {}) => ({ kind: 'sku' as const, sku: value, ...whose })
 
 describe('order-numbers', () => {
@@ -29,9 +26,7 @@ describe('order-numbers', () => {
     assert.deepEqual(numbers({ read }), {
       confirmed: [],
       read: ['a-1', 'B-2', 'C-3', 'E-5'],
-      researched: [],
     })
-    assert.deepEqual(numbers({ researched: [sku('A-1')] }).researched, ['A-1'])
   })
 
   test('one that Records gives another supplier isn’t this one’s', () => {
@@ -42,7 +37,6 @@ describe('order-numbers', () => {
     assert.deepEqual(numbers({ given: own, read: [sku('A-1')] }), {
       confirmed: ['A-1'],
       read: ['A-1'],
-      researched: [],
     })
   })
 

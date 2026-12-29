@@ -8,7 +8,12 @@ import type {
   OrderReader,
   OrderSettings,
 } from '#/inventory/order-reads.ts'
-import { orderTag, type OrderRead, type OrderSetting } from '#/inventory/order-requests.ts'
+import {
+  isOrderNumber,
+  orderTag,
+  type OrderRead,
+  type OrderSetting,
+} from '#/inventory/order-requests.ts'
 import type { MatchRecordResult } from '#/inventory/read-replies.ts'
 import { LIST_MAX_TIMEOUT_MS, type MatchListOperation } from '#/inventory/transport.ts'
 import { eachOf } from '#/review/each-of.ts'
@@ -214,8 +219,12 @@ async function readForOrder(
   const current = await currentOrder(reads, ask, orderTag(originalSourceKey, ask.draftId))
   const { supplierPk } = ask
   const { number } = ask.spec
-  const isNew = current.state === 'none' && supplierPk !== null && number !== null
-  const sameNumber = isNew ? await reads.numbered(supplierPk, number) : []
+  // A number InvenTree wouldn't keep is refused later, and may be too long to search for.
+  const isNew = current.state === 'none' && supplierPk !== null
+  const sameNumber =
+    isNew && number !== null && isOrderNumber(number)
+      ? await reads.numbered(supplierPk, number)
+      : []
   const pks = [...new Set(onOrder.flatMap(({ part }) => part ?? []))]
   const parts = await eachOf(
     pks,

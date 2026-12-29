@@ -109,10 +109,13 @@ export function orderNoteIssues({ note }: Pick<OrderAsk, 'note'>) {
     : []
 }
 
-/** Whether the lot was bought on the batch's order: it says nothing else of its supplier. */
+/** Whether the lot was bought on the batch's order: it follows the batch's supplier or names it. */
 function boughtOnOrder(snapshot: CaptureSnapshotDto, lotId: string, supplierPk: string | null) {
   const own = snapshot.context.find(({ subject_id: subject }) => subject === lotId)?.value.supplier
-  return own?.mode === 'set' ? own.value.pk === supplierPk : own?.mode !== 'clear'
+  if (own === undefined || own.mode === 'inherit') {
+    return true
+  }
+  return own.mode === 'set' && own.value.pk === supplierPk
 }
 
 interface OrderLotFacts {

@@ -48,16 +48,18 @@ function lotPreview(
 const otherSupplier = (lotId: string, { supplierLabel }: OrderAsk) =>
   warning(
     'order_other_supplier',
-    `This lot is from another supplier than ${quoted(supplierLabel)}, so it isn’t on the order.`,
+    `This lot isn’t down as bought from ${quoted(supplierLabel)}, so it isn’t on the order. If it was, set its supplier in Capture, then prepare again.`,
     lotId,
   )
 
 /** The batch's order as InvenTree has it, whether or not this round adds to it. */
-function existingOrder({ prior }: OrderAsk, { current, others }: OrderInput['reading']) {
+function existingOrder({ draftId }: OrderAsk, { request, reading }: OrderInput) {
+  const { current, others } = reading
   if (current.state === 'held') {
     return current.order
   }
-  return others.find(({ order }) => order.pk === prior?.pk)?.order ?? null
+  const made = request.made.filter((order) => order.draftId === draftId).map(({ pk }) => pk)
+  return others.find(({ order }) => made.includes(order.pk))?.order ?? null
 }
 
 /** What the operator approves of the order, with every value it sends. */
@@ -67,7 +69,7 @@ export function orderPreview(
   round: RoundPlan,
 ): ManualOrderPlanDto {
   const { spec, supplierLabel, description, currency, note, receiving } = ask
-  const existing = existingOrder(ask, input.reading)
+  const existing = existingOrder(ask, input)
   const offOrder = input.request.lots.filter((lot) => !lot.onOrder)
   const warnings = [
     ...(round.lots.length ? orderWarnings(ask, input, round) : []),

@@ -131,7 +131,7 @@ The box starts ticked when the round takes every lot of the batch that is still 
 
 A line needs a supplier part of the order's supplier. For each lot the app takes, in order: the one the plan makes, the one the operator chose for the lot, or the one with the lot's number. A lot with no number uses the only one the Part has with that supplier.
 
-**The lot's number** is the one the operator confirmed for the lot in Records. Failing that, it is the one read from the lot, and failing that, the one Research gives for the order's supplier. A label often carries several. If exactly one of them is a number the Part already has, or is to have, with that supplier, that is the lot's. Otherwise several count as unclear.
+**The lot's number** is the one the operator confirmed for the lot in Records. Failing that, it is the one read from the lot. What Research found isn't used, because nothing says which seller's it is, and the lot may be another packaging. A label often carries several. If exactly one of them is a number the Part already has, or is to have, with that supplier, that is the lot's. Otherwise several count as unclear.
 
 A number read from a label is kept today with no supplier, as a `sku`, `house_number` or `distributor_code`. All three count as the order's supplier's, because the lot is on that order. One known to be another supplier's doesn't count. A wrong guess here costs a question, not a wrong record.
 
@@ -153,6 +153,8 @@ If the lot has no number and its Part has no supplier part, the batch's setting 
 
 The digits come from a digest of the new Part's own ID in the app, or of the existing Part's ID in InvenTree. A later batch finds the Part's only supplier part and uses that, so it makes no second one. Match never uses one as a key, and pages show it as "Placeholder", so nobody takes it for the seller's number. Changing it to the real one is done in InvenTree.
 
+When lots with separate proposals choose one Part, the first one's proposal makes the placeholder for all of them.
+
 - **Rejected: one shared `NO-SKU`.** InvenTree allows it, but a search for it would find every such Part.
 
 A supplier part can name a supplier drafted in the batch, by its create, as a manufacturer already can. This also fixes #1529.
@@ -161,7 +163,7 @@ A supplier part can name a supplier drafted in the batch, by its create, as a ma
 - **How long it is kept:** a settings save drops a new supplier only when neither the settings nor a Part names it. Two of one name stop the preparation, since InvenTree keeps one company per name.
 - **What waits for it:** the batch's own supplier is still made before any of the round's stock. One that only Parts name is made only when a selected lot's Part needs it, and only those lots wait for it. The plan marks it `onlyForParts`, so a plan without one keeps its bytes. If an earlier round's can't be used again, preparation says so on a lot that needs it, where the batch's own stops the whole request.
 
-A lot whose own supplier differs from the batch's isn't on the order. Preparation names it.
+A lot is on the order only when it follows the batch's supplier or names the same one. A merge of lots from two suppliers has an unknown one, and is left off like a lot from elsewhere. Preparation names each, and says how to put it on.
 
 ### D9. Packs
 

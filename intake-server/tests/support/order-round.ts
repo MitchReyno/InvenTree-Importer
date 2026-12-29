@@ -100,7 +100,10 @@ export function orderInput(round: OrderRound = {}): OrderInput {
   const lots = round.lots ?? [requestedLot(1), requestedLot(2)]
   const current = round.reading?.current ?? { state: 'none' }
   const made = current.state !== 'none' && !(current.state === 'held' && current.byTag)
-  const { operations } = orderPlan(undefined, round.operation).plan
+  const operations = orderPlan(undefined).plan.operations.map((item) => ({
+    ...item,
+    ...round.operation,
+  }))
   const newPart = part(id(401), 'New Part', null)
   const spec = { ...newPart.spec, ...round.newPart }
   const ask: OrderAsk = {
@@ -140,10 +143,7 @@ export function orderInput(round: OrderRound = {}): OrderInput {
       current,
     },
     numbers: Object.fromEntries(
-      lots.map(({ lotId }) => [
-        lotId,
-        { confirmed: [], read: [], researched: [], ...round.numbers?.[lotId] },
-      ]),
+      lots.map(({ lotId }) => [lotId, { confirmed: [], read: [], ...round.numbers?.[lotId] }]),
     ),
     finishes: round.finishes,
     otherLots: round.otherLots ?? [],

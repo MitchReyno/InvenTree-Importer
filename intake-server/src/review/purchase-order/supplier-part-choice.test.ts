@@ -13,7 +13,6 @@ const parts = (...skus: string[]) =>
 const numbers = (fields: Partial<LotNumbers>): LotNumbers => ({
   confirmed: [],
   read: [],
-  researched: [],
   ...fields,
 })
 
@@ -34,13 +33,12 @@ describe('supplier-part-choice', () => {
     assert.deepEqual(choose({ read: ['A-CUT'] }), { kind: 'missing', numbers: ['A-CUT'] })
   })
 
-  test('what was confirmed counts before what was read, and that before Research', () => {
-    const [a, b, c] = ['A', 'B', 'C']
-    const all = { confirmed: [a!], read: [b!], researched: [c!] }
-    assert.strictEqual(choose(all, a!, b!, c!), 'A')
-    assert.strictEqual(choose({ ...all, confirmed: [] }, a!, b!, c!), 'B')
-    assert.strictEqual(choose({ researched: [c!] }, a!, b!, c!), 'C')
-    // An earlier source settles it even when only a later one is a number the Part has.
+  test('what was confirmed counts before what was read', () => {
+    const [a, b] = ['A', 'B']
+    const all = { confirmed: [a!], read: [b!] }
+    assert.strictEqual(choose(all, a!, b!), 'A')
+    assert.strictEqual(choose({ ...all, confirmed: [] }, a!, b!), 'B')
+    // A confirmed one settles it even when only the one read is a number the Part has.
     assert.deepEqual(choose(all, b!), { kind: 'unclear', numbers: ['A'] })
   })
 

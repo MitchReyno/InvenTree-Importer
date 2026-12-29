@@ -31,9 +31,8 @@ export interface NumberSources {
   given: readonly GivenNumber[]
   /** Several lots share the new Part, so its number says nothing of which one is this lot's. */
   shared: boolean
-  /** What was read from the lot, and what Research found, as Match searches with them. */
+  /** What was read from the lot, as Match searches with it. */
   read: readonly MatchKeyDto[]
-  researched: readonly MatchKeyDto[]
 }
 
 type Supplier = Pick<OrderAsk, 'spec' | 'supplierPk' | 'supplierLabel'>
@@ -63,27 +62,20 @@ const distinct = (numbers: readonly string[]) => [
  * The numbers a lot has for the order's supplier. One read with no supplier's name counts, since
  * the lot is on that order, unless Records says it is another supplier's.
  */
-export function lotNumbers(
-  { given, shared, read, researched }: NumberSources,
-  supplier: Supplier,
-): LotNumbers {
+export function lotNumbers({ given, shared, read }: NumberSources, supplier: Supplier): LotNumbers {
   const own = given.filter(({ company }) => sameSupplier(supplier, company))
   const others = new Set(
     given.filter((item) => !own.includes(item)).map(({ sku }) => partNumber(sku)),
   )
 
-  const numbers = (keys: readonly MatchKeyDto[]) =>
-    distinct(
-      keys.flatMap((key) =>
+  return {
+    confirmed: shared ? [] : distinct(own.map(({ sku }) => sku)),
+    read: distinct(
+      read.flatMap((key) =>
         key.kind === 'sku' && couldBeSuppliers(key, supplier) && !others.has(partNumber(key.sku))
           ? [key.sku]
           : [],
       ),
-    )
-
-  return {
-    confirmed: shared ? [] : distinct(own.map(({ sku }) => sku)),
-    read: numbers(read),
-    researched: numbers(researched),
+    ),
   }
 }

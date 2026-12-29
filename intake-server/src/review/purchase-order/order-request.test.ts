@@ -135,24 +135,28 @@ describe('order-request', () => {
     const key = (snapshot: CaptureSnapshotDto, n: number) =>
       orderLineKey(contributionBarcode(snapshot.source_id, testId('2', n)))
 
-    test('one with another supplier, or none, isn’t on the order', () => {
+    test('only one that follows the batch’s supplier or names it is on the order', () => {
       const reference = EXISTING_SUPPLIER.selection.reference
+      const ALL = [1, 2, 3, 4, 5, 6, 7]
       const snapshot = orderBatch(
         {},
         {
-          lots: [1, 2, 3, 4, 5].map((n) => orderBatchLot(n)),
+          lots: ALL.map((n) => orderBatchLot(n)),
           context: [
             lotSupplier(1, { mode: 'inherit' }),
             lotSupplier(2, { mode: 'set', value: reference }),
             lotSupplier(3, { mode: 'set', value: { ...reference, pk: '9' } }),
             lotSupplier(4, { mode: 'clear' }),
+            // As a merge of lots from two suppliers leaves it.
+            lotSupplier(6, { mode: 'unknown' }),
+            lotSupplier(7, { mode: 'unset' }),
           ],
         },
       )
       const facts = { snapshot, context: EMPTY_REVIEW_CONTEXT, ask }
-      const effects = [1, 2, 3, 4, 5].map((n) => effect(n))
+      const effects = ALL.map((n) => effect(n))
       const on = requestedLots(facts, effects, []).map(({ onOrder }) => onOrder)
-      assert.deepEqual(on, [true, true, false, false, true])
+      assert.deepEqual(on, [true, true, false, false, true, false, false])
       const off = requestedLots({ ...facts, ask: null }, effects, [])
       assert.isTrue(off.every(({ onOrder }) => !onOrder))
     })

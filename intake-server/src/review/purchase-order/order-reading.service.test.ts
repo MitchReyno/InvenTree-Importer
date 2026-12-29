@@ -138,6 +138,14 @@ describe('order-reading.service', () => {
     }
   })
 
+  test('a number InvenTree wouldn’t keep isn’t looked for', async () => {
+    const { ask } = NEW
+    const numbered = { ...NEW, ask: { ...ask!, spec: { ...ask!.spec, number: '9'.repeat(120) } } }
+    const { read, asked } = await reading({}, numbered)
+    assert.isEmpty(read!.sameNumber)
+    assert.isFalse(asked.some((name) => name.startsWith('number')))
+  })
+
   test('a made order is read before its lines, and its number isn’t looked for', async () => {
     const order = heldOrder()
     const { read, asked } = await reading({ orders: [order], lines: { 12: [heldLine(2)] } }, MADE)

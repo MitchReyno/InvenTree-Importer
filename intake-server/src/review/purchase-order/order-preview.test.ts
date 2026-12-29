@@ -1,6 +1,6 @@
 import { validate } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
-import { held, heldLine, orderInput, requestedLot } from '#test/support/order-round.ts'
+import { held, heldLine, heldOrder, orderInput, requestedLot } from '#test/support/order-round.ts'
 import { orderPreview, type RoundPlan } from './order-preview.ts'
 
 const NOTHING: RoundPlan = {
@@ -27,6 +27,14 @@ describe('order-preview', () => {
       shown.warnings.map(({ code }) => code),
       ['order_other_supplier'],
     )
+    // With no lot on the order it isn't read as this round's, only as one the batch made.
+    const others = [
+      { order: heldOrder(), lines: [] },
+      { order: heldOrder({ pk: '9' }), lines: [] },
+    ]
+    const input = orderInput({ lots, reading: { others }, ask: { prior: null } })
+    input.request.made = [{ draftId: input.request.ask!.draftId, pk: '9' }]
+    assert.strictEqual(preview(input).existing!.pk, '9')
   })
 
   test('more lines than the page lists are cut, each named as InvenTree shows it', () => {

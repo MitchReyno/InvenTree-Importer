@@ -71,7 +71,7 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **Received lots keep their stock line in the plan.** `purchaseOrder` names them as received, so Match, approval and the claims read every lot the same way. The step that makes the stock differs.
 
-- **The round's settings are asked for twice, and read once.** Preparation reads InvenTree outside the locks, then works out again what the batch asks for. Approval plans from the kept reading. So lots added to the batch since don't make it stale, and whether the round finishes the order is kept as it was chosen.
+- **The round's settings are asked for twice, and read once.** Preparation reads InvenTree outside the locks, then works out again what the batch asks for. Approval plans from the kept reading. So a lot added to the batch since doesn't make it stale, unless it shares a selected lot's new Part, and whether the round finishes the order is kept as it was chosen.
 
 - **An order found by its tag** keeps its create step, which takes it up at apply. It has to match the supplier, number and date. One whose ID is known has to match only the supplier, since InvenTree lets people change the rest.
 
@@ -175,3 +175,12 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Readers checked:** the search for a lost stock item reads every kept read of a preparation, and takes only stock reads from them. A lot's receipts and the catalogue's are asked for by kind, so an order's reads don't reach them.
 - **Checked, right as it is:** two windows approving a first round, since the second finds the first one's claim. An order deleted, completed, put on hold or copied between rounds. A line received by hand, then the lot split, linked, moved to another supplier or prepared with the setting off. A lot added to the batch between preparation and approval. A Part shared by lots with different numbers.
 - **Not covered here:** a change in InvenTree between approval and the writes. Task 5 reads the order again before each.
+
+**Round 1 (`2f8173684`, a fresh Opus reviewer).** No way found to plan a second order or line, or to change a plan without an order. Two findings met the bar. All seven are fixed.
+
+- **Fixed, met the bar:** two lots with separate proposals for one Part in InvenTree, neither with a number, made preparation fail with no reason. One made-up number was kept for the Part, but each lot named the step of its own proposal. The first lot's now makes it for all.
+- **Fixed, met the bar:** a lot whose supplier is unknown went on the order with nothing said. A merge of lots from two suppliers makes one. Only a lot that follows the batch's supplier or names it is on the order now, and the rest are named.
+- **Fixed, minor:** the guides said a lot added since never makes a preparation stale. One that shares a selected lot's new Part does.
+- **Fixed, minor:** a number over 100 characters, kept from before this change, was searched for first, and the message blamed the reading. It now says the number can't be used.
+- **Fixed, small:** a round with no lot on the order said that no order existed. What Research found counted as the supplier's number, though nothing says whose it is. The batch's orders were compared in the order the database gave them.
+- **Checked before round 2:** the other values planned once for several lots. A new Part's placeholder and an addition chosen in Records are looked up by the Part, not by the lot's proposal. Nothing else in Review or apply reads a lot's own supplier. Search also reads the batch's, and only when it is set.

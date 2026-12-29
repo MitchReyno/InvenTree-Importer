@@ -96,7 +96,7 @@ async function numbers({
 
 describe('order-numbers.service', () => {
   test('a lot nothing was read from has only what Records gives its Part', async () => {
-    assert.deepEqual(await numbers(), { [LOT]: { confirmed: ['N-1'], read: [], researched: [] } })
+    assert.deepEqual(await numbers(), { [LOT]: { confirmed: ['N-1'], read: [] } })
   })
 
   test('a Part two lots share gives neither its number, unless one was left out', async () => {
@@ -109,12 +109,10 @@ describe('order-numbers.service', () => {
     assert.deepEqual((await numbers({ lots: shared({ excluded }) }))[LOT]!.confirmed, ['N-1'])
   })
 
-  test('what the operator said, and what Research found, are kept apart', async () => {
+  test('what was said of the lot counts, and what Research found for it doesn’t', async () => {
     const identity = { kind: 'operator' as const, revision: '1', amendments: [FOUND] }
-    const { read, researched } = (await numbers({ identity, keys: [{ kind: 'sku', sku: 'T-1' }] }))[
-      LOT
-    ]!
-    assert.deepEqual([read, researched], [['T-1'], ['M-144', '595-144']])
+    const found = await numbers({ identity, keys: [{ kind: 'sku', sku: 'T-1' }] })
+    assert.deepEqual(found[LOT]!.read, ['T-1'])
   })
 
   test('a lot from another supplier is asked nothing of', async () => {

@@ -14,6 +14,7 @@ import {
   requestedLot,
   type OrderRound,
 } from '#test/support/order-round.ts'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { planOrder } from './order-planner.ts'
 
 const [LOT_1, LOT_2] = [id(101), id(102)]
@@ -316,6 +317,23 @@ describe('order-planner', () => {
       assert.strictEqual(added!.part, EXISTING_PART)
       assert.isTrue(isPlaceholderSku(added!.sku))
       assert.isEmpty(existing().order!.placeholders)
+    })
+
+    test('two proposals for one Part InvenTree has share its placeholder', () => {
+      const lots = [1, 2].map((n) => requestedLot(n, { part: EXISTING_PART }))
+      assert.notStrictEqual(lots[0]!.partSubjectId, lots[1]!.partSubjectId)
+      const { additions, order } = plan({
+        lots,
+        existingPart: none,
+        ask: { missingSku: 'placeholder' },
+        operation: { part: EXISTING_PART, partOperationKey: null },
+      })
+      const target = { operationKey: existingPartChangeKey(additions[0]!) }
+      assert.lengthOf(additions, 1)
+      assert.deepEqual(
+        order!.lots.map(({ supplierPart }) => supplierPart),
+        [target, target],
+      )
     })
 
     test('a Part InvenTree doesn’t buy can’t get one', () => {

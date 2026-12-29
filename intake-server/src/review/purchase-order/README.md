@@ -14,14 +14,14 @@ Nothing sends an order yet: `executeRun` refuses a plan that has one, and the ap
 
 ## Preparation
 
-1. `askedRound` runs in the first transaction. It gives what the batch asks for (`order-request.ts`), which lots are on the order, and the part numbers each has.
+1. `askedRound` runs in the first transaction. It gives what the batch asks for (`order-request.ts`), which lots are on the order (those that follow the batch's supplier or name it), and the part numbers each has.
 2. `readOrder` reads InvenTree outside the locks: the settings, the order and its lines, the Parts and their supplier parts, and orders with the same number. Any read that fails stops the preparation.
 3. The last transaction works `askedRound` out again. A difference makes the preparation stale.
 4. `planOrder` is a pure function of the request, the reading and the plan's own lines. It gives the plan, what the page shows, or the issues that stop it. It runs only when nothing else stops the round.
 
 ## What is kept
 
-`manual_order_reading` holds the request, the numbers, the reading and whether this round finishes the order, with a digest. Approval works out the request and numbers again and refuses as stale if they differ, then plans from the kept reading. Lots added to the batch since change only warnings, so they make nothing stale.
+`manual_order_reading` holds the request, the numbers, the reading and whether this round finishes the order, with a digest. Approval works out the request and numbers again and refuses as stale if they differ, then plans from the kept reading. A lot added to the batch since changes only warnings, with one exception. If it shares a selected lot's new Part, that Part's number no longer says which lot it is, so the preparation is stale.
 
 A preparation that looked at no order has no row.
 

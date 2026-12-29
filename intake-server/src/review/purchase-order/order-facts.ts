@@ -35,7 +35,7 @@ export interface OrderAsk {
 export interface RequestedLot {
   lotId: string
   label: string
-  /** False for a lot bought from another supplier. */
+  /** False for a lot not known to be bought from the order's supplier. */
   onOrder: boolean
   /** The Part InvenTree has, or null for one this plan makes. */
   part: string | null
@@ -67,7 +67,6 @@ export interface OtherLot {
 export interface LotNumbers {
   confirmed: string[]
   read: string[]
-  researched: string[]
 }
 
 export interface ReadOrder {

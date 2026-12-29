@@ -57,7 +57,11 @@ export interface ChosenPart extends AvailablePart {
 }
 
 /** A made-up supplier part, the same one for every lot of the Part and in every round. */
-function placeholderFor({ part, partSubjectId }: RequestedLot, supplier: CatalogueRef): ChosenPart {
+function placeholderFor(
+  { part, partSubjectId }: RequestedLot,
+  supplier: CatalogueRef,
+  lots: readonly RequestedLot[],
+): ChosenPart {
   const made = { pack: '1', packaging: null }
   if (part === null) {
     const sku = placeholderSku(sha256(partSubjectId).toString('hex'))
@@ -65,9 +69,11 @@ function placeholderFor({ part, partSubjectId }: RequestedLot, supplier: Catalog
     return { ...made, sku, target, placeholder: { new: { subjectId: partSubjectId, sku } } }
   }
   const sku = placeholderSku(sha256(canonical(['part', part])).toString('hex'))
+  // Lots with proposals of their own can choose one Part. The first's makes it for them all.
+  const first = lots.find((lot) => lot.onOrder && lot.part === part)!
   const existing: SupplierPartAddition = {
     kind: 'add_supplier_part',
-    partSubjectId,
+    partSubjectId: first.partSubjectId,
     part,
     supplier: 'pk' in supplier ? supplier.pk : supplier,
     sku,
@@ -109,7 +115,7 @@ export function supplierPartOf(lot: RequestedLot, ask: OrderAsk, input: OrderInp
     case 'link':
       return { part: null }
     case 'placeholder':
-      return { part: placeholderFor(lot, spec.supplier) }
+      return { part: placeholderFor(lot, spec.supplier, input.request.lots) }
     case 'ask': {
       const text = `This lot has no part number from ${from}, which its order line needs. Add one in Records, or choose something else for such lots in Batch settings.`
       return { issue: refusal('order_sku_required', text, lot.lotId) }

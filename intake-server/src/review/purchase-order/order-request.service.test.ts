@@ -53,6 +53,9 @@ describe('order-request.service', () => {
       request.lots.map(({ onOrder }) => onOrder),
       [false],
     )
+    // Approval compares them with preparation's, whatever order the claims come in.
+    const reversed = Object.fromEntries(Object.entries(orders).toReversed())
+    assert.deepEqual((await round(off, reversed).found)!.request.made, request.made)
   })
 
   test('a first order has nothing before it, and a later round adds to it', async () => {

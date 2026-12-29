@@ -32,12 +32,14 @@ type Orders = Awaited<ReturnType<ClaimsReader['orders']>>
 
 /** Every order the source's rounds made, whatever became of it since. */
 function madeOrders(orders: Orders) {
-  return [...orders].flatMap(([draftId, { claims }]) =>
+  const made = [...orders].flatMap(([draftId, { claims }]) =>
     claims.flatMap(({ state }) => {
       const pk = state?.remotePks[0]
       return pk ? [{ draftId, pk }] : []
     }),
   )
+  // Claims come in no fixed order, and two looks at them are compared.
+  return made.sort((left, right) => Number(BigInt(left.pk) - BigInt(right.pk)))
 }
 
 /** The order an earlier round made for these settings, or why this one can't add to it. */

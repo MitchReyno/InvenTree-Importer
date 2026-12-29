@@ -40,7 +40,7 @@ describe('order-preparation.service', () => {
     without.settings_intent!.value = settings
     assert.isNull(await asked(without))
     assert.deepEqual((await asked())!.numbers, {
-      [LOT]: { confirmed: [], read: [], researched: [] },
+      [LOT]: { confirmed: [], read: [] },
     })
   })
 
@@ -63,7 +63,7 @@ describe('order-preparation.service', () => {
     assert.isTrue(sameRound(first, await asked(undefined, {}, { added: [testId('2', 2)] })))
     const known = {
       ...first!,
-      numbers: { [LOT]: { confirmed: ['M-1'], read: [], researched: [] } },
+      numbers: { [LOT]: { confirmed: ['M-1'], read: [] } },
     }
     assert.isFalse(sameRound(first, known))
   })
