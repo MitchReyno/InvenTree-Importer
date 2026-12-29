@@ -5,9 +5,9 @@ import {
   offer,
   partEffect,
   partEffectsFixture,
-  stateOf,
   writes,
 } from '#test/support/part-effects.ts'
+import { stateOf } from '#test/support/fourth-effects-runs.ts'
 
 useSystemClock()
 

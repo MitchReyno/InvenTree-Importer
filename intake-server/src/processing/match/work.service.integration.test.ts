@@ -4,7 +4,9 @@ import { matchOwningStage, researchOwnedLots } from './work.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { REEL, lotMatch, snapshot } from '#test/support/identify-lots.ts'
+import { lotMatch } from '#test/support/identify-lots.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -17,7 +19,7 @@ describe('the stage that owns a lot’s Match', () => {
       beforeMatch: (pausing, id) =>
         setBatchPause(pausing.db.pool, pausing.config, id, true).then(() => undefined),
     })
-    const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     assert.strictEqual((await lotMatch(fixture, batchId, lot.id)).state, 'identifying')
     const claimed = await fixture.db.pool.query(
       `SELECT 1 FROM processing_attempt_lot m JOIN processing_job j ON j.id=m.job_id

@@ -5,8 +5,9 @@ import { operatorReviewService } from '#/operator-review/operator-review.service
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import type { LotFlagsDto } from '@invimport/contracts'
-import type { Batch } from './field-figures.ts'
-import { snapshotOf } from './stage-outputs.ts'
+
+import { snapshotOf } from './batch-routes.ts'
+import type { Batch } from './lot-pipeline.ts'
 
 export const suggestion = (
   lotId: string,

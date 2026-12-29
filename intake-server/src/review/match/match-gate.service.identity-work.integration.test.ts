@@ -1,3 +1,4 @@
+import { tools } from '#test/support/stage-outputs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
@@ -8,7 +9,7 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
+
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
@@ -48,17 +49,6 @@ describe('match-validation-identity', () => {
     })
   }
 
-  function tools(fixture: Fixture) {
-    return sessionTools({
-      pool: fixture.runner.pool,
-      writerPool: fixture.writer.pool,
-      config: fixture.config,
-      statusIntervalMs: 0,
-      imageBudget: new Map(),
-      figurePreviewWaitMs: 0,
-    })
-  }
-
   /** A `research-identity/1` for the session's lot, relying on its note and pinned identity. */
   function amendment(input: ProcessingInputV7Dto, values: Record<string, unknown>) {
     const note = evidenceNotes(input.notes, input.batch_id)[0]
@@ -89,7 +79,7 @@ describe('match-validation-identity', () => {
   }
 
   async function propose(fixture: Fixture, token: string, proposal: Record<string, unknown>) {
-    const published = (await tools(fixture).propose(token, { proposal })) as {
+    const published = (await tools({ fixture }).propose(token, { proposal })) as {
       result: { ok: boolean; error?: string; id?: string }
     }
     return published.result

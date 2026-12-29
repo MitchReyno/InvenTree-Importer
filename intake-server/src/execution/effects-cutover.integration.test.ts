@@ -36,7 +36,6 @@ import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { seedReadyVersion } from '#test/support/stage-effects.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import {
-  approval,
   approved,
   cutoverFixture,
   dispatchInProcess as dispatch,
@@ -47,6 +46,7 @@ import {
   start,
   stockAttachment,
 } from '#test/support/effects-cutover.ts'
+import { approval } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

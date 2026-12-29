@@ -4,12 +4,14 @@ import { assert, describe, test } from 'vitest'
 import { captureService } from '#/capture/capture.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { estimate, facts, ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { estimate } from '#test/support/field-figures.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { manualService } from './manual.service.ts'
+import { facts, ledLot } from '#test/support/lead-facts.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -54,7 +56,7 @@ async function workedBatch(t: Parameters<typeof formedBatch>[0]) {
   const lead = await running(batch.fixture, batch.leadAttempt)
   const led = await ledLot(batch)
   const published = await result(
-    tools(batch).propose(lead, facts(led, estimate(led, '50', 'high'))),
+    tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'high') })),
   )
   assert.strictEqual(published.ok, true, JSON.stringify(published))
   return batch

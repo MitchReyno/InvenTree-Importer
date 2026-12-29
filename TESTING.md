@@ -126,6 +126,7 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 ## Good tests anywhere
 
+- **Share a helper instead of copying it.** Search the package's support modules before writing one, and move it there when a second file needs it. See the [intake-server rule and its owners](intake-server/TESTING.md#shared-test-helpers).
 - **Keep a valid control next to each refusal.** A test that only checks rejections passes when everything is rejected.
 - **Compute expected values independently.** Do not call the serializer, hash or arithmetic under test to produce the expected value.
 - **Prove a regression test detects its regression.** Reintroduce the defect once, see the test fail, and restore the code from a copy made beforehand.

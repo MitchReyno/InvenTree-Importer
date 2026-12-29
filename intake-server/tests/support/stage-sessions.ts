@@ -1,7 +1,13 @@
+// The VM smoke tests load this module in an image without Vitest, so it asserts with Node's.
+import assert from 'node:assert/strict'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { SealedMatchDto, SessionToolResultDto } from '@invimport/contracts'
+import type {
+  ProcessingInputV7Dto,
+  SealedMatchDto,
+  SessionToolResultDto,
+} from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
@@ -10,7 +16,37 @@ import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { queueJob } from '#/processing/jobs/job-queue.service.ts'
 import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import type { Fixture } from './lot-pipeline.ts'
+
+/** The input an attempt sealed. */
+export async function inputOf(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query<{
+    id: string
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+  }>(
+    `SELECT i.id,i.manifest_bytes,i.manifest_digest FROM processing_attempt a
+     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
+    [attemptId],
+  )
+  const row = rows.rows[0]
+  return {
+    inputId: row.id,
+    bytes: row.manifest_bytes,
+    digest: row.manifest_digest.toString('hex'),
+    manifest: decodeSessionInput(row.manifest_bytes, row.manifest_digest),
+  }
+}
+
+type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
+
+/** `inputOf`, for a Research or Images attempt. */
+export async function lotInputOf(fixture: Fixture, attemptId: string) {
+  const { manifest, ...input } = await inputOf(fixture, attemptId)
+  assert.ok(manifest.subject_id !== null, 'the attempt works on a lot')
+  return { ...input, manifest: manifest as LotInput }
+}
 
 /** Puts a queued or settled session in a running turn and returns its capability. */
 export async function running(fixture: Fixture, attemptId: string) {
@@ -24,7 +60,8 @@ export async function running(fixture: Fixture, attemptId: string) {
   return transaction(fixture.runner.pool, (client) => issueSessionCapability(client, attemptId))
 }
 
-async function connect(url: string, token: string) {
+/** An MCP client on the session tool server, which the caller closes. */
+export async function connect(url: string, token: string) {
   const client = new Client({ name: 'stage-session-test', version: '1' })
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {
