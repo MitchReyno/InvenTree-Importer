@@ -98,6 +98,23 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 }
 
 describe('round-outcomes.service', () => {
+  test('stock goes when its Part is deleted, and its lot stays claimed', async () => {
+    const run = await newRecordsRun({ version: 5, makes: 'stock' }, undefined, {
+      routes: batchRoutes(),
+    })
+    await run.apply()
+    const client = run.client as unknown as PoolClient
+    const key = run.plan.operations[0]!.contributionKey
+    const chains = await claimsReader(client).lots(run.plan.targetId, [key])
+    const { state } = chains.get(key)!.last
+    const said = async () => (await lotRounds(client, reader, chains)).get(key)
+    assert.deepInclude(await said(), { outcome: 'made', live: true })
+
+    // As `withDeletedTargets` marks it once InvenTree has said the Part is deleted.
+    state!.parentDeleted = true
+    assert.deepInclude(await said(), { outcome: 'gone', live: true })
+  })
+
   test('a refused lot gives its round and reason, and can go again until a round takes it', async () => {
     const { again, claimAgain, lot } = await refusedRound()
     const one = { round_number: '1', run_id: RUN.runId }

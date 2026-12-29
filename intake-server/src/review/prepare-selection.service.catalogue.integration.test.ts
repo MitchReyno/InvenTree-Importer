@@ -1,11 +1,13 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, describe, test } from 'vitest'
+import { RECORD_PROMISES, type BatchRecordsDto, type RecordPromise } from '@invimport/contracts'
+import { assert, describe, test, type TestContext } from 'vitest'
 import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 
 useSystemClock()
 
-describe('catalogue drafts through review, preparation and apply', () => {
-  test('a /5 deployment prepares and applies them, and a later round uses what it made', async (t) => {
+/** A test of each promise Records makes about what a round made. */
+const KEPT: Record<RecordPromise, (t: TestContext) => Promise<void>> = {
+  async made_used(t) {
     const { capture, prepared, applied, sent } = await catalogueBatch(t)
     const preview = await prepared()
     assert.deepEqual(
@@ -36,6 +38,92 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.lengthOf(await sent('/api/part/category/'), 1)
     const [, second] = await sent('/api/part/')
     assert.strictEqual(second!.category, first!.category)
+  },
+
+  async made_unlike(t) {
+    const { capture, ids, edit, prepared, applied, issues } = await catalogueBatch(t)
+    await applied(await prepared())
+    const rename = (from: string, to: string) =>
+      edit({
+        kind: 'catalogue_draft',
+        op: 'update',
+        draft_id: ids.memory,
+        update: { kind: 'category', set: { name: to }, base: { name: from } },
+      })
+
+    await rename('Memory', 'RAM')
+    assert.deepEqual(
+      (await issues([capture.b.id])).map(({ code, catalogue }) => [code, catalogue?.draft_id]),
+      [['prior_record_spec_changed', ids.memory]],
+    )
+
+    await rename('RAM', 'Memory')
+    await prepared([capture.b.id])
+  },
+}
+
+describe('catalogue drafts through review, preparation and apply', () => {
+  for (const [key, promise] of Object.entries(RECORD_PROMISES)) {
+    test(promise, KEPT[key as RecordPromise])
+  }
+
+  test('Records reads what a round made as existing, and the rest of the batch as new', async (t) => {
+    const { capture, fixture, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
+    const records = async () => {
+      const { status, value } = await fixture.http(`/batches/${capture.batch.id}/records`)
+      assert.strictEqual(status, 200, JSON.stringify(value))
+      const { records } = value as BatchRecordsDto
+      return new Map(records.map((record) => [record.key, record]))
+    }
+    const other = capture.batch.lots.find(({ id }) => id === capture.b.id)!.part_subject_id!
+    const made = [
+      `category:draft:${ids.memory}`,
+      `parameter_template:draft:${ids.grade}`,
+      `category_parameter:draft:${ids.gradeLink}`,
+      `company:manufacturer:draft:${ids.acme}`,
+      `part:${capture.partId}`,
+      `manufacturer_part:${capture.partId}`,
+      `parameter:${capture.partId}:draft:${ids.grade}`,
+    ]
+    const stock = `stock_item:${capture.a.id}`
+    const unmade = [`part:${other}`, `stock_item:${capture.b.id}`]
+    const preview = await prepared()
+    const before = await records()
+    for (const key of [...made, stock, ...unmade]) {
+      assert.strictEqual(before.get(key)?.state, 'new', key)
+      assert.notProperty(before.get(key), 'made_by', key)
+    }
+
+    const run_id = await applied(preview)
+
+    const after = await records()
+    for (const key of made) {
+      const record = after.get(key)!
+      assert.strictEqual(record.state, 'exists', key)
+      assert.deepInclude(record.made_by, { round_number: '1', run_id, outcome: 'made' }, key)
+    }
+    const [part] = await sent('/api/part/')
+    const category = after.get(made[0]!)!
+    assert.deepEqual([category.label, category.made_by!.pk], ['Memory', String(part!.category)])
+    assert.strictEqual(after.get(stock)?.state, 'exists')
+    for (const key of unmade) {
+      assert.strictEqual(after.get(key)?.state, 'new', key)
+    }
+    assert.isEmpty([...after.values()].filter((record) => record.made_by?.changed_since))
+
+    // Records says what preparing the next lot would refuse.
+    await edit({
+      kind: 'catalogue_draft',
+      op: 'update',
+      draft_id: ids.memory,
+      update: { kind: 'category', set: { name: 'RAM' }, base: { name: 'Memory' } },
+    })
+    const renamed = (await records()).get(made[0]!)!
+    assert.deepInclude(renamed.made_by, { changed_since: true, made_as: 'Memory' })
+    assert.include(
+      (await issues([capture.b.id])).map(({ code }) => code),
+      'prior_record_spec_changed',
+    )
   })
 
   test('two rounds prepared before either is applied make each record once', async (t) => {
@@ -55,8 +143,8 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.lengthOf(await sent('/api/part/category/'), 1)
   })
 
-  test('a later round finds what the first made renamed, changed here or deleted', async (t) => {
-    const { capture, fake, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
+  test('a later round finds what the first made renamed or deleted in InvenTree', async (t) => {
+    const { capture, fake, ids, prepared, applied, issues, sent } = await catalogueBatch(t)
     await applied(await prepared())
     const pk = String((await sent('/api/part/'))[0]!.category)
     const found = async () =>
@@ -65,17 +153,6 @@ describe('catalogue drafts through review, preparation and apply', () => {
     // Its name in InvenTree is theirs to change; a retained preparation still reads back.
     await fake.renameCatalogue('category', pk, 'Memories')
     await prepared([capture.b.id])
-
-    const rename = (from: string, to: string) =>
-      edit({
-        kind: 'catalogue_draft',
-        op: 'update',
-        draft_id: ids.memory,
-        update: { kind: 'category', set: { name: to }, base: { name: from } },
-      })
-    await rename('Memory', 'RAM')
-    assert.deepEqual(await found(), [['prior_record_spec_changed', ids.memory]])
-    await rename('RAM', 'Memory')
 
     await fake.deleteCatalogue('category', pk)
     assert.deepEqual(await found(), [['inventory_read_unavailable', ids.memory]])

@@ -61,6 +61,7 @@ import {
   usedValues,
   leftOutOfConfirmAll,
 } from './records-outcomes.ts'
+import { inInvenTree, madeRecords, type MadeRecord } from './records-made.ts'
 import {
   RECORD_TYPES,
   recordScope,
@@ -168,6 +169,8 @@ export interface RecordsInput {
   capture: CaptureSnapshotDto
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
+  /** The deployment has no Processing, so a new Part's saved spec is all a plan would hold. */
+  withoutAgents?: boolean
   lotGroups: LotLocationGroups | null
   /** The batch's Match read: merged identities, decisions and targets. */
   match?: BatchMatchDto
@@ -203,6 +206,8 @@ export interface RecordsInput {
   companyParts?: readonly CompanyPartConfirmation[]
   /** What the batch's import rounds did with each lot, and planned for its existing Part. */
   lotRounds?: readonly LotPartRounds[]
+  /** The batch's new records that a round made, or may have. */
+  madeRecords?: readonly MadeRecord[]
   /**
    * Whether the deployment can change an existing Part (`/5`). Without it a proposed value over one
    * the Part has is not supported yet, and a confirmed change waits.
@@ -748,12 +753,17 @@ export const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDt
   category_parameter: 'parameter_template',
 }
 
-function sharedState(value: { draft?: DraftReferenceDto; type: BatchRecordDto['type'] }) {
+type Made = ReturnType<typeof madeRecords>
+
+/** Mapped records already exist; a draft may; tags apply to the Parts the batch creates. */
+function sharedState(
+  value: { draft?: DraftReferenceDto; type: BatchRecordDto['type'] },
+  made: Made,
+): Pick<BatchRecordDto, 'state' | 'made_by'> {
   if (value.draft) {
-    // TODO(#1403): still `new` once a round has created it, as is a created Part.
-    return 'new'
+    return made.read({ kind: 'draft', subject_id: value.draft.draft_id })
   }
-  return value.type === 'tag' ? 'update' : 'exists'
+  return { state: value.type === 'tag' ? 'update' : 'exists' }
 }
 
 /** A draft's record key: by kind, so a draft never collides with an existing record's key. */
@@ -767,9 +777,13 @@ function draftName(drafts: Drafts, draftId: string) {
   return draft && draft.kind !== 'category_parameter' ? draft.value.name : undefined
 }
 
-/** A draft as Records names it: its name marked new, or a link's template in its category. */
+/**
+ * A draft as Records names it: its name, or a link's template in its category, marked new until a
+ * round has made it.
+ */
 function catalogueDraftLabel(
   drafts: Drafts,
+  made: Made,
   draftId: string,
   label: (observationId: string, fallback: string) => string,
 ): string {
@@ -777,8 +791,9 @@ function catalogueDraftLabel(
   if (!draft) {
     return 'Missing draft'
   }
+  const exists = made.has({ kind: 'draft', subject_id: draftId })
   if (draft.kind !== 'category_parameter') {
-    return clip(`${draft.value.name} (new)`)
+    return clip(exists ? draft.value.name : `${draft.value.name} (new)`)
   }
 
   const name = (reference: SpecReference) =>
@@ -786,7 +801,8 @@ function catalogueDraftLabel(
       ? (draftName(drafts, reference.draft_id) ?? 'Missing draft')
       : label(reference.observation_id, reference.pk)
 
-  return clip(`${name(draft.value.template)} in ${name(draft.value.category)} (new link)`)
+  const link = `${name(draft.value.template)} in ${name(draft.value.category)}`
+  return clip(exists ? link : `${link} (new link)`)
 }
 
 function companyDecisionDetail(
@@ -872,6 +888,7 @@ function proposedReason(choice: { choice: string; reason?: string }) {
 export function projectRecords({
   capture,
   processing,
+  withoutAgents = false,
   lotGroups,
   match,
   partImages = [],
@@ -886,6 +903,7 @@ export function projectRecords({
   changeConfirmations = [],
   companyParts = [],
   lotRounds = [],
+  madeRecords: roundRecords = [],
   existingPartChanges: changesDeployed = false,
   mediaKinds = new Map(),
   settings,
@@ -895,9 +913,11 @@ export function projectRecords({
 
   const drafts = new Map((capture.catalogue_drafts ?? []).map((draft) => [draft.draft_id, draft]))
 
-  const draftLabel = (draftId: string) => catalogueDraftLabel(drafts, draftId, label)
+  const made = madeRecords(roundRecords)
 
-  /** A spec reference's label: an observed record's, or a draft's name marked new. */
+  const draftLabel = (draftId: string) => catalogueDraftLabel(drafts, made, draftId, label)
+
+  /** A spec reference's label: an observed record's, or a draft's. */
   const referenceLabel = (reference: SpecReference, fallback: string) =>
     isDraftReference(reference)
       ? draftLabel(reference.draft_id)
@@ -1036,6 +1056,7 @@ export function projectRecords({
     }
     const own = part.choice.spec
     const lead = partLeadLot(capture, part.id)
+    // TODO(#1567): without them, a value only an agent gave has no record, even one a round made.
     if (!lead || !match || !processing) {
       specs.set(part.id, own)
       shownSpecs.set(part.id, own)
@@ -1278,8 +1299,7 @@ export function projectRecords({
       key,
       type: value.type,
       label: value.label,
-      // Mapped records already exist; drafts are new; tags apply to the Parts the batch creates.
-      state: sharedState(value),
+      ...sharedState(value, made),
       target: value.target,
       part_ids: value.parts,
       ...(value.mapped ? { mapped: value.mapped } : {}),
@@ -1292,6 +1312,7 @@ export function projectRecords({
     if (part.choice.mode === 'create') {
       const own = part.choice.spec
       const spec = shownSpecs.get(part.id) ?? own
+      const shownPart = { spec, complete: true }
 
       // Confirm all still writes a provisional value, so only an accepted one counts as filling.
       const accepted = addedTo(own, specs.get(part.id) ?? own)
@@ -1324,7 +1345,14 @@ export function projectRecords({
         key: `part:${part.id}`,
         type: 'part',
         label: spec.name,
-        state: 'new',
+        ...made.read(
+          { kind: 'part', subject_id: part.id },
+          {
+            spec: specs.get(part.id) ?? own,
+            complete:
+              withoutAgents || Boolean(match && processing && partLeadLot(capture, part.id)),
+          },
+        ),
         target: { kind: 'part', part_subject_id: part.id },
         part_ids: [part.id],
         fields: [
@@ -1352,7 +1380,7 @@ export function projectRecords({
           key: `manufacturer_part:${part.id}`,
           type: 'manufacturer_part',
           label: clip(`${spec.manufacturer.mpn} · ${spec.name}`),
-          state: 'new',
+          ...made.read({ kind: 'manufacturer_part', subject_id: part.id }, shownPart),
           target: { kind: 'manufacturer_part', part_subject_id: part.id },
           part_ids: [part.id],
           fields: [
@@ -1370,7 +1398,7 @@ export function projectRecords({
           key: `supplier_part:${part.id}`,
           type: 'supplier_part',
           label: clip(`${spec.supplier.sku} · ${spec.name}`),
-          state: 'new',
+          ...made.read({ kind: 'supplier_part', subject_id: part.id }, shownPart),
           target: { kind: 'supplier_part', part_subject_id: part.id },
           part_ids: [part.id],
           fields: [
@@ -1393,7 +1421,10 @@ export function projectRecords({
             key: `parameter:${part.id}:draft:${template.draft_id}`,
             type: 'parameter',
             label: shown,
-            state: 'new',
+            ...made.read(
+              { kind: 'parameter', subject_id: part.id, template: template.draft_id },
+              shownPart,
+            ),
             target: {
               kind: 'parameter',
               part_subject_id: part.id,
@@ -1408,7 +1439,10 @@ export function projectRecords({
           key: `parameter:${part.id}:${template.pk}`,
           type: 'parameter',
           label: shown,
-          state: 'new',
+          ...made.read(
+            { kind: 'parameter', subject_id: part.id, template: template.pk },
+            shownPart,
+          ),
           target: { kind: 'parameter', part_subject_id: part.id, template_pk: template.pk },
           part_ids: [part.id],
           fields: [
@@ -1672,6 +1706,7 @@ export function projectRecords({
       state: BatchRecordDto['state']
       decision: BatchRecordDto['decision']
       mapped?: BatchRecordDto['mapped']
+      made_by?: BatchRecordDto['made_by']
     }
   >()
 
@@ -1734,7 +1769,10 @@ export function projectRecords({
         {
           label: clip(locationDraft.value.name),
           ...(locationDraft.parentValid
-            ? { state: 'new', decision: null }
+            ? {
+                ...made.read({ kind: 'draft', subject_id: locationDraft.draftId }),
+                decision: null,
+              }
             : {
                 state: 'choose',
                 decision: {
@@ -1785,6 +1823,7 @@ export function projectRecords({
       lot_ids: value.lots,
       decision: value.decision,
       ...(value.mapped ? { mapped: value.mapped } : {}),
+      ...(value.made_by ? { made_by: value.made_by } : {}),
     })
   }
 
@@ -1795,6 +1834,9 @@ export function projectRecords({
   }
 
   const partIds = new Set(parts.map((part) => part.id))
+  const addedLots = new Set(
+    lotRounds.flatMap((lot) => (inInvenTree(lot.claimed_by) ? [lot.lot_id] : [])),
+  )
 
   for (const lot of activeLots) {
     const outcomes = outcomesOf(lot.id)
@@ -1883,13 +1925,14 @@ export function projectRecords({
       proposedValues,
       (value) => value.field === 'quantity' || filled.some((item) => item.name === value.field),
     )
+    const lotState = addedLots.has(lot.id) ? 'exists' : 'new'
     const asked = approved ? undefined : askedLines(outcomes)
     const identity = lotIdentity(outcomes)
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
       label: lot.label,
-      state: decision ? 'choose' : 'new',
+      state: decision ? 'choose' : lotState,
       target: null,
       fields: [field('quantity', quantity, quantityOrigin), ...stock.fields, ...filled],
       part_ids: hasPart ? [lot.part_subject_id!] : [],

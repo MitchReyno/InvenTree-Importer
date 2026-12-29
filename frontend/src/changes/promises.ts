@@ -95,6 +95,10 @@ export const PROMISES = {
     one
       ? 'The record was deleted in InvenTree, so it gets no file.'
       : 'The records were deleted in InvenTree, so they get no file.',
+
+  made_used: () => 'Later rounds use it as it is, so change it there, not here.',
+  made_unlike: () =>
+    'This batch no longer matches it, so a round that needs it can’t be prepared until it does.',
 } satisfies Words
 
 /** How the words of a step that was never sent begin, by whether any round still can. */
