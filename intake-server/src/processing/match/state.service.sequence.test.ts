@@ -143,7 +143,6 @@ const operatorKeys = (said: Extract<Event, { kind: 'operator' }>): MatchKeyDto[]
 async function run(events: readonly Event[]) {
   const store = lotStore()
   const { client } = store
-  let operatorRevision = 0
   /** What the lot's identity says, its revision, its notes and the operator's own keys. */
   let says = ''
   let revision = 0n
@@ -179,9 +178,20 @@ async function run(events: readonly Event[]) {
       // Each is a new identity: the operator's next revision (`correctedIdentity`), or another
       // proposal of Examine's (`onLeadIdentity`).
       if (said.kind === 'operator') {
-        operatorRevision += 1
-        own = operatorKeys(said)
-        await search({ kind: 'operator', revision: String(operatorRevision) }, own)
+        const known = row ? decodeIdentity(row) : undefined
+        const keys = operatorKeys(said)
+        const same = JSON.stringify(keys) === JSON.stringify(own)
+        own = keys
+        // The same identifiers keep the operator's revision; it starts again after Examine's.
+        await search(
+          known?.kind === 'operator' && same
+            ? known
+            : {
+                kind: 'operator',
+                revision: known?.kind === 'operator' ? String(BigInt(known.revision) + 1n) : '1',
+              },
+          own,
+        )
       } else {
         own = []
         const proposal_id = testId('b', 10 + said.mpn! * 2 + said.high)

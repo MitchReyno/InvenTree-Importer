@@ -83,7 +83,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the cases through `pnpm db:intake test:files`, `intake-server/src/processing/match/settle.service.integration.test.ts` and `stable-identity.service.integration.test.ts`; `pnpm test`; `pnpm test:obligations`. Flow: `processing-match` (`match/settle.service.integration.test.ts`, extended with an equal identity keeping its revision and outcome).
 
-- Risks and decisions: the undetermined fields are read from the base proposal (design D1). The PR has no cutover: existing batches stay, and the PR says why (a null digest advances once).
+- Risks and decisions: the undetermined fields are read from the base proposal (design D1). The PR has no cutover: existing batches stay, and the PR says why (a null digest advances once). Test lots on an operator identity whose stored search already has a match note are incompatible: that search doesn't say which keys are the operator's, so the note's count as theirs.
 
 - [x] 2.1 Confirm `mergeIdentity`'s output, where BI-071 puts `undetermined`, every caller of `nextIdentityRevision` and of `requestSearch` with the keys each passes (an operator identity's from `operatorIdentity`, `processing/match/match.service.ts`, and `correctedIdentity`, `processing/stable-identity.service.ts`), every reader of `processing_match.identity_revision` (`grep -rn "identityRevision\|identity_revision" intake-server/src`); record them in notes.md.
 

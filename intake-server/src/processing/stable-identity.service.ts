@@ -355,7 +355,7 @@ export async function stableIdentityOf(client: PoolClient, batchId: string, lotI
 
 /**
  * The lot's stable identity, when its value is these bytes and it is current, as are the
- * amendments merged into it: publishing it again is what drops one that went stale.
+ * amendments merged into it: storing it again drops a stale one from a lot on Examine's identity.
  */
 export async function identicalIdentity(
   client: PoolClient,

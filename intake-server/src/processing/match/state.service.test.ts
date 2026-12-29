@@ -107,11 +107,13 @@ describe('state.service', () => {
       { ...request, schema_version: 'bench-intake-match-request/2' },
       { ...request, reason: 'other' },
       { ...request, keys: {} },
+      { ...request, core_keys: {} },
       { ...request, generation: 2 },
     ]) {
       assert.throws(() => decodeRequest(bytes(value)), 'match_request_corrupt')
     }
     assert.throws(() => decodeRequest(bytes({ ...request, keys: [{ kind: 'x' }] })))
+    assert.throws(() => decodeRequest(bytes({ ...request, core_keys: [{ kind: 'x' }] })))
     assert.throws(() => decodeRequest(bytes({ ...request, identity: {} })))
     assert.deepEqual(decodeIdentity(matchRow(examine)), examine)
     assert.throws(() => decodeIdentity(matchRow(examine, { identityBytes: bytes({}) })))

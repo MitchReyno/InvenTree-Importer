@@ -622,6 +622,8 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-29T23:57+11:00, merged `main` with #1576.** It keeps an operator's correction on an existing Part by reading its identifiers with `operatorKeysOf`, so it depends on the round 1 fix to that function. Its tests pass on the merged code; one now gives each republished identity its own summary.
 
+- **2026-12-30T00:15+11:00, review round 2** (same reviewer, on `047a6ab27`): nothing blocking. Five small points, all fixed: searches stored before `core_keys` are named as incompatible test rows in task 2 and the PR; the fake batch leaves notes out as the query does; the sequence test restarts the operator's revision after an Examine identity and keeps it for the same identifiers; `decodeRequest` checks `core_keys`; and D2's wording about stale amendments covers only lots on Examine's identity. The sequence test has no amendments; task 7's does.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

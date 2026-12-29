@@ -3,6 +3,7 @@ import type {
   MatchBindingDto,
   MatchCandidateDto,
   MatchKeyDto,
+  MatchIdentityDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
@@ -245,12 +246,12 @@ export function fakeMatchBatch() {
         reply: ([lot_id, identity]) =>
           claim
             .find('processing_match_search', { lot_id })
-            .filter(
-              ({ request_bytes }) =>
-                canonicalRecord(
-                  (JSON.parse(String(request_bytes)) as { identity: unknown }).identity,
-                ) === canonicalRecord(JSON.parse(String(identity))),
-            )
+            .filter(({ request_bytes }) => {
+              const { notes: _notes, ...searched } = (
+                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
+              ).identity
+              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+            })
             .slice(-1),
       },
       {

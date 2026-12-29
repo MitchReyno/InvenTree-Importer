@@ -278,13 +278,14 @@ export function decodeRequest(bytes: Buffer): MatchRequest {
     typeof value.lot_id !== 'string' ||
     typeof value.generation !== 'string' ||
     !Array.isArray(value.keys) ||
+    !(value.core_keys === undefined || Array.isArray(value.core_keys)) ||
     typeof value.reason !== 'string' ||
     !REQUEST_REASONS.includes(value.reason)
   ) {
     throw new Error('match_request_corrupt')
   }
   validate('MatchIdentity', value.identity)
-  for (const key of value.keys) {
+  for (const key of [...value.keys, ...(value.core_keys ?? [])]) {
     validate('MatchKey', key)
   }
   return value as MatchRequest
