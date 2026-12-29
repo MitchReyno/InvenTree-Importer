@@ -806,7 +806,7 @@ describe('host-decoder', () => {
           })
           const samples = await decoderSamples()
           const digest = createHash('sha256').update(samples.photo).digest('hex')
-          await withClock(fastClock(200), async () => {
+          await withClock(fastClock(20), async () => {
             await expect(
               decodeIsolated(installed!.image, {
                 version: 'media-decode/1',

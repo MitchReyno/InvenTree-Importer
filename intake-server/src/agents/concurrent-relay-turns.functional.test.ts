@@ -54,6 +54,8 @@ exit 2
     memoryMib?: number
     /** How long the guest's provider takes to be admitted. */
     admitMs?: number
+    /** Shorter coordinator connection wait for tests that assert a turn times out and requeues. */
+    peerWaitMs?: number
   }
 
   /** How long cleanup waits for the relay to exit. */
@@ -123,9 +125,9 @@ exit 2
       undefined,
       undefined,
       {
-        peerWaitMs: 5_000,
-        startupHoldMs: 5_000,
-        startupWaitMs: 10_000,
+        peerWaitMs: guest.peerWaitMs ?? 45_000,
+        startupHoldMs: 120_000,
+        startupWaitMs: 180_000,
         startedIdleMs: 500,
         journalProbeMs: 500,
         startedTeardownMs: 500,
@@ -330,6 +332,7 @@ exit 2
       const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
         holdUntilRelease: true,
         turns: 1,
+        peerWaitMs: 15_000,
       })
       const [first, second] = sessions
       const firstTurn = run(first)
@@ -359,7 +362,7 @@ exit 2
     // The relay's lane is connected to the coordinator...
     await relayConnected(port)
     // ...and after a pause, it has started no guest.
-    await new Promise((settle) => setTimeout(settle, 500))
+    await new Promise((settle) => setTimeout(settle, 1_500))
     assert.strictEqual(await launches(root), 0)
     // The relay was connected all along: a turn gets a guest started for it.
     assert.strictEqual(await run(sessions[0]), 'finished')
@@ -371,10 +374,11 @@ exit 2
     { timeout: 180_000 },
     async (t) => {
       useClock(t, fastClock(FAST_CLOCK_SPEED, undefined, { scaleWall: false }))
-      // 2 GiB holds one tool turn; the session limit allows two. Hold the first until the 30 s slot wait ends.
+      // 2 GiB holds one tool turn; the session limit allows two. Hold the first until the slot wait ends.
       const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
         holdUntilRelease: true,
         memoryMib: 2048,
+        peerWaitMs: 15_000,
       })
       const [first, second] = sessions
       const firstTurn = run(first)

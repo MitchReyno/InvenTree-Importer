@@ -66,7 +66,7 @@ describe('connection-health', () => {
         assert.ok(snapshots.every((snapshot) => snapshot.target.state === 'unavailable'))
         assert.strictEqual(probes, 1)
         reachable = true
-        manual.advance(30_000)
+        manual.advance(4_500)
         const deadline = performance.now() + 2000
         while (performance.now() < deadline && probes < 2) {
           await delay(20)
@@ -218,7 +218,7 @@ describe('connection-health', () => {
     )
     assert.match(JSON.stringify(scopeEvents()[0]!.error), /scope database unreachable/)
     down = false
-    manual.advance(30_000)
+    manual.advance(4_500)
     await waitFor(2)
     assert.deepEqual(
       scopeEvents().map((record) => record.event),

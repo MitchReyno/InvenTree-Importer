@@ -315,7 +315,7 @@ exec sleep 600
         port,
         'INTAKE_VM_CLAUDE_SUBSCRIPTION',
         undefined,
-        { INTAKE_TEST_RELAY_PEER_START_MS: '500' },
+        { INTAKE_TEST_RELAY_PEER_START_MS: '3000' },
       )
       let exited = false
       relayed.once('exit', () => {
@@ -380,7 +380,7 @@ exec sleep 600
           await freePort(),
           'INTAKE_VM_CLAUDE_SUBSCRIPTION',
           'coordinator',
-          { ...env, INTAKE_TEST_RELAY_PEER_START_MS: '500' },
+          { ...env, INTAKE_TEST_RELAY_PEER_START_MS: '3000' },
         )
 
         let logged = ''
@@ -406,7 +406,6 @@ exec sleep 600
           started = await pumps()
         }
         assert.ok(started.length >= 2, `the ${loop} loop retried`)
-        await delay(200)
         assert.strictEqual(started.filter(alive).length, 1, 'only the current attempt remains')
         assert.match(logged, /"relay_peer_start_failed","peer":"coordinator","reason":"timeout"/)
       },

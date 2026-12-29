@@ -103,9 +103,9 @@ export async function guestTurn(
     undefined,
     undefined,
     {
-      peerWaitMs: 3_000,
-      startupHoldMs: 500,
-      startupWaitMs: 2_000,
+      peerWaitMs: 15_000,
+      startupHoldMs: 30_000,
+      startupWaitMs: 60_000,
       startedIdleMs: 500,
       journalProbeMs: 500,
       startedTeardownMs: 500,

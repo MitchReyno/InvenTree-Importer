@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import pg, { type Pool, type PoolClient } from 'pg'
 import { validate, type ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { sha256Hex } from '@invimport/test-kit'
+import { deferred, sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
@@ -737,6 +737,7 @@ describe('question-figures', () => {
           let sleepingBackend = 0
           let atLimit = false
           let sleepSeen = false
+          const slowGate = deferred<void>()
           const lateStatements: string[] = []
           // Checkouts after the ask's own transaction are the preview's state reads.
           const slowPool = new Proxy(context.pool, {
@@ -747,7 +748,7 @@ describe('question-figures', () => {
                   checkedOut += 1
                   const readsState = checkedOut > 1
                   if (readsState && slow === 'checkout') {
-                    await new Promise((resolve) => setTimeout(resolve, waitMs + 100))
+                    await slowGate.promise
                     stateReadsDone = true
                     resolveStateReadsDone?.()
                   }
@@ -811,7 +812,7 @@ describe('question-figures', () => {
                             throw failure
                           }
                         } else {
-                          await new Promise((resolve) => setTimeout(resolve, waitMs + 100))
+                          await slowGate.promise
                           await fixture.db.pool.query(
                             `DELETE FROM processing_figure_render WHERE id = ANY($1::uuid[])`,
                             [(args[1] as unknown[])[0]],
@@ -847,10 +848,18 @@ describe('question-figures', () => {
           }
           const tools = sessionTools({ ...context, pool: slowPool, figurePreviewWaitMs: waitMs })
           const started = Date.now()
-          const late = await tools.ask(
-            token,
-            figureQuestion(lot, [photoFigure({ label: `Slow ${slow}` })], true),
-          )
+          let late: Awaited<ReturnType<typeof tools.ask>>
+          try {
+            late = await tools.ask(
+              token,
+              figureQuestion(lot, [photoFigure({ label: `Slow ${slow}` })], true),
+            )
+            if (slow !== 'blocked') {
+              assert.strictEqual(stateReadsDone, false, `${slow}: waited for the slow step`)
+            }
+          } finally {
+            slowGate.resolve()
+          }
           const elapsed = Date.now() - started
           assert.strictEqual(refusal(late).error, 'preview_not_ready', slow)
           assert.strictEqual(late.images, undefined)

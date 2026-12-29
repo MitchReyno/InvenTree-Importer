@@ -311,6 +311,7 @@ describe('supervisor-fence', () => {
       },
       (error: unknown) => error,
     )
+    assert.ok(await waitFor(() => barrierQueued(fixture)), 'the barrier never queued')
     // Longer than the pool's 500 ms statement timeout, shorter than the barrier's bound.
     await delay(800)
     await open.query('COMMIT')

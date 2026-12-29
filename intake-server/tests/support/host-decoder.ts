@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import { HOST_DECODER_LIMITS, runDecoderChild, type DecoderChildLimits } from './decoder-child.ts'
 
 /**
@@ -66,22 +66,7 @@ function rendezvousLauncher(
       if (clock.now() > deadline) {
         throw new Error('decoder_rendezvous_timeout')
       }
-      await new Promise<void>((resolve, reject) => {
-        if (signal.aborted) {
-          reject(signal.reason ?? new Error('aborted'))
-          return
-        }
-        let cancel: () => void = () => {}
-        const onAbort = () => {
-          cancel()
-          reject(signal.reason ?? new Error('aborted'))
-        }
-        signal.addEventListener('abort', onAbort, { once: true })
-        cancel = clock.after(RENDEZVOUS_POLL_MS, () => {
-          signal.removeEventListener('abort', onAbort)
-          resolve()
-        })
-      })
+      await sleep(RENDEZVOUS_POLL_MS, { signal })
     }
     const output = await launch(image, packet, signal)
     await writeFile(join(directory, `${process.pid}.done`), '')

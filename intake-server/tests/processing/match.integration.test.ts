@@ -592,9 +592,9 @@ describe('match', () => {
   test('a commit wakes the running sweep without its fallback', async (t) => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
-    // Sped-up gap, but no timer further ahead than 5 s fires: not the 15 s fallback.
+    // Sped-up gap (4x keeps the 5 s LISTEN timeout at 1.25 s), and no timer past 5 s fires.
     failOnWarnings(t)
-    const { clock, quiet } = quietSweepClock(20)
+    const { clock, quiet } = quietSweepClock(4)
     ownSweep(own, fixture, reader, { clock })
     await until(
       'the sweep listens',

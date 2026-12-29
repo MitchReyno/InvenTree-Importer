@@ -8,7 +8,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from './settings.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import type { Pool } from 'pg'
-import { createServer } from '#/api/server.ts'
+import { createServer, type ServerTimeouts } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import { commandLocks } from './credentials/credential-commands.service.ts'
@@ -64,7 +64,7 @@ describe('credential-routes', () => {
     answer: (sent: Sent) => Promise<WorkerCommandAnswer | undefined>,
     profile: ProcessingConfig = processing,
     pool: Pool = noDatabase,
-    timeouts?: Parameters<typeof createServer>[3],
+    timeouts?: ServerTimeouts,
   ) {
     const app = createServer(config, undefined, undefined, timeouts)
     const sent: Sent[] = []

@@ -52,7 +52,7 @@ describe('stage-briefs', () => {
   const FAST_CLOCK_PRELOAD = fileURLToPath(
     new URL('../support/workers/fast-clock-preload.ts', import.meta.url),
   )
-  const WORKER_FAST_CLOCK_SPEED = '20'
+  const WORKER_FAST_CLOCK_SPEED = '3'
 
   /** A session worker child for the fixture's actor; `stop` sends SIGTERM and waits for its exit. */
   async function startWorker(
