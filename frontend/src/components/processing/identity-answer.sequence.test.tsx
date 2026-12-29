@@ -146,16 +146,10 @@ const whichMaker = () =>
 
 const canPress = (name: string | RegExp) => button(name)?.disabled === false
 
-/** The MPN of the edit that sets the identity, which may follow a manufacturer's draft. */
-function sentMpn(change: Parameters<CaptureEdit>[0]) {
-  const edit = change.kind === 'catalogue_draft' && change.op === 'create' ? change.then : change
-  if (edit?.kind === 'record') {
-    return edit.operation.op === 'set_mpn' ? edit.operation.mpn : undefined
-  }
-  return edit?.kind === 'start_part' ? edit.spec?.manufacturer?.mpn : undefined
-}
+const sentMpn = (change: Parameters<CaptureEdit>[0]) =>
+  change.kind === 'start_part' ? change.spec?.manufacturer?.mpn : undefined
 
-/** The batch once the lot's Part has the identity saved. */
+/** The batch once the lot's Part is started with the identity, as `start_part` applies it. */
 function withIdentity(batch: CaptureSnapshotDto, manufacturer: object) {
   const category = identityRef(IDENTITY_IDS.category, 'category', '81')
   const spec = { name: 'Red LED', category, parameters: [], supplier: null, tags: [] }
@@ -164,7 +158,14 @@ function withIdentity(batch: CaptureSnapshotDto, manufacturer: object) {
     ...batch,
     parts: [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice }],
     lots: batch.lots.map((lot) =>
-      lot.id === lotId ? { ...lot, part_subject_id: IDENTITY_IDS.part } : lot,
+      lot.id === lotId
+        ? {
+            ...lot,
+            part_subject_id: IDENTITY_IDS.part,
+            revision: String(Number(lot.revision) + 1),
+            operator_edited: true,
+          }
+        : lot,
     ),
   } as CaptureSnapshotDto
 }
@@ -453,7 +454,8 @@ async function run(seed: number, steps: number) {
       },
     },
     'change the questions': {
-      can: () => true,
+      // A Part with a manufacturer has its identity from the operator, which is never asked again.
+      can: () => server.parts.length === 0,
       act: () => {
         const fields = pick([FIELDS, FIELDS, ['mpn'], ['manufacturer'], []] as const)
         asking = { fields, basis: pick(['a', 'b', 'c']) }

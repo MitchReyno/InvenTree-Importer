@@ -683,8 +683,12 @@ test.each([
       if (edit.expected_revision !== server.batch.revision) {
         return fail(412, 'revision_conflict', 'refresh')
       }
-      const manufacturer = editedManufacturer(edit.change)
-      if (edit.field_basis?.manufacturer_name !== null || !manufacturer) {
+      const company = editedManufacturer(edit.change)
+      const mpn =
+        edit.change.kind === 'record' && edit.change.operation.op === 'set_mpn'
+          ? edit.change.operation.mpn
+          : null
+      if (edit.field_basis?.manufacturer_name !== null || !company || !mpn) {
         const refused = fail(409, 'manufacturer_ambiguous', 'none')
         const companies = [
           { pk: '61', name: 'Lite-On' },
@@ -701,7 +705,7 @@ test.each([
             ...part,
             choice: {
               mode: 'create' as const,
-              spec: { ...spec, manufacturer: { company: manufacturer, mpn: 'LTST-C191KRKT' } },
+              spec: { ...spec, manufacturer: { company, mpn } },
             },
           })),
         }),
