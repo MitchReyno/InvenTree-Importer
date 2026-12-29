@@ -37,6 +37,8 @@ The brief filters removed evidence each time it is read, so a value whose eviden
 
 **Rejected:** the value in the item. An item is stored once, and would need its own filter for evidence deleted afterwards.
 
+Evidence is looked for in the amendment and in every output it relies on, at any depth, so the stored stale reason doesn't matter. That reason also covers an observation that only left the lot (`observationRemoved`); the sessions are then told that, and still given the value.
+
 When any evidence behind an amendment is deleted the whole amendment is withheld, not single fields, since its summary and other values may repeat what the evidence showed.
 
 ### DA-4. The lead's item waits for its next turn
@@ -54,7 +56,7 @@ No stored field is added. One gains meaning:
 What was dropped is derived, not stored: the brief lists the stale amendments that any search request on the identity's current base carried (`selectSearchedAmendments`).
 
 - **Concurrency:** the drop holds the lot's Match lock, so it is ordered against applying Research's work. An amendment waiting to be applied was built on the identity before the drop and is superseded; the item tells Research to publish again.
-- **Search in flight:** its result is discarded, because the drop requests a later generation.
+- **Search in flight:** the sweep leaves a lot with a pending search alone, so that search settles first and the next pass drops the amendment. The lot's stages stay held throughout, because the amendment is still in the identity.
 - **Restart:** the sweep reads current state, so a missed pass is made up by the next.
 
 ## Verification strategy

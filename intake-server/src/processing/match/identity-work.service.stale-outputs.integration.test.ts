@@ -306,10 +306,10 @@ const COUNT_TO_RESEARCH = {
  * Stales an amendment and nothing else, as `fieldsSuperseded` does when the operator answers a
  * question naming a field only it relies on.
  */
-async function staleAmendment(lot: Pick<Lot, 'fixture' | 'amendment'>) {
+async function staleAmendment(lot: Pick<Lot, 'fixture' | 'amendment'>, reason = 'answer_received') {
   await lot.fixture.db.pool.query(
-    "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'answer_received')",
-    [lot.amendment],
+    'INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,$2)',
+    [lot.amendment, reason],
   )
 }
 
@@ -772,6 +772,7 @@ describe('identity work beside stale outputs', () => {
 
   test('an amendment resting on a replaced note is dropped though nothing marked it stale', async (t) => {
     const lot = await researched(t)
+    const searches = await lot.searches()
     // As `media/edit.service.ts` keeps an edited photo note: a later revision beside the first.
     await lot.fixture.db.pool.query(
       `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)
@@ -786,8 +787,21 @@ describe('identity work beside stale outputs', () => {
     assert.include(told.payload.reason, 'something it relied on was replaced')
     const [entry] = await droppedInBrief(lot, 'lead')
     assert.strictEqual(entry.stale_reason, 'source_superseded')
-    // Examine's identity cites the note too, so the lot waits for its next one.
+    // Examine's identity cites the note too, so the lot waits for its next one, with no search.
+    assert.strictEqual(await lot.searches(), searches)
     assert.strictEqual(await lot.gate('images'), 'held')
+  })
+
+  test('an amendment whose observation only left the lot is given with that as its reason', async (t) => {
+    const lot = await researched(t)
+    // `observationRemoved` writes this reason for a move, with nothing deleted.
+    await staleAmendment(lot, 'evidence_removed')
+    await lot.settle()
+    const [told] = await toldDropped(lot, lot.job.job_id)
+    assert.include(told.payload.reason, 'an observation it relied on left the lot')
+    const [entry] = await droppedInBrief(lot, 'research')
+    assert.strictEqual(entry.stale_reason, 'lot_regrouped')
+    assert.strictEqual(entry.proposal?.mpn, '1N4148W-7-F')
   })
 
   test('evidence deleted after the drop takes what the amendment said out of the brief', async (t) => {

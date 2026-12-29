@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { BriefEntryDto } from '@invimport/contracts'
+import type { BriefEntryDto, ResearchIdentityV1Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
@@ -43,17 +43,27 @@ const seen = ({ evidence, version }: Photo) => ({
 })
 
 /** Which entries reach a session once photo 1 was removed, or while nothing was. */
-async function delivered(entries: BriefEntryDto[], removed = true, onSets: string[] = []) {
+async function delivered(
+  entries: BriefEntryDto[],
+  removed = true,
+  onSets: string[] = [],
+  /** Other outputs, by id, as published. */
+  outputs: Readonly<Record<string, object>> = {},
+) {
   const { pool, queries } = fakePool([
     // `selectProposalsWithStale`: the outputs read off each photo
     {
       match: 'p.value_bytes,p.value_digest',
       reply: ([ids]) =>
-        [GONE, KEPT]
-          .filter((photo) => (ids as string[]).includes(factsOf(photo)))
-          .map((photo) => {
-            const { bytes, digest } = sealed({ relies_on: { sources: [seen(photo)] } })
-            return { id: factsOf(photo), value_bytes: bytes, value_digest: digest }
+        Object.entries({
+          ...outputs,
+          [factsOf(GONE)]: { relies_on: { sources: [seen(GONE)] } },
+          [factsOf(KEPT)]: { relies_on: { sources: [seen(KEPT)] } },
+        })
+          .filter(([id]) => (ids as string[]).includes(id))
+          .map(([id, value]) => {
+            const { bytes, digest } = sealed(value)
+            return { id, value_bytes: bytes, value_digest: digest }
           }),
     },
     // `selectCurrentRemovals`
@@ -254,26 +264,54 @@ describe('brief-removal.service', () => {
     assert.deepEqual(kept, [answer(`Photo ${KEPT.evidence}`)])
   })
 
-  test('a dropped amendment stays, without what it said when it or an output it relies on is on removed evidence', async () => {
-    const dropped = (proposal_id: string, relied: string) =>
+  test('an amendment on removed evidence, itself or through what it relies on, is not given', async () => {
+    const kept = seen(KEPT)
+    /** An amendment built on another output, from a kept photo. */
+    const amendment = (relied: string) =>
+      identityProposal({
+        schema_version: 'research-identity/1',
+        subject_id: LOT,
+        summary: 'Read more of the label.',
+        sources: [kept],
+        relies_on: {
+          fields: ['identity'],
+          sources: [kept, { kind: 'proposal', proposal_id: relied }],
+        },
+        resolution: 'resolved',
+      }) as ResearchIdentityV1Dto
+    const [first, second, other] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
+    const outputs = {
+      [first]: amendment(factsOf(GONE)),
+      [second]: amendment(first),
+      [other]: amendment(factsOf(KEPT)),
+    }
+    const dropped = (proposal_id: string) =>
       ({
         kind: 'dropped_amendment',
         use: 'context_only',
         lot_id: LOT,
         proposal_id,
         stale_reason: 'answer_received',
-        fields: ['mpn'],
-        proposal: {
-          relies_on: { fields: ['identity'], sources: [{ kind: 'proposal', proposal_id: relied }] },
-        },
-      }) as unknown as Extract<BriefEntryDto, { kind: 'dropped_amendment' }>
-    const own = dropped(factsOf(GONE), factsOf(KEPT))
-    const relying = dropped(testId('7', 1), factsOf(GONE))
-    const stays = dropped(testId('7', 2), factsOf(KEPT))
+        fields: ['resolution'],
+        proposal: outputs[proposal_id]!,
+      }) satisfies BriefEntryDto
+    const pinned = (proposal_id: string): BriefEntryDto => ({
+      kind: 'identity',
+      proposal_id,
+      stale: true,
+      proposal: outputs[proposal_id]!,
+    })
+    const entries = [first, second, other].flatMap((id) => [dropped(id), pinned(id)])
 
-    const { kept } = await delivered([own, relying, stays])
+    const { kept: left } = await delivered(entries, true, [], outputs)
 
-    assert.deepEqual(kept, [{ ...own, proposal: null }, { ...relying, proposal: null }, stays])
+    // A dropped one is still named to its session; a pinned one goes.
+    assert.deepEqual(left, [
+      { ...dropped(first), proposal: null },
+      { ...dropped(second), proposal: null },
+      dropped(other),
+      pinned(other),
+    ])
   })
 
   test('a lot’s values go with the facts record they were read from, and the operator’s stay', async () => {

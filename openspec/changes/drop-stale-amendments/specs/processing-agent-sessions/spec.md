@@ -21,7 +21,7 @@ While the lot keeps the identity the amendment was merged into, the briefs of it
 
 - **GIVEN** a lot whose Research amendment gave the MPN 1N4148W-7-F and its manufacturer from a photo
 - **WHEN** the operator deletes the photo
-- **THEN** both are told that the MPN and manufacturer were dropped because their evidence was deleted, and neither is given 1N4148W-7-F.
+- **THEN** both are told that the MPN and manufacturer were dropped because their evidence was deleted, and neither the item nor the brief's dropped amendment gives 1N4148W-7-F.
 
 #### Scenario: Citing a dropped amendment
 

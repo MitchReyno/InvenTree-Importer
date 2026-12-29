@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import { type MatchIdentityDto, type ResearchIdentityV1Dto } from '@invimport/contracts'
 import { lineageLive, revisionSent } from '#/agents/tools/inbox.service.ts'
 import { batchRevision } from '#/capture/reads.service.ts'
+import { restingOnRemoved } from '#/processing/brief/brief-removal.service.ts'
 import { notifyRevision, staleChanges } from '#/processing/currentness.service.ts'
 import { notCurrent } from '#/processing/identity-basis.service.ts'
 import type { StaleReason } from '#/processing/model.ts'
@@ -16,7 +17,7 @@ const WHY: Record<StaleReason, string> = {
   evidence_removed: 'evidence it relied on was deleted',
   answer_received: 'the operator answered a question about something it relied on',
   operator_correction: 'the operator corrected something it relied on',
-  lot_regrouped: 'an observation it relied on moved to another lot',
+  lot_regrouped: 'an observation it relied on left the lot',
 }
 
 /** Those of these amendments that no longer hold, in their order. */
@@ -77,11 +78,19 @@ async function amendmentsOf(client: PoolClient, ids: readonly string[]) {
   return (await identityProposals(client, only)).amendments
 }
 
-/** Why each amendment is stale; one no stale write reached rests on something replaced. */
-async function reasonsOf(client: PoolClient, ids: readonly string[]) {
+/**
+ * Why each amendment is stale. One no stale write reached rests on something replaced, and one
+ * stale for evidence that is still there rests on an observation that left the lot
+ * (`observationRemoved`).
+ */
+async function reasonsOf(client: PoolClient, batchId: string, ids: readonly string[]) {
   const written = await staleReasons(client, ids)
+  const deleted = await restingOnRemoved(client, batchId, ids)
   return new Map(
-    ids.map((id): [string, StaleReason] => [id, written.get(id) ?? 'source_superseded']),
+    ids.map((id): [string, StaleReason] => {
+      const reason = written.get(id) ?? 'source_superseded'
+      return [id, reason === 'evidence_removed' && !deleted.has(id) ? 'lot_regrouped' : reason]
+    }),
   )
 }
 
@@ -105,7 +114,7 @@ export async function tellStaleAmendments(
     ...(research ? [{ lineage: research.id, key: 'dropped_amendment' }] : []),
     ...(lead ? [{ lineage: lead.id, key: 'context:dropped_amendment' }] : []),
   ]
-  const reasons = await reasonsOf(client, stale)
+  const reasons = await reasonsOf(client, lot.batchId, stale)
   const amendments = await amendmentsOf(client, stale)
   const briefRevision = (await batchRevision(client, lot.batchId)).rows[0]!.revision
   let told = false
@@ -160,6 +169,7 @@ export interface DroppedAmendment {
  */
 export async function droppedAmendments(
   client: PoolClient,
+  batchId: string,
   lotIds: readonly string[],
 ): Promise<DroppedAmendment[]> {
   const searched = await selectSearchedAmendments(client, lotIds)
@@ -168,7 +178,7 @@ export async function droppedAmendments(
   if (!stale.length) {
     return []
   }
-  const reasons = await reasonsOf(client, stale)
+  const reasons = await reasonsOf(client, batchId, stale)
   return (await amendmentsOf(client, stale)).map(({ id, value }) => ({
     lotId: lotOf.get(id)!,
     proposalId: id,

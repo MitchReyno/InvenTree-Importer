@@ -336,6 +336,7 @@ export async function readBriefFacts(
       ? []
       : await droppedAmendments(
           client,
+          snapshot.id,
           matches.map((match) => match.lot_id),
         )
   return {
@@ -721,8 +722,8 @@ export function projectBrief(
         proposal_id: amendment.proposalId,
         stale_reason: amendment.reason,
         fields: amendedFields(amendment.value),
-        // What it rests on was deleted, whether it cites that itself or through another output.
-        proposal: amendment.reason === 'evidence_removed' ? null : amendment.value,
+        // `withoutRemovedMedia` takes it out where what it rests on was deleted.
+        proposal: amendment.value,
       })),
     ],
     observations: scopedObservations.map((observation) => ({ kind: 'observation', observation })),

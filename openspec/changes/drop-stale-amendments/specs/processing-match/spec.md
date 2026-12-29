@@ -12,7 +12,7 @@
 
 ### Requirement: A stale amendment leaves the identity
 
-When an amendment merged into a lot's identity goes stale while the identity it was merged into is current, Match SHALL drop it from the identity and search again without it, with no action from the operator. Check again, and a correction by the operator that still stands, SHALL also leave it out. Amendments that are current SHALL stay. When the identity it was merged into is stale too, the identity published next SHALL start without it, and Match SHALL NOT search before then.
+When an amendment merged into a lot's identity goes stale while the identity it was merged into is current, Match SHALL drop it from the identity and search again without it, with no action from the operator. Check again, and a correction by the operator that still stands, SHALL also leave it out. Amendments that are current SHALL stay. When the identity it was merged into is stale too, the identity published next SHALL start without it, and dropping the amendment SHALL NOT start a search before then.
 
 #### Scenario: Evidence behind an amendment deleted
 

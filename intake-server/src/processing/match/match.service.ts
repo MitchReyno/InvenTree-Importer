@@ -14,7 +14,7 @@ import { lockCaptureForInputs } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import {
   choiceChanged,
   chosenPartPk,
@@ -109,6 +109,13 @@ async function operatorIdentity(
   }
   const revision = identity.kind === 'operator' ? (BigInt(identity.revision) + 1n).toString() : '1'
   return { identity: { kind: 'operator', revision }, changed: true }
+}
+
+/** Whether what the identity's amendments are merged into is current; the operator's always is. */
+async function baseCurrent(client: PoolClient, identity: MatchIdentityDto) {
+  return (
+    identity.kind === 'operator' || (await pinnedIdentityCurrent(client, [identity.proposal_id]))
+  )
 }
 
 /**
@@ -385,7 +392,7 @@ async function requestBatchSearches(
       continue
     }
     const now = await identityNow(client, capture.snapshot, lotId, row)
-    if (!now) {
+    if (!now || (stale.length && !(await baseCurrent(client, now.identity)))) {
       // Nothing to search with yet (Examine's next identity, say): it waits behind the rest. That
       // identity starts without the amendments, so its sessions still hear of them.
       const { identityRevision: at } = row

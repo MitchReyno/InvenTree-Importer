@@ -1,6 +1,6 @@
 import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
-import type { BriefEntryDto } from '@invimport/contracts'
+import type { BriefEntryDto, ResearchIdentityV1Dto } from '@invimport/contracts'
 import { removedEvidenceAndNotes } from '#/media/removal/removal.service.ts'
 import {
   selectObservationsOnRemovedMedia,
@@ -62,43 +62,81 @@ function withoutRemovedLinks(
 
 /** The agents' outputs an entry gives: the one it holds, or those a lot's values are from. */
 function outputsOf(entry: BriefEntryDto): string[] {
-  if (entry.kind === 'identity' || entry.kind === 'facts') {
+  if (entry.kind === 'identity' || entry.kind === 'facts' || entry.kind === 'dropped_amendment') {
     return [entry.proposal_id]
-  }
-  if (entry.kind === 'dropped_amendment') {
-    // With the outputs it relies on, such as Examine's identity, whose evidence is its own too.
-    const relied = entry.proposal?.relies_on.sources ?? []
-    return [
-      entry.proposal_id,
-      ...relied.flatMap((source) => (source.kind === 'proposal' ? [source.proposal_id] : [])),
-    ]
   }
   return entry.kind === 'values'
     ? entry.values.flatMap(({ from }) => (from?.kind === 'agent' ? [from.proposal_id] : []))
     : []
 }
 
+/** These outputs and every one they rely on, at any depth, each with those it names itself. */
+async function withRelied(client: PoolClient, ids: readonly string[]) {
+  const outputs = new Map<string, { value: unknown; relied: string[] }>()
+  let next = [...new Set(ids)]
+  while (next.length) {
+    const rows = await selectProposalsWithStale(client, next)
+    for (const row of rows.rows) {
+      const value = unseal(row.value_bytes, row.value_digest) as Pick<
+        ResearchIdentityV1Dto,
+        'relies_on'
+      >
+      const relied = value.relies_on.sources.flatMap((source) =>
+        source.kind === 'proposal' ? [source.proposal_id] : [],
+      )
+      outputs.set(row.id, { value, relied })
+    }
+    const named = rows.rows.flatMap((row) => outputs.get(row.id)!.relied)
+    next = [...new Set(named)].filter((id) => !outputs.has(id))
+  }
+  return outputs
+}
+
 /**
- * Of the outputs the entries give, those citing or relying on removed evidence, by name or through
- * a lot's set of observations.
+ * Of these outputs, those citing or relying on removed evidence: by name, through a lot's set of
+ * observations, or through an output they rely on.
  */
 async function outputsOnRemoved(
   client: PoolClient,
-  entries: readonly BriefEntryDto[],
+  ids: readonly string[],
   removed: Removed,
 ): Promise<ReadonlySet<string>> {
-  const ids = [...new Set(entries.flatMap(outputsOf))]
-  if (!ids.length) {
+  const outputs = await withRelied(client, ids)
+  if (!outputs.size) {
     return new Set()
   }
-  const outputs = await selectProposalsWithStale(client, ids)
-  const holding = await selectProposalsOnSetsHolding(client, ids, [...removed.observations])
-  return new Set([
-    ...outputs.rows
-      .filter((row) => namesRemoved(unseal(row.value_bytes, row.value_digest), removed))
-      .map((row) => row.id),
-    ...holding.rows.map((row) => row.id),
-  ])
+  const holding = await selectProposalsOnSetsHolding(
+    client,
+    [...outputs.keys()],
+    [...removed.observations],
+  )
+  const onRemoved = new Set(holding.rows.map((row) => row.id))
+  for (const [id, { value }] of outputs) {
+    if (namesRemoved(value, removed)) {
+      onRemoved.add(id)
+    }
+  }
+  // What relies on one of them does too, until a pass adds none.
+  let found = -1
+  while (found !== onRemoved.size) {
+    found = onRemoved.size
+    for (const [id, { relied }] of outputs) {
+      if (relied.some((other) => onRemoved.has(other))) {
+        onRemoved.add(id)
+      }
+    }
+  }
+  return onRemoved
+}
+
+/** Of these outputs of the batch, those resting on evidence since removed. */
+export async function restingOnRemoved(
+  client: PoolClient,
+  batchId: string,
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const removed = await removedMedia(client, batchId)
+  return removed ? outputsOnRemoved(client, ids, removed) : new Set()
 }
 
 /** The entry as it may still be delivered, or null when it is about removed evidence. */
@@ -174,7 +212,7 @@ export async function withoutRemovedMedia(
   if (!removed) {
     return [...entries]
   }
-  const onRemoved = await outputsOnRemoved(client, entries, removed)
+  const onRemoved = await outputsOnRemoved(client, entries.flatMap(outputsOf), removed)
   return entries.flatMap((entry) => {
     const kept = deliverable(entry, removed, onRemoved)
     // Whatever still names removed evidence after that isn't delivered at all.
