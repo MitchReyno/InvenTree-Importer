@@ -88,33 +88,6 @@ describe('client-level', () => {
     assert.isNotEmpty(covered)
     assert.sameMembers(covered, writes)
   })
-
-  test.each(['request', 'response'] as const)(
-    'a field added to the inbox %s is told to undo it, not to raise the level',
-    (part) => {
-      const copy = structuredClone(document)
-      const media = inboxMedia(copy)[part]!
-      const shape = effectiveSchema(media.schema, copy.components.schemas) as { properties: object }
-      media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
-
-      const problem = diagnosis(copy, ledger, CLIENT_LEVEL)!
-      assert.include(problem, 'Undo the change')
-      assert.notInclude(problem, 'append')
-      assert.notInclude(problem, 'Set CLIENT_LEVEL')
-    },
-  )
-
-  test('an inbox route that moved is told the same', () => {
-    const copy = structuredClone(document)
-    delete copy.paths[INBOX]
-    assert.include(diagnosis(copy, ledger, CLIENT_LEVEL), 'Undo the change')
-  })
-
-  test('another write that changed is told the ledger steps', () => {
-    const copy = structuredClone(document)
-    delete copy.paths['/api/v1/batches'].post
-    assert.include(diagnosis(copy, ledger, CLIENT_LEVEL), `append { "level": ${CLIENT_LEVEL + 1}`)
-  })
 })
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
@@ -427,5 +400,51 @@ describe('the ledger', () => {
       steps(collided),
       `In ${LEDGER}, replace every entry after the first level 8 with { "level": 9`,
     )
+  })
+})
+
+describe('client-level diagnosis', () => {
+  /** The fixture with the frozen inbox beside its other writes. */
+  function withInbox(change?: (copy: OpenApiDocument) => void) {
+    const copy = fixture() as unknown as OpenApiDocument
+    copy.paths[INBOX] = {
+      post: {
+        requestBody: { required: true, content: json(frozenInbox.request) },
+        responses: { 200: { content: json(frozenInbox.response) } },
+      },
+    }
+    change?.(copy)
+    return copy
+  }
+  const entries = [{ level: 7, digest: writeContractDigest(withInbox()) }]
+  const changed = (change: (copy: OpenApiDocument) => void) =>
+    diagnosis(withInbox(change), entries, 7)
+
+  test('nothing changed needs nothing', () => {
+    assert.isNull(diagnosis(withInbox(), entries, 7))
+  })
+
+  test.each(['request', 'response'] as const)(
+    'a field added to the inbox %s is told to undo it, not to raise the level',
+    (part) => {
+      const problem = changed((copy) => {
+        const media = inboxMedia(copy)[part]!
+        const shape = media.schema as { properties: object }
+        media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
+      })
+      assert.include(problem, 'Undo the change')
+      assert.notInclude(problem, 'append')
+      assert.notInclude(problem, 'Set CLIENT_LEVEL')
+    },
+  )
+
+  test('an inbox route that moved is told the same', () => {
+    const problem = changed((copy) => delete copy.paths[INBOX])
+    assert.include(problem, 'Undo the change')
+  })
+
+  test('another write that changed is told the ledger steps', () => {
+    const problem = changed((copy) => delete copy.paths['/items/{id}/file'])
+    assert.include(problem, 'append { "level": 8')
   })
 })

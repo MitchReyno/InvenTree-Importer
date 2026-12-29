@@ -147,6 +147,9 @@ None yet.
   - **Impact check.** `rg -n "Undo the change|CLIENT_LEVEL in|append|Put the base" contracts/src/client-level.contract.test.ts contracts/tests/support tooling/ci` lists every line of advice: the diagnosis, the steps it prints and the history check's deferral.
   - The merges left level 7 and its digest as they were.
 
+- **2026-12-30, PR-A review round 16 (89486406f, Codex gpt-6.3-astra):** one blocking finding, fixed. Round 15's controls changed copies of the real document, so a correct change to batches or the inbox would have failed them: round 2's class again. They now run on the test's own document with the frozen inbox added.
+  - **Impact check.** `rg -n "\bdocument\b|\bledger\b|CLIENT_LEVEL\b" contracts/src/client-level.contract.test.ts` finds the real document, ledger and level used only in the two cases that check them.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
