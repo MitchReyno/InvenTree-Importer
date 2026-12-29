@@ -97,6 +97,21 @@ async function run(t: T, seed: number, trace: string[]) {
     await observe(fixture, batchId, rows)
   }
 
+  /** Leaves the session room for only a few more lookups, of any kind. */
+  const nearLimit = async () => {
+    await steps.search()
+    await steps.expire()
+    const { rowCount } = await db.query(
+      `INSERT INTO agent_catalogue_lookup(id,attempt_id,batch_id,actor_id,target_id,
+         target_context_id,model,query,expires_at,state,settled_at)
+       SELECT gen_random_uuid(),attempt_id,batch_id,actor_id,target_id,target_context_id,
+         CASE n%2 WHEN 0 THEN 'category' ELSE 'company' END,'x',now(),'expired',now()
+       FROM agent_catalogue_lookup, generate_series(5,$1) AS n`,
+      [CATALOGUE_LOOKUPS_PER_ATTEMPT],
+    )
+    made += rowCount!
+  }
+
   /** A mark worked out here from the stored answers, apart from the code under test. */
   const expected = (rows: Settled[], name: string) => {
     const answered = rows.filter(
@@ -229,6 +244,9 @@ async function run(t: T, seed: number, trace: string[]) {
   try {
     if (index(3) === 0) {
       await fill(RESEARCH_OBSERVATION_CAPACITY - 1)
+    }
+    if (seed % 2 === 0) {
+      await nearLimit()
     }
     for (let step = 0; step < STEPS; step += 1) {
       const event = pick(EVENTS)
