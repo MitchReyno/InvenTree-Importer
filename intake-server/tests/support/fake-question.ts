@@ -63,7 +63,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     named: null as string | null,
     /** Whether it relies on the quantity by its fields too. */
     byField: true,
-    /** A lot whose identity the identity of that subject cites. */
+    /** A lot whose identity, resting on its markings, the identity of that subject cites. */
     cites: null as string | null,
   }
   const manifest = asker
@@ -74,7 +74,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     schema_version: 'bench-intake-question/2',
     subject_id: about,
     reason: 'The label is torn.',
-    fields: ['quantity'],
+    fields: about === PART ? ['quantity', 'markings'] : ['quantity'],
     // `question-checks.ts` refuses a number step about anything but a lot
     steps: about === PART ? [{ ...COUNT, answer: { kind: 'text' } }, WHERE] : [COUNT, WHERE],
   }
@@ -197,7 +197,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           const named = state.named !== null && changed !== '[]'
           const rests =
             subject === state.relied && state.byField && !named && !staled.includes(RELIED_ON)
-          if (state.cites !== null && subject === state.cites) {
+          if (subject === state.cites && (fields as string[]).includes('markings')) {
             return [{ id: CITED_IDENTITY, lineage: ASKER }]
           }
           return rests ? [{ id: RELIED_ON, lineage: state.owner }] : []
@@ -241,10 +241,21 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
             .map(({ id, lineage }) => ({ id, lineage, fields: ['identity'] }))
         },
       },
-      { match: "'pinned_proposal_ids') ?| $2::text[]", reply: () => [] },
+      {
+        // `selectLineagesPinningProposals`: that work's session was started from its lot's identity
+        match: "'pinned_proposal_ids') ?| $2::text[]",
+        reply: ([, ids]) =>
+          (ids as string[]).includes(OWN_IDENTITY)
+            ? [{ lineage: state.owner, pinned: [OWN_IDENTITY] }]
+            : [],
+      },
       {
         match: "'schema_version' AS kind",
-        reply: () => [{ id: RELIED_ON, kind: 'research/1' }],
+        reply: ([ids]) =>
+          (ids as string[]).map((id) => ({
+            id,
+            kind: id === RELIED_ON ? 'research/1' : 'examine-identity/2',
+          })),
       },
       {
         match: 'SELECT b.actor_id,b.target_id,b.target_context_id',

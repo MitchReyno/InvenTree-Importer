@@ -188,7 +188,8 @@ describe('session-answers.service', () => {
       setup
         .told(RELYING)
         .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind)),
-      [['answer'], ['proposal']],
+      [['answer'], ['proposal', 'proposal']],
+      'then its output and the identity it started from, stale',
     )
   })
 
