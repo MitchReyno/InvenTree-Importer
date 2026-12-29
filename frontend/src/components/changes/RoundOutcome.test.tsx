@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -27,11 +28,12 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12,
 const LOT = id(101)
 const PART = id(10)
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   archived: false,
   parts: [],
   observations: [{ model: 'location', pk: '43', label: 'Drawer 1' }],
-  lots: [{ id: LOT, label: 'Packet A', part_subject_id: PART }],
+  lots: [{ ...OPERATOR_LOT, id: LOT, label: 'Packet A', part_subject_id: PART }],
 } as unknown as CaptureSnapshotDto
 
 type Operation = ManualRunDto['operations'][number]

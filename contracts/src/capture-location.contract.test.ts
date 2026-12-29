@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from './testing/index.ts'
 import { assert, test } from 'vitest'
 import {
   lotLocationGroups,
@@ -31,6 +32,7 @@ function lot(
   location: CaptureSnapshotDto['lots'][number]['location'],
 ) {
   return {
+    ...OPERATOR_LOT,
     id: id(100 + n),
     label: `Lot ${n}`,
     revision: '1',
@@ -42,6 +44,7 @@ function lot(
 }
 
 const snapshot: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   source_id: id(2),
   title: 'Location matrix',
@@ -92,13 +95,14 @@ const resolve = (n: number, lotGroups: LotLocationGroups | null = groups) =>
     lotGroups,
   )
 
-test('the extended snapshot validates and the legacy shape still does', () => {
+test('a Part’s location may be left out, and the group locations may not', () => {
   validate('CaptureSnapshot', snapshot)
-  const { group_locations: _groups, ...legacy } = snapshot
   validate('CaptureSnapshot', {
-    ...legacy,
-    parts: legacy.parts.map(({ location: _location, ...part }) => part),
+    ...snapshot,
+    parts: snapshot.parts.map(({ location: _location, ...part }) => part),
   })
+  const { group_locations: _groups, ...without } = snapshot
+  assert.throws(() => validate('CaptureSnapshot', without))
 })
 
 test('each precedence level resolves per physical lot: lot, shared Part, group, batch', () => {

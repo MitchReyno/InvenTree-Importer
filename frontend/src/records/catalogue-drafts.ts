@@ -40,7 +40,7 @@ export const DRAFT_KIND_LABELS: Record<Draft['kind'], string> = {
 }
 
 export function draftOf(batch: CaptureSnapshotDto, draftId: string) {
-  return batch.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
+  return batch.catalogue_drafts.find((draft) => draft.draft_id === draftId)
 }
 
 const draftValue = (draftId: string) => `draft:${draftId}`
@@ -81,7 +81,7 @@ export function recordForKey(
 export type CatalogueChoice<R> = { value: string; label: string; reference: R }
 
 function draftChoices<K extends Draft['kind']>(batch: CaptureSnapshotDto, kind: K) {
-  return (batch.catalogue_drafts ?? [])
+  return batch.catalogue_drafts
     .filter((draft) => draft.kind === kind)
     .map((draft) => {
       const reference = { draft_id: draft.draft_id, kind }
@@ -450,7 +450,7 @@ function draftPlanner(batch: CaptureSnapshotDto, newId: () => string) {
   function use<K extends CatalogueDraftShape['kind']>(
     draft: Extract<CatalogueDraftShape, { kind: K }>,
   ): { draft_id: string; kind: K } {
-    const twin = catalogueDraftTwin([...(batch.catalogue_drafts ?? []), ...created], draft)
+    const twin = catalogueDraftTwin([...batch.catalogue_drafts, ...created], draft)
     if (twin) {
       return { draft_id: twin.draft_id, kind: draft.kind }
     }
@@ -481,7 +481,7 @@ export function offerReuses(
   offer: RecordDraftOfferDto,
   parent: CategoryValue['parent'],
 ): Draft | undefined {
-  const drafts = batch.catalogue_drafts ?? []
+  const drafts = batch.catalogue_drafts
   if (offer.field === 'category') {
     return catalogueDraftTwin(drafts, { kind: 'category', value: { name: offer.name, parent } })
   }
@@ -494,7 +494,7 @@ export function offerReuses(
 /** Why a new manufacturer can't be drafted: a supplier draft of the batch has its name. */
 export function manufacturerClash(batch: CaptureSnapshotDto, name: string) {
   const key = companyDraftKey(name)
-  const supplier = (batch.reference_drafts ?? []).some(
+  const supplier = batch.reference_drafts.some(
     (draft) => draft.kind === 'company' && companyDraftKey(draft.value.name) === key,
   )
   return supplier
@@ -508,7 +508,7 @@ export function supplierClash(
   drafts: readonly CaptureReferenceDraftDto[],
 ) {
   const manufacturers = new Set(
-    (batch.catalogue_drafts ?? []).flatMap((draft) =>
+    batch.catalogue_drafts.flatMap((draft) =>
       draft.kind === 'manufacturer' ? [companyDraftKey(draft.value.name)] : [],
     ),
   )

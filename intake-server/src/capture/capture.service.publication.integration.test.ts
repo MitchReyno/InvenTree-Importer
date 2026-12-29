@@ -107,7 +107,7 @@ describe('capture edit publication', () => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
-    const [first, second] = lots.map((lot) => lot.evidence_observation_ids![0])
+    const [first, second] = lots.map((lot) => lot.evidence_observation_ids[0])
     await edit(fixture, batchId, {
       kind: 'observation_move',
       observation_id: second,

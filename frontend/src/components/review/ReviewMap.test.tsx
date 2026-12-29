@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { Profiler } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -13,6 +14,7 @@ const lot = (id: string, label: string, part: string | null = null) => ({
 })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: 'b',
   archived: false,
   lots: [lot('a', 'Packet A', 'p1'), lot('b', 'Packet B', 'p1'), lot('c', 'Bag')],

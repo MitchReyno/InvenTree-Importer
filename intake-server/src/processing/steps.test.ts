@@ -70,7 +70,14 @@ describe('steps', () => {
     })
     assert.strictEqual(work.examine.waiting, 1)
     assert.deepEqual(
-      [...liveLotIds({ lots: [{ id: lot }, { id: retired, retired: true }] })],
+      [
+        ...liveLotIds({
+          lots: [
+            { id: lot, retired: false },
+            { id: retired, retired: true },
+          ],
+        }),
+      ],
       [lot],
     )
   })

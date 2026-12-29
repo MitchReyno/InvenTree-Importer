@@ -70,7 +70,7 @@ describe('publishing a stage’s outputs', () => {
       summary: 'A crystal.',
       sources: [note],
       relies_on: reliesOn,
-      markings: [{ observation_id: research.lot.evidence_observation_ids![0], text: ['16 MHz'] }],
+      markings: [{ observation_id: research.lot.evidence_observation_ids[0], text: ['16 MHz'] }],
       candidates: [],
     }
     const researcher = await running(fixture, research.attemptId)
@@ -122,7 +122,7 @@ describe('publishing a stage’s outputs', () => {
       session.propose(lead, {
         proposal: {
           ...identity,
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED'] }],
         },
       }),
     )
@@ -212,7 +212,7 @@ describe('publishing a stage’s outputs', () => {
     const session = tools(batch)
     const lead = await running(fixture, leadAttempt)
     const snapshot = await snapshotOf(fixture, batchId)
-    const observation = snapshot.evidence_observations![0]
+    const observation = snapshot.evidence_observations[0]
     const recorded = await result(
       session.record_observation(lead, {
         base_revision: snapshot.revision,
@@ -401,7 +401,7 @@ describe('publishing a stage’s outputs', () => {
         summary: 'A crystal.',
         sources: [cited],
         relies_on: { fields: ['markings'], sources: [cited] },
-        markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+        markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
         candidates: [],
       },
     })
@@ -525,8 +525,8 @@ describe('publishing a stage’s outputs', () => {
     )
 
     // A correction not yet read when its photo is removed is given without the readings.
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === research.lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === research.lot.evidence_observation_ids[0],
     )!
     await edit(fixture, batchId, {
       kind: 'observation',
@@ -561,8 +561,8 @@ describe('publishing a stage’s outputs', () => {
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     // The operator edited the observation, so Examine's revision of it is only a suggestion.
     await edit(fixture, batchId, {
@@ -656,7 +656,7 @@ describe('publishing a stage’s outputs', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
             ],
           },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -715,7 +715,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, another part.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [
             {
               description: 'LED 0603 amber',
@@ -738,7 +738,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, by their stock number.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
           nsn: {
             value: '5961-01-234-5678',
@@ -758,7 +758,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, part number unread.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
           undetermined: { mpn: { why: 'The reel label is torn.' } },
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },

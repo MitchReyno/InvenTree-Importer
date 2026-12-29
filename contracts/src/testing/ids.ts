@@ -16,6 +16,7 @@ export const TEST_IDS = {
   contribution: 'dfffffff-ffff-4fff-8fff-fffffffffff5',
   job: '30000000-0000-4000-8000-000000000001',
   attempt: '30000000-0000-4000-8000-000000000002',
+  session: '30000000-0000-4000-8000-000000000003',
 } as const
 
 /** The `n`th ID of a family, ordered as `n` is; `family` is one hex digit. */

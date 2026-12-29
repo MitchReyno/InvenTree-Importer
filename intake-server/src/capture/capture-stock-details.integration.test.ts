@@ -169,7 +169,7 @@ describe('capture-stock-details', () => {
           packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
         },
       })
-      assert.deepEqual(saved.stock?.lots, [
+      assert.deepEqual(saved.stock.lots, [
         {
           lot_id: lots[0],
           batch: { mode: 'set', value: '8231' },
@@ -191,7 +191,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { condition: { mode: 'set', value: 'unopened' } },
       })
-      assert.deepEqual(later.stock?.lots[0].batch, { mode: 'set', value: '8231' })
+      assert.deepEqual(later.stock.lots[0].batch, { mode: 'set', value: '8231' })
       assert.strictEqual((await stockSelections(db.pool, saved.id)).length, 3)
       // A stock-only edit leaves the lot's other selections alone, but marks it edited, so the lead
       // can't move its observations away from the details set here.
@@ -259,7 +259,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { tags: { mode: 'set', value: ['NSN: 5961 00 123 4567', 'surplus', 'Surplus'] } },
       })
-      assert.deepEqual(saved.stock?.lots[0].tags, {
+      assert.deepEqual(saved.stock.lots[0].tags, {
         mode: 'set',
         value: ['nsn:5961-00-123-4567', 'surplus'],
       })
@@ -324,7 +324,7 @@ describe('capture-stock-details', () => {
       })
       const rows = await stockSelections(db.pool, batch.id)
       assert.strictEqual(rows.length, before + 1)
-      assert.deepEqual(saved.stock?.defaults.batch, { mode: 'set', value: '7701' })
+      assert.deepEqual(saved.stock.defaults.batch, { mode: 'set', value: '7701' })
     } finally {
       await db.dispose()
     }
@@ -361,8 +361,8 @@ describe('capture-stock-details', () => {
           base: { tags: { mode: 'set', value: ['NOS'] }, batch: { mode: 'inherit' } },
         },
       })
-      assert.deepEqual(kept.stock?.lots[0].tags, { mode: 'set', value: ['spares'] })
-      assert.deepEqual(kept.stock?.lots[0].batch, { mode: 'set', value: '8231' })
+      assert.deepEqual(kept.stock.lots[0].tags, { mode: 'set', value: ['spares'] })
+      assert.deepEqual(kept.stock.lots[0].batch, { mode: 'set', value: '8231' })
     } finally {
       await db.dispose()
     }
@@ -397,7 +397,7 @@ describe('capture-stock-details', () => {
         ...confirm,
         stock: { add_tags: ['NOS'], base: { tags: { mode: 'set', value: ['a'] } } },
       })
-      assert.deepEqual(merged.stock?.lots[0].tags, { mode: 'set', value: ['a', 'c', 'NOS'] })
+      assert.deepEqual(merged.stock.lots[0].tags, { mode: 'set', value: ['a', 'c', 'NOS'] })
     } finally {
       await db.dispose()
     }
@@ -466,7 +466,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { price: { mode: 'set', value: { amount: '1.50', currency: 'AUD' } } },
       })
-      assert.deepEqual(saved.stock?.lots[0].price, {
+      assert.deepEqual(saved.stock.lots[0].price, {
         mode: 'set',
         value: { amount: '1.5', currency: 'AUD' },
       })
@@ -475,7 +475,7 @@ describe('capture-stock-details', () => {
         id: lots[1],
         stock: { price: { mode: 'set', value: { amount: '0.0', currency: 'AUD' } } },
       })
-      assert.deepEqual(free.stock?.lots[1].price, {
+      assert.deepEqual(free.stock.lots[1].price, {
         mode: 'set',
         value: { amount: '0', currency: 'AUD' },
       })
@@ -498,7 +498,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { add_tags: ['NOS', 'nos'] },
       })
-      assert.deepEqual(saved.stock?.lots[0].tags, { mode: 'set', value: ['spares', 'NOS'] })
+      assert.deepEqual(saved.stock.lots[0].tags, { mode: 'set', value: ['spares', 'NOS'] })
 
       const full = Array.from({ length: 31 }, (_, index) => `t${index}`)
       saved = await edit(repo, saved, {
@@ -513,7 +513,7 @@ describe('capture-stock-details', () => {
       assert.strictEqual((await checked(repo.read(batch.id))).revision, saved.revision)
       // One more fits: the lot then holds exactly 32.
       saved = await edit(repo, saved, { kind: 'lot', id: lots[1], stock: { add_tags: ['NOS'] } })
-      assert.strictEqual((saved.stock?.lots[1].tags as { value: string[] }).value.length, 32)
+      assert.strictEqual((saved.stock.lots[1].tags as { value: string[] }).value.length, 32)
     } finally {
       await db.dispose()
     }
@@ -557,7 +557,7 @@ describe('capture-stock-details', () => {
       const children = split.lots.filter((lot) => !lots.includes(lot.id)).map((lot) => lot.id)
       assert.strictEqual(children.length, 2)
       const own = (snapshot: CaptureSnapshotDto, lotId: string) => {
-        const { lot_id: _id, ...rest } = snapshot.stock?.lots.find(
+        const { lot_id: _id, ...rest } = snapshot.stock.lots.find(
           (lot) => lot.lot_id === lotId,
         ) ?? {
           lot_id: lotId,

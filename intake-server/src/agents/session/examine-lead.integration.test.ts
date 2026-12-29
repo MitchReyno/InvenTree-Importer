@@ -78,13 +78,13 @@ describe('examine-lead', () => {
         '1n4148 diodes',
         'led 0603 red',
       ])
-      assert.strictEqual(snapshot.evidence_observations?.length, 4)
-      const onTray = snapshot.evidence_observations!.filter(
+      assert.strictEqual(snapshot.evidence_observations.length, 4)
+      const onTray = snapshot.evidence_observations.filter(
         (o) => o.evidence_version_id === tray.version,
       )
       assert.strictEqual(onTray.length, 3)
       const led = formed.find((lot) => lot.label === 'led 0603 red')!
-      assert.strictEqual(led.evidence_observation_ids?.length, 2)
+      assert.strictEqual(led.evidence_observation_ids.length, 2)
       // The same reel in two photos is one count of 500, not 1000.
       assert.deepEqual(
         [led.estimated_quantity, led.quantity_basis],
@@ -119,7 +119,7 @@ describe('examine-lead', () => {
       snapshot = await read()
       assert.strictEqual(snapshot.lots.filter((lot) => lot.origin === 'agent').length, 3)
       const grown = snapshot.lots.find((lot) => lot.id === led.id)!
-      assert.strictEqual(grown.evidence_observation_ids?.length, 3)
+      assert.strictEqual(grown.evidence_observation_ids.length, 3)
       for (const lot of formed.filter((item) => item.id !== led.id)) {
         assert.deepEqual(
           snapshot.lots.find((item) => item.id === lot.id)!.evidence_observation_ids,
@@ -127,8 +127,7 @@ describe('examine-lead', () => {
         )
       }
       assert.strictEqual(
-        snapshot.evidence_observations!.filter((o) => o.evidence_version_id === reel.version)
-          .length,
+        snapshot.evidence_observations.filter((o) => o.evidence_version_id === reel.version).length,
         1,
       )
     } finally {

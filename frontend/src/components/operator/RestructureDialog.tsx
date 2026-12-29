@@ -158,7 +158,7 @@ export function RestructureDialog({
   } = useForm<Values>({ defaultValues: initial })
   const children = useFieldArray({ control, name: 'children' })
   const splitObservations = kind === 'split' ? defaults(batch, lotIds).observations : []
-  const names = observationNames(batch.evidence_observations ?? [])
+  const names = observationNames(batch.evidence_observations)
   const childLabels = watch('children')
   const [preview, setPreview] = useState<{
     change: RestructureDto['change']

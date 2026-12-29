@@ -200,7 +200,7 @@ export function ReviewMap({
               batchId={batch.id}
               evidence={evidence.find((file) => file.id === selectedFile)!}
               label={fileLabel.get(selectedFile) ?? 'Selected file'}
-              observations={batch.evidence_observations ?? []}
+              observations={batch.evidence_observations}
               disabled={disabled}
               save={editRegion}
               onDirtyChange={onRegionDirtyChange}

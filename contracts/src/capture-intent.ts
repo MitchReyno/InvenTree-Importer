@@ -273,6 +273,6 @@ export function effectiveSettingsIntent(snapshot: CaptureSnapshotDto): CaptureSe
   if (snapshot.settings_intent) {
     return snapshot.settings_intent.value
   }
-  const batchContext = snapshot.context?.find((record) => record.subject_id === null)
+  const batchContext = snapshot.context.find((record) => record.subject_id === null)
   return captureIntentFromLegacy(batchContext?.value)
 }

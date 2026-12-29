@@ -17,8 +17,8 @@ describe('the batch’s retained result bytes', () => {
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }

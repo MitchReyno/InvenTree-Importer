@@ -12,7 +12,7 @@ describe('regroup.service', () => {
     const crystal = await lot('16 mhz crystal')
     const crystalBefore = await successors(crystal.id)
     const snapshot = await read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     const moved = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },

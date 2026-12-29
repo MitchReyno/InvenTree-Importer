@@ -24,13 +24,13 @@ async function identified(t: TestContext) {
   const batch = await formedBatch(t)
   const research = await stageJob(batch, LOT, 'research')
   const { manifest } = await inputOf(batch.fixture, research.attemptId)
-  const id = research.lot.evidence_observation_ids![0]
+  const id = research.lot.evidence_observation_ids[0]
   return { batch, lot: research.lot, identity: manifest.pinned_proposal_ids[0], id }
 }
 
 async function observationOf(batch: Batch, id: string) {
   const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-  return snapshot.evidence_observations!.find((item) => item.id === id)!
+  return snapshot.evidence_observations.find((item) => item.id === id)!
 }
 
 function digestOf(client: PoolClient, id: string) {
@@ -102,7 +102,7 @@ describe('inputs.repository identity basis', () => {
        WHERE p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
                'kind','evidence_observation','evidence_observation_id',$1::text))
          AND NOT EXISTS (SELECT 1 FROM processing_identity_basis b WHERE b.proposal_id=p.id)`,
-      [led.evidence_observation_ids![0]],
+      [led.evidence_observation_ids[0]],
     )
     const [{ id: proposal }] = facts.rows
     await transaction(batch.fixture.db.pool, async (client) => {
@@ -110,7 +110,7 @@ describe('inputs.repository identity basis', () => {
       assert.strictEqual(await fails(client, proposal), false)
       const correct = (set: string) =>
         client.query(`UPDATE capture_evidence_observation SET ${set} WHERE id=$1`, [
-          led.evidence_observation_ids![0],
+          led.evidence_observation_ids[0],
         ])
       await correct('visible_count=77, revision=revision+1')
       assert.strictEqual(await fails(client, proposal), false)

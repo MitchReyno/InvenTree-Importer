@@ -41,7 +41,7 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
   const [tray, bag] = photos.rows
   const snapshot = await snapshotOf(fixture, batchId)
   const led = snapshot.lots.find((lot) => lot.label === LED)!
-  const onTray = snapshot.evidence_observations!.find(
+  const onTray = snapshot.evidence_observations.find(
     (item) => item.evidence_version_id === tray.version && item.lot_id === led.id,
   )!
   const note = { kind: 'note', note_id: tray.note, text_sha256: sha256Hex(tray.text) }

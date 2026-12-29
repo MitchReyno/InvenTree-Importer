@@ -808,7 +808,7 @@ describe('the operator correcting an identity in Records', () => {
       })
       const after = await snapshotOf(fixture, batchId)
       const lot = after.lots.find((item) => item.id === added.id)!
-      const moved = after.evidence_observations!.find((item) => item.id === observation)!
+      const moved = after.evidence_observations.find((item) => item.id === observation)!
       return {
         ...first,
         lot,

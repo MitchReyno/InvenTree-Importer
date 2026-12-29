@@ -462,7 +462,7 @@ function restMoved(output: Relying, step: Event | undefined, before: Now, now: N
   const coarse = output.fields.includes('quantity') && (!named || !step)
   const moved = (source: Cited) => {
     if (source.kind === 'evidence_observation') {
-      const item = now.capture.evidence_observations?.find(
+      const item = now.capture.evidence_observations.find(
         ({ id }) => id === source.evidence_observation_id,
       )
       return item?.revision !== source.revision
@@ -762,7 +762,7 @@ async function run(
   const lotOf = (snapshot: CaptureSnapshotDto, index: number) =>
     snapshot.lots.find((item) => item.id === lotIds[index])!
   const firstObservation = (snapshot: CaptureSnapshotDto, item: Lot) =>
-    snapshot.evidence_observations?.find((entry) => entry.id === item.evidence_observation_ids?.[0])
+    snapshot.evidence_observations.find((entry) => entry.id === item.evidence_observation_ids[0])
   const readBrief = async () => {
     const brief = await result(session.read_batch(lead, {}))
     assert.strictEqual(brief.ok, true, JSON.stringify(brief))
@@ -772,7 +772,7 @@ async function run(
   const reliance = (index: number) => {
     const item = lotOf(read, index)
     const observation = firstObservation(read, item)
-    if (!observation || item.observation_set_version === undefined) {
+    if (!observation || item.observation_set_version === null) {
       return undefined
     }
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
@@ -893,7 +893,7 @@ async function run(
           500: '500',
           480: '480',
           kept: valueNow(before, item.id, 'quantity'),
-          counted: String(lotItemCount(fresh.evidence_observations ?? [], item.id) ?? ''),
+          counted: String(lotItemCount(fresh.evidence_observations, item.id) ?? ''),
         }
         const set = step.value in held
         const value = held[step.value]
@@ -917,7 +917,7 @@ async function run(
         const selection = ['first', 'second'].includes(step.value)
           ? { mode: 'set', value: picked }
           : { mode: step.value }
-        const held = fresh.stock?.lots.find((entry) => entry.lot_id === item.id) as
+        const held = fresh.stock.lots.find((entry) => entry.lot_id === item.id) as
           Record<string, unknown> | undefined
         const base = { [step.field]: held?.[step.field] ?? { mode: 'inherit' } }
         const stock = { [step.field]: selection, base }
@@ -928,7 +928,7 @@ async function run(
           step.value === 'unset'
             ? { mode: 'unset' }
             : { mode: 'set', value: { kind: step.value, seal: 'opened' } }
-        const base = { packaging: fresh.stock?.defaults.packaging ?? { mode: 'unset' } }
+        const base = { packaging: fresh.stock.defaults.packaging ?? { mode: 'unset' } }
         return written(await edit({ kind: 'defaults', stock: { packaging, base } }), 0, 1)
       }
       case 'start': {
@@ -1222,8 +1222,8 @@ async function run(
         )
       case 'correct': {
         const item = lotOf(fresh, step.lot)
-        const id = item.evidence_observation_ids?.[step.item]
-        const observation = fresh.evidence_observations?.find((entry) => entry.id === id)
+        const id = item.evidence_observation_ids[step.item]
+        const observation = fresh.evidence_observations.find((entry) => entry.id === id)
         if (!observation || observation.region.kind !== 'pixels') {
           return written('nothing to correct')
         }
@@ -1245,7 +1245,7 @@ async function run(
         if (!first || !second) {
           return written('one observation')
         }
-        const marked = fresh.evidence_observations?.find((item) => item.id === second)?.same_item_as
+        const marked = fresh.evidence_observations.find((item) => item.id === second)?.same_item_as
         const status = await edit({
           kind: 'observation_same_item',
           observation_id: second,

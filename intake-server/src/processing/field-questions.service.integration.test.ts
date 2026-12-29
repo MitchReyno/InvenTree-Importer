@@ -287,7 +287,7 @@ describe('field questions', () => {
           sources: [led.note],
           relies_on: { fields: ['identity'], sources: led.sources },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
@@ -456,7 +456,7 @@ describe('field questions', () => {
             sources: [led.note],
             relies_on: { fields: ['identity'], sources: led.sources },
             markings: [
-              { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+              { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
             ],
             candidates: [
               {
@@ -669,7 +669,7 @@ describe('field questions', () => {
       )
     const issues = (refused: { issues?: { path: string; rule: string }[] }) =>
       (refused.issues ?? []).map((issue) => `${issue.rule} ${issue.path}`)
-    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [version.evidence_version_id],
@@ -687,7 +687,7 @@ describe('field questions', () => {
           sources: [led.note],
           relies_on: { fields: ['identity'], sources: led.sources },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
@@ -729,7 +729,7 @@ describe('field questions', () => {
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
-    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [version.evidence_version_id],
@@ -743,7 +743,7 @@ describe('field questions', () => {
           sources: [led.note],
           relies_on: { fields: ['identity'], sources: led.sources },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },

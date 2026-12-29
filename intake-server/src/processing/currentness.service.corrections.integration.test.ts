@@ -39,8 +39,8 @@ const READING_TO_LOT =
 async function lotNow(batch: Batch) {
   const snapshot = await snapshotOf(batch.fixture, batch.batchId)
   const lot = snapshot.lots.find((item) => item.label === LOT)!
-  const observation = snapshot.evidence_observations!.find(
-    (item) => item.id === lot.evidence_observation_ids![0],
+  const observation = snapshot.evidence_observations.find(
+    (item) => item.id === lot.evidence_observation_ids[0],
   )!
   const { note } = citations((await inputOf(batch.fixture, batch.leadAttempt)).manifest)
   const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }

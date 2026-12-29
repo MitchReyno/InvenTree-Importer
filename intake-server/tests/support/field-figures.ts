@@ -40,7 +40,7 @@ export async function fieldFigureBatch(t: TestHooks) {
   const session = tools(batch)
   const lead = await running(fixture, batch.leadAttempt)
   const led = await ledLot(batch)
-  const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+  const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
   const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
     'SELECT evidence_id FROM media_version WHERE id=$1',
     [version.evidence_version_id],

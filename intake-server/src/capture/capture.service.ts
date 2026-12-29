@@ -204,7 +204,7 @@ async function snapshot(
   const value = (subject: string | null, field: string, fallback: Selection) =>
     selections.find((s) => s.subject_id === subject && s.field === field)?.value ?? fallback
 
-  // A Part assignment is omitted unless set or cleared, so existing Part bytes are unchanged.
+  // A Part location is present only when set or cleared; Processing leaves it out of its inputs.
   const partLocation = (location: Selection) =>
     location.mode === 'set' || location.mode === 'clear' ? { location } : {}
 
@@ -222,17 +222,15 @@ async function snapshot(
   const catalogueDrafts = await readCatalogueDrafts(client, id)
   const groupLocations = await readGroupLocations(client, id)
   const evidence = await readEvidenceObservations(client, id)
-  const stock = stockDetailsFrom(selections)
   const result = {
     ...summary(b),
-    ...(context.length ? { context } : {}),
-    // Optional additive fields are omitted when absent so legacy snapshot bytes are unchanged.
-    ...(settingsIntent ? { settings_intent: settingsIntent } : {}),
-    ...(settingNotes.length ? { setting_notes: settingNotes } : {}),
-    ...(referenceDrafts.length ? { reference_drafts: referenceDrafts } : {}),
-    ...(catalogueDrafts.length ? { catalogue_drafts: catalogueDrafts } : {}),
-    ...(b.creation_notices?.length ? { creation_notices: b.creation_notices } : {}),
-    ...(groupLocations.length ? { group_locations: groupLocations } : {}),
+    context,
+    settings_intent: settingsIntent ?? null,
+    setting_notes: settingNotes,
+    reference_drafts: referenceDrafts,
+    catalogue_drafts: catalogueDrafts,
+    creation_notices: b.creation_notices ?? [],
+    group_locations: groupLocations,
     actor_id: b.actor_id,
     target_context_id: b.target_context_id,
     defaults: {
@@ -263,24 +261,22 @@ async function snapshot(
         observation_set_version,
         ...lot
       } = l
-      const members = evidence.activeByLot.get(l.id) ?? []
-      // Lot-forming fields are omitted for operator lots so legacy snapshot bytes are unchanged.
+      // Absence means something for the optional fields: no exclusion, and no estimate to clear.
       const forming = {
-        ...(origin === 'agent' && agent_session_id
-          ? { origin: 'agent' as const, agent_session_id }
-          : {}),
-        ...(operator_edited && origin === 'agent' ? { operator_edited: true as const } : {}),
-        ...(reexamine ? { reexamine: true as const } : {}),
+        origin,
+        agent_session_id,
+        operator_edited: operator_edited && origin === 'agent',
+        reexamine,
         ...(excluded_reason && excluded_at
           ? { excluded: { reason: excluded_reason, at: excluded_at.toISOString() } }
           : {}),
-        ...(formed_at ? { formed_at: formed_at.toISOString() } : {}),
+        // A trigger sets it on every insert.
+        formed_at: formed_at!.toISOString(),
         ...(estimated_quantity ? { estimated_quantity } : {}),
         ...(quantity_basis ? { quantity_basis } : {}),
-        ...(members.length ? { evidence_observation_ids: members } : {}),
-        ...(observation_set_version > 0n
-          ? { observation_set_version: observation_set_version.toString() }
-          : {}),
+        evidence_observation_ids: evidence.activeByLot.get(l.id) ?? [],
+        observation_set_version:
+          observation_set_version > 0n ? observation_set_version.toString() : null,
       }
       return {
         ...lot,
@@ -289,13 +285,12 @@ async function snapshot(
         revision: s.revision,
         quantity: value(l.id, 'quantity', inherit),
         location: value(l.id, 'location', inherit),
-        // Active lots omit the field so their snapshot bytes are unchanged.
-        ...(retiredLots.has(l.id) ? { retired: true as const } : {}),
+        retired: retiredLots.has(l.id),
       }
     }),
     notes: notes.map((n) => ({ ...n, created_at: n.created_at.toISOString(), producer: 'human' })),
-    ...(stock ? { stock } : {}),
-    ...(evidence.observations.length ? { evidence_observations: evidence.observations } : {}),
+    stock: stockDetailsFrom(selections),
+    evidence_observations: evidence.observations,
     observations,
     cursor: { stream_id: b.stream_id, sequence: cursor },
   }
@@ -990,7 +985,7 @@ async function applyCatalogueDraftEdit(
       companyPartDraftIds: chosen.flatMap(({ choice }) =>
         isDraftReference(choice.company) ? [choice.company.draft_id] : [],
       ),
-      supplierNames: (current.reference_drafts ?? []).flatMap((draft) =>
+      supplierNames: current.reference_drafts.flatMap((draft) =>
         draft.kind === 'company' ? [draft.value.name] : [],
       ),
     },
@@ -1034,7 +1029,7 @@ async function applyBatchSettings(
     )
   }
 
-  const batchContext = current.context?.find((record) => record.subject_id === null)
+  const batchContext = current.context.find((record) => record.subject_id === null)
   await applyBatchSettingsIntent(
     c,
     { batchId: b.id, ...binding },

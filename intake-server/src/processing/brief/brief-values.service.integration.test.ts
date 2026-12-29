@@ -99,7 +99,7 @@ describe('a Research brief’s values entry', () => {
     const select = (mode: 'unset' | 'inherit') =>
       edit(fixture, batchId, { kind: 'lot', id, quantity: { mode } })
     await select('unset')
-    const [moved] = (await batch.lot('16 mhz crystal')).evidence_observation_ids!
+    const [moved] = (await batch.lot('16 mhz crystal')).evidence_observation_ids
     await edit(fixture, batchId, { kind: 'observation_move', observation_id: moved, lot_id: id })
     const led = await ledLot(batch, label)
     const torn = {

@@ -1,3 +1,4 @@
+import { AGENT_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -26,6 +27,7 @@ const category = {
 }
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   title: 'Bench drawer',
   revision: '9',
@@ -35,6 +37,7 @@ const batch = {
   parts: [],
   lots: [
     {
+      ...AGENT_LOT,
       id: lotId,
       label: 'Crystal tray',
       revision: '1',
@@ -42,7 +45,6 @@ const batch = {
       part_subject_id: null,
       quantity: { mode: 'inherit' },
       location: { mode: 'inherit' },
-      origin: 'agent',
     },
   ],
   observations: [category],

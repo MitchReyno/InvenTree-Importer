@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   validate,
@@ -24,6 +25,7 @@ const SENTINEL_ID = 'dead0000-0000-4000-8000-00000000beef'
 const SENTINEL_TEXT = 'sentinel-secret-text'
 
 const capture: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Packet questions',
@@ -38,6 +40,7 @@ const capture: CaptureSnapshotDto = {
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: '20000000-0000-4000-8000-000000000002',
       label: 'Packet A',
       revision: '3',
@@ -119,7 +122,7 @@ test('each allowlisted read round-trips through its projection', () => {
   expect(snapshots.read('processing', scope, batchId)).toEqual(processing)
   expect(snapshots.read('review-workspace', scope, batchId)).toEqual(workspace)
   expect(snapshots.read('records', scope, batchId)).toEqual(records)
-  const { agent_session_id: _session, ...lot } = capture.lots[0]
+  const lot = { ...capture.lots[0], agent_session_id: null }
   expect(snapshots.read('batch', scope, batchId)).toEqual({ ...capture, lots: [lot] })
 })
 

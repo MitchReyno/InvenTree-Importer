@@ -69,7 +69,7 @@ async function draftNames(
     record: (model, pk) =>
       snapshot.observations.findLast((item) => item.model === model && item.pk === pk)?.label,
     draft: (draftId) => {
-      const value = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)?.value
+      const value = snapshot.catalogue_drafts.find((item) => item.draft_id === draftId)?.value
       return value && 'name' in value ? value.name : undefined
     },
   }

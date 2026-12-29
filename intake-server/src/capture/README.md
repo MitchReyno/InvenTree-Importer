@@ -29,13 +29,13 @@ A mark across lots is refused (`same_item_different_lots`). Groups stay flat, ev
 After every operator observation edit and split or merge, marks whose two observations are no longer active in one lot are cleared, and reads ignore any that remain.
 The lead session's `read_batch` view carries the marks.
 
-Migration `0027` adds `capture_lot.formed_at`, which a `BEFORE INSERT` trigger always sets to `now()`, so neither the operator's role nor the lead session's can choose it, and the identity trigger keeps it unchanged. Lots formed before `0025` stay null; the snapshot omits the field for them.
+Migration `0027` adds `capture_lot.formed_at`, which a `BEFORE INSERT` trigger always sets to `now()`, so neither the operator's role nor the lead session's can choose it, and the identity trigger keeps it unchanged.
 
 ## Capture settings and grouped context foundations
 
 Capture supports one transactional `settings` edit for title, quantity/location defaults, retained human supplier/date/tag context and an optional appended note.
 Per-lot context preserves explicit inheritance/clear/unknown modes. Supplier choices bind to same-batch, same-target supplier-company observations.
-Calendar dates remain date strings; no context value creates an inventory effect. Immutable `capture_context` versions are omitted from older snapshots when absent and are retained across legacy edit kinds.
+Calendar dates remain date strings; no context value creates an inventory effect. Immutable `capture_context` versions are retained across legacy edit kinds.
 Splits copy explicit context; conflicting merged context becomes unknown rather than guessed.
 
 Group rename/retirement and per-evidence notes are append-only. `move_many` and `ungroup` serialize under the existing Capture/media locks and commit all memberships together.
@@ -68,10 +68,10 @@ Each intent change also writes the derived batch-level `capture_context` row, so
 Only fields whose intent changed are rederived; an unchanged field keeps its retained legacy mode, including `unknown` and `clear`, which the intent mapping cannot represent.
 Batches without intent map deterministically at read time through `effectiveSettingsIntent` in contracts; nothing is rewritten.
 Once intent exists, legacy `settings`/`defaults` writes of batch context or location are refused with `settings_intent_superseded`, because older clients cannot see the intent they would contradict.
-Snapshot fields `settings_intent`, `setting_notes` and `reference_drafts` are omitted when absent, keeping legacy bytes unchanged.
+A snapshot carries every batch, Part and lot field: an empty list or record when there is nothing, `settings_intent` as `null` until it is saved, and each lot's flags as `false`. Four stay optional because absence means something: a Part's `location` (no assignment set or cleared), and a lot's `excluded`, `estimated_quantity` and `quantity_basis` (none was given). An observation's `mapping`, `path`, `structural` and `same_item_as` are optional too.
 
 Location precedence: migration `0015_capture_group_location.sql` adds append-only `capture_group_location` (owned by `capture/locations.service.ts`) for evidence-group assignments; shared-Part assignments reuse `capture_selection` with `field='location'` on the Part subject.
-Both are `set` (a same-batch location observation) or `clear`; `unset` removes one, and snapshot fields (`parts[].location`, `group_locations`) are omitted when absent.
+Both are `set` (a same-batch location observation) or `clear`; `unset` removes one, leaving `parts[].location` out of the snapshot and the group out of `group_locations`.
 A retired group's assignment is dropped from the snapshot. The pure `resolveLotLocation` in contracts resolves each physical lot: its own value, then its shared Part, then every active group holding evidence linked to the lot (these must agree), then the batch default; `clear` stops the fallback.
 `review/model.ts` blocks `location_conflict` and `location_groups_unavailable` rather than choosing, and records a Part or group source in the lot's review facts, or null for a lot or batch source.
 Processing never reads locations and leaves Part assignments out of every sealed input version.

@@ -75,7 +75,7 @@ async function newPartBatch(t: TestContext) {
   const { fixture, batchId, lotId } = await BATCHES.created(t, 'fifth')
   const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
     const current = (await snapshotOf(fixture, batchId)) as CaptureSnapshotDto
-    const held = current.stock?.lots.find((lot) => lot.lot_id === lotId)?.price
+    const held = current.stock.lots.find((lot) => lot.lot_id === lotId)?.price
     const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: current.revision,
       change: {

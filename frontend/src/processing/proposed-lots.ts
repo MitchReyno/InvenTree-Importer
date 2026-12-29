@@ -53,8 +53,8 @@ export function lotCrops(
   lot: CaptureLot,
   box: { width: number; height: number },
 ): ImageAttributes[] {
-  const members = new Set(lot.evidence_observation_ids ?? [])
-  return (batch.evidence_observations ?? []).flatMap((observation) =>
+  const members = new Set(lot.evidence_observation_ids)
+  return batch.evidence_observations.flatMap((observation) =>
     members.has(observation.id) && observation.region.kind === 'pixels'
       ? [
           observationImage(
@@ -80,8 +80,8 @@ export function proposedLots(
   return batch.lots
     .filter((lot) => !lot.retired && !retiredLotIds.has(lot.id))
     .map((lot) => {
-      const members = new Set(lot.evidence_observation_ids ?? [])
-      const observations = batch.evidence_observations ?? []
+      const members = new Set(lot.evidence_observation_ids)
+      const observations = batch.evidence_observations
       const crops = lotCrops(batch, lot, GLANCE_THUMB)
       const suggestions = observations.filter((observation) =>
         observation.suggested_lot_ids.includes(lot.id),
@@ -102,7 +102,7 @@ export function proposedLots(
       return {
         ...base,
         origin: lot.origin === 'agent' ? ('agent' as const) : ('operator' as const),
-        edited: lot.operator_edited === true,
+        edited: lot.operator_edited,
         crops,
         observations: active,
         suggestions,

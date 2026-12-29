@@ -24,7 +24,7 @@ it('offers the companies read in the role, and drafts as manufacturers only', ()
 it('knows a drafted company by its name, and any other by its PK', () => {
   expect(companyIdentity(partBatch, YAGEO)).toEqual({ pk: YAGEO.pk })
   expect(companyIdentity(partBatch, DRAFT_MAKER)).toEqual({ name: 'SEEQ' })
-  expect(companyIdentity({}, DRAFT_MAKER)).toEqual({ name: null })
+  expect(companyIdentity({ catalogue_drafts: [] }, DRAFT_MAKER)).toEqual({ name: null })
 })
 
 it('finds a company by name only when one company has it', () => {

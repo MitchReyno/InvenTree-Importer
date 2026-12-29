@@ -296,7 +296,7 @@ export function retiredLotIds(
   batch?: CaptureSnapshotDto,
 ): ReadonlySet<string> {
   const fromReview = review?.retired_lots.map((lot) => lot.lot_id) ?? []
-  const fromSnapshot = batch?.lots.filter((lot) => lot.retired === true).map((lot) => lot.id) ?? []
+  const fromSnapshot = batch?.lots.filter((lot) => lot.retired).map((lot) => lot.id) ?? []
   return new Set([...fromReview, ...fromSnapshot])
 }
 

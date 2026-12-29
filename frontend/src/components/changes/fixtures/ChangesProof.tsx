@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureSnapshotDto,
@@ -92,6 +93,7 @@ const lots: Record<number, LotInfo> = {
 }
 
 const capture = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -108,6 +110,7 @@ const capture = {
     choice: { mode: 'unset' },
   })),
   lots: Object.entries(lots).map(([n, info]) => ({
+    ...OPERATOR_LOT,
     id: lotId(Number(n)),
     label: info.label,
     revision: '1',

@@ -221,7 +221,7 @@ export async function batchMatchIn(
   const batchId = snapshot.id
   const rows = await selectBatchMatchIn(client, batchId)
   // A lot Review retired is gone: its Match state isn't listed and its questions read superseded.
-  const retired = new Set(snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id))
+  const retired = new Set(snapshot.lots.filter((lot) => lot.retired).map((lot) => lot.id))
   const lots: MatchLotDto[] = []
   for (const row of rows.filter((item) => !retired.has(item.lotId))) {
     lots.push(await lotOf(client, row))

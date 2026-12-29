@@ -1,3 +1,4 @@
+import { OPERATOR_LOT } from './testing/index.ts'
 import { assert, test } from 'vitest'
 import { validate } from './index.ts'
 
@@ -55,6 +56,7 @@ const lotScope = {
   stage: 'research',
   subject_id: id(4),
   subject: {
+    ...OPERATOR_LOT,
     id: id(4),
     label: 'Crystal',
     revision: '2',

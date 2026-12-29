@@ -143,7 +143,7 @@ Unresolved warnings block review, preparation and approval. Blocking issues cann
 Bulk edits, restructures (split, merge with explicit same-contribution confirmation, move between Part proposals) and instructions lock the batch, check the expected revision and commit one capture revision.
 Restructures refuse lots a round still has, and a split or merge also refuses one the operator said wasn't made (`lot_said_not_made`). With `preview: true` the server applies the command inside a savepoint, reports the exact impact and rolls back; previews keep no idempotency record and return no new IDs.
 
-Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; the snapshot marks them with an optional server-projected `retired: true`, which active lots omit so their bytes are unchanged.
+Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; every lot in the snapshot carries `retired`, `true` once it is split or merged.
 Capture edits, notes, media links and attachment selections refuse them with `lot_retired`, and selection for review or preparation treats them as blocking.
 Processing refuses new starts with `subject_retired` and treats their existing work as stale, as described in the [Processing boundary](src/processing/ARCHITECTURE.md#retired-subjects).
 

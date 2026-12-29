@@ -135,7 +135,7 @@ export function partSpecFromValues(
     K extends 'category' | 'parameter_template' | 'category_parameter' | 'manufacturer',
   >(id: string, kind: K) {
     const draftId = id.slice('draft:'.length)
-    if (!batch.catalogue_drafts?.some((item) => item.draft_id === draftId && item.kind === kind)) {
+    if (!batch.catalogue_drafts.some((item) => item.draft_id === draftId && item.kind === kind)) {
       throw new Error('A draft this Part used was retired. Choose another record before saving.')
     }
     return { draft_id: draftId, kind }

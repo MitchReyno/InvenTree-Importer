@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -14,6 +15,7 @@ import type { CaptureSnapshot } from '../generated/api.d.ts'
 const id = '10000000-0000-4000-8000-000000000001'
 const key = '20000000-0000-4000-8000-000000000002'
 const snapshot: CaptureSnapshot = {
+  ...EMPTY_CAPTURE,
   id,
   source_id: '30000000-0000-4000-8000-000000000003',
   title: 'Synthetic exact packet',

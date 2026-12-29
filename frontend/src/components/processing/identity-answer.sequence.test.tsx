@@ -196,7 +196,7 @@ async function run(seed: number, steps: number) {
     ({
       ...server,
       revision: String(Number(server.revision) + 1),
-      catalogue_drafts: [...(server.catalogue_drafts ?? []), ...drafts],
+      catalogue_drafts: [...server.catalogue_drafts, ...drafts],
     }) as CaptureSnapshotDto
 
   const view = () => (
@@ -302,7 +302,7 @@ async function run(seed: number, steps: number) {
     'an agent publishes': {
       can: () => random() < 0.3,
       act: () => {
-        const known = (server.catalogue_drafts ?? []).length > 0
+        const known = server.catalogue_drafts.length > 0
         const kind = 'manufacturer' as const
         const draft = { draft_id: identityId(700), kind, value: { name: 'Kingbright' } }
         // It may even have drafted the manufacturer the operator is giving.

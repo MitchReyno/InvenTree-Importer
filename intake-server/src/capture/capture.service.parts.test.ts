@@ -88,6 +88,6 @@ describe('capture.service', () => {
     const [part] = after.parts
     assert(part!.choice.mode === 'create')
     assert.deepEqual(part!.choice.spec.manufacturer, { company, mpn: 'V-10K' })
-    assert.strictEqual(after.catalogue_drafts![0]!.version, revision())
+    assert.strictEqual(after.catalogue_drafts[0]!.version, revision())
   })
 })

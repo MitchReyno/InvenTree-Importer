@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -55,6 +56,7 @@ const spec = {
 /** A batch holding a category draft under Resistors, a template draft and links for each. */
 function batchWith(extra: object = {}) {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '4',
     archived: false,
@@ -364,7 +366,7 @@ describe('a proposed manufacturer the batch already drafts or holds as a supplie
     const save = show(
       {
         ...batch,
-        catalogue_drafts: [...batch.catalogue_drafts!, draft(53, 'manufacturer', { name: 'GCT' })],
+        catalogue_drafts: [...batch.catalogue_drafts, draft(53, 'manufacturer', { name: 'GCT' })],
       } as CaptureSnapshotDto,
       proposed,
     )
@@ -489,7 +491,7 @@ describe('mapping a template a Part uses through a link draft', () => {
         }),
       ],
       catalogue_drafts: [
-        ...base.catalogue_drafts!,
+        ...base.catalogue_drafts,
         draft(56, 'category_parameter', { category: resistors, template: resistance }),
       ],
       parts: [

@@ -464,7 +464,7 @@ describe('image-tools', () => {
     await batch.fixture.db.pool.query(
       `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'),
          revision=revision+1 WHERE id=$1`,
-      [a.lot.evidence_observation_ids![0]],
+      [a.lot.evidence_observation_ids[0]],
     )
     const publish = (lot: string) =>
       result(

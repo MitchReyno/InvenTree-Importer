@@ -90,7 +90,7 @@ describe('field questions in the header', () => {
   async function sourcesOf(batch: Batch) {
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
     const lot = lotOf(snapshot)
-    const observation = snapshot.evidence_observations?.find(
+    const observation = snapshot.evidence_observations.find(
       (item) => item.id === lot?.evidence_observation_ids?.[0],
     )
     if (!lot || lot.retired || !observation) {
@@ -340,7 +340,9 @@ describe('field questions in the header', () => {
     merge: async (batch) => {
       const { fixture, batchId } = batch
       const snapshot = await snapshotOf(fixture, batchId)
-      const live = snapshot.lots.filter((lot) => !lot.retired && lot.evidence_observation_ids)
+      const live = snapshot.lots.filter(
+        (lot) => !lot.retired && lot.evidence_observation_ids.length,
+      )
       if (live.length < 2) {
         return false
       }
