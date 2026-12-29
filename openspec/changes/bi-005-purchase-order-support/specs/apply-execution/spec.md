@@ -42,13 +42,19 @@ Order notes SHALL be created as one note on the order, once the order is confirm
 
 ### Requirement: Apply order lines
 
-Each planned line SHALL be created once, before the round's first receive, never merged into another line, and SHALL carry a reference that only this lot's line has. After a refusal, or a reply that is lost or unreadable, the executor SHALL read the order's lines for that reference. Found, the line is confirmed. Not found, a refused line SHALL settle as refused and a lost one SHALL stay unknown for the operator's answer.
+Each planned line SHALL be created once, before the round's first receive, never merged into another line, and SHALL carry a reference that only this lot's line has. The order's lines SHALL be read for that reference before the create, and after a refusal or a lost or unreadable reply. Found, and equal to the plan, the line is confirmed. Not found, a refused line SHALL settle as refused and a lost one SHALL stay unknown for the operator's answer.
 
 #### Scenario: Two lots of one Part
 
 - **GIVEN** two lots with the same supplier part
 - **WHEN** they apply
 - **THEN** the order has two lines
+
+#### Scenario: Landed after the answer
+
+- **GIVEN** a line create answered as not made, which lands after the lot is prepared again
+- **WHEN** the round applies
+- **THEN** that line is used, and no second one is sent
 
 #### Scenario: Refused after storing
 
@@ -64,7 +70,7 @@ Each planned line SHALL be created once, before the round's first receive, never
 
 ### Requirement: Apply receive
 
-A received lot's stock SHALL be made by one receive of its own line, carrying its `bi1:` key, in place of a stock create and a barcode link. It SHALL send the line's quantity in packs. The key SHALL be scanned and the line read first. An owner of the key, or anything already received on the line, SHALL stop it. The receive SHALL be confirmed only when InvenTree's reply, or a read of the item the key names, matches the plan. Tags, the note and photos SHALL follow only a confirmed receive.
+A received lot's stock SHALL be made by one receive of its own line, carrying its `bi1:` key, in place of a stock create and a barcode link, with the quantity in packs. The key SHALL be scanned and the line read first. Either SHALL stop it when the key has an owner, the line shows anything received, or the line no longer equals the plan. The receive SHALL be confirmed only when InvenTree's reply, or a read of the item the key names, matches the plan. Tags, the note and photos SHALL follow only a confirmed receive.
 
 #### Scenario: Received
 
@@ -130,13 +136,19 @@ When the batch only links, or a lot has no line, its stock create SHALL also sen
 
 ### Requirement: Apply order issue and completion
 
-An order SHALL be issued after the round's lines and before its first receive, only when a read just before shows it Pending. It SHALL be completed only when the plan says so, after every receive of the round is confirmed, and never with lines outstanding. A refusal or lost reply of either SHALL be settled by reading the order's status: a lost one that changed nothing SHALL be offered again, and any other status SHALL settle it as not done.
+An order SHALL be issued after the round's lines and before its first receive, only when a read just before shows it Pending. It SHALL be completed only when the plan says so, after every receive of the round is confirmed, and never with lines outstanding. A refusal or lost reply of either SHALL be settled by reading the order's status: a lost one that changed nothing SHALL be offered again, and a completion MAY then be left undone instead. Any other status SHALL settle it as not done.
 
 #### Scenario: Issue lost, never arrived
 
 - **GIVEN** an issue whose reply was lost, and an order still Pending
 - **WHEN** the operator checks it
 - **THEN** it is offered again, the receives wait, and they go on once the order is Placed
+
+#### Scenario: Completion no longer wanted
+
+- **GIVEN** a completion whose reply was lost, and an order still Placed
+- **WHEN** the operator chooses Leave it open
+- **THEN** it settles as not done, nothing is sent, and the batch's next round can start
 
 #### Scenario: One receive refused
 
@@ -152,7 +164,7 @@ An order SHALL be issued after the round's lines and before its first receive, o
 
 ### Requirement: Apply the order's state at the time
 
-Before the round's first order step the executor SHALL read the order. It SHALL stop the order's steps when it has another supplier, is on hold, cancelled or deleted, or is complete with a line planned. Before the first receive it SHALL read InvenTree's settings again. It SHALL stop when automatic completion is on and either was off at preparation while the round leaves the order open, or a line of the round was refused. It SHALL also stop when InvenTree would now convert a price.
+Before the round's first order step the executor SHALL read the order. It SHALL stop the order's steps when it has another supplier, is on hold, cancelled or deleted, or is complete with a line or receive planned. Before the first receive it SHALL read InvenTree's settings again. It SHALL stop when automatic completion is on and either was off at preparation while the round leaves the order open, or a line of the round was refused. It SHALL also stop when InvenTree would now convert a price.
 
 #### Scenario: Cancelled since approval
 
@@ -339,6 +351,52 @@ Once a run is settled with nothing unknown, apply SHALL write a provenance file 
 - **GIVEN** a round that makes an order with two lines
 - **WHEN** it settles
 - **THEN** the order gets one provenance file for the round, which tells of both lines
+
+### Requirement: Apply provenance files beside the run
+
+A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it. An import archive SHALL follow the same rules, apart from the order's provenance file, except that its bytes are built again for each send. When they differ from the first ones, it SHALL end as failed and not be sent.
+
+#### Scenario: Lost reply
+
+- **GIVEN** a settled run and a provenance upload whose reply was lost after InvenTree kept the file
+- **WHEN** the operator tries again
+- **THEN** the file is found on the record by its name, its download matches, and nothing is sent.
+
+#### Scenario: Restarted on a new version
+
+- **GIVEN** a provenance file proven not sent, and the app restarted on a newer version
+- **WHEN** the operator tries again
+- **THEN** the stored bytes are sent unchanged.
+
+#### Scenario: Next round approved while files are sent
+
+- **GIVEN** a complete round whose provenance files are being sent
+- **WHEN** the next round is approved
+- **THEN** it starts once the one file request that is out has ended, and the first round's other files are sent after it.
+
+#### Scenario: Deployment changed since
+
+- **GIVEN** a settled round with files not attached, on a deployment whose capability has since changed
+- **WHEN** the operator tries again
+- **THEN** nothing is sent, and no round's state changes.
+
+#### Scenario: Server upgraded past the supported version
+
+- **GIVEN** a settled round with files to send, and InvenTree upgraded to a version its capability doesn't support
+- **WHEN** the runner comes to the files
+- **THEN** nothing is sent, the files stay queued and the run says the version is why, and they are sent once the server runs a supported version.
+
+#### Scenario: Refused files hold nothing up
+
+- **GIVEN** a round whose every provenance upload InvenTree answered with a 403
+- **WHEN** another round of the same source is approved
+- **THEN** it is accepted, and the first round still reads as complete.
+
+#### Scenario: Archive with a lost reply
+
+- **GIVEN** an order with a confirmed provenance file, and an archive upload whose reply was lost after InvenTree kept it
+- **WHEN** the operator tries again
+- **THEN** the archive is found on the order by its name, its download matches, and neither file is sent again.
 
 ### Requirement: Apply resendable requests
 

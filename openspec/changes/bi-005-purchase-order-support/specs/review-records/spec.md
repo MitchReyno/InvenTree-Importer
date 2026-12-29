@@ -4,13 +4,19 @@
 
 ### Requirement: Which supplier part a lot was bought as
 
-When a lot on an order can't be tied to one of its Part's supplier parts, Records SHALL list those of the order's supplier with their numbers and pack sizes, and SHALL let the operator choose one for the lot. The choice SHALL be kept until the lot has another Part or the order another supplier.
+When a lot on an order can't be tied to one of its Part's supplier parts, Records SHALL list those of the order's supplier with their numbers and pack sizes, and SHALL let the operator choose one for the lot. The choice SHALL count only while the lot has the same Part and number and the order the same supplier.
 
 #### Scenario: Choose the existing one
 
 - **GIVEN** a lot with a cut-tape number, and a Part with only the reel's
 - **WHEN** the operator chooses the reel's in Records
 - **THEN** the choice is kept, and the next preparation puts the lot on that supplier part
+
+#### Scenario: Number corrected since
+
+- **GIVEN** that choice, and the lot's number then corrected
+- **WHEN** it is prepared
+- **THEN** the choice isn't used, and the corrected number is compared
 
 #### Scenario: Part changed since
 

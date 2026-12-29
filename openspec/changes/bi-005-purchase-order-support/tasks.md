@@ -156,7 +156,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The runner makes, fills, issues, receives and completes an order, and settles every lost reply.
 
-- Scope and approach: `execution/effects/`, `review/round-outcomes.service.ts`, `review/provenance` and the guides beside them. Provenance covers the order.
+- Scope and approach: `execution/effects/`, `review/round-outcomes.service.ts`, `review/provenance` and the guides beside them. Provenance covers the order, which needs a migration for the record files' model check and an entry in the sender's record reads.
 
 - Prerequisites: 4.
 
@@ -212,11 +212,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: A round attaches one zip of the batch's evidence to its order.
 
-- Scope and approach: It is sent by the provenance files' sender (`execution/record-files/`). Preparation keeps the list. Compare a maintained zip package with a small store-only writer first, and record the choice in the design.
+- Scope and approach: It is sent by the provenance files' sender (`execution/record-files/`), with the changes D12 lists and their migration. Preparation keeps the list. Compare a maintained zip package with a small store-only writer first, and record the choice in the design.
 
 - Prerequisites: 5 and 6.
 
-- Acceptance: The "Apply the import archive" scenarios.
+- Acceptance: The "Apply the import archive" scenarios, and the archive scenarios of the changed provenance requirements.
 
 - TDD approach: RED: a round with an order attaches no archive.
 
@@ -226,7 +226,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 7.1 Choose how the zip is written, and record the comparison.
 
-- [ ] 7.2 RED: add failing tests for equal bytes, files left out, a repeat with the same evidence and a failed upload.
+- [ ] 7.2 RED: add failing tests for equal bytes, files left out, a repeat with the same evidence, a failed upload, a lost one found by its bytes, and an order that gets both files.
 
 - [ ] 7.3 GREEN: seal the list, build and send the zip, and show what it holds and what it leaves out.
 

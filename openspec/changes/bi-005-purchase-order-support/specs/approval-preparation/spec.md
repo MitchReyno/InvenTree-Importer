@@ -36,7 +36,7 @@ Preparation SHALL block with `order_supplier_missing` when the batch asks for an
 
 ### Requirement: The supplier part on a line
 
-A line SHALL use the supplier part this plan makes for the lot's Part, else the one chosen for the lot, else the one with the lot's number. A lot with no number SHALL use the only one its Part has with the order's supplier. In any other case where the Part has one, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
+A line SHALL use the supplier part this plan makes for the lot's Part, else the one chosen for the lot, else the one with the lot's number. A lot with no number SHALL use the only one its Part has with the order's supplier. Otherwise, or when a planned one shared by several lots has another number than the lot, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
 
 #### Scenario: Several supplier parts
 
@@ -55,6 +55,22 @@ A line SHALL use the supplier part this plan makes for the lot's Part, else the 
 - **GIVEN** an existing Part with one part number at the supplier, and a lot with none
 - **WHEN** it is prepared
 - **THEN** the line uses that supplier part
+
+### Requirement: Where a lot's supplier part number comes from
+
+A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence for the order's supplier, else the one Research gives for that supplier. Two different numbers from one of these SHALL count as unclear, never as none.
+
+#### Scenario: Read but not confirmed
+
+- **GIVEN** a lot whose label shows a cut-tape number that nobody confirmed, and a Part with only the reel's
+- **WHEN** it is prepared
+- **THEN** the lot is blocked as unclear, not put on the reel's supplier part
+
+#### Scenario: Two packagings of a new Part
+
+- **GIVEN** two lots of one new Part, whose labels show different numbers
+- **WHEN** they are prepared
+- **THEN** the lot whose number isn't the planned one is blocked, and can choose it
 
 ### Requirement: Lots without a supplier part number
 
@@ -146,7 +162,7 @@ Before planning a new order with a number, preparation SHALL read the supplier's
 
 ### Requirement: An order that can't take the round
 
-Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without lines, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
+Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without a line or receive, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
 
 #### Scenario: Complete already
 
@@ -200,19 +216,13 @@ A round that receives lots SHALL offer **This finishes the order**. It SHALL sta
 
 ### Requirement: A line made earlier is found and compared
 
-Preparation SHALL look for each lot's own reference in the lines of every order the batch made, whatever its status and the receiving choice. One on the current order that equals the lot SHALL be used. One with another quantity, price or supplier part, or a second with the same reference, SHALL block with `order_line_differs`. One with anything received SHALL block with `order_line_received`. A line whose lot is gone, or excluded with nothing received, SHALL be named in a warning.
+Preparation SHALL look for each lot's own reference in the order's lines. One that equals the lot SHALL be used while the order is open. One with another quantity, price or supplier part, or a second with the same reference, SHALL block with `order_line_differs`. A line whose lot is gone, or excluded with nothing received, SHALL be named in a warning.
 
-#### Scenario: Received by hand, then the order completed
+#### Scenario: Completed with the line outstanding
 
-- **GIVEN** a lot whose receive was refused, whose line someone then received in InvenTree, which completed the order
-- **WHEN** the lot is prepared again
-- **THEN** it is blocked, no stock is planned, and the issue says that its stock may already be there
-
-#### Scenario: Received by hand, then link only
-
-- **GIVEN** the same lot, with the order still open and the batch changed to link only
-- **WHEN** it is prepared again
-- **THEN** it is blocked in the same way
+- **GIVEN** a lot whose line was never received, on an order someone completed
+- **WHEN** it is prepared
+- **THEN** its stock is linked to the order, and the line is left as it is
 
 #### Scenario: Line deleted
 
@@ -237,6 +247,34 @@ Preparation SHALL look for each lot's own reference in the lines of every order 
 - **GIVEN** that line for 10, and a lot now counted as 9
 - **WHEN** it is prepared
 - **THEN** it is blocked, and says to change the line in InvenTree or the lot here
+
+### Requirement: A line someone received stops its lot
+
+Preparation SHALL block a lot with `order_line_received` when anything was received on its line, or on the line of a lot it was split or merged from. This SHALL cover every order the batch made, whatever the order's status, the receiving choice, and whether the lot is still on an order.
+
+#### Scenario: Received by hand, then the order completed
+
+- **GIVEN** a lot whose receive was refused, whose line someone then received in InvenTree, which completed the order
+- **WHEN** the lot is prepared again
+- **THEN** it is blocked, no stock is planned, and the issue says that its stock may already be there
+
+#### Scenario: Received by hand, then link only
+
+- **GIVEN** the same lot, with the order still open and the batch changed to link only
+- **WHEN** it is prepared again
+- **THEN** it is blocked in the same way
+
+#### Scenario: Received, then the setting turned off
+
+- **GIVEN** a lot whose line on a since cancelled order was received by hand, and the setting now off
+- **WHEN** it is prepared
+- **THEN** it is blocked in the same way, though the plan has no order
+
+#### Scenario: Received, then split
+
+- **GIVEN** a lot whose line was received by hand, and which was then split
+- **WHEN** its new lots are prepared
+- **THEN** both are blocked, naming the line
 
 ## MODIFIED Requirements
 

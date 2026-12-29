@@ -33,3 +33,27 @@ Added SHALL show each order step with its result, the order's number as a link t
 - **GIVEN** a finished round that didn't finish the order
 - **WHEN** Added shows it
 - **THEN** it says that the order is still open, and links to it
+
+## MODIFIED Requirements
+
+### Requirement: Provenance files in Changes
+
+Ready to add SHALL say in one line how many records can get a provenance file, and what a file holds and leaves out. Added SHALL show each round's files as one line apart from its lots' steps, with how many are attached, why any isn't, and one action that tries them all again. An import archive SHALL have a line of its own, before approval with a choice to leave it out, and afterwards with its result and the files it left out. Files SHALL NOT count as uncertain, refused or needing attention, or change what the round says.
+
+#### Scenario: Two files not attached
+
+- **GIVEN** a complete round of ten lots with 38 of its 40 provenance files attached
+- **WHEN** Added renders
+- **THEN** the round reads as complete with ten stock items added, and one line says 38 of 40 files are attached and offers to try again.
+
+#### Scenario: Before approval
+
+- **GIVEN** a preparation of ten lots with new Parts
+- **WHEN** Ready to add renders
+- **THEN** one line says it also attaches provenance files, no lot's steps list one, and opening it says that the photos aren't in them, and that notes and markings are only where a value or a name repeats them.
+
+#### Scenario: Archive too large
+
+- **GIVEN** a round whose archive left out one file of 6 MiB
+- **WHEN** Added renders
+- **THEN** the archive's line says it is attached and names the file it left out.
