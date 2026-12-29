@@ -11,7 +11,7 @@ FROM (
   SELECT profile_id, stage, replace(replace(
     convert_from(instruction_bytes,'UTF8'),
     'Take these facts from it, not from Examine''s facts.',
-    'Take these facts from it, not from Examine''s facts, an observation or a photo. Before you write one anywhere, even in a note, call read_lot and use the entry it returns: the operator may have changed the value since you read it, and you are told only of changes to values you named.'),
+    'Take these facts from it, not from Examine''s facts, an observation or a photo. Before you write one anywhere, even in a note, call read_lot and use the values entry it returns, which may be on a later page: the operator may have changed the value since you read it, and you are told only of changes to values you named. Leave out a value it gives as none, and suggest it with flag if it matters.'),
     'such as a description that says "reel of 5000", name each one you used',
     'such as a description that says "reel of 5000" or a note that gives the count, name each one you used'
   ) AS text

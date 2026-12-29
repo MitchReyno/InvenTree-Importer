@@ -1406,7 +1406,15 @@ Examine carried on with the other lots and never published that quantity again. 
 
 ### Task 13: no change needed
 
-(b) shows the item, so settlement already meets "A steered item is acknowledged only once the agent could see it", and 13.2 to 13.4 are not needed. This was to be PR-G. It is recorded here instead, since a pull request for one note would add nothing.
+(b) shows the item on the Claude CLI, so settlement already meets "A steered item is acknowledged only once the agent could see it" there. For Codex this rests on the code: a steer that misses the turn is refused and stays pending. So 13.2 to 13.4 are not needed. This was to be PR-G. It is recorded here instead, since a pull request for one note would add nothing.
+
+### Review round 1 (PR-F, an Opus 5.6 subagent on `0cca0babf`)
+
+Nothing blocking, and five non-blocking, all fixed. The reviewer rebuilt both packs from the migrations and got the same digests.
+
+- The pack didn't say what to do when the entry has no value for a field, or that the entry may be on a later page of `read_lot`. It now says both, and the digests moved again.
+- Task 13's record claimed more than a Claude-only run shows. It now says what Codex rests on.
+- One mention of PR-G was left, and three links had the wrong label.
 
 ### Rows to remove before running (PR-F)
 
@@ -1447,6 +1455,8 @@ Research sessions sealed under the old pack digest are refused at claim. Clear t
 - Known issue from PR-E: a lot's value read from a deleted photo still reaches Research when its observation had already left the lot ([#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525), Low).
 
 - Pre-existing, found in PR-E: [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526) (Low), above.
+
+- Not checked: whether Codex shows the model a steer it accepted at the very end of a turn. The live check ran Claude only.
 
 - Limit, from the live check: a Research output that uses a lot value without naming it is not told when the value changes, and doesn't go stale. The pack asks for the name and for a fresh read; the server can't tell from the text.
 

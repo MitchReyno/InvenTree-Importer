@@ -366,15 +366,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the named files; task 8's sequence test at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`. Flow: `agent-turn` (`session-worker.functional.test.ts`, extended).
 
-- Risks and decisions: when (b) shows no loss, only 13.1 is done, and 13.2 to 13.4 are checked as not needed with a link to task 12's evidence; PR-G then carries only that record.
+- Risks and decisions: when (b) shows no loss, only 13.1 is done, and 13.2 to 13.4 are checked as not needed with a link to task 12's evidence; PR-F then carries that record.
 
 - [x] 13.1 Read task 12's (b) answer. If the item is shown, record "no change" in notes.md with the evidence link and check 13.2 to 13.4 as not needed. If lost, confirm which signal marks a tool call after an accepted item (tool server or provider events) for Claude, Codex and the VM coordinator, and record it.
 
-- [x] 13.2 Not needed ([task 12](notes.md#task-13-no-change-needed)). RED: add the cases above and the generator event; run them failing.
+- [x] 13.2 Not needed ([task 13's record](notes.md#task-13-no-change-needed)). RED: add the cases above and the generator event; run them failing.
 
-- [x] 13.3 Not needed ([task 12](notes.md#task-13-no-change-needed)). GREEN: the settlement change.
+- [x] 13.3 Not needed ([task 13's record](notes.md#task-13-no-change-needed)). GREEN: the settlement change.
 
-- [x] 13.4 Not needed ([task 12](notes.md#task-13-no-change-needed)). Verify the named files, the sequence test at `TEST_PROFILE=deep`, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
+- [x] 13.4 Not needed ([task 13's record](notes.md#task-13-no-change-needed)). Verify the named files, the sequence test at `TEST_PROFILE=deep`, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
 
 ## 14. Sync specs and archive
 
