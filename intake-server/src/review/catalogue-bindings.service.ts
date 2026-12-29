@@ -257,13 +257,18 @@ export function staffTemplateIssues(
 export function repeatedDraftIssues(
   material: LotMaterial,
   parts: readonly PartBinding[],
-  catalogue: readonly CatalogueBinding[],
-  companies: readonly CompanyBinding[],
+  { catalogue, refused }: KnownCatalogue,
+  suppliers: KnownCompanies,
 ) {
+  // InvenTree may have what an earlier round made, so the check of its records finds that one. A
+  // refused draft has its own issue.
+  const held = new Set([...refused, ...suppliers.refused].map(({ binding }) => binding.draftId))
+
+  const isNew = ({ draftId, prior }: CatalogueBinding | CompanyBinding) =>
+    !prior && !held.has(draftId)
+
   const seen = new Set<string>()
-  // One an earlier round made is a company InvenTree has, which the check of its records finds.
-  const created = companies.filter(({ prior }) => !prior)
-  const suppliers = created.flatMap(({ spec: { name } }) => {
+  const repeatedSuppliers = suppliers.companies.filter(isNew).flatMap(({ spec: { name } }) => {
     const key = companyRecordKey(name)
     if (!seen.has(key)) {
       seen.add(key)
@@ -277,25 +282,23 @@ export function repeatedDraftIssues(
     ]
   })
   const supplierKeys = new Set(seen)
-  const drafts = catalogue
-    .filter((binding) => !binding.prior)
-    .flatMap((binding) => {
-      const key = catalogueRecordKey(catalogue, binding)
-      if (!seen.has(key)) {
-        seen.add(key)
-        return []
-      }
-      return [
-        draftIssue(
-          'catalogue_draft_repeated',
-          // A Part can't take a new supplier as its manufacturer, so one draft can't serve both.
-          supplierKeys.has(key)
-            ? `This batch adds ${draftName(binding)} as a new supplier too, and InvenTree would refuse the second. Create it there as both, then use that one in place of each.`
-            : `This batch drafts ${draftName(binding)} twice, and InvenTree would refuse the second. Use one draft for both.`,
-          binding,
-          lotOfDraft(material, parts, catalogue, binding.draftId),
-        ),
-      ]
-    })
-  return [...suppliers, ...drafts]
+  const drafts = catalogue.filter(isNew).flatMap((binding) => {
+    const key = catalogueRecordKey(catalogue, binding)
+    if (!seen.has(key)) {
+      seen.add(key)
+      return []
+    }
+    return [
+      draftIssue(
+        'catalogue_draft_repeated',
+        // A Part can't take a new supplier as its manufacturer, so one draft can't serve both.
+        supplierKeys.has(key)
+          ? `This batch adds ${draftName(binding)} as a new supplier too, and InvenTree would refuse the second. Create it there as both, then use that one in place of each.`
+          : `This batch drafts ${draftName(binding)} twice, and InvenTree would refuse the second. Use one draft for both.`,
+        binding,
+        lotOfDraft(material, parts, catalogue, binding.draftId),
+      ),
+    ]
+  })
+  return [...repeatedSuppliers, ...drafts]
 }

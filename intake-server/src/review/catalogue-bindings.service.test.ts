@@ -240,7 +240,11 @@ describe('catalogue-bindings.service', () => {
   test('two drafts that would be one record are named, once each', () => {
     const { grade, acme } = DRAFTS
     const prior = { runId: id(901), intentId: id(902), pk: '620' }
-    const repeats = (records: CatalogueRecords, names: string[] = [], made: string[] = []) => {
+    const repeats = (
+      records: CatalogueRecords,
+      names: string[] = [],
+      { made = [], changed = [] }: { made?: string[]; changed?: string[] } = {},
+    ) => {
       // The first is the batch's own. Each other is there because a Part names it.
       const suppliers = [...made, ...names].map((name, index) =>
         supplierBinding({
@@ -253,13 +257,19 @@ describe('catalogue-bindings.service', () => {
       const supplied = suppliers
         .slice(1)
         .map(({ draftId }, index) => partBinding(suppliedSpec(draftId), null, id(860 + index)))
+      const catalogue = [...draftBindings(records).values()]
+      /** Those of a name in `changed`, each changed since an earlier run made it. */
+      const refusedOf = <Draft extends { spec: object }>(drafts: Draft[]) =>
+        drafts
+          .filter(({ spec }) => 'name' in spec && changed.includes(String(spec.name)))
+          .map((binding) => ({ binding, code: 'prior_record_spec_changed' as const }))
       const { effects, partChanges } = material(records)
       const more = supplied.map((part, index) => lotEffect(id(870 + index), part))
       return repeatedDraftIssues(
         { effects: [...effects, ...more], partChanges },
         [draftedPart(records).binding, ...supplied],
-        [...draftBindings(records).values()],
-        suppliers,
+        { catalogue, refused: refusedOf(catalogue) },
+        { companies: suppliers, refused: refusedOf(suppliers) },
       )
     }
     const issues = (...args: Parameters<typeof repeats>) =>
@@ -276,8 +286,12 @@ describe('catalogue-bindings.service', () => {
     const twice = issues({ drafts: { acme: { ...acme, spec: { name: 'Zeta' } } } }, ['A', 'B', 'A'])
     assert.deepEqual(twice, [['supplier_draft_repeated', undefined, null]])
     // InvenTree may have renamed one an earlier run made, so its own records tell of a clash.
-    assert.isEmpty(issues({}, [], ['Acme']))
-    assert.isEmpty(issues({}, ['Rockby'], ['Rockby']))
+    assert.isEmpty(issues({}, [], { made: ['Acme'] }))
+    assert.isEmpty(issues({}, ['Rockby'], { made: ['Rockby'] }))
+    // One changed since has its own refusal, whichever of the two it is.
+    assert.deepEqual(issues({}, ['Acme\u200e']), repeated(acme.draftId))
+    assert.isEmpty(issues({}, ['Acme\u200e'], { changed: ['Acme'] }))
+    assert.isEmpty(issues({}, ['Acme\u200e'], { changed: ['Acme\u200e'] }))
   })
 
   test('a category drafted beside one inside a made parent is that one again', () => {
@@ -297,11 +311,14 @@ describe('catalogue-bindings.service', () => {
         partChanges: new Map(),
       },
       [inside, other],
-      [
-        ...draftBindings({ priors: { memory } }).values(),
-        { ...beside, specDigest: catalogueSpecDigest(spec), prior: null },
-      ],
-      [],
+      {
+        catalogue: [
+          ...draftBindings({ priors: { memory } }).values(),
+          { ...beside, specDigest: catalogueSpecDigest(spec), prior: null },
+        ],
+        refused: [],
+      },
+      { companies: [], refused: [] },
     )
     assert.deepEqual(
       issues.map(({ code, catalogue, lot_id }) => [code, catalogue?.draft_id, lot_id]),
