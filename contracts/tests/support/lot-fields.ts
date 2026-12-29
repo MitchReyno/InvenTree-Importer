@@ -80,7 +80,7 @@ export function capture(shape: CaptureShape = {}): CaptureSnapshotDto {
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [
       { id: part, label: 'Regulator', revision: '1', choice: shape.choice ?? { mode: 'unset' } },
     ],

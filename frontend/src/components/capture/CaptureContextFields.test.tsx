@@ -14,7 +14,7 @@ const unset: CaptureLotContextDto = {
   tags: { mode: 'unset' },
 }
 
-function show(defaults = false) {
+function show() {
   const onChange = vi.fn()
   const observe = vi.fn(async () => null)
 
@@ -23,7 +23,6 @@ function show(defaults = false) {
     return (
       <CaptureContextFields
         value={value}
-        defaults={defaults}
         batch={batch}
         observe={observe}
         onChange={(next) => {
@@ -73,18 +72,10 @@ test('another supplier is read by its ID', async () => {
   expect(observe.mock.calls).toEqual([['company', '77']])
 })
 
-test('only a lot can follow the batch default', () => {
+test('a lot can follow the batch default', () => {
   show()
   expect(modes('Purchase date mode')[0]).toBe('Use batch default')
   expect(modes('Capture tags mode')[0]).toBe('Use batch default')
-})
-
-test('the batch’s own defaults have none to follow', async () => {
-  show(true)
-  expect(modes('Purchase date mode')[0]).toBe('Not selected')
-  expect(modes('Capture tags mode')[0]).toBe('Not selected')
-  await userEvent.click(picker('Supplier selection'))
-  expect(listedOptions()[0]).toBe('Not selected')
 })
 
 test('a purchase date is asked for once one is to be set', async () => {

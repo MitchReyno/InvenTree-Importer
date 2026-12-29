@@ -109,15 +109,6 @@ export function includeLot(client: PoolClient, lotId: string) {
   )
 }
 
-export function selectLotOrigin(client: PoolClient, lotId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ origin: captureLots.origin })
-      .from(captureLots)
-      .where(eq(captureLots.id, lotId)),
-  )
-}
-
 export function selectLotEstimate(client: PoolClient, lotId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)

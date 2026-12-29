@@ -56,7 +56,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T12:00:00Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: [
     lot(active, 'Active packet', 'a0000000-0000-4000-8000-000000000001'),

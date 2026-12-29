@@ -9,7 +9,7 @@ const checkedAt = new Date(2026, 11, 4, 9, 30).getTime()
 
 const batch = {
   target_context_id: context,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   settings_intent: { default_location_draft: draftId },
   observations: [{ id: observationId, model: 'location', pk: '43', target_context_id: context }],
   reference_drafts: [

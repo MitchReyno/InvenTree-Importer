@@ -29,11 +29,9 @@ const FACTS = id(1)
 /** Written independently of the code under test: Node's SHA-256 over hand-written JSON. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 
-/** A batch whose one lot was added with these fields, its stock and the quantity default. */
-function capture(lot: object, stock?: object, quantityDefault: object = { mode: 'unset' }) {
-  const created = captureSnapshot({
-    defaults: { quantity: quantityDefault, location: { mode: 'unset' } } as never,
-  })
+/** A batch whose one lot was added with these fields, and its stock. */
+function capture(lot: object, stock?: object) {
+  const created = captureSnapshot()
   // `add_lot` writes the lot and its note in one event (`capture/capture.service.ts`).
   return nextCapture(created, { events: 1, batch: 1 }, (read) => ({
     ...read,
@@ -197,28 +195,12 @@ describe('operatorFactValue', () => {
       ),
       { via: 'edit', value: reel },
     )
-    assert.deepEqual(
-      operatorFactValue(capture({}, undefined, { mode: 'set', value: '100' }), LOT, 'quantity'),
-      {
-        via: 'edit',
-        value: '100',
-      },
-    )
     // Only a set stock default is given, as `decided` reads it.
     assert.strictEqual(
       operatorFactValue(
         capture({}, { defaults: { packaging: { mode: 'clear' } }, lots: [] }),
         LOT,
         'packaging',
-      ),
-      undefined,
-    )
-    // An agent lot never takes the batch's quantity default.
-    assert.strictEqual(
-      operatorFactValue(
-        capture({ origin: 'agent' }, undefined, { mode: 'set', value: '100' }),
-        LOT,
-        'quantity',
       ),
       undefined,
     )

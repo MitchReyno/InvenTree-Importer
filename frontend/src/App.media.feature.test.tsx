@@ -19,7 +19,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   updated_at: '2026-11-02T00:00:00Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],

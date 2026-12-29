@@ -5,6 +5,7 @@ import type {
   QuestionFigureDto,
 } from '@invimport/contracts'
 import {
+  AGENT_LOT,
   TEST_IDS,
   testId,
   captureLot,
@@ -34,7 +35,7 @@ const photo = { kind: 'media_version' as const, version_id: TEST_IDS.version }
 function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: object) {
   const capture = captureSnapshot({
     revision: '2',
-    lots: [captureLot({ origin: 'agent', revision: '2', estimated_quantity: '50', ...lot })],
+    lots: [captureLot({ ...AGENT_LOT, revision: '2', estimated_quantity: '50', ...lot })],
   })
   const facts = examineFacts({
     quantity: {

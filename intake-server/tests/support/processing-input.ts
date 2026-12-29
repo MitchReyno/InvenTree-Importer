@@ -26,7 +26,7 @@ export function manualInputFixture(): CaptureSnapshotDto {
     updated_at: '2026-11-01T00:00:00Z',
     actor_id: randomUUID(),
     target_context_id: randomUUID(),
-    defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+    defaults: { location: { mode: 'clear' } },
     lots: [
       {
         ...OPERATOR_LOT,

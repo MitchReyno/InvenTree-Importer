@@ -39,7 +39,6 @@ const batch = {
   id: id(1),
   archived: false,
   defaults: {
-    quantity: { mode: 'unknown' },
     location: {
       mode: 'set',
       value: { observation_id: id(900), target_context_id: id(901), model: 'location', pk: '43' },
@@ -269,7 +268,7 @@ describe('ReadyToAdd', () => {
     const { props, rerender } = setup()
     const noDefault = {
       ...batch,
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
     } as unknown as CaptureSnapshotDto
     rerender(<ReadyToAdd {...props} batch={noDefault} />)
     expect(screen.getByRole('checkbox', { name: 'Packet A' }).closest('label')).toHaveTextContent(

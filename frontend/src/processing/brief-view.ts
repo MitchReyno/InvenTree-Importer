@@ -145,7 +145,7 @@ export function quantityWords(quantity: LotEdit['quantity']) {
     case 'set':
       return `quantity ${quantity.value}`
     case 'inherit':
-      return 'quantity from the batch'
+      return 'quantity not given'
     case 'unknown':
       return 'quantity unknown'
     case 'clear':

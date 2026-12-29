@@ -9,7 +9,13 @@ import {
   stockFactConfirm,
   type Facts,
 } from './records-stock.ts'
-import { captureLot, captureSnapshot, nextCapture, type CaptureLotDto } from './testing/capture.ts'
+import {
+  AGENT_LOT,
+  captureLot,
+  captureSnapshot,
+  nextCapture,
+  type CaptureLotDto,
+} from './testing/capture.ts'
 import { TEST_IDS, testId } from './testing/ids.ts'
 
 const upper = (value: string) => value.toUpperCase()
@@ -45,15 +51,12 @@ describe('records-stock', () => {
     })
   })
 
-  test('a lot the operator made takes the batch’s quantity; one an agent made does not', () => {
-    const capture = captureSnapshot({
-      defaults: { quantity: { mode: 'set', value: '5' }, location: { mode: 'unset' } },
-    })
-    const held = (change: Partial<CaptureLotDto>) => heldQuantity(capture, captureLot(change))
+  test('a lot’s quantity is the operator’s only once they give it, whoever made the lot', () => {
+    const held = (change: Partial<CaptureLotDto>) => heldQuantity(captureLot(change))
 
-    assert.deepEqual(held({ quantity: { mode: 'inherit' } }), { value: '5' })
-    assert.isUndefined(held({ quantity: { mode: 'inherit' }, origin: 'agent' }))
-    assert.deepEqual(held({ quantity: { mode: 'set', value: '7' }, origin: 'agent' }), {
+    assert.isUndefined(held({ quantity: { mode: 'inherit' } }))
+    assert.isUndefined(held({ ...AGENT_LOT, quantity: { mode: 'inherit' } }))
+    assert.deepEqual(held({ ...AGENT_LOT, quantity: { mode: 'set', value: '7' } }), {
       value: '7',
     })
     assert.deepEqual(held({ quantity: { mode: 'unset' } }), { cleared: true })

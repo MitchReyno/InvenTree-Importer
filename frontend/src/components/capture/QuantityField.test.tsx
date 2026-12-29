@@ -5,9 +5,9 @@ import type { Quantity } from '#/capture/types'
 import { render } from '#/test/render'
 import { QuantityField } from './QuantityField'
 
-function show(value: Quantity, defaults = false) {
+function show(value: Quantity) {
   const onChange = vi.fn<(value: Quantity) => void>()
-  render(<QuantityField value={value} defaults={defaults} onChange={onChange} />)
+  render(<QuantityField value={value} onChange={onChange} />)
 
   return { onChange, mode: screen.getByRole('combobox', { name: 'Quantity mode' }) }
 }
@@ -22,9 +22,10 @@ test('a mode is chosen as it is, and an exact quantity starts empty', async () =
   expect(onChange.mock.calls).toEqual([[{ mode: 'unknown' }], [{ mode: 'set', value: '' }]])
 })
 
-test('the batch default itself can’t use the batch default', () => {
-  const { mode } = show({ mode: 'unset' }, true)
-  expect(mode).not.toHaveTextContent('Use batch default')
+test('a quantity not given names no batch default, as there is none', () => {
+  const { mode } = show({ mode: 'inherit' })
+  expect(mode).toHaveDisplayValue('Not given')
+  expect(mode).not.toHaveTextContent('batch default')
 })
 
 test.each([

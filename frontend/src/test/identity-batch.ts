@@ -56,7 +56,7 @@ export function identityBatch(
     revision: '9',
     cursor: { stream_id: identityId(2), sequence: '9' },
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: part ? [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice: part }] : [],
     lots: [
       {

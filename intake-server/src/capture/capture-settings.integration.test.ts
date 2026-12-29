@@ -6,7 +6,14 @@ import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.t
 import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { validate, type CaptureSnapshotDto, type CaptureContextDto } from '@invimport/contracts'
+import {
+  emptySettingsIntent,
+  validate,
+  type CaptureContextDto,
+  type CaptureSettingsIntentDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { settingsSave } from '@invimport/contracts/testing'
 
 useSystemClock()
 
@@ -22,6 +29,30 @@ describe('capture-settings', () => {
     purchase_date: { mode: 'set', value: '2026-11-03' },
     tags: { mode: 'set', value: ['incoming', 'packet A'] },
   }
+
+  /** The settings intent whose batch context is `context`, with these parts replaced. */
+  const intentOf = (change: Partial<CaptureSettingsIntentDto> = {}): CaptureSettingsIntentDto => ({
+    ...emptySettingsIntent(),
+    order: {
+      reference: { mode: 'auto' },
+      purchase_date: { mode: 'manual', value: '2026-11-03' },
+    },
+    shared_tags: { manual: ['incoming', 'packet A'], auto: false },
+    ...change,
+  })
+
+  const existing = (supplier: { id: string; pk: string }, targetContextId: string) => ({
+    absent: false,
+    selection: {
+      mode: 'existing' as const,
+      reference: {
+        model: 'company' as const,
+        pk: supplier.pk,
+        observation_id: supplier.id,
+        target_context_id: targetContextId,
+      },
+    },
+  })
 
   test('settings save is atomic and preserves context, exact values and request identity', async () => {
     const db = await isolatedDatabase()
@@ -50,55 +81,46 @@ describe('capture-settings', () => {
       const key = randomUUID()
       const input = {
         expected_revision: saved.revision,
-        change: {
-          kind: 'settings' as const,
+        change: settingsSave(saved, {
           title: 'New title',
-          quantity: { mode: 'set' as const, value: '9007199254740.123456' },
-          location: { mode: 'clear' as const },
-          context,
-          note: 'Counted exactly',
-        },
+          default_location: { mode: 'clear' },
+          intent: intentOf(),
+          notes: { batch: 'Counted exactly', order: null },
+        }),
       }
       saved = await checked(repo.edit(saved.id, key, input))
       assert.strictEqual(saved.title, 'New title')
-      assert.deepEqual(saved.defaults.quantity, input.change.quantity)
+      assert.deepEqual(saved.defaults, { location: { mode: 'clear' } })
       assert.deepEqual(saved.context[0].value, context)
       assert.strictEqual(saved.context[0].actor_id, identity.actor)
-      assert.strictEqual(saved.notes.at(-1)?.text, 'Counted exactly')
+      assert.strictEqual(saved.setting_notes[0].text, 'Counted exactly')
       assert.deepEqual(await repo.read(saved.id), saved)
       assert.deepEqual(await repo.edit(saved.id, key, input), saved)
       await expect(
         repo.edit(saved.id, key, { ...input, change: { ...input.change, title: 'Other' } }),
       ).rejects.toThrow()
+      const undated = { mode: 'manual' as const, value: '2026-02-30' }
+      const unread = { id: randomUUID(), pk: '9007199254740993' }
       for (const invalid of [
-        { ...context, purchase_date: { mode: 'set' as const, value: '2026-02-30' } },
-        {
-          ...context,
-          supplier: {
-            mode: 'set' as const,
-            value: {
-              model: 'company' as const,
-              pk: '9007199254740993',
-              observation_id: randomUUID(),
-              target_context_id: identity.context,
-            },
-          },
-        },
+        intentOf({ order: { reference: { mode: 'auto' }, purchase_date: undated } }),
+        intentOf({ supplier: existing(unread, identity.context) }),
       ]) {
         await expect(
           repo.edit(saved.id, randomUUID(), {
             expected_revision: saved.revision,
-            change: {
-              kind: 'settings',
+            change: settingsSave(saved, {
               title: 'Must roll back',
-              context: invalid,
-              note: 'Must not append',
-            },
+              intent: invalid,
+              notes: { batch: 'Must not append', order: null },
+            }),
           }),
         ).rejects.toThrow()
         assert.deepEqual(await repo.read(saved.id), saved)
       }
       await expect(repo.edit(saved.id, randomUUID(), input)).rejects.toThrow()
+      await expect(
+        db.pool.query('UPDATE capture_context SET value=$1 WHERE batch_id=$2', [{}, saved.id]),
+      ).rejects.toThrow(/immutable/)
     } finally {
       await db.dispose()
     }
@@ -138,21 +160,9 @@ describe('capture-settings', () => {
       saved = await checked(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            context: {
-              ...context,
-              supplier: {
-                mode: 'set',
-                value: {
-                  model: 'company',
-                  pk: observation.pk,
-                  observation_id: observation.id,
-                  target_context_id: identity.context,
-                },
-              },
-            },
-          },
+          change: settingsSave(saved, {
+            intent: intentOf({ supplier: existing(observation, identity.context) }),
+          }),
         }),
       )
       const notSupplier = {
@@ -165,44 +175,20 @@ describe('capture-settings', () => {
       await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            context: {
-              ...context,
-              supplier: {
-                mode: 'set',
-                value: {
-                  model: 'company',
-                  pk: notSupplier.pk,
-                  observation_id: notSupplier.id,
-                  target_context_id: identity.context,
-                },
-              },
-            },
-          },
+          change: settingsSave(saved, {
+            intent: intentOf({ supplier: existing(notSupplier, identity.context) }),
+          }),
         }),
       ).rejects.toThrow(/invalid_supplier_reference/)
       await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            context: {
-              ...context,
-              supplier: {
-                mode: 'set',
-                value: {
-                  model: 'company',
-                  pk: observation.pk,
-                  observation_id: observation.id,
-                  target_context_id: randomUUID(),
-                },
-              },
-            },
-          },
+          change: settingsSave(saved, {
+            intent: intentOf({ supplier: existing(observation, randomUUID()) }),
+          }),
         }),
       ).rejects.toThrow(/invalid_reference/)
-      const defaultRecord = saved.context![0]
+      const defaultRecord = saved.context[0]
       const lotContext = {
         supplier: { mode: 'clear' as const },
         purchase_date: { mode: 'inherit' as const },
@@ -215,25 +201,24 @@ describe('capture-settings', () => {
         }),
       )
       assert.deepEqual(
-        saved.context!.find((record) => record.subject_id === saved.lots[0].id)!.value,
+        saved.context.find((record) => record.subject_id === saved.lots[0].id)!.value,
         lotContext,
       )
       assert.deepEqual(
-        saved.context!.find((record) => record.subject_id === null),
+        saved.context.find((record) => record.subject_id === null),
         defaultRecord,
       )
-      const overrideRecord = saved.context!.find((record) => record.subject_id === saved.lots[0].id)
+      const overrideRecord = saved.context.find((record) => record.subject_id === saved.lots[0].id)
       saved = await checked(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            context: { ...context, tags: { mode: 'set', value: ['changed default'] } },
-          },
+          change: settingsSave(saved, {
+            intent: intentOf({ shared_tags: { manual: ['changed default'], auto: false } }),
+          }),
         }),
       )
       assert.deepEqual(
-        saved.context!.find((record) => record.subject_id === saved.lots[0].id),
+        saved.context.find((record) => record.subject_id === saved.lots[0].id),
         overrideRecord,
       )
       const retained = saved
@@ -253,7 +238,7 @@ describe('capture-settings', () => {
       await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: { kind: 'settings', title: 'Blocked' },
+          change: settingsSave(saved, { title: 'Blocked' }),
         }),
       ).rejects.toThrow()
     } finally {
@@ -313,12 +298,7 @@ describe('capture-settings', () => {
       await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            title: 'Must not change',
-            note: 'Retired lot',
-            note_subject_id: originalId,
-          },
+          change: { kind: 'note', subject_id: originalId, text: 'Retired lot' },
         }),
       ).rejects.toThrow(/lot_retired/)
       assert.deepEqual(await repo.read(saved.id), saved)
@@ -330,83 +310,7 @@ describe('capture-settings', () => {
     }
   })
 
-  test('additive context migrations preserve legacy batches and old edit commands keep the new context', async () => {
-    const { readFile, readdir } = await import('node:fs/promises')
-    const { createHash } = await import('node:crypto')
-    const { migrate } = await import('#/operations/migrate.service.ts')
-    const db = await isolatedDatabase({ migrate: false })
-    try {
-      await db.pool.query(
-        'CREATE TABLE schema_migration(name text PRIMARY KEY,sha256 text NOT NULL)',
-      )
-      const directory = new URL('../../migrations/', import.meta.url)
-      for (const name of (await readdir(directory))
-        .filter((name) => /^\d{4}_.*\.sql$/.test(name) && name < '0012')
-        .sort()) {
-        const sql = await readFile(new URL(name, directory), 'utf8')
-        await db.pool.query(sql)
-        await db.pool.query('INSERT INTO schema_migration VALUES($1,$2)', [
-          name,
-          createHash('sha256').update(sql).digest('hex'),
-        ])
-      }
-      const identity = await seedAuthority(db.pool)
-      const sourceId = randomUUID()
-      const streamId = randomUUID()
-      const batchId = randomUUID()
-      await db.pool.query(
-        'INSERT INTO capture_source(id,namespace_key,created_by) VALUES($1,$2,$3)',
-        [sourceId, `native_batch:${sourceId}`, identity.actor],
-      )
-      await db.pool.query('INSERT INTO ui_stream(id,stream_key) VALUES($1,$2)', [
-        streamId,
-        `capture:${batchId}`,
-      ])
-      await db.pool.query(
-        'INSERT INTO capture_batch(id,source_id,actor_id,target_id,target_context_id,stream_id,title) VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [
-          batchId,
-          sourceId,
-          identity.actor,
-          identity.target,
-          identity.context,
-          streamId,
-          'Legacy title',
-        ],
-      )
-      await migrate(db.pool)
-      const repo = captureService(db.pool, {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      })
-      let saved = await repo.read(batchId)
-      assert.deepEqual(saved.context, [])
-      assert.strictEqual(saved.title, 'Legacy title')
-      assert.strictEqual(saved.source_id, sourceId)
-      saved = await checked(
-        repo.edit(batchId, randomUUID(), {
-          expected_revision: saved.revision,
-          change: { kind: 'settings', context },
-        }),
-      )
-      const retainedContext = saved.context
-      saved = await checked(
-        repo.edit(batchId, randomUUID(), {
-          expected_revision: saved.revision,
-          change: { kind: 'batch', title: 'Legacy edit kind' },
-        }),
-      )
-      assert.deepEqual(saved.context, retainedContext)
-      await expect(
-        db.pool.query('UPDATE capture_context SET value=$1 WHERE batch_id=$2', [{}, batchId]),
-      ).rejects.toThrow(/immutable/)
-    } finally {
-      await db.dispose()
-    }
-  })
-
-  test('public settings HTTP preserves new response fields and rejects active PO intent', async () => {
+  test('public settings HTTP keeps every setting, and refuses unknown intent and the retired edit kinds', async () => {
     const { manualFixture } = await import('#test/support/manual.ts')
     const fixture = await manualFixture()
     try {
@@ -415,7 +319,7 @@ describe('capture-settings', () => {
       const batch = created.value as CaptureSnapshotDto
       const payload = {
         expected_revision: batch.revision,
-        change: { kind: 'settings', title: 'Saved HTTP', context },
+        change: settingsSave(batch, { title: 'Saved HTTP', intent: intentOf() }),
       }
       const response = await fixture.http(`/batches/${batch.id}/edits`, payload)
       assert.strictEqual(response.status, 200)
@@ -427,6 +331,14 @@ describe('capture-settings', () => {
         change: { ...payload.change, create_purchase_order: true },
       })
       assert.strictEqual(rejected.status, 400)
+      for (const kind of ['settings', 'defaults']) {
+        const retired = await fixture.http(`/batches/${batch.id}/edits`, {
+          expected_revision: response.value.revision,
+          change: { kind, title: 'Retired kind', location: { mode: 'clear' } },
+        })
+        assert.strictEqual(retired.status, 400, kind)
+      }
+      assert.deepEqual((await fixture.http(`/batches/${batch.id}`)).value, response.value)
     } finally {
       await fixture.dispose()
     }
@@ -451,7 +363,7 @@ describe('capture-settings', () => {
     assert.strictEqual(await refused(save(true, 'S'.repeat(65))), 'order_number_too_long')
   })
 
-  test('composite settings preserve scoped human notes and roll back foreign subjects', async () => {
+  test('a note is kept for its own subject, and one for a foreign subject changes nothing', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
     const repo = captureService(db.pool, {
@@ -471,12 +383,7 @@ describe('capture-settings', () => {
       saved = await checked(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            title: 'Same atomic save',
-            note: 'Check marking',
-            note_subject_id: partId,
-          },
+          change: { kind: 'note', subject_id: partId, text: 'Check marking' },
         }),
       )
       assert.strictEqual(saved.notes.at(-1)?.subject_id, partId)
@@ -484,12 +391,7 @@ describe('capture-settings', () => {
       await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            title: 'Must roll back',
-            note: 'Foreign note',
-            note_subject_id: randomUUID(),
-          },
+          change: { kind: 'note', subject_id: randomUUID(), text: 'Foreign note' },
         }),
       ).rejects.toThrow()
       assert.deepEqual(await repo.read(saved.id), saved)

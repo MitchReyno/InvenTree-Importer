@@ -1,9 +1,9 @@
 import type { PoolClient } from 'pg'
 import {
-  captureIntentFromLegacy,
+  batchContextFromIntent,
   companyDraftKey,
   MAX_REFERENCE_DRAFTS,
-  nextLegacyContext,
+  emptySettingsIntent,
   validate,
   type CaptureBatchSettingsChangeDto,
   type CaptureContextRecordDto,
@@ -329,12 +329,11 @@ async function applyIntent(
     })
   }
 
-  // Consumers of legacy context (Processing, Review fingerprints, lot inheritance) stay current;
-  // fields whose intent did not change keep their retained legacy mode.
-  const previous = current?.value ?? captureIntentFromLegacy(batchContext?.value)
-  const nextContext = nextLegacyContext(batchContext?.value, previous, change.intent)
-  if (nextContext && (!batchContext || canonical(batchContext.value) !== canonical(nextContext))) {
-    await retainCaptureContext(client, owner, null, version, nextContext)
+  // A batch with no context reads as the empty intent's, so only a change from that is kept.
+  const kept = batchContext?.value ?? batchContextFromIntent(emptySettingsIntent())
+  const next = batchContextFromIntent(change.intent)
+  if (canonical(kept) !== canonical(next)) {
+    await retainCaptureContext(client, owner, null, version, next)
   }
 }
 

@@ -532,11 +532,11 @@ export function materialize(
     const part = snapshot.parts.find((value) => value.id === lot.part_subject_id)
     const agent = stageInputs.get(lotId)?.agent
     // An accepted agent quantity is planned as given; the field model decides whose quantity it is.
-    const quantity: CaptureSnapshotDto['defaults']['quantity'] =
+    const quantity: CaptureSnapshotDto['lots'][number]['quantity'] =
       agent?.quantity !== undefined
         ? { mode: 'set', value: agent.quantity }
         : lot.quantity.mode === 'inherit'
-          ? snapshot.defaults.quantity
+          ? { mode: 'unset' }
           : lot.quantity
     const resolution = resolveLotLocation(snapshot, lot, lotGroups)
     const location = resolution.status === 'resolved' ? resolution.location : unresolvedLocation
@@ -572,21 +572,6 @@ export function materialize(
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),
-      )
-    } else if (
-      lot.origin === 'agent' &&
-      lot.quantity.mode === 'inherit' &&
-      agent?.quantity === undefined &&
-      !agentBlocks.length
-    ) {
-      // An AI lot's count is only an estimate: the operator accepts or replaces it on the lot,
-      // never through the batch default.
-      issues.push(
-        issue(
-          'quantity_required',
-          'Accept or replace the estimated quantity on this lot before approving it.',
-          lotId,
-        ),
       )
     }
     if (resolution.status === 'conflict') {

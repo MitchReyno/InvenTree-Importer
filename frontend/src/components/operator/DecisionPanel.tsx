@@ -33,7 +33,7 @@ import {
   countsEach,
   toSettle,
   lotLocationFact,
-  lotProvenance,
+  quantityProvenance,
   partProvenance,
   questionInRead,
   type OpenQuestion,
@@ -289,7 +289,7 @@ export function DecisionPanel({
       source: valueSource({
         field: 'Quantity',
         value: quantityText,
-        provenance: lotProvenance(lot.quantity, batch.defaults.quantity),
+        provenance: quantityProvenance(lot.quantity),
       }),
     },
     ...(lot.estimated_quantity

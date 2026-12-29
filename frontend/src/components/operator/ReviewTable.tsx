@@ -11,7 +11,7 @@ import {
   PROVENANCE_LABELS,
   blockingLabel,
   lotLocationFact,
-  lotProvenance,
+  quantityProvenance,
   openWarnings,
   type Provenance,
 } from '#/operator/review-model'
@@ -132,7 +132,7 @@ export function ReviewTable({
         },
         qty: {
           value: display(capture.quantity, batch, 'quantity'),
-          ...markers(lotProvenance(capture.quantity, batch.defaults.quantity)),
+          ...markers(quantityProvenance(capture.quantity)),
         },
         location: {
           value: `${location.value} · ${PROVENANCE_LABELS[location.provenance]}`,
