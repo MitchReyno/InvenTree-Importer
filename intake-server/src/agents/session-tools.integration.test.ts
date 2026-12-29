@@ -613,7 +613,12 @@ describe('session-tools', () => {
         { body: pinned, receipt: sentPinned.value },
       ]
       const { attempt_id: _attempt, ...unpinned } = pinned
-      const otherSessions = [unpinned, { ...pinned, attempt_id: randomUUID() }]
+      const uncommitted = [
+        unpinned,
+        { ...pinned, attempt_id: randomUUID() },
+        { ...pinned, idempotency_key: randomUUID() },
+        { ...pinned, text: 'Changed text.' },
+      ]
       for (const oldLevel of [...withoutHistoryLevels, ...outdatedLevels]) {
         for (const { body, receipt } of committed) {
           assert.isTrue(oldTabSends(body), JSON.stringify(oldTabSends.errors))
@@ -622,8 +627,8 @@ describe('session-tools', () => {
           assert.deepEqual(replayed.value, receipt)
           assert.isTrue(oldTabReads(replayed.value), JSON.stringify(oldTabReads.errors))
         }
-        // The same message for another session, or for none, is not the one committed.
-        for (const body of otherSessions) {
+        // A message that differs in its session, key or text alone is not the one committed.
+        for (const body of uncommitted) {
           const refused = await fixture.http(chatPath, body, undefined, oldLevel)
           assert.strictEqual(refused.status, 409)
           assert.strictEqual((refused.value as { code: string }).code, 'update_required')

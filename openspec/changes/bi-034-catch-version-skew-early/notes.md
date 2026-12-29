@@ -117,6 +117,8 @@ None yet.
   - Below the bar: the replay case sent only a message for no session, while the browser always names one. It now also replays a message sent to a session, and refuses the same message for another session or for none.
   - **Impact check.** Each item of task 1.4 was matched to a control: 1.4.1 a request field, 1.4.2 a path parameter, 1.4.3 whether a body is required, 1.4.4 a media constraint, 1.4.5 the fields named title and description, 1.4.6 a field added to an answer, 1.4.7 the shared error, 1.4.8 the two inbox cases and the PostgreSQL case.
 
+- **2026-12-29T20:05+11:00, PR-A review round 7 (1b38f4cde, Codex gpt-6.3-astra):** one blocking finding, fixed. The replay case never changed the key alone, so a receipt matched by session and text would have passed. The rule is that each part the receipt is matched on is changed alone: session, key and text now are, from tabs of every level, with no row or event added.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
