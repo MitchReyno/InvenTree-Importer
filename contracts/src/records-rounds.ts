@@ -18,7 +18,7 @@ export interface LotPartRounds {
   lot_id: string
   /** Whether a round has the lot, so nothing said of it now changes what is imported. */
   approved: boolean
-  /** That round, while no other may add the lot; null when the reader can't open it. */
+  /** That round, while no other may add the lot; null when it isn't one of a batch's rounds. */
   claimed_by: LotRoundDto | null
   steps: readonly PartRound[]
 }
