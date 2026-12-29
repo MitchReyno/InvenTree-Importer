@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import type {
   AgentSelectionDto,
@@ -16,6 +17,7 @@ import { stagePacks } from '#/processing/stage-policy.service.ts'
 export function manualInputFixture(): CaptureSnapshotDto {
   const subjectId = randomUUID()
   return {
+    ...EMPTY_CAPTURE,
     id: randomUUID(),
     source_id: randomUUID(),
     title: 'Two packets',
@@ -27,6 +29,7 @@ export function manualInputFixture(): CaptureSnapshotDto {
     defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
     lots: [
       {
+        ...OPERATOR_LOT,
         id: subjectId,
         label: 'Packet A',
         revision: '3',

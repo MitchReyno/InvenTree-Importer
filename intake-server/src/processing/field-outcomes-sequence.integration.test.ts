@@ -250,8 +250,8 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
   /** What a publish for the lot relies on, from the lead's last read. */
   const reliance = (index: number) => {
     const lot = lotOf(read, index)
-    const observation = read.evidence_observations?.find(
-      (item) => item.id === lot.evidence_observation_ids?.[0],
+    const observation = read.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )
     if (!observation || lot.observation_set_version === undefined) {
       return undefined

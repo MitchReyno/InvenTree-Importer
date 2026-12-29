@@ -226,12 +226,12 @@ describe('value notices for the facts Examine gave', () => {
     const crystal = await batch.lot('16 mhz crystal')
     await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: crystal.evidence_observation_ids![0],
+      observation_id: crystal.evidence_observation_ids[0],
       lot_id: lotId,
     })
-    const [first, second] = [led.lot, crystal].map((lot) => lot.evidence_observation_ids![0])
+    const [first, second] = [led.lot, crystal].map((lot) => lot.evidence_observation_ids[0])
     for (const id of [first, second]) {
-      const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+      const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
         (item) => item.id === id,
       )!
       await edit(fixture, batchId, {
@@ -265,8 +265,8 @@ describe('value notices for the facts Examine gave', () => {
   test('facts an observation’s count made stale still say what the lead gave', async (t) => {
     const { batch, led, set, told } = await counted(t)
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === led.lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === led.lot.evidence_observation_ids[0],
     )!
     await edit(batch.fixture, batch.batchId, {
       kind: 'observation',
@@ -502,7 +502,7 @@ describe('value notices for the identity Examine gave', () => {
       tools(batch).propose_lot(again, {
         base_revision: (await snapshotOf(fixture, batchId)).revision,
         lot_id: led.lot.id,
-        observation_ids: led.lot.evidence_observation_ids!,
+        observation_ids: led.lot.evidence_observation_ids,
         part: { part_subject_id: part },
       }),
     )

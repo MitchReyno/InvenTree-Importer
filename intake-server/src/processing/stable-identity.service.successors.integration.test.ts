@@ -57,7 +57,7 @@ describe('successors of an identity that no longer stands', () => {
               { kind: 'proposal', proposal_id: ledIdentity },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -71,7 +71,7 @@ describe('successors of an identity that no longer stands', () => {
     // An LED member's reading changes by a path that writes no stale row.
     await fixture.db.pool.query(
       `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
-      [led.evidence_observation_ids![0]],
+      [led.evidence_observation_ids[0]],
     )
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(onLed.id)]),
@@ -110,7 +110,7 @@ describe('successors of an identity that no longer stands', () => {
           summary: 'Red 0603 LEDs, by their markings.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -135,7 +135,7 @@ describe('successors of an identity that no longer stands', () => {
               { kind: 'proposal', proposal_id: String(markingsOnly.id) },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -145,7 +145,7 @@ describe('successors of an identity that no longer stands', () => {
     // The marked observation leaves the LED lot.
     await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: led.evidence_observation_ids![0],
+      observation_id: led.evidence_observation_ids[0],
       lot_id: null,
     })
     const facts = await transaction(fixture.runner.pool, (client) =>
@@ -218,7 +218,7 @@ describe('successors of an identity that no longer stands', () => {
       const change = (set: string) =>
         fixture.db.pool.query(
           `UPDATE capture_evidence_observation SET ${set}, revision=revision+1 WHERE id=$1`,
-          [crystal.evidence_observation_ids![0]],
+          [crystal.evidence_observation_ids[0]],
         )
       await change('visible_count=7')
       assert.strictEqual((await currentness()).get(identityId)?.stale, null)
@@ -289,7 +289,7 @@ describe('successors of an identity that no longer stands', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }

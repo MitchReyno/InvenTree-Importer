@@ -963,9 +963,9 @@ type Observation = {
 /** The parts of a capture snapshot a record edit reads. */
 export interface RecordSnapshot {
   parts: readonly { id: string; choice: { mode: string; spec?: CapturePartSpecDto } }[]
-  lots: readonly { id: string; part_subject_id: string | null; retired?: true }[]
+  lots: readonly { id: string; part_subject_id: string | null; retired: boolean }[]
   observations: readonly Observation[]
-  catalogue_drafts?: readonly CaptureCatalogueDraftRecordDto[]
+  catalogue_drafts: readonly CaptureCatalogueDraftRecordDto[]
 }
 
 export interface RecordScope {
@@ -1071,7 +1071,7 @@ type CategoryRef = CapturePartSpecDto['category']
 type SpecParameterDto = CapturePartSpecDto['parameters'][number]
 
 function draftOf(snapshot: RecordSnapshot, draftId: string) {
-  return snapshot.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
+  return snapshot.catalogue_drafts.find((draft) => draft.draft_id === draftId)
 }
 
 /**

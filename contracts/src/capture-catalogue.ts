@@ -207,14 +207,14 @@ export function sameReference(left: AnyReference | null, right: AnyReference | n
 export function specReferenceLabel(
   snapshot: {
     observations: readonly { id: string; label: string }[]
-    catalogue_drafts?: readonly CaptureCatalogueDraftRecordDto[]
+    catalogue_drafts: readonly CaptureCatalogueDraftRecordDto[]
   },
   reference: AnyReference,
 ): string | undefined {
   if (!isDraftReference(reference)) {
     return snapshot.observations.find((item) => item.id === reference.observation_id)?.label
   }
-  const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === reference.draft_id)
+  const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === reference.draft_id)
   if (!draft) {
     return undefined
   }

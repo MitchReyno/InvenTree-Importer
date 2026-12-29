@@ -55,7 +55,10 @@ describe('stock-details.service', () => {
         ],
       } as unknown as ReturnType<typeof stockDetailsFrom>,
     )
-    assert.isUndefined(stockDetailsFrom(rows(['lot-1', 'quantity', set('5')])))
+    assert.deepEqual(stockDetailsFrom(rows(['lot-1', 'quantity', set('5')])), {
+      defaults: {},
+      lots: [],
+    })
   })
 
   test('a lot edit writes only the fields it changes, as the operator, at the new version', async () => {

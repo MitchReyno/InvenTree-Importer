@@ -3,7 +3,7 @@ import type { Snapshot } from './types'
 
 export function captureContext(batch: Snapshot, subjectId: string | null): CaptureLotContextDto {
   return (
-    batch.context?.find((record) => record.subject_id === subjectId)?.value ?? {
+    batch.context.find((record) => record.subject_id === subjectId)?.value ?? {
       supplier: { mode: subjectId ? 'inherit' : 'unset' },
       purchase_date: { mode: subjectId ? 'inherit' : 'unset' },
       tags: { mode: subjectId ? 'inherit' : 'unset' },
@@ -57,7 +57,7 @@ export function supplierDraftName(batch: Snapshot) {
     return null
   }
   const draftId = supplier.selection.draft_id
-  const draft = batch.reference_drafts?.find(
+  const draft = batch.reference_drafts.find(
     (record) => record.draft_id === draftId && record.kind === 'company',
   )
   return draft?.value.name ?? null
@@ -66,7 +66,7 @@ export function supplierDraftName(batch: Snapshot) {
 /** The pending Default-location draft, which applies only while the batch default is unset. */
 export function locationDraftName(batch: Snapshot) {
   const draftId = batch.settings_intent?.default_location_draft
-  const draft = batch.reference_drafts?.find(
+  const draft = batch.reference_drafts.find(
     (record) => record.draft_id === draftId && record.kind === 'location',
   )
   return draft && batch.defaults.location.mode === 'unset' ? draft.value.name : null

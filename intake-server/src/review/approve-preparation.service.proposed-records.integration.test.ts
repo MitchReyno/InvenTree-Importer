@@ -71,7 +71,7 @@ describe('what holds approval of proposed records', () => {
 
     // The operator corrects the reel's label observation to another MPN; Part 3104 stays chosen.
     const current = await snapshot(fixture, batchId)
-    const label = current.evidence_observations!.find((item) => item.lot_id === reel.id)!
+    const label = current.evidence_observations.find((item) => item.lot_id === reel.id)!
     // The operator's reading carries no level.
     const { confidence: _level, ...read } = label.readings
     await edit(fixture, batchId, {

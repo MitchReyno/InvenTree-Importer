@@ -15,8 +15,8 @@ export type Batch = Awaited<ReturnType<typeof formedBatch>>
 export async function ledLot(batch: Batch, label = 'led 0603 red') {
   const lot = await batch.lot(label)
   const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-  const observation = snapshot.evidence_observations!.find(
-    (item) => item.id === lot.evidence_observation_ids![0],
+  const observation = snapshot.evidence_observations.find(
+    (item) => item.id === lot.evidence_observation_ids[0],
   )!
   const { note } = citations((await inputOf(batch.fixture, batch.leadAttempt)).manifest)
   const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
@@ -76,7 +76,7 @@ export async function fieldFigureBatch(t: TestHooks) {
   const session = tools(batch)
   const lead = await running(fixture, batch.leadAttempt)
   const led = await ledLot(batch)
-  const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+  const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
   const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
     'SELECT evidence_id FROM media_version WHERE id=$1',
     [version.evidence_version_id],

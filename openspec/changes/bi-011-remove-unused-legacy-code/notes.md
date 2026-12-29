@@ -796,6 +796,35 @@ New row for the design's "Deferred spec deltas", for PR-Z:
 | ---------------------------------------------------------------------------- | ------ | ---------------- |
 | `processing-agent-sessions` "Host sessions run under the host stage profile" | None   | `native-agent/2` |
 
+## PR-I derivation (task 9.1)
+
+Made each field required in the contract, regenerated the clients and followed the type errors. Then searched for each field read by presence (`in`, `undefined`, `null`, `??`, `?.`, and a list used as true or false), and listed every test object cast to the snapshot type, which the compiler cannot check.
+
+| Field                                                                                                                              | Outcome                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `context`, `setting_notes`, `reference_drafts`, `catalogue_drafts`, `creation_notices`, `group_locations`, `evidence_observations` | Always a list. No production reader told an empty list from a missing one                         |
+| `stock`                                                                                                                            | Always written, empty when nothing is set. `stockDetailsFrom` no longer returns nothing           |
+| `settings_intent`                                                                                                                  | `null` until batch settings are saved. `effectiveSettingsIntent` still reads the context then     |
+| A lot's `retired`, `operator_edited`, `reexamine`                                                                                  | Booleans                                                                                          |
+| A lot's `origin`, `agent_session_id`                                                                                               | `operator` with `null`, or `agent` with its session. The table's own check ties the two           |
+| A lot's `evidence_observation_ids`, `observation_set_version`                                                                      | A list, and `null` before the first observation joins. The brief already showed them so           |
+| A lot's `formed_at`                                                                                                                | Always written. A trigger sets it on every insert; only lots from before migration `0027` lack it |
+| Part `location`; a lot's `excluded`, `estimated_quantity`, `quantity_basis`; an observation's `mapping`, `path`, `structural`      | Stay optional: absence means something (D2), or the read did not learn it                         |
+
+- **What it changes in stored data.** A sealed Processing input and a lot's review both hold the whole lot, so inputs sealed before this fail their contract when read, and lot reviews and dismissals made before this go stale. No migration refuses them (D6): batches from before this need `pnpm dev:wipe-batches --write --yes`.
+
+- **Client level.** The capture writes answer with the snapshot, so the write level moves to 8 (D9). A tab left open across the upgrade shows failed reads until it reloads.
+
+- **Review vectors.** The expected digests were computed by a script outside this code, which first reproduced all 14 earlier values. The Part's four are unchanged; the lots' and the selections' moved.
+
+- **Size.** A lot's row grows by about 200 bytes, and a batch by about 230. The snapshot's limit is unchanged, so a batch within that much of 240 KiB is now refused as `capture_capacity`.
+
+- **RED.** An empty batch's read carries every field; an untouched operator lot, an untouched agent lot and an excluded one stay distinct; the contract refuses a snapshot without any one of the nine batch fields.
+
+- **Test helpers.** `EMPTY_CAPTURE` and `OPERATOR_LOT` (`contracts/src/testing`) hold what an empty batch and an untouched operator lot carry, so fixtures name only what they set.
+
+- **Before round 1.** Tried: the notice of defaults a batch could not copy, with an empty list (it hides itself); the browser's stored batch view, which leaves the settings, drafts and session IDs out and still validates; a lot's value-change comparison, which reads both sides from one shape; the lead's brief, whose fields are the same as before; a lot whose observations were all removed (an empty list, which one test had read as true); a retried command from before the upgrade, which the write level refuses first.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.

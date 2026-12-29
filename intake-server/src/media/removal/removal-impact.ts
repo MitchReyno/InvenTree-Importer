@@ -58,7 +58,7 @@ interface LotSupport {
 }
 
 function lotSupport(input: RemovalImpactInput): LotSupport {
-  const lots = input.capture.lots.filter((lot) => lot.retired !== true)
+  const lots = input.capture.lots.filter((lot) => !lot.retired)
   const evidenceSubjects = new Map(
     lots.map((lot) => {
       const subjects = new Set([lot.id, ...ancestors(input.predecessors, lot.id)])

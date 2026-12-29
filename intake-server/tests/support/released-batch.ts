@@ -16,7 +16,7 @@ export async function releasedBatch(
 
   const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE, id = a) => {
     const current = (await snapshot(fixture, batchId)) as CaptureSnapshotDto
-    const held = current.stock?.lots.find((lot) => lot.lot_id === id)?.price
+    const held = current.stock.lots.find((lot) => lot.lot_id === id)?.price
     const base = { price: held ?? { mode: 'inherit' } }
     await accepted({ kind: 'lot', id, stock: { price: to, base } })
   }

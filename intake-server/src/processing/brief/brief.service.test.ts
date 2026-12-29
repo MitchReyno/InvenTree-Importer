@@ -1,7 +1,13 @@
 import { assert, describe, expect, test } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { captureSnapshot, examineFacts, examineIdentity } from '@invimport/contracts/testing'
+import {
+  captureSnapshot,
+  examineFacts,
+  examineIdentity,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 import { briefScope, sessionLeadInputManifest } from '#/processing/session-input.ts'
 import {
   NOTED_EVIDENCE,
@@ -76,6 +82,7 @@ describe('brief.service', () => {
 
   const baseSnapshot = (): CaptureSnapshotDto =>
     captureSnapshot({
+      ...EMPTY_CAPTURE,
       id: IDS.batch,
       source_id: IDS.batch,
       title: 'Bench tray',
@@ -109,6 +116,7 @@ describe('brief.service', () => {
       ],
       lots: [
         {
+          ...OPERATOR_LOT,
           id: IDS.lotA,
           label: 'Packet A',
           revision: '2',
@@ -122,6 +130,7 @@ describe('brief.service', () => {
           evidence_observation_ids: [IDS.obsA],
         },
         {
+          ...OPERATOR_LOT,
           id: IDS.lotB,
           label: 'Packet B',
           revision: '1',

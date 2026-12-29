@@ -114,7 +114,7 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
     if (original.location.mode !== 'inherit') {
       await scope.setSelection(childId, 'location', original.location)
     }
-    const inheritedContext = scope.snapshot.context?.find(
+    const inheritedContext = scope.snapshot.context.find(
       (record) => record.subject_id === change.lot_id,
     )
     if (inheritedContext) {
@@ -159,7 +159,7 @@ async function mergeLots(client: PoolClient, scope: OperatorCommandScope, change
     await scope.setSelection(mergedId, 'location', sharedLocation)
   }
   const contexts = change.lot_ids.map(
-    (id) => scope.snapshot.context?.find((record) => record.subject_id === id)?.value,
+    (id) => scope.snapshot.context.find((record) => record.subject_id === id)?.value,
   )
   if (contexts.some((value) => value !== undefined)) {
     const inherited: CaptureLotContextDto = {

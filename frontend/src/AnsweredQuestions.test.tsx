@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -26,6 +27,7 @@ const scope: ServerScope = {
   targetContextId: '80000000-0000-4000-8000-000000000008',
 }
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Packet questions',
@@ -40,6 +42,7 @@ const batch: CaptureSnapshotDto = {
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: Q.lot,
       label: 'Packet A',
       revision: '3',

@@ -89,7 +89,7 @@ function draftDescription(batch: CaptureSnapshotDto, record: BatchRecordDto) {
     return undefined
   }
   const draftId = record.key.slice(DRAFT_LOCATION_PREFIX.length)
-  const draft = batch.reference_drafts?.find(
+  const draft = batch.reference_drafts.find(
     (item) => item.draft_id === draftId && item.kind === 'location',
   )
 

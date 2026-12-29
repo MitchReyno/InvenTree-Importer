@@ -65,7 +65,7 @@ async function reliedOn(batch: Batch) {
 
 async function countOf(batch: Batch, observationId: string, visible_count: number) {
   const { fixture, batchId } = batch
-  const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+  const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
     (item) => item.id === observationId,
   )!
   await edit(fixture, batchId, {
@@ -82,7 +82,7 @@ async function countOf(batch: Batch, observationId: string, visible_count: numbe
 async function twoObservations(batch: Batch) {
   const crystal = await batch.lot('16 mhz crystal')
   const led = await batch.lot('led 0603 red')
-  const [first, second] = [led, crystal].map((lot) => lot.evidence_observation_ids![0])
+  const [first, second] = [led, crystal].map((lot) => lot.evidence_observation_ids[0])
   await edit(batch.fixture, batch.batchId, {
     kind: 'observation_move',
     observation_id: second,
@@ -358,7 +358,7 @@ describe('a same-item mark, for an output that cites the observation', () => {
     }
     const { revision } = (
       await snapshotOf(batch.fixture, batch.batchId)
-    ).evidence_observations!.find((item) => item.id === first)!
+    ).evidence_observations.find((item) => item.id === first)!
     const seen = { kind: 'evidence_observation', evidence_observation_id: first, revision }
     return { batch, publish, seen, mark: () => mark(first), ...lot }
   }

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import {
   applyRecordChange,
@@ -149,6 +150,7 @@ const part = (n: number, label: string, choice: CaptureSnapshotDto['parts'][numb
 })
 
 const lot = (n: number, label: string, partN: number) => ({
+  ...OPERATOR_LOT,
   id: id('5', n),
   label,
   revision: '1',
@@ -159,6 +161,7 @@ const lot = (n: number, label: string, partN: number) => ({
 })
 
 let current: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -182,6 +185,7 @@ let current: CaptureSnapshotDto = {
     lot(5, '1N4148 diodes (loose)', 4),
     // Examine formed this lot from a photo; it has no Part until the operator confirms one.
     {
+      ...OPERATOR_LOT,
       id: id('5', 6),
       label: '16 MHz crystals — tray',
       revision: '1',

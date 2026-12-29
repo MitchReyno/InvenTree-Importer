@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { useRef, useState } from 'react'
 import type { CaptureSnapshotDto, MediaSnapshotDto, MediaEditDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -12,6 +13,7 @@ import { batchCommands } from '#/test/batch-commands'
 
 const actor = '30000000-0000-4000-8000-000000000003'
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: actor,
@@ -23,6 +25,7 @@ const batch: CaptureSnapshotDto = {
   defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
   parts: [],
   lots: [1, 2].map((n) => ({
+    ...OPERATOR_LOT,
     id: `50000000-0000-4000-8000-00000000000${n}`,
     label: `Packet ${n === 1 ? 'A · opened' : 'B · sealed'}`,
     revision: '1',

@@ -33,7 +33,7 @@ describe('telling sessions about a revision', () => {
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const { manifest } = await inputOf(fixture, research.attemptId)
-    const observationId = research.lot.evidence_observation_ids![0]
+    const observationId = research.lot.evidence_observation_ids[0]
     const { note } = citations(manifest)
     const session = tools(batch)
     const researcher = await running(fixture, research.attemptId)
@@ -48,7 +48,7 @@ describe('telling sessions about a revision', () => {
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const proposalId = String(published.id)
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
       (item) => item.id === observationId,
     )!
     const corrected = await edit(fixture, batchId, {
@@ -258,7 +258,7 @@ describe('telling sessions about a revision', () => {
             ],
           },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [
             {
@@ -347,14 +347,14 @@ describe('telling sessions about a revision', () => {
     // An observation the operator moves out of a lot reaches the lot's running session.
     const moved = await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: research.lot.evidence_observation_ids![0],
+      observation_id: research.lot.evidence_observation_ids[0],
       lot_id: led.lot.id,
     })
     const fromMove = (await revisions(fixture, research.jobId)).at(-1)!
     assert.deepEqual(fromMove.changes, [
       {
         kind: 'observation',
-        observation_id: research.lot.evidence_observation_ids![0],
+        observation_id: research.lot.evidence_observation_ids[0],
         lot_from: research.lot.id,
         lot_to: led.lot.id,
       },
@@ -368,7 +368,7 @@ describe('telling sessions about a revision', () => {
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    const evidenceId = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const evidenceId = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const version = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [evidenceId.evidence_version_id],
@@ -391,8 +391,8 @@ describe('telling sessions about a revision', () => {
     const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === research.lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === research.lot.evidence_observation_ids[0],
     )!
     // The longest readings a correction may hold: 32 markings of 256 four-byte characters.
     const long = {

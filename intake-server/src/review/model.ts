@@ -267,7 +267,7 @@ function supplierDraft(snapshot: CaptureSnapshotDto): MaterialCompany | null {
     return null
   }
   const draftId = supplier.selection.draft_id
-  const draft = snapshot.reference_drafts?.find(
+  const draft = snapshot.reference_drafts.find(
     (record) => record.draft_id === draftId && record.kind === 'company',
   )
   if (!draft || draft.kind !== 'company') {

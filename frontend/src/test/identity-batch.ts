@@ -1,3 +1,4 @@
+import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 
 /** IDs for identity-answer fixtures; the counter keeps them stable in each test file. */
@@ -37,6 +38,7 @@ export const identityRef = (id: string, model: string, pk: string) => ({
  */
 export function identityBatch(part?: { mode: 'unset' } | { mode: 'create'; spec: object }) {
   return {
+    ...EMPTY_CAPTURE,
     id: identityId(1),
     title: 'Bench drawer',
     revision: '9',
@@ -46,6 +48,7 @@ export function identityBatch(part?: { mode: 'unset' } | { mode: 'create'; spec:
     parts: part ? [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice: part }] : [],
     lots: [
       {
+        ...OPERATOR_LOT,
         id: IDENTITY_IDS.lot,
         label: 'LED 0603 red',
         revision: '1',

@@ -112,9 +112,7 @@ async function identityNow(
   lotId: string,
   row: MatchRow | undefined,
 ) {
-  const lot = snapshot.lots.find(
-    (candidate) => candidate.id === lotId && candidate.retired !== true,
-  )
+  const lot = snapshot.lots.find((candidate) => candidate.id === lotId && !candidate.retired)
   if (!lot) {
     return undefined
   }

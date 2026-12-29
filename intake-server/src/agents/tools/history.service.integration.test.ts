@@ -573,7 +573,7 @@ describe('session-history', () => {
       })
       assert.strictEqual(corrected.status, 200, JSON.stringify(corrected.value))
       const snapshot = corrected.value as CaptureSnapshotDto
-      const held = snapshot.evidence_observations!
+      const held = snapshot.evidence_observations
       const lot = snapshot.lots.find((item) => item.id === formed.id)!
       const stored = await fixture.db.pool.query<{ sha256: string }>(
         "SELECT encode(blob_digest,'hex') AS sha256 FROM media_version WHERE id=$1",

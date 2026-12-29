@@ -436,8 +436,8 @@ describe('merging what identify mode found', () => {
     assert.strictEqual(again.error, 'stale')
     // The operator corrects the reading Examine's identity rests on before the writer runs.
     const before = await snapshot(fixture, batchId)
-    const observation = before.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = before.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const corrected = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,

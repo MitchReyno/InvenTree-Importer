@@ -1,5 +1,6 @@
 // Fixtures shared by the RecordsStage component tests.
 
+import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type {
@@ -119,6 +120,7 @@ const specB: InventoryPartSpecDto = {
 }
 
 const lot = (n: number, part: string | null) => ({
+  ...OPERATOR_LOT,
   id: id(100 + n),
   label: `Lot ${n}`,
   revision: '1',
@@ -129,6 +131,7 @@ const lot = (n: number, part: string | null) => ({
 })
 
 export const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   revision: '7',
   archived: false,

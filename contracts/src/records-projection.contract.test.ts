@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
@@ -96,6 +97,7 @@ const inBin = { mode: 'set' as const, value: ref(913, 'location') }
 const inherit = { mode: 'inherit' as const }
 
 const capture = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   revision: '7',
   target_context_id: context,

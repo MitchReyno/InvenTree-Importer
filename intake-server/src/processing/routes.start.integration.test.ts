@@ -462,7 +462,7 @@ describe('the Processing start command on a session profile', () => {
                 { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
               ],
             },
-            markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+            markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
             candidates: [],
           },
         })

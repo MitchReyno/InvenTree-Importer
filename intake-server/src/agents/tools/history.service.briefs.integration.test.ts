@@ -119,7 +119,7 @@ describe('session-history-brief', () => {
   /** The operator corrects the lot's first observation's reading. */
   async function correctReading(fixture: Fixture, batchId: string, observationId: string) {
     const before = await snapshotOf(fixture, batchId)
-    const observation = before.evidence_observations!.find((item) => item.id === observationId)!
+    const observation = before.evidence_observations.find((item) => item.id === observationId)!
     const response = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: {
@@ -170,7 +170,7 @@ describe('session-history-brief', () => {
             { kind: 'observation_set', lot_id: lotId, version: lot.observation_set_version },
           ],
         },
-        markings: [{ observation_id: lot.evidence_observation_ids![0], text: ['LED 0603 RED'] }],
+        markings: [{ observation_id: lot.evidence_observation_ids[0], text: ['LED 0603 RED'] }],
         candidates: [],
       },
     })) as { result: { ok?: boolean } }
@@ -199,7 +199,7 @@ describe('session-history-brief', () => {
     const { fixture, batchId } = batch
     const { lot, row } = await successorOf(batch, 'led 0603 red', 'research')
     await answerResearchQuestion(batch, row.attempt_id, row.job_id)
-    const corrected = await correctReading(fixture, batchId, lot.evidence_observation_ids![0])
+    const corrected = await correctReading(fixture, batchId, lot.evidence_observation_ids[0])
     // The correction stales Examine's identity, which read that observation, so Research can't
     // start fresh from it: Examine publishes the identity again, and Match queues Research afresh.
     const fresh = await republishIdentity(batch, lot.id, row.job_id, row.attempt_id)

@@ -77,6 +77,31 @@ function contributionKeyOf(lotId: string): string {
     .join('')
 }
 
+/** What every read of a batch with no settings, drafts, observations or stock details carries. */
+export const EMPTY_CAPTURE = {
+  context: [],
+  settings_intent: null,
+  setting_notes: [],
+  reference_drafts: [],
+  catalogue_drafts: [],
+  creation_notices: [],
+  group_locations: [],
+  stock: { defaults: {}, lots: [] },
+  evidence_observations: [],
+} satisfies Partial<CaptureSnapshotDto>
+
+/** What every read of an untouched operator lot with no observations carries. */
+export const OPERATOR_LOT = {
+  retired: false,
+  origin: 'operator',
+  agent_session_id: null,
+  operator_edited: false,
+  reexamine: false,
+  formed_at: CREATED_AT,
+  evidence_observation_ids: [],
+  observation_set_version: null,
+} satisfies Partial<CaptureLotDto>
+
 /** One active operator lot with inherited quantity and location. */
 export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDto {
   checkedArgument('CaptureLot', overrides)
@@ -90,6 +115,7 @@ export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDt
     part_subject_id: null,
     quantity: { mode: 'inherit' },
     location: { mode: 'inherit' },
+    ...OPERATOR_LOT,
     ...overrides,
   })
 }
@@ -160,6 +186,7 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
     ],
     observations: [],
     lots: [],
+    ...EMPTY_CAPTURE,
     cursor: { stream_id: TEST_IDS.stream, sequence: '1' },
     ...overrides,
   })

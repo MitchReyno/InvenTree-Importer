@@ -78,7 +78,7 @@ describe('record-effects', () => {
     })
     async function renameLocation(name: string) {
       const current = capture.batch
-      const drafts = current.reference_drafts!.map(({ draft_id, kind, value }) =>
+      const drafts = current.reference_drafts.map(({ draft_id, kind, value }) =>
         kind === 'location'
           ? { draft_id, kind, value: { ...value, name } }
           : { draft_id, kind, value },
@@ -146,11 +146,11 @@ describe('record-effects', () => {
         title: current.title,
         default_location: {
           mode: 'draft',
-          draft_id: current.reference_drafts!.find((draft) => draft.kind === 'location')!.draft_id,
+          draft_id: current.reference_drafts.find((draft) => draft.kind === 'location')!.draft_id,
         },
         intent: current.settings_intent!.value,
         notes: { batch: null, order: null },
-        drafts: current.reference_drafts!.map(({ draft_id, kind, value }) =>
+        drafts: current.reference_drafts.map(({ draft_id, kind, value }) =>
           kind === 'company'
             ? {
                 draft_id,

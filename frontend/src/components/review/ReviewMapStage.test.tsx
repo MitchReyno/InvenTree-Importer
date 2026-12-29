@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
@@ -17,6 +18,7 @@ import { batchCommands } from '#/test/batch-commands'
 const lot = (id: string, label: string) => ({ id, label, part_subject_id: null })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: 'b0000000-0000-4000-8000-000000000001',
   revision: '4',
   archived: false,
@@ -370,7 +372,7 @@ describe('ReviewMapStage', () => {
     const moved = {
       ...regioned,
       revision: '5',
-      evidence_observations: regioned.evidence_observations!.map((item) =>
+      evidence_observations: regioned.evidence_observations.map((item) =>
         item.id === 'o1' ? { ...item, lot_id: 'b' } : item,
       ),
     } as CaptureSnapshotDto
@@ -390,7 +392,7 @@ describe('ReviewMapStage', () => {
   it('marks a region as the same item as another of its lot, counts it once and clears the mark', async () => {
     const user = userEvent.setup()
     const edit = vi.fn(async () => true)
-    const first = regioned.evidence_observations![0]
+    const first = regioned.evidence_observations[0]
     const twoViews = {
       ...regioned,
       evidence_observations: [
@@ -430,7 +432,7 @@ describe('ReviewMapStage', () => {
     const marked = {
       ...twoViews,
       revision: '5',
-      evidence_observations: twoViews.evidence_observations!.map((item) =>
+      evidence_observations: twoViews.evidence_observations.map((item) =>
         item.id === 'o2' ? { ...item, same_item_as: 'o1' } : item,
       ),
     } as CaptureSnapshotDto
@@ -609,9 +611,9 @@ describe('ReviewMapStage', () => {
     const twoPages = {
       ...regioned,
       evidence_observations: [
-        ...regioned.evidence_observations!,
+        ...regioned.evidence_observations,
         {
-          ...regioned.evidence_observations![0],
+          ...regioned.evidence_observations[0],
           id: 'o2',
           page: 2,
           readings: { markings: ['LM358'], text: null },

@@ -139,7 +139,7 @@ describe('waking sessions Match holds', () => {
       )
       await fixture.db.pool.query(
         `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
-        [crystal.evidence_observation_ids![0]],
+        [crystal.evidence_observation_ids[0]],
       )
       // Match also holds this member. The wake sweep must still dispatch its one repair,
       // without granting a provider turn or giving that repair a place ahead of runnable work.

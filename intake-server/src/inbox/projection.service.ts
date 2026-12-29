@@ -67,7 +67,7 @@ export async function inboxProjection(
           latest_round: await latestInboxRound(client, config, batch.id),
           thumbnail: config.mediaEnabled ? await inboxThumbnail(client, batch.id) : null,
           ...(config.mediaEnabled ? { evidence: await inboxEvidenceCounts(client, batch.id) } : {}),
-          possible_duplicates: possibleDuplicates(capture.snapshot.evidence_observations ?? []),
+          possible_duplicates: possibleDuplicates(capture.snapshot.evidence_observations),
         },
       })
     }

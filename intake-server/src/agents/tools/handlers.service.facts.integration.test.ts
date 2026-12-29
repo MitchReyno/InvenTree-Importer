@@ -99,8 +99,8 @@ describe('publishing Examine’s facts', () => {
 
     // Lot A's facts relying on lot B's observation.
     const crystal = await batch.lot('16 mhz crystal')
-    const theirs = (await snapshotOf(batch.fixture, batch.batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const theirs = (await snapshotOf(batch.fixture, batch.batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     const foreign = await result(
       session.propose(

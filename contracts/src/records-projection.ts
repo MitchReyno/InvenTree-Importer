@@ -893,7 +893,7 @@ export function projectRecords({
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
 
-  const drafts = new Map((capture.catalogue_drafts ?? []).map((draft) => [draft.draft_id, draft]))
+  const drafts = new Map(capture.catalogue_drafts.map((draft) => [draft.draft_id, draft]))
 
   const draftLabel = (draftId: string) => catalogueDraftLabel(drafts, draftId, label)
 

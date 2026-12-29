@@ -19,8 +19,8 @@ describe('attempt-currentness.repository', () => {
     const snapshot = await snapshotOf(fixture, batchId)
     const lotNamed = (label: string) => snapshot.lots.find((lot) => lot.label === label)!
     const publish = async (lot: CaptureSnapshotDto['lots'][number], value: string) => {
-      const observation = snapshot.evidence_observations!.find(
-        (item) => item.id === lot.evidence_observation_ids![0],
+      const observation = snapshot.evidence_observations.find(
+        (item) => item.id === lot.evidence_observation_ids[0],
       )!
       const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
       const published = await result(

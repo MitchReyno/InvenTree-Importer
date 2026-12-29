@@ -223,7 +223,7 @@ function given(
   const entries = sources?.entries ?? []
   const listed = entries
     .slice(0, limit)
-    .flatMap((entry) => basisSource(entry, snapshot.evidence_observations ?? []))
+    .flatMap((entry) => basisSource(entry, snapshot.evidence_observations))
   const left = entries.length - listed.length
   const said = {
     stage,

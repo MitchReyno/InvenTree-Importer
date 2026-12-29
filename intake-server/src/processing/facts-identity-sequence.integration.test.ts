@@ -360,7 +360,7 @@ async function run(
   const lotOf = (snapshot: CaptureSnapshotDto, index: number) =>
     snapshot.lots.find((lot) => lot.label === LABELS[index])!
   const firstObservation = (snapshot: CaptureSnapshotDto, lot: Lot) =>
-    snapshot.evidence_observations?.find((item) => item.id === lot.evidence_observation_ids?.[0])
+    snapshot.evidence_observations.find((item) => item.id === lot.evidence_observation_ids[0])
   /** What a publish for the lot relies on, from the lead's last read. */
   const reliance = (index: number) => {
     const lot = lotOf(read, index)
@@ -549,7 +549,7 @@ async function run(
         let fresh = await snapshotOf(fixture, batchId)
         const other = firstObservation(fresh, lotOf(fresh, 1 - step.lot))
         // Each lot starts with one observation; the lead names the lot again once it has two.
-        if (lotOf(fresh, step.lot).evidence_observation_ids?.length === 1 && other) {
+        if (lotOf(fresh, step.lot).evidence_observation_ids.length === 1 && other) {
           await operatorEdit({
             kind: 'observation_move',
             observation_id: other.id,
@@ -566,7 +566,7 @@ async function run(
           trace.push('  one observation')
           break
         }
-        const marked = fresh.evidence_observations?.find((item) => item.id === second)?.same_item_as
+        const marked = fresh.evidence_observations.find((item) => item.id === second)?.same_item_as
         const before = await identitySide(batch, fresh.lots)
         const outputs = await currentResearch(batch, second)
         const status = await operatorEdit({

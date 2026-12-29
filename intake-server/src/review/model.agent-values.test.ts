@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
@@ -57,6 +58,7 @@ describe('a lot’s agent values in its plan', () => {
       tags: [],
     } as unknown as CapturePartSpecDto
     const value = {
+      ...EMPTY_CAPTURE,
       id: randomUUID(),
       source_id: randomUUID(),
       title: 'Bench bag',
@@ -69,6 +71,7 @@ describe('a lot’s agent values in its plan', () => {
       parts: [{ id: partId, label: 'Regulator', revision: '2', choice: { mode: 'create', spec } }],
       lots: [
         {
+          ...OPERATOR_LOT,
           id: lotId,
           label: 'Regulator tube',
           revision: '2',

@@ -51,7 +51,7 @@ export type SettingsValues = {
 }
 
 function note(batch: Snapshot, scope: 'batch' | 'order') {
-  return batch.setting_notes?.find((record) => record.scope === scope)?.text ?? null
+  return batch.setting_notes.find((record) => record.scope === scope)?.text ?? null
 }
 
 type Selection = { mode: string; value?: unknown }
@@ -99,7 +99,7 @@ export function settingsValues(batch: Snapshot): SettingsValues {
           ? { mode: 'unset' }
           : location,
     intent: effectiveSettingsIntent(batch),
-    drafts: (batch.reference_drafts ?? []).map(
+    drafts: batch.reference_drafts.map(
       ({ draft_id, kind, value }) => ({ draft_id, kind, value }) as CaptureReferenceDraftDto,
     ),
     stock: stockDefaultValues(stockDefaults(batch.stock)),
@@ -218,7 +218,7 @@ export function stockDefaultsProblem(values: SettingsValues, batch: Snapshot) {
   if (stockDefaultConflicts(values, batch).length) {
     return CHANGED_SINCE
   }
-  const details = { defaults: stored.defaults, lots: batch.stock?.lots ?? [] }
+  const details = { defaults: stored.defaults, lots: batch.stock.lots ?? [] }
   return currencyProblem(batch, details)
 }
 

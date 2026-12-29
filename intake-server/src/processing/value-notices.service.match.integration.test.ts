@@ -318,8 +318,8 @@ describe('value notices for Match answered in one batch', () => {
     const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
     for (const lot of lots) {
       const snapshot = await snapshotOf(fixture, batchId)
-      const [observationId] = lot.evidence_observation_ids!
-      const observation = snapshot.evidence_observations!.find((item) => item.id === observationId)!
+      const [observationId] = lot.evidence_observation_ids
+      const observation = snapshot.evidence_observations.find((item) => item.id === observationId)!
       const reading = { kind: 'evidence_observation', evidence_observation_id: observationId }
       const published = await result(
         tools(batch).propose(lead, {

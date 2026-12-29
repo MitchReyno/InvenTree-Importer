@@ -326,7 +326,7 @@ describe('taking a proposal as a draft', () => {
     expect(parameter.then).toMatchObject({ operation: { template: { draft_id: id(51) } } })
     // Every create it sends passes the server's whole-set check.
     checkCatalogueDrafts(
-      [...batch.catalogue_drafts!, ...parameter.drafts],
+      [...batch.catalogue_drafts, ...parameter.drafts],
       context,
       observations as never,
     )

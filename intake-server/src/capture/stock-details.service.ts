@@ -33,8 +33,8 @@ interface Row {
   value: unknown
 }
 
-/** The batch's stock details from its latest selections; undefined when it has none. */
-export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto | undefined {
+/** The batch's stock details from its latest selections. */
+export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto {
   const defaults: Record<string, unknown> = {}
   const lots = new Map<string, Record<string, unknown>>()
   for (const row of rows) {
@@ -49,9 +49,6 @@ export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto |
     const lot = lots.get(row.subject_id) ?? { lot_id: row.subject_id }
     lot[field] = row.value
     lots.set(row.subject_id, lot)
-  }
-  if (!Object.keys(defaults).length && !lots.size) {
-    return undefined
   }
   return {
     defaults,

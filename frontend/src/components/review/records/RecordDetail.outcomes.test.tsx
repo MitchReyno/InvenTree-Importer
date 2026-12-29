@@ -1,3 +1,4 @@
+import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -26,6 +27,7 @@ const category = {
 }
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   title: 'Bench drawer',
   revision: '9',
@@ -35,6 +37,7 @@ const batch = {
   parts: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: lotId,
       label: 'Crystal tray',
       revision: '1',

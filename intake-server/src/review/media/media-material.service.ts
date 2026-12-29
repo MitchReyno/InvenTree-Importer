@@ -171,7 +171,7 @@ export async function materializeWithMedia(
 ): Promise<ManualMaterial> {
   const context = await loadReviewContext(client, snapshot.id)
   const createsCatalogue =
-    Boolean(snapshot.catalogue_drafts?.length) && (await createsCatalogueDrafts(client, config))
+    Boolean(snapshot.catalogue_drafts.length) && (await createsCatalogueDrafts(client, config))
   if (!config.mediaEnabled) {
     const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
       mediaEnabled: false,

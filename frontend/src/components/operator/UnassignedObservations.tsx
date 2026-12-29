@@ -28,7 +28,7 @@ interface Props {
  * to, and revisions of the ones the operator edited. Each decision is the operator's own edit.
  */
 export function UnassignedObservations({ batch, edit, disabled }: Props) {
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   const lots = new Map(batch.lots.filter((lot) => !lot.retired).map((lot) => [lot.id, lot.label]))
   // Also those left on a lot the operator split, merged or retired.
   const unassigned = observations.filter(

@@ -91,7 +91,7 @@ export function heldCategories(
   }
   const changed = forPart ? changedKinds(batch, records) : new Set<string>()
   const drafts = new Map(
-    (batch.catalogue_drafts ?? []).map((draft) => [`draft:${draft.draft_id}`, draft.value]),
+    batch.catalogue_drafts.map((draft) => [`draft:${draft.draft_id}`, draft.value]),
   )
   const current = new Map(records.map((record) => [record.pk, record]))
   const options = choices.flatMap((choice) => {

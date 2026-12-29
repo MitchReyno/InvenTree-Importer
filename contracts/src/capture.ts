@@ -285,16 +285,15 @@ export const CaptureSnapshot = object({
   actor_id: Id,
   target_context_id: Id,
   defaults: CaptureDefaults,
-  context: Type.Optional(Type.Array(CaptureContextRecord, { maxItems: 101 })),
-  settings_intent: Type.Optional(CaptureSettingsIntentRecord),
-  setting_notes: Type.Optional(Type.Array(CaptureSettingNoteRecord, { maxItems: 2 })),
-  reference_drafts: Type.Optional(Type.Array(CaptureReferenceDraftRecord, { maxItems: 16 })),
-  /** Active catalogue drafts in draft-identity order; omitted when the batch has none. */
-  catalogue_drafts: Type.Optional(
-    Type.Array(CaptureCatalogueDraftRecord, { maxItems: MAX_CATALOGUE_DRAFTS }),
-  ),
-  /** App-level defaults this batch could not copy at creation; absent when every one was copied. */
-  creation_notices: Type.Optional(Type.Array(CaptureCreationNotice, { maxItems: 2 })),
+  context: Type.Array(CaptureContextRecord, { maxItems: 101 }),
+  /** Null until batch settings are saved; `effectiveSettingsIntent` reads the context instead. */
+  settings_intent: Type.Union([CaptureSettingsIntentRecord, Type.Null()]),
+  setting_notes: Type.Array(CaptureSettingNoteRecord, { maxItems: 2 }),
+  reference_drafts: Type.Array(CaptureReferenceDraftRecord, { maxItems: 16 }),
+  /** Active catalogue drafts in draft-identity order. */
+  catalogue_drafts: Type.Array(CaptureCatalogueDraftRecord, { maxItems: MAX_CATALOGUE_DRAFTS }),
+  /** App-level defaults this batch could not copy at creation. */
+  creation_notices: Type.Array(CaptureCreationNotice, { maxItems: 2 }),
   parts: Type.Array(
     object({
       id: Id,
@@ -305,7 +304,7 @@ export const CaptureSnapshot = object({
       location: Type.Optional(CaptureAssignedLocation),
     }),
   ),
-  group_locations: Type.Optional(Type.Array(CaptureGroupLocation, { maxItems: 256 })),
+  group_locations: Type.Array(CaptureGroupLocation, { maxItems: 256 }),
   lots: Type.Array(
     object({
       id: Id,
@@ -315,30 +314,31 @@ export const CaptureSnapshot = object({
       part_subject_id: Type.Union([Id, Type.Null()]),
       quantity: CaptureQuantity,
       location: CaptureLocation,
-      /** Server-projected: split or merged before approval; kept as history. Active lots omit it. */
-      retired: Type.Optional(Type.Literal(true)),
-      /** Present for lots the Examine lead session created; operator lots omit it. */
-      origin: Type.Optional(Type.Literal('agent')),
-      agent_session_id: Type.Optional(Id),
-      /** Present once the operator has changed the lot; the lead session then only suggests. */
-      operator_edited: Type.Optional(Type.Literal(true)),
+      /** Server-projected: split or merged before approval; kept as history. */
+      retired: Type.Boolean(),
+      /** Who created the lot: the operator, or the Examine lead session named here. */
+      origin: Type.Union([Type.Literal('operator'), Type.Literal('agent')]),
+      agent_session_id: Type.Union([Id, Type.Null()]),
+      /** The operator has changed a lead session's lot; the lead session then only suggests. */
+      operator_edited: Type.Boolean(),
       /** The operator corrected a reading this lot used; the lead session has not looked again. */
-      reexamine: Type.Optional(Type.Literal(true)),
+      reexamine: Type.Boolean(),
       /** Left out of the batch by the operator; included lots omit it. */
       excluded: Type.Optional(LotExclusion),
-      /** When the lot was formed; lots formed before it was kept omit it. */
-      formed_at: Type.Optional(IsoTime),
+      /** When the lot was formed. */
+      formed_at: IsoTime,
       /** The lead session's estimate and its basis; never a counted quantity. */
       estimated_quantity: Type.Optional(Quantity),
       quantity_basis: Type.Optional(unicodeText(1, 512)),
-      evidence_observation_ids: Type.Optional(Type.Array(Id, { maxItems: 100 })),
-      observation_set_version: Type.Optional(Revision),
+      evidence_observation_ids: Type.Array(Id, { maxItems: 100 }),
+      /** Null until the lot's first observation joins it. */
+      observation_set_version: Type.Union([Revision, Type.Null()]),
     }),
   ),
-  /** Stock detail selections; omitted when the batch has none, so earlier bytes are unchanged. */
-  stock: Type.Optional(CaptureStockDetails),
-  /** Items seen in regions of evidence; omitted when the batch has none. */
-  evidence_observations: Type.Optional(Type.Array(CaptureEvidenceObservation, { maxItems: 1000 })),
+  /** Stock detail selections; empty when the batch has none. */
+  stock: CaptureStockDetails,
+  /** Items seen in regions of evidence. */
+  evidence_observations: Type.Array(CaptureEvidenceObservation, { maxItems: 1000 }),
   notes: Type.Array(
     object({
       id: Id,

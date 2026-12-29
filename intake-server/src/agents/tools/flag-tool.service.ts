@@ -47,7 +47,7 @@ function requireOwnOpen(flag: StoredFlag | undefined, jobId: string): StoredFlag
 /** The lead may flag any live lot of its batch; a lot session only its own. */
 function requireFlagLot(
   principal: Pick<SessionPrincipal, 'subjectId'>,
-  lots: readonly { id: string; retired?: boolean }[],
+  lots: readonly { id: string; retired: boolean }[],
   lotId: string,
 ) {
   const live = lots.some((lot) => lot.id === lotId && !lot.retired)

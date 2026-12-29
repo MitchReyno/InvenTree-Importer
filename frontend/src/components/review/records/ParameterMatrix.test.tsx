@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
@@ -13,6 +14,7 @@ const ref = (id: string, pk: string, model: string) => ({
 })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   lots: [],
   notes: [],
   observations: [

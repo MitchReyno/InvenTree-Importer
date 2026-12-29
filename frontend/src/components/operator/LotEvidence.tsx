@@ -100,8 +100,8 @@ export function LotEvidence({
         .filter((proposal) => subjects.has(job.subject_id ?? proposal.value.subject_id))
         .map((proposal) => ({ job, proposal })),
     ) ?? []
-  const members = new Set(lot.evidence_observation_ids ?? [])
-  const observations = (batch.evidence_observations ?? []).filter(
+  const members = new Set(lot.evidence_observation_ids)
+  const observations = batch.evidence_observations.filter(
     (observation) => members.has(observation.id) && observation.status === 'active',
   ).length
   const files = media ? `${evidence.length} file${evidence.length === 1 ? '' : 's'}` : null

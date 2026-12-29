@@ -8716,12 +8716,12 @@ export interface components {
             actor_id: string;
             target_context_id: string;
             defaults: components["schemas"]["CaptureDefaults"];
-            context?: components["schemas"]["CaptureContextRecord"][];
-            settings_intent?: components["schemas"]["CaptureSettingsIntentRecord"];
-            setting_notes?: components["schemas"]["CaptureSettingNoteRecord"][];
-            reference_drafts?: components["schemas"]["CaptureReferenceDraftRecord"][];
-            catalogue_drafts?: components["schemas"]["CaptureCatalogueDraftRecord"][];
-            creation_notices?: components["schemas"]["CaptureCreationNotice"][];
+            context: components["schemas"]["CaptureContextRecord"][];
+            settings_intent: components["schemas"]["CaptureSettingsIntentRecord"] | null;
+            setting_notes: components["schemas"]["CaptureSettingNoteRecord"][];
+            reference_drafts: components["schemas"]["CaptureReferenceDraftRecord"][];
+            catalogue_drafts: components["schemas"]["CaptureCatalogueDraftRecord"][];
+            creation_notices: components["schemas"]["CaptureCreationNotice"][];
             parts: {
                 id: string;
                 label: string;
@@ -8730,7 +8730,7 @@ export interface components {
                 choice: components["schemas"]["CapturePartChoice"];
                 location?: components["schemas"]["CaptureAssignedLocation"];
             }[];
-            group_locations?: components["schemas"]["CaptureGroupLocation"][];
+            group_locations: components["schemas"]["CaptureGroupLocation"][];
             lots: {
                 id: string;
                 label: string;
@@ -8740,28 +8740,23 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             }[];
-            stock?: components["schemas"]["CaptureStockDetails"];
-            evidence_observations?: components["schemas"]["CaptureEvidenceObservation"][];
+            stock: components["schemas"]["CaptureStockDetails"];
+            evidence_observations: components["schemas"]["CaptureEvidenceObservation"][];
             notes: {
                 id: string;
                 subject_id: string | null;
@@ -17945,25 +17940,20 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             } | {
                 id: string;
                 label: string;
@@ -18087,25 +18077,20 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             } | {
                 id: string;
                 label: string;
@@ -18229,25 +18214,20 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             } | {
                 id: string;
                 label: string;

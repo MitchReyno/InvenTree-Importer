@@ -48,8 +48,8 @@ describe('what an edit makes stale', () => {
     const [identityId] = (
       await inputOf(fixture, (await stageJob(batch, '16 mhz crystal', 'research')).attemptId)
     ).manifest.pinned_proposal_ids
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     const long = {
       markings: Array.from({ length: 32 }, (_, index) => `${index % 10}${'𝄞'.repeat(255)}`),
@@ -104,8 +104,8 @@ describe('what an edit makes stale', () => {
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     assert.strictEqual(observation.region.kind, 'pixels')
     // One pixel narrower, within the page.
@@ -169,8 +169,8 @@ describe('what an edit makes stale', () => {
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const { manifest } = await inputOf(fixture, research.attemptId)
     const [identityId] = manifest.pinned_proposal_ids
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     await edit(fixture, batchId, {
       kind: 'observation',
@@ -270,7 +270,7 @@ describe('what an edit makes stale', () => {
     )
     await settleClear(fixture)
     const led = await batch.lot('led 0603 red')
-    const [first, second] = led.evidence_observation_ids!
+    const [first, second] = led.evidence_observation_ids
     assert.ok(first && second)
     const research = await stageJob(batch, 'led 0603 red', 'research')
     const pinned = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
@@ -296,7 +296,7 @@ describe('what an edit makes stale', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
               {
                 ...reading,
-                revision: (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+                revision: (await snapshotOf(fixture, batchId)).evidence_observations.find(
                   (item) => item.id === second,
                 )!.revision,
               },
@@ -390,7 +390,7 @@ describe('what an edit makes stale', () => {
       observation_id: first,
       same_as: second,
     })
-    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations.find(
       (item) => item.id === second,
     )!.evidence_version_id
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -426,8 +426,8 @@ describe('what an edit makes stale', () => {
     const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
-    const sample = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === led.evidence_observation_ids![0],
+    const sample = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === led.evidence_observation_ids[0],
     )!
     const lead = await running(fixture, leadAttempt)
     const loose = await result(
@@ -464,7 +464,7 @@ describe('what an edit makes stale', () => {
               },
             ],
           },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -604,7 +604,7 @@ describe('what an edit makes stale', () => {
 
       await edit(batch.fixture, batch.batchId, {
         kind: 'observation_move',
-        observation_id: crystal.evidence_observation_ids![0],
+        observation_id: crystal.evidence_observation_ids[0],
         lot_id: led.lot.id,
       })
 

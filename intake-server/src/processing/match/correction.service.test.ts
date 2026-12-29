@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { examineIdentity, testId } from '@invimport/contracts/testing'
+import { examineIdentity, testId, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
@@ -24,7 +24,8 @@ function captured(
   { mode = 'create', lot = {} }: { mode?: string; lot?: object } = {},
 ) {
   const snapshot = {
-    lots: [{ id: LOT, origin: 'agent', part_subject_id: 'part', ...lot }],
+    ...EMPTY_CAPTURE,
+    lots: [{ ...OPERATOR_LOT, id: LOT, origin: 'agent', part_subject_id: 'part', ...lot }],
     parts: [{ id: 'part', choice: { mode, spec: { name: 'Op-amp', ...spec } } }],
     observations: [
       { id: 'maker', label: 'Texas Instruments' },
@@ -104,7 +105,7 @@ describe('correction.service', () => {
     assert.isFalse(correctionStands(...captured(ti), matchRow(examine)))
     assert.isFalse(correctionStands(...captured(ti), undefined))
     // The operator's own lot has no identity of Examine's to correct.
-    assert.isFalse(correctionStands(...captured(ti, { lot: { origin: undefined } }), row))
+    assert.isFalse(correctionStands(...captured(ti, { lot: { origin: 'operator' } }), row))
   })
 
   test("a draft that says what Examine's identity says corrects nothing", async () => {

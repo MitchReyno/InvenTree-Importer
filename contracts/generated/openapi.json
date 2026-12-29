@@ -14980,8 +14980,17 @@
           "actor_id",
           "target_context_id",
           "defaults",
+          "context",
+          "settings_intent",
+          "setting_notes",
+          "reference_drafts",
+          "catalogue_drafts",
+          "creation_notices",
           "parts",
+          "group_locations",
           "lots",
+          "stock",
+          "evidence_observations",
           "notes",
           "observations",
           "cursor"
@@ -15030,7 +15039,14 @@
             }
           },
           "settings_intent": {
-            "$ref": "#/components/schemas/CaptureSettingsIntentRecord"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSettingsIntentRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "setting_notes": {
             "maxItems": 2,
@@ -15114,7 +15130,15 @@
                 "contribution_key",
                 "part_subject_id",
                 "quantity",
-                "location"
+                "location",
+                "retired",
+                "origin",
+                "agent_session_id",
+                "operator_edited",
+                "reexamine",
+                "formed_at",
+                "evidence_observation_ids",
+                "observation_set_version"
               ],
               "properties": {
                 "id": {
@@ -15153,23 +15177,35 @@
                   "$ref": "#/components/schemas/CaptureLocation"
                 },
                 "retired": {
-                  "const": true,
                   "type": "boolean"
                 },
                 "origin": {
-                  "const": "agent",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "const": "operator",
+                      "type": "string"
+                    },
+                    {
+                      "const": "agent",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "agent_session_id": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "operator_edited": {
-                  "const": true,
                   "type": "boolean"
                 },
                 "reexamine": {
-                  "const": true,
                   "type": "boolean"
                 },
                 "excluded": {
@@ -15216,9 +15252,16 @@
                   }
                 },
                 "observation_set_version": {
-                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                  "format": "int64",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }
@@ -70164,7 +70207,15 @@
                       "contribution_key",
                       "part_subject_id",
                       "quantity",
-                      "location"
+                      "location",
+                      "retired",
+                      "origin",
+                      "agent_session_id",
+                      "operator_edited",
+                      "reexamine",
+                      "formed_at",
+                      "evidence_observation_ids",
+                      "observation_set_version"
                     ],
                     "properties": {
                       "id": {
@@ -70203,23 +70254,35 @@
                         "$ref": "#/components/schemas/CaptureLocation"
                       },
                       "retired": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "origin": {
-                        "const": "agent",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "const": "operator",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "agent_session_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operator_edited": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "reexamine": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "excluded": {
@@ -70266,9 +70329,16 @@
                         }
                       },
                       "observation_set_version": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -70794,7 +70864,15 @@
                       "contribution_key",
                       "part_subject_id",
                       "quantity",
-                      "location"
+                      "location",
+                      "retired",
+                      "origin",
+                      "agent_session_id",
+                      "operator_edited",
+                      "reexamine",
+                      "formed_at",
+                      "evidence_observation_ids",
+                      "observation_set_version"
                     ],
                     "properties": {
                       "id": {
@@ -70833,23 +70911,35 @@
                         "$ref": "#/components/schemas/CaptureLocation"
                       },
                       "retired": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "origin": {
-                        "const": "agent",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "const": "operator",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "agent_session_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operator_edited": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "reexamine": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "excluded": {
@@ -70896,9 +70986,16 @@
                         }
                       },
                       "observation_set_version": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -71424,7 +71521,15 @@
                       "contribution_key",
                       "part_subject_id",
                       "quantity",
-                      "location"
+                      "location",
+                      "retired",
+                      "origin",
+                      "agent_session_id",
+                      "operator_edited",
+                      "reexamine",
+                      "formed_at",
+                      "evidence_observation_ids",
+                      "observation_set_version"
                     ],
                     "properties": {
                       "id": {
@@ -71463,23 +71568,35 @@
                         "$ref": "#/components/schemas/CaptureLocation"
                       },
                       "retired": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "origin": {
-                        "const": "agent",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "const": "operator",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "agent_session_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operator_edited": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "reexamine": {
-                        "const": true,
                         "type": "boolean"
                       },
                       "excluded": {
@@ -71526,9 +71643,16 @@
                         }
                       },
                       "observation_set_version": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },

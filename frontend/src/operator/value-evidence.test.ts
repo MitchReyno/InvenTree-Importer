@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import {
@@ -40,6 +41,7 @@ describe('evidenceWords', () => {
 describe('knownSources', () => {
   it('names each observation by its reading, with a crop only for a photo region, and each note', () => {
     const batch = {
+      ...EMPTY_CAPTURE,
       id: 'b',
       notes: [{ id: 'n', text: 'From the 10K drawer' }],
       evidence_observations: [
@@ -69,7 +71,7 @@ describe('knownSources', () => {
   })
 
   it('reads a batch with no observations', () => {
-    const batch = { id: 'b', notes: [] } as unknown as CaptureSnapshotDto
+    const batch = { ...EMPTY_CAPTURE, id: 'b', notes: [] } as unknown as CaptureSnapshotDto
 
     expect(knownSources(batch).observations).toEqual([])
   })
