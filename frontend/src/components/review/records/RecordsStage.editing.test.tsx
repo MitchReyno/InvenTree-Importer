@@ -229,7 +229,7 @@ describe('RecordsStage', () => {
     )
     expect(detail).toHaveTextContent('Read another existing company below to choose it.')
     await user.click(picker('Use another supplier', detail))
-    expect(listedOptions()).not.toContain('Vishay')
+    expect(listedOptions()).not.toContain('Vishay (#601)')
     await user.keyboard('{Escape}')
     await searchAndPick(user, 'Use another supplier', 'digi', 'DigiKey (#602)', detail)
     await user.click(within(detail).getByRole('button', { name: 'Save' }))
