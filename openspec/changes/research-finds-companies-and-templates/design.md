@@ -49,7 +49,7 @@ A parameter cites a template and its link to the Part's exact category. So `kind
 
 Links of a parent category aren't used: `assessCatalogue` needs the exact category.
 
-InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing keeps only the exact category's links, and reads the category too before it says there are none. If InvenTree no longer has it, the answer says so.
+InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing reads the category first, and if InvenTree no longer has it, the answer says so. It then keeps only the exact category's links. The order matters: the list of every link can be too long to read at all.
 
 Rejected: saving all of a category's links at once. A category can have 100, and most go unused.
 
@@ -86,7 +86,7 @@ A migration in each delivery renames or extends the lookup's table and replaces 
 
 - **Research may ignore the instructions.** The outcome is then today's: a new company the operator checks. Preparation doesn't catch every second company of one name (`catalogue-clashes.ts` has its rule).
 - **A maker under an unrelated name.** "TI" isn't found by "Texas Instruments". The instructions ask for a second search with other names.
-- **A short name lists many companies.** "ON Semiconductor" is also searched as "on". Agreeing names come first and the total shows the list is partial.
+- **A short name lists many companies.** "ON Semiconductor" is also searched as "on". D3's order puts agreeing names before the rest, and the total shows the list is partial.
 - **A held record can be out of date.** A search shows InvenTree's current role for a company, but the batch keeps the role it read, as it keeps a category's. If someone changes the role in between, the two differ, and Records goes by the batch's.
 - **No mark in Review for an unchecked company.** The operator sees the agent's reason only.
 - Open decisions: none.

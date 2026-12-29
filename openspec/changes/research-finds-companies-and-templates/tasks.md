@@ -67,7 +67,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the delta's template scenarios and "Many parameters".
 
-- TDD approach: RED cases for listing a category's links, reading one with its template, a template with no link, a link whose template the batch holds, a held link without its template, the pair at one below and at the lower limit, an operator's read between the lookup and the save, and a category InvenTree no longer has, for which it lists every link.
+- TDD approach: RED cases for listing a category's links, reading one with its template, a template with no link, a link whose template the batch holds, a held link without its template, the pair at one below and at the lower limit, an operator's read between the lookup and the save, and a category InvenTree no longer has, for which it lists every link, both under and over 100.
 
 - Verification: as task 1.
 

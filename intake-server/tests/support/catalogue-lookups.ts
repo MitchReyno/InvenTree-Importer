@@ -1,6 +1,8 @@
 import { catalogueLookupServer } from '#/agents/catalogue-lookup/serve.service.ts'
 import { lookupReaders } from '#/agents/catalogue-lookup/readers.service.ts'
 import type { ListOperation, MatchListOperation, ReadOperation } from '#/inventory/transport.ts'
+import { COMPANY_SEARCHED } from '#test/fixtures/inventree-1.5.0-catalogue-fake.ts'
+import { found } from '#test/fixtures/inventree-1.5.0-search.ts'
 import type { Batch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
 import { result, tools } from './stage-outputs.ts'
@@ -20,12 +22,15 @@ const TREE = [
   parent: null,
 }))
 
+/** `CategoryMixin.search_fields`, part/api.py. */
+const CATEGORY_SEARCHED = ['name', 'description', 'pathstring']
+
 /** Rows of `/api/company/`, as far as they are read (`company_search.json`, `company_read.json`). */
 const COMPANIES = [
   { pk: 61, name: 'National Instruments', is_manufacturer: true, is_supplier: false },
   { pk: 62, name: 'National Semiconductor', is_manufacturer: true, is_supplier: false },
   { pk: 63, name: 'Rockby Electronics', is_manufacturer: false, is_supplier: true },
-].map((row) => ({ ...row, description: '', email: '' }))
+].map((row) => ({ ...row, description: '', website: '', tax_id: '', email: '' }))
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -33,19 +38,12 @@ const json = (value: unknown, status = 200) =>
     headers: { 'content-type': 'application/json' },
   })
 
-/** The rows a search keeps: it needs each word in one of the fields InvenTree searches. */
-function searchedRows<Row>(rows: readonly Row[], search: string, text: (row: Row) => string) {
-  const words = search.toLowerCase().split(/[\s,]+/)
-  return rows.filter((row) => words.every((word) => text(row).toLowerCase().includes(word)))
-}
-
 const page = <Row>(found: readonly Row[], limit: number) =>
   json({ count: found.length, next: null, previous: null, results: found.slice(0, limit) })
 
 /**
- * InvenTree's category and company lists and details. A search needs each word in one of the
- * `search_fields`: a category's name, path or description (`CategoryMixin`, part/api.py), and a
- * company's name or description (`CompanyMixin`, company/api.py). `pause` runs before each answer.
+ * InvenTree's category and company lists and details, searched as `inventree-1.5.0-search.ts` does.
+ * `pause` runs before each answer.
  */
 export function inventreeCatalogue(targetContextId: string) {
   const asked: string[] = []
@@ -72,22 +70,14 @@ export function inventreeCatalogue(targetContextId: string) {
   const readers = lookupReaders({
     targetContextId,
     list: ({ kind, search = '', limit }: ListOperation) =>
-      answer(`${kind} ${search}`, () =>
-        page(
-          searchedRows(TREE, search, ({ pathstring }) => pathstring),
-          limit,
-        ),
-      ),
+      answer(`${kind} ${search}`, () => page(found(TREE, CATEGORY_SEARCHED, search), limit)),
     matchList: (operation: MatchListOperation) => {
       if (operation.kind !== 'list_companies') {
         throw new Error(`unexpected ${operation.kind}`)
       }
       const { kind, search = '', limit } = operation
       return answer(`${kind} ${search}`, () =>
-        page(
-          searchedRows(COMPANIES, search, ({ name }) => name),
-          limit,
-        ),
+        page(found(COMPANIES, COMPANY_SEARCHED, search), limit),
       )
     },
     read,

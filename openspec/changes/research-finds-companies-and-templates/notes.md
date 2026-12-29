@@ -78,6 +78,14 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:46+11:00, impact check before round 8.** The lookup's readers are now built in one place, `lookupReaders`, for `main.ts` and the test's InvenTree, whose missing record now answers as the real one does. Match, the pickers and preparation keep their readers. Tried a 404 with a page, an empty object, no body, a body over the limit, another model's reply and a 503. The first version of that test passed with no clock installed, so it now checks which error it gets.
 
+- **Round 8**, Codex gpt-6.3-astra on `9a3bf9803`: 1 blocking, 3 not, and none about the code's behaviour.
+  - `stages.md` said every match is listed. It now says how a partial list shows.
+  - A deleted category's link list can be over the bound, so task 2 reads the category first.
+  - The test's InvenTree searched names only. It now uses the shared search the other fakes use.
+  - The lookup's target type was taken from a function's parameter. It now names both targets.
+
+- **2026-12-30T04:52+11:00, impact check before round 9.** Only documents, a type and the test's InvenTree changed. Searched the change for "every match", "all matches" and "always".
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
