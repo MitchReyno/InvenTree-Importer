@@ -18,6 +18,8 @@ export const [ASKER, RELYING] = [testId('2', 1), testId('2', 2)]
 export const ATTEMPT = testId('a', 1)
 const [COMMAND, INPUT, MESSAGE] = [testId('4', 1), testId('3', 1), testId('6', 1)]
 export const RELIED_ON = testId('7', 9)
+/** The lead's identities of that work's lot, which the work cites, and of the lot it cites in turn. */
+const [OWN_IDENTITY, CITED_IDENTITY] = [testId('7', 7), testId('7', 8)]
 const AT = '2026-01-01 00:00:00+00'
 const AGENT = {
   provider: 'claude',
@@ -61,6 +63,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     named: null as string | null,
     /** Whether it relies on the quantity by its fields too. */
     byField: true,
+    /** A lot whose identity the identity of that subject cites. */
+    cites: null as string | null,
   }
   const manifest = asker
     ? lotInput(asker)
@@ -193,6 +197,9 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           const named = state.named !== null && changed !== '[]'
           const rests =
             subject === state.relied && state.byField && !named && !staled.includes(RELIED_ON)
+          if (state.cites !== null && subject === state.cites) {
+            return [{ id: CITED_IDENTITY, lineage: ASKER }]
+          }
           return rests ? [{ id: RELIED_ON, lineage: state.owner }] : []
         },
       },
@@ -221,7 +228,19 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           return []
         },
       },
-      { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
+      {
+        // `selectProposalsCitingProposals`
+        match: 'unnest($2::uuid[]) AS stale(id)',
+        reply: ([, ids]) => {
+          const citing = [
+            { of: CITED_IDENTITY, id: OWN_IDENTITY, lineage: ASKER },
+            { of: OWN_IDENTITY, id: RELIED_ON, lineage: state.owner },
+          ]
+          return citing
+            .filter(({ id, of }) => (ids as string[]).includes(of) && !staled.includes(id))
+            .map(({ id, lineage }) => ({ id, lineage, fields: ['identity'] }))
+        },
+      },
       { match: "'pinned_proposal_ids') ?| $2::text[]", reply: () => [] },
       {
         match: "'schema_version' AS kind",

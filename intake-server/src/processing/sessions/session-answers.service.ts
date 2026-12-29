@@ -224,7 +224,8 @@ export async function answerSessionQuestion(
       asker: job.id,
     })
 
-  const told = await tellValues(answerChange(plan.inboxPayload))
+  // Each session is sent the answer once, though several calls below can reach it.
+  const told = new Set(await tellValues(answerChange(plan.inboxPayload)))
   await appendSessionInbox(
     client,
     {
@@ -240,7 +241,7 @@ export async function answerSessionQuestion(
   const about = ask.fields.includes('quantity') ? (['quantity'] as const) : []
   // Every other session relying on the answered fields is told. Their proposals are stale, but for
   // one that names a value the answer confirmed.
-  await fieldsSuperseded(client, {
+  const { notified } = await fieldsSuperseded(client, {
     batchId,
     subjectId,
     fields: ask.fields,
@@ -252,17 +253,18 @@ export async function answerSessionQuestion(
     // An answer in words says something of the quantity that no value holds.
     changed: givesNumber(plan.inboxPayload) ? ['quantity'] : [],
     about,
-    told,
+    told: [...told],
     quantityUnset: !quantityIsSet(after.snapshot, subjectId),
     context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
   })
+  notified.forEach((lineage) => told.add(lineage))
   // An answer about a Part is about the lots linked to it, so what relied on their
   // fields is stale and told as well.
   const aboutPart =
     subjectId !== null && before.snapshot.parts.some((part) => part.id === subjectId)
   if (aboutPart) {
     for (const lot of before.snapshot.lots.filter((item) => item.part_subject_id === subjectId)) {
-      await fieldsSuperseded(client, {
+      const lotTold = await fieldsSuperseded(client, {
         batchId,
         subjectId: lot.id,
         fields: ask.fields,
@@ -272,9 +274,11 @@ export async function answerSessionQuestion(
         except: job.id,
         changes: answeredChanges(plan.inboxPayload, lot.id, before.snapshot, after.snapshot),
         about,
+        told: [...told],
         quantityUnset: !quantityIsSet(after.snapshot, lot.id),
         context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
       })
+      lotTold.notified.forEach((lineage) => told.add(lineage))
     }
   }
   // Everyone relying on the quantity has the answer by now.

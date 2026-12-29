@@ -177,6 +177,21 @@ describe('session-answers.service', () => {
     assert.deepEqual(rest, [])
   })
 
+  test('an answer about a Part is sent once to a session two of its lots lead to', async () => {
+    const setup = fakeQuestion({ about: PART, asker: null })
+    Object.assign(setup.state, { relied: LOT, named: '10', byField: false, cites: OTHER_LOT })
+
+    await setup.answer([inWords, PLACED])
+
+    assert.include(setup.staled, RELIED_ON)
+    assert.deepEqual(
+      setup
+        .told(RELYING)
+        .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind)),
+      [['answer'], ['proposal']],
+    )
+  })
+
   test('a count needs a lot to be of', async () => {
     const setup = fakeQuestion({ about: null, asker: null })
 
