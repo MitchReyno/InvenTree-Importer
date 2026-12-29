@@ -162,9 +162,9 @@ export function matchCommandFailure(failure: unknown, unanswered = false) {
       case 'match_waiting':
         return 'Match can’t do that for this lot yet: it is still searching, waiting for your answer, or couldn’t search InvenTree.'
       case 'match_not_searchable':
-        return 'Match has nothing to search InvenTree with for a lot yet.'
+        return 'There was nothing Match could search: a lot has nothing to search with yet, or waits for your answer.'
       case 'stale_question':
-        return 'A newer search replaced these questions. Check them again before answering.'
+        return 'A question was answered or replaced since this page read it, so nothing was saved. Check them again before answering.'
       case 'batch_archived':
         return 'The batch is archived. Resume it to change its matches.'
     }

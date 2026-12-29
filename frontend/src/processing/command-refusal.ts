@@ -24,7 +24,7 @@ const REASONS: Record<string, string> = {
   media_not_ready:
     'A photo or document for a selected lot isn’t ready, so nothing was started. Wait for it if it is still being prepared; replace or unlink it in Capture if it couldn’t be read.',
   media_input_capacity:
-    'What you selected has more photos or documents than a session can take, so nothing was started.',
+    'What you selected has more photos, documents or notes than one session can take, so nothing was started.',
   processing_capacity:
     'That would be more work than one batch can hold, so nothing was started. Choose fewer lots.',
   batch_archived: 'The batch is archived, so nothing was changed. Resume it first.',

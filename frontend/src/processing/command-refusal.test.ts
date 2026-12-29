@@ -13,7 +13,7 @@ describe('processingCommandRefusal', () => {
     [409, 'attempt_terminal', /already finished/],
     [409, 'match_waiting', /^Nothing selected can start now/],
     [409, 'media_not_ready', /isn’t ready.*couldn’t be read/],
-    [409, 'media_input_capacity', /more photos or documents/],
+    [409, 'media_input_capacity', /more photos, documents or notes/],
     [409, 'processing_capacity', /more work than one batch can hold/],
     [409, 'batch_archived', /Resume it first/],
     [409, 'a_code_added_later', /was not accepted/],

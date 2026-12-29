@@ -27,7 +27,7 @@ export const START_FRESH_REFUSAL_TEXT: Record<StartFreshRefusal, string> = {
   subject_retired: 'This lot was retired, so its session can’t start again.',
   media_not_ready:
     'A photo or document this lot uses isn’t ready. Wait for it if it is still being prepared; replace or unlink it in Capture if it couldn’t be read.',
-  media_input_capacity: 'The lot has more photos or documents than one session can take.',
+  media_input_capacity: 'There are more photos, documents or notes here than one session can take.',
   session_not_replaceable: 'Only a failed, stopped or interrupted session can start fresh.',
   session_reap_pending:
     'An earlier attempt still holds its slot until its process is confirmed stopped.',
@@ -35,7 +35,8 @@ export const START_FRESH_REFUSAL_TEXT: Record<StartFreshRefusal, string> = {
   match_waiting: 'Match doesn’t let this lot’s work start now. Check what Match says for the lot.',
   agent_profile_retired: 'This step’s agent profile has been retired.',
   unsupported_processing_stage: 'This step can’t run as an agent session.',
-  agent_settings_required: 'No agent is chosen for this step. Choose one in Agent settings.',
+  agent_settings_required:
+    'No agent that is switched on is chosen for this step. Check Agent settings.',
   retained_evidence_required:
     'The lot has no photo or note left to work from. Add one in Capture first.',
   unsupported_processing_input:
