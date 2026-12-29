@@ -63,6 +63,10 @@ async function afterRun(instead?: Instead) {
   return { ...run, keys, args }
 }
 
+/** The effect of a lot of a Part InvenTree already has. */
+const existingEffect = (lotId: string) =>
+  ({ lot_id: lotId, part_id: '41' }) as ManualMaterial['effects'][number]
+
 describe('catalogue-bindings.service', () => {
   test('a draft an earlier run made is used by its PK, and the rest are new', async () => {
     const { args, keys, state } = await afterRun()
@@ -164,7 +168,8 @@ describe('catalogue-bindings.service', () => {
     const partChanges = new Map([
       [LOTS[0]!, { companies: [{ role: 'supplier', company }] }],
     ]) as unknown as ManualMaterial['partChanges']
-    assert.strictEqual(issues({ partChanges })[0]!.lot_id, LOTS[0], 'its existing Part needs it')
+    const changed = { effects: [existingEffect(LOTS[0]!), effects[1]!], partChanges }
+    assert.strictEqual(issues(changed)[0]!.lot_id, LOTS[0], 'its existing Part needs it')
     assert.isEmpty(issues({}, supplierBinding()), 'the batch’s own')
   })
 
@@ -174,16 +179,22 @@ describe('catalogue-bindings.service', () => {
     const { binding: needs, catalogue } = draftedPart()
     // The made Part's lot comes first, and still names the category its stock checks.
     const effects = [lotEffect(LOTS[0]!, made), lotEffect(LOTS[1]!, needs)]
-    const lot = (draft: { draftId: string }, partChanges = new Map(), parts = [made, needs]) =>
-      lotOfDraft({ effects, partChanges }, parts, catalogue, draft.draftId)
+    const lot = (
+      draft: { draftId: string },
+      parts = [made, needs],
+      material: Parameters<typeof lotOfDraft>[0] = { effects, partChanges: new Map() },
+    ) => lotOfDraft(material, parts, catalogue, draft.draftId)
 
     for (const draft of [DRAFTS.eprom, DRAFTS.memory, DRAFTS.gradeLink, DRAFTS.acme]) {
       assert.strictEqual(lot(draft), LOTS[1], draft.kind)
     }
-    assert.strictEqual(lot(DRAFTS.memory, new Map(), [made]), LOTS[0], 'only a made Part uses it')
+    assert.strictEqual(lot(DRAFTS.memory, [made]), LOTS[0], 'only a made Part uses it')
     const company = { draft_id: DRAFTS.acme.draftId, kind: 'manufacturer' }
-    const changes = new Map([[LOTS[0]!, { companies: [{ role: 'manufacturer', company }] }]])
-    assert.strictEqual(lot(DRAFTS.acme, changes), LOTS[0], 'its existing Part needs it')
+    const changed = {
+      effects: [existingEffect(LOTS[0]!), effects[1]!],
+      partChanges: new Map([[LOTS[0]!, { companies: [{ role: 'manufacturer', company }] }]]),
+    } as unknown as Parameters<typeof lotOfDraft>[0]
+    assert.strictEqual(lot(DRAFTS.acme, [needs], changed), LOTS[0], 'its existing Part needs it')
   })
 
   test('a Part an earlier run made must have its category', () => {

@@ -58,15 +58,21 @@ function inventory(lists: Partial<Record<MatchListOperation['kind'], Answer>> = 
   return { reader, asked }
 }
 
+/** These drafts, with the link a new template needs to the Part's category. */
 const catalogueOf = (records: CatalogueRecords, names: DraftName[]) => {
-  const bindings = draftBindings(records)
-  return names.map((name) => bindings.get(DRAFTS[name].draftId)!)
+  const linked = !names.includes('grade') || names.includes('gradeLink')
+  const category = names.includes('memory') ? { draftId: DRAFTS.memory.draftId } : { pk: '81' }
+  const gradeLink = { ...DRAFTS.gradeLink, spec: { ...DRAFTS.gradeLink.spec, category } }
+  const bindings = draftBindings(
+    linked ? records : { ...records, drafts: { gradeLink, ...records.drafts } },
+  )
+  const all: DraftName[] = linked ? names : [...names, 'gradeLink']
+  return all.map((name) => bindings.get(DRAFTS[name].draftId)!)
 }
 /** A new Part that needs each of these drafts and no other. */
 function partOf(catalogue: CatalogueBinding[]) {
   const has = (name: DraftName) => catalogue.some(({ draftId }) => draftId === DRAFTS[name].draftId)
   const { category, manufacturer } = SMALL.acme.spec!
-  const existing = suppliedSpec().parameters[0]!.category_mapping
   const within = (['eprom', 'memory'] as const).find(has)
   return partBinding({
     ...DRAFTED_SPEC,
@@ -75,7 +81,7 @@ function partOf(catalogue: CatalogueBinding[]) {
       ? [
           {
             template: draftReference(DRAFTS.grade),
-            category_mapping: has('gradeLink') ? draftReference(DRAFTS.gradeLink) : existing,
+            category_mapping: draftReference(DRAFTS.gradeLink),
             value: 'Military',
           },
         ]
