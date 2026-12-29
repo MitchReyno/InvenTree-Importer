@@ -133,6 +133,7 @@ Migration `0008_operator_review.sql` adds append-only capture tables: lot lineag
 Those four writes, and the review-context reads, use Drizzle on the caller-owned client. An unknown evidence group still fails as `group_not_found` from SQLSTATE `23503`.
 
 `GET /api/v1/batches/:id/operator-review` is a repeatable-read projection. It returns each active lot's review state (`unreviewed`, `reviewed`, `changed_after_review`), typed blocking issues and warnings with any current dismissal, lineage, retired lots, the last round each lot was approved in and what became of it there (`last_round`), and the latest instructions.
+This read and `GET /api/v1/batches/:id/manual` build each lot's material from one shared read of the batch (`batchMaterials` in `review/media/media-material.service.ts`), so their cost barely grows with its lots. That holds only in a transaction that writes nothing between two materials, so a command that changes the batch starts a new one.
 Review state uses the same exact-bytes rule as preparation.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
