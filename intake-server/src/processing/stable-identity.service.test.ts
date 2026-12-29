@@ -1,7 +1,6 @@
 import {
   validate,
   type CaptureSnapshotDto,
-  type SealedMatchDto,
   type StageProposalDto,
   type RevisionChangeDto,
 } from '@invimport/contracts'
@@ -13,7 +12,7 @@ import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import { lotInput } from '#test/support/fake-lot-work.ts'
+import { lotInput, SEALED } from '#test/support/fake-lot-work.ts'
 import { matchResult, partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { identityContent } from './match/identity.service.ts'
 import { coveredOf, decisionModes, outcomeRecord } from './match/outcome.ts'
@@ -86,54 +85,56 @@ function onExistingPart(snapshot: CaptureSnapshotDto): CaptureSnapshotDto {
 }
 
 /**
- * Match searched the operator's identifiers, and they chose to fill in what Part 144 lacks. The
- * lot's Research was sealed with that and with `pins`.
+ * After Examine's identity found nothing, the operator corrected it, and chose to fill in what the
+ * Part it then found lacks. The lot's Research was sealed with that or, when `early`, before it.
  */
-function fillExistingPart(
-  { conclude, find }: Pick<ReturnType<typeof fakeLotClaim>, 'conclude' | 'find'>,
-  pins: readonly string[],
+function correct(
+  { conclude, examine, find }: ReturnType<typeof fakeLotClaim>,
+  { early }: { early: boolean },
 ) {
+  examine(LOT, EARLIER)
   const { keys } = matchResult()
+  const said = identityContent(OPERATOR, { amendments: [], notes: [] }, keys)
   const binding = { ...UNBOUND, part_subject_id: PART_ID, part_pk: '144' }
-  const [match] = find('processing_match', { lot_id: LOT })
-  match!.binding = binding
-  match!.identity_content_digest = sha256(
-    Buffer.from(identityContent(OPERATOR, { amendments: [], notes: [] }, keys)),
-  )
-  for (const table of ['processing_match_search', 'processing_match_outcome']) {
-    find(table, { lot_id: LOT }).forEach((row) => (row.keys_digest = keysDigest(keys)))
-  }
+  Object.assign(find('processing_match', { lot_id: LOT })[0]!, {
+    binding,
+    identity_bytes: Buffer.from(canonicalRecord(OPERATOR)),
+    identity_content_digest: sha256(Buffer.from(said)),
+    identity_revision: '2',
+  })
 
   const basis = { kind: 'decision', decision: 'fill_gaps' } as const
   const part = partCandidate({ missing: [{ kind: 'datasheet' }] })
   // The question about the Part took the revision before.
-  const outcome = outcomeRecord(LOT, 3n, basis, decisionModes('fill_gaps', part))
-  conclude(outcome, part)
-  Object.assign(find('processing_match_outcome', { lot_id: LOT, revision: '3' })[0]!, {
+  conclude(outcomeRecord(LOT, 3n, basis, decisionModes('fill_gaps', part)), part)
+  const latest = { lot_id: LOT, generation: '2' }
+  find('processing_match_search', latest)[0]!.keys_digest = keysDigest(keys)
+  Object.assign(find('processing_match_outcome', latest)[0]!, {
+    keys_digest: keysDigest(keys),
     covered_bytes: Buffer.from(coveredOf({ candidates: [part] })),
     question_id: testId('5', 1),
   })
 
-  const sealed: SealedMatchDto = {
-    outcome: { revision: '3', basis },
-    mode: { stage: 'research', mode: 'gaps', fields: ['datasheet'] },
-    binding,
-    identity_revision: '1',
-  }
-  const { bytes, digest } = lotInput(LOT, undefined, sealed, pins)
-  const [input] = find('processing_input', { id: LOTS[0]!.input })
-  Object.assign(input!, { manifest_bytes: bytes, manifest_digest: digest })
+  const input = early
+    ? lotInput(LOT, undefined, { ...SEALED, identity_revision: '1' }, [EARLIER])
+    : lotInput(LOT, undefined, {
+        outcome: { revision: '3', basis },
+        mode: { stage: 'research', mode: 'gaps', fields: ['datasheet'] },
+        binding,
+        identity_revision: '2',
+      })
+  Object.assign(find('processing_input', { id: LOTS[0]!.input })[0]!, {
+    manifest_bytes: input.bytes,
+    manifest_digest: input.digest,
+  })
 }
 
 /**
  * A lot whose Research a group is running: on an identity Examine published before, or, when
- * `corrected`, on the Part Match found for what the operator said the lot is.
+ * `corrected`, on the Part Match found for what the operator said the lot is. `early` Research was
+ * sealed before that correction.
  */
-async function world({
-  started = true,
-  corrected = false,
-  pins = [],
-}: { started?: boolean; corrected?: boolean; pins?: readonly string[] } = {}) {
+async function world({ started = true, corrected = false, early = false } = {}) {
   const state = {
     /** Which proposals rest on each, by the one they rest on. */
     resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
@@ -259,7 +260,7 @@ async function world({
     ],
   })
   if (corrected) {
-    fillExistingPart(fake, pins)
+    correct(fake, { early })
   } else {
     fake.examine(LOT, EARLIER)
   }
@@ -398,7 +399,7 @@ describe('stable-identity.service', () => {
       assert.lengthOf(searches(), 1)
       assert.deepInclude(searches()[0], { reason: 'operator', identity: OPERATOR })
       const [match] = find('processing_match', { lot_id: LOT })
-      assert.strictEqual(match!.identity_revision, '1', 'the lot is what it was')
+      assert.strictEqual(match!.identity_revision, '2', 'the lot is what it was')
     })
 
     test('stops work that published something resting on the identity before', async () => {
@@ -410,8 +411,8 @@ describe('stable-identity.service', () => {
       assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
     })
 
-    test('stops work sealed with the identity before', async () => {
-      const { facts, members, publish } = await world({ corrected: true, pins: [EARLIER] })
+    test('stops work sealed before the correction', async () => {
+      const { facts, members, publish } = await world({ corrected: true, early: true })
       facts.resting = {}
 
       await publish()
