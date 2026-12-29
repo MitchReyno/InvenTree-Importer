@@ -85,13 +85,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the undetermined fields are read from the base proposal (design D1). The PR has no cutover: existing batches stay, and the PR says why (a null digest advances once).
 
-- [ ] 2.1 Confirm `mergeIdentity`'s output, where BI-071 puts `undetermined`, every caller of `nextIdentityRevision` and of `requestSearch` with the keys each passes (an operator identity's from `operatorIdentity`, `processing/match/match.service.ts`, and `correctedIdentity`, `processing/stable-identity.service.ts`), every reader of `processing_match.identity_revision` (`grep -rn "identityRevision\|identity_revision" intake-server/src`); record them in notes.md.
+- [x] 2.1 Confirm `mergeIdentity`'s output, where BI-071 puts `undetermined`, every caller of `nextIdentityRevision` and of `requestSearch` with the keys each passes (an operator identity's from `operatorIdentity`, `processing/match/match.service.ts`, and `correctedIdentity`, `processing/stable-identity.service.ts`), every reader of `processing_match.identity_revision` (`grep -rn "identityRevision\|identity_revision" intake-server/src`); record them in notes.md.
 
-- [ ] 2.2 RED: add the cases above and run them failing for the intended reason.
+- [x] 2.2 RED: add the cases above and run them failing for the intended reason.
 
-- [ ] 2.3 GREEN: the content core, the asynchronous comparison and the publish check.
+- [x] 2.3 GREEN: the content core, the asynchronous comparison and the publish check.
 
-- [ ] 2.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm docs:check` and the impact analysis before commit.
+- [x] 2.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm docs:check` and the impact analysis before commit.
 
 ## 3. Sessions work under an identity revision
 

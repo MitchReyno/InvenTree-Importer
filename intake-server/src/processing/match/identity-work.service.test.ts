@@ -1,5 +1,6 @@
 import {
   validate,
+  type ExamineIdentityV2Dto,
   type MatchIdentityDto,
   type ProcessingInputV7Dto,
   type ResearchIdentityV1Dto,
@@ -18,6 +19,7 @@ import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { lotInput, SEALED } from '#test/support/fake-lot-work.ts'
 import type { Row } from '#test/support/fake-tables.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
+import { identityContent } from './identity.service.ts'
 import { applyPendingIdentityWork, recordIdentityWork } from './identity-work.service.ts'
 
 useSystemClock()
@@ -228,6 +230,9 @@ function world({ lead = false, batch = {} as object } = {}) {
   }
   const identify = (identity: MatchIdentityDto) => {
     row().identity_bytes = bytesOf(identity)
+    const base = proposals.get(BASE) as ExamineIdentityV2Dto
+    const says = identityContent(identity, { base, amendments: [], notes: [] }, [])
+    row().identity_content_digest = sha256(Buffer.from(says))
   }
   identify({ kind: 'examine', proposal_id: BASE })
   const sealed = lotInput(LOT, undefined, {

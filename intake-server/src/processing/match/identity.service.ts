@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   MAX_MATCH_KEYS,
   validate,
@@ -216,6 +216,15 @@ export function mergeIdentity(
   baseProposalId: string | undefined,
   operatorKeys: readonly MatchKeyDto[] = [],
 ): MergedIdentityFieldDto[] {
+  return mergedFields(proposals, baseProposalId, operatorKeys).slice(0, MAX_MERGED_FIELDS)
+}
+
+/** Every merged field, however many. */
+function mergedFields(
+  proposals: IdentityProposals,
+  baseProposalId: string | undefined,
+  operatorKeys: readonly MatchKeyDto[],
+) {
   let fields =
     proposals.base && baseProposalId
       ? examineFields(proposals.base, baseProposalId)
@@ -245,7 +254,36 @@ export function mergeIdentity(
       }
     }
   }
-  return fields.slice(0, MAX_MERGED_FIELDS)
+  return fields
+}
+
+/**
+ * What a lot's identity says, whoever said it: its merged values with aliases' kinds, an operator's
+ * SKU counted as an alias, and the fields Examine could not determine that no amendment gave since.
+ * Equal for two identities that say the same.
+ */
+export function identityContent(
+  identity: MatchIdentityDto,
+  proposals: IdentityProposals,
+  coreKeys: readonly MatchKeyDto[],
+) {
+  const { base } = proposals
+  const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
+  const merged = mergedFields(proposals, baseId, coreKeys).map(({ field, value, ...rest }) =>
+    canonicalRecord({ field, value, ...('kind' in rest && rest.kind ? { kind: rest.kind } : {}) }),
+  )
+  // A house number comes from an amendment's alias, which `merged` has with its own kind.
+  const skus = (base ? [] : coreKeys).flatMap((key) =>
+    key.kind === 'sku' && !key.house_number
+      ? [canonicalRecord({ field: 'alias', value: key.sku, kind: 'sku' })]
+      : [],
+  )
+  const undetermined = (['mpn', 'manufacturer'] as const).filter(
+    (field) =>
+      base?.undetermined?.[field] &&
+      !proposals.amendments.some((amendment) => keyText(amendment.value[field])),
+  )
+  return canonicalRecord({ fields: [...new Set([...merged, ...skus])].sort(), undetermined })
 }
 
 /** How an amendment stands against the lot's identity before it. */

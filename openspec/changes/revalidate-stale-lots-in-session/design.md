@@ -56,7 +56,7 @@ When the lead publishes a `/7` `examine-identity/2` that would be stable (it rel
 - the lot has a stable identity (`stableIdentityOf`) that is current (no stale row, basis intact: `pinnedIdentityCurrent`), and
 - the new identity's value is identical to that identity's in canonical encoding: the whole `ExamineIdentityV2` (`contracts/src/processing.ts:579`) apart from nothing, since it holds no proposal or message ID of its own. That covers everything a reader takes from it: D1's content; each candidate's names, `confidence`, `reason` and `sources`; `maker` and `nsn` with their levels and sources; `markings`; `sources`, `relies_on`, `summary` and `match_notes`. BI-071's `lotFields` reads each value's level, sources, typed alternatives and candidate reasons ([BI-071 design D1](../archive/2026-12-24-bi-071-decide-fields-from-confidence/design.md)), `valueOutcome` decides from them, Match reads the identifiers and notes, and Review shows the markings, candidates, maker and NSN.
 
-When both hold, nothing is stored: no message, no proposal, no search and no notice. The tool returns the current identity's ID with `unchanged: true` and the text "The lot's identity is unchanged; nothing was stored." This is how `ask` and BI-072's `flag` dedupe.
+When both hold, nothing is stored: no message, no proposal, no search and no notice. The tool returns the current identity's ID with `unchanged: true`, which `propose`'s description explains. This is how `ask` and BI-072's `flag` dedupe.
 
 Otherwise the identity is stored and replaces the current one, stale or not, as today. By D1 it keeps the revision when its content is equal, so Match's outcome stays in force while the core keys are the same too, and no hold is sent while the replaced identity was current (D5).
 

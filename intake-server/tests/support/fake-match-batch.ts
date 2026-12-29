@@ -195,13 +195,14 @@ export function fakeMatchBatch() {
       // `upsertMatchSearching`
       {
         match: 'INSERT INTO public.processing_match\n',
-        reply: ([lot_id, , identity_bytes, identity_revision, , next, waits]) => {
+        reply: ([lot_id, , identity_bytes, identity_revision, digest, , next, waits]) => {
           const row = matchOf(lot_id) ?? entered(lot_id, { state: next, waits })
           const search_generation = String(Number(row.search_generation) + 1)
           Object.assign(row, {
             search_generation,
             identity_bytes,
             identity_revision,
+            identity_content_digest: digest,
             binding: bindingOf(lot_id),
           })
           return [{ generation: search_generation }]
