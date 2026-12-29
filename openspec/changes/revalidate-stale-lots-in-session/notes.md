@@ -626,10 +626,20 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-30T00:32+11:00, review round 3 and CI.** Round 3 (same reviewer, on `f87c9071d`) was clean. CI's policy job then failed: `table-ownership.json` pins the statement that stores the lot's Match row, which gained the digest column. Its fingerprint is updated; its tables and access are the same. The policy tests now run locally too.
 
+### PR-C (tasks 3 to 7)
+
+- **2026-12-30T09:29+11:00, readers of the sealed pins (3.1).** Search: the grep in task 3.1 on `main` at `4d70d4e4d`. Every match is in design D3's table, which gains three:
+  - `finishedIn` (#1587) asks whether a finished session's sealed pins that left the identity are current.
+  - `workRestsOn` (#1602) keeps work an operator's correction covers when Examine names the lot again.
+  - The claim of an unclaimed lot already reads the row's own identity, so it doesn't change.
+- **2026-12-30T09:29+11:00, what seals a revision (3.1).** Every `/7` lot input seals `match.identity_revision`: the claim, `queuePlannedStages`, Start (`match/start.service.ts`) and replacement.
+- **2026-12-30T09:29+11:00, causes of a drop (3.1).** `staleAmendments` acts on a stale row, a broken basis or replaced note at any depth, and an output whose outcome moved. `pinnedIdentityCurrent` sees the first three. The last can't arise, since publishing refuses an amendment resting on the lot's own outputs.
+- **2026-12-30T09:29+11:00, departure.** #1587's restart of finished work and #1602's `workRestsOn` exist because a session is tied to the proposals it was sealed with. PR-C removes that tie, so it removes both and keeps their tests' outcomes, except that finished Research now stays finished after a drop instead of starting again (design D14, and the modified scenario in `processing-match`).
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
-- PR-C waits for [#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282) (Pre-existing), which delivers RV-8 in its own PR.
+- `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
 - Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.

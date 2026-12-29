@@ -111,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a reader not in the table is found in 3.1 and added to design D3 before 3.2.
 
-- [ ] 3.1 Re-run `grep -rn "pinned_proposal_ids\|pinnedIdentityCurrent(\|claimPinnedIdentity(\|groupMemberPinFailuresSql\|selectLineagesPinningProposals\|lookAtPin" intake-server/src`, confirm each match against design D3's table, list each cause #1282's sweep drops an amendment for and whether `identityPartsCurrent` sees it (design D14), confirm every `/7` lot input seals `match.identity_revision` (`lot-claim.service.ts`, `queuePlannedStages`), and record the list in notes.md.
+- [x] 3.1 Re-run `grep -rn "pinned_proposal_ids\|pinnedIdentityCurrent(\|claimPinnedIdentity(\|groupMemberPinFailuresSql\|selectLineagesPinningProposals\|lookAtPin" intake-server/src`, confirm each match against design D3's table, list each cause #1282's sweep drops an amendment for and whether `identityPartsCurrent` sees it (design D14), confirm every `/7` lot input seals `match.identity_revision` (`lot-claim.service.ts`, `queuePlannedStages`), and record the list in notes.md.
 
 - [ ] 3.2 RED: add the cases above and run them failing.
 
