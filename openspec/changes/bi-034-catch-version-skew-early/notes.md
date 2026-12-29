@@ -132,6 +132,9 @@ None yet.
   - Restoring `main`'s entries without its schemas gave a digest that `main` would then refuse. Rounds 2, 9 and 10 share one cause: the test knows only this branch, while the right entry depends on `main`. The first step is now to bring the branch up to date and regenerate, after which everything the other steps use is in the branch.
   - Below the bar, pre-existing: a stale line number for the server's level check in the design.
 
+- **2026-12-29T21:40+11:00, PR-A review round 11 (8b93f4e7f, Codex gpt-6.3-astra):** one blocking finding, fixed. The history check's message told its reader to append an entry they might already have. Two places gave repair advice, so one could contradict the other. The history check now says only to put the base's entries back and run the contracts test, which alone works out the rest.
+  - **Impact check.** `rg -n "append|CLIENT_LEVEL" tooling/ci` finds no repair advice left in the script. After the base's entries are back, every ledger state the test can meet is in its table of repairs.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

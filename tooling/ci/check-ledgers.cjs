@@ -76,9 +76,8 @@ function ledgerProblems(root, { base, head }, path) {
     ? []
     : [
         `${path}: entry ${changed + 1}, ${JSON.stringify(baseEntries[changed])}, was edited, moved or removed. ` +
-          "Put the base branch's entries back as they were. If this branch changes a write, set CLIENT_LEVEL " +
-          "to the level after the base's last entry and append an entry for it; contracts' " +
-          'client-level.contract.test.ts prints the entry.',
+          "Put the base branch's entries back first and unchanged, then run contracts' " +
+          'client-level.contract.test.ts. It says what else to change, if anything.',
       ]
 }
 

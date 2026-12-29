@@ -76,6 +76,11 @@ for (const [change, entries, entry] of [
   ['edited', [FIRST, { ...SECOND, digest: 'c' }], 2],
   ['removed', [FIRST], 2],
   ['removed from the start', [SECOND], 1],
+  [
+    'edited under an appended one',
+    [FIRST, { ...SECOND, digest: 'c' }, { level: 9, digest: 'd' }],
+    2,
+  ],
   ['pushed down', [{ level: 6, digest: 'z' }, FIRST, SECOND], 1],
   ['given another field', [{ ...FIRST, note: 'x' }, SECOND], 1],
 ]) {
@@ -86,7 +91,7 @@ for (const [change, entries, entry] of [
     assert.equal(found.length, 1)
     assert.match(
       found[0],
-      new RegExp(`${LEDGER}: entry ${entry}, .*set CLIENT_LEVEL to the level after`),
+      new RegExp(`${LEDGER}: entry ${entry}, .*entries back first and unchanged, then run`),
     )
   })
 }
