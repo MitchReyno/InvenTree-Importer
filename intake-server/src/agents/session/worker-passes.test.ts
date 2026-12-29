@@ -69,6 +69,16 @@ describe('worker-passes', () => {
     )
   })
 
+  test('losing the lock during the last step starts nothing beside the pass', async (t) => {
+    useClock(t, manualClock().clock)
+    const stop = new AbortController()
+    await runWorkerPasses(
+      [{ name: 'wake', run: async () => stop.abort() }],
+      () => assert.fail('nothing starts beside a stopped pass'),
+      stop.signal,
+    )
+  })
+
   test('a failure that isn’t brief stops the loop at once', async (t) => {
     useClock(t, manualClock().clock)
     const denied = Object.assign(new Error('permission denied'), { code: '42501' })
@@ -140,7 +150,13 @@ describe('worker-passes', () => {
               },
             }))
             let ended: 'stop' | 'reject' | undefined
-            void runWorkerPasses(steps, () => undefined, stop.signal).then(
+            let startedLate = false
+            const besides = () => {
+              if (ending) {
+                startedLate = true
+              }
+            }
+            void runWorkerPasses(steps, besides, stop.signal).then(
               () => (ended = 'stop'),
               () => (ended = 'reject'),
             )
@@ -149,6 +165,7 @@ describe('worker-passes', () => {
               time.advance(500)
             }
             assert.strictEqual(ended, ending)
+            assert.isFalse(startedLate, 'nothing starts beside a pass once the loop must end')
             assert.deepEqual(
               ran,
               ran.map((_, index) => STEPS[index % STEPS.length]!),

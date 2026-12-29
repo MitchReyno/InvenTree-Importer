@@ -285,8 +285,12 @@ describe('session-worker', () => {
       // A table gone from under the worker is no brief failure.
       await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
       await until(() => worker.exitCode !== null, 'the worker stops')
-      assert.include(output, 'session_agent_failed')
-      assert.notInclude(output, 'session_agent_startup_refused')
+      const stopped = output
+        .split('\n')
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line) as { event?: string; code?: string })
+        .find((record) => record.event === 'session_agent_stopped')
+      assert.strictEqual(stopped?.code, 'session_agent_failed', output)
     },
   )
 

@@ -102,7 +102,7 @@ import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
 import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
 import { settleCredentialTurn } from '#/agents/agent-readiness.service.ts'
 import { credentialRefused } from '#/agents/failures/sign-in-failures.service.ts'
-import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
+import { selectAckedSeqText, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, upsertResume } from './resumes.repository.ts'
 import {
   setSessionState,
@@ -623,7 +623,7 @@ export async function runSessionTurn(
   let owedAtStart = current.owedAtStart
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
-  let delivered: bigint | undefined
+  let delivered = 0n
   // The highest sequence the CLI accepted in turn; acknowledged only when the turn succeeds.
   let accepted = 0n
   // A lot group's deliveries, by lineage, acknowledged per lineage through its accepted prefix.
@@ -677,14 +677,13 @@ export async function runSessionTurn(
         if (current.group) {
           return nextGroupDelivery(pool, current.group, groupDelivery)
         }
-        if (delivered === undefined) {
-          const cursor = await selectAckedSeq(pool, current.jobId)
-          delivered = BigInt(cursor.rows[0]?.acked_seq ?? '0')
-        }
-        const after = delivered
         // Given under the batch's share lock, so an ungroup either withdraws it first or keeps it.
         const next = await transaction(pool, async (client) => {
           await lockInboxBatch(client, current.jobId)
+          // Read each time: the agent may have acknowledged more through read_inbox since.
+          const cursor = await selectAckedSeqText(client, current.jobId)
+          const acked = BigInt(cursor.rows[0]?.acked_seq ?? '0')
+          const after = acked > delivered ? acked : delivered
           const rows = await selectDeliverableAfter(
             client,
             current.jobId,

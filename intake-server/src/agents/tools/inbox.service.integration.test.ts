@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ownedResources } from '@invimport/test-kit/owned'
 import type { Pool, PoolClient } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
@@ -13,7 +17,7 @@ import {
 import { leadSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { callOnce, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
@@ -102,7 +106,11 @@ describe('acknowledging a steered turn’s items', () => {
       assert.deepEqual(read.delivery, { state: 'read', read_at: log[0].acked_at.toISOString() })
     })
   })
-  test('an item whose read lost its connection after the commit is given once, by the next read', async () => {
+
+  test('an item whose read lost its connection after the commit is given once, by the next read', async (t) => {
+    const own = ownedResources(t)
+    const stateRoot = await mkdtemp(join(tmpdir(), 'inbox-lost-commit-'))
+    own(() => rm(stateRoot, { recursive: true, force: true }))
     const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     await withSessions(async ({ fixture, capture, url }) => {
       const lead = await leadSession(fixture, capture)
@@ -115,6 +123,16 @@ describe('acknowledging a steered turn’s items', () => {
       ])
       const dropping = droppingCommits(fixture.runner.pool)
       const given: string[] = []
+      const submit = (key: string) =>
+        submitSessionInbox(fixture.api.pool, {
+          binding: fixture.config,
+          batchId: capture.batch.id,
+          lineageId: lead.job,
+          actorId: fixture.config.actorId,
+          idempotencyKey: `chat:${key}`,
+          kind: 'chat',
+          payload: { text: key },
+        })
       const settled = await runSessionTurn(
         {
           pool: dropping.pool,
@@ -122,7 +140,7 @@ describe('acknowledging a steered turn’s items', () => {
           host: {
             codexExecutable: 'unused',
             claudeExecutable: 'unused',
-            stateRoot: '/tmp',
+            stateRoot,
             env: {},
           },
           toolUrl: url,
@@ -130,16 +148,7 @@ describe('acknowledging a steered turn’s items', () => {
             'synthetic-session/1': async (turn) => {
               const items: string[] = []
               for (const key of ['first', 'second']) {
-                const { item_id } = await submitSessionInbox(fixture.api.pool, {
-                  binding: fixture.config,
-                  batchId: capture.batch.id,
-                  lineageId: lead.job,
-                  actorId: fixture.config.actorId,
-                  idempotencyKey: `chat:${key}`,
-                  kind: 'chat',
-                  payload: { text: key },
-                })
-                items.push(item_id)
+                items.push((await submit(key)).item_id)
               }
               for (const item of items) {
                 dropping.drop()
@@ -149,6 +158,15 @@ describe('acknowledging a steered turn’s items', () => {
                 given.push(item)
                 turn.onDelivered(next!.seq)
               }
+              assert.isUndefined(await turn.nextDelivery())
+
+              // The agent reads an item for itself between a failed read and the next.
+              const { seq } = await submit('third')
+              dropping.drop()
+              assert.isUndefined(await turn.nextDelivery())
+              await transaction(fixture.runner.pool, (client) =>
+                acknowledgeSessionInbox(client, lead.job, lead.attempt, BigInt(seq)),
+              )
               assert.isUndefined(await turn.nextDelivery())
             },
           },

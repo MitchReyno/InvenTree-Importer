@@ -36,6 +36,9 @@ export async function runWorkerPasses(
       }
       await failures.attempt(run)
     }
+    if (signal.aborted) {
+      return
+    }
     afterPass()
     await sleep(PASS_INTERVAL_MS, { signal }).catch(() => undefined)
   }
