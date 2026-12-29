@@ -12,12 +12,26 @@ export interface LedgerRepair {
 
 export const LEDGER = 'contracts/tests/fixtures/client-write-levels.json'
 
-/** The entries up to the first that doesn't follow the one before it by one level. */
-function consecutiveEntries(entries: LedgerEntry[]): LedgerEntry[] {
-  const gap = entries.findIndex(
-    (entry, index) => index > 0 && entry.level !== entries[index - 1].level + 1,
+function isEntry(value: unknown): value is LedgerEntry {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const { level, digest, ...rest } = value as Partial<LedgerEntry>
+  return (
+    Number.isInteger(level) &&
+    typeof digest === 'string' &&
+    /^[0-9a-f]{64}$/.test(digest) &&
+    Object.keys(rest).length === 0
   )
-  return gap === -1 ? entries : entries.slice(0, gap)
+}
+
+/** The entries up to the first that is malformed or doesn't follow the one before it by one level. */
+function goodEntries(entries: LedgerEntry[]): LedgerEntry[] {
+  const bad = entries.findIndex(
+    (entry, index) =>
+      !isEntry(entry) || (index > 0 && entry.level !== entries[index - 1].level + 1),
+  )
+  return bad === -1 ? entries : entries.slice(0, bad)
 }
 
 /** What to set for this level and digest to agree with the ledger, or null when they do. */
@@ -26,15 +40,16 @@ export function ledgerRepair(
   level: number,
   digest: string,
 ): LedgerRepair | null {
-  const kept = consecutiveEntries(entries)
+  const kept = goodEntries(entries)
   const last = kept.at(-1)
   if (!last) {
-    return { why: `${LEDGER} is empty.`, level, entries: [{ level, digest }] }
+    return { why: `${LEDGER} has no valid first entry.`, level, entries: [{ level, digest }] }
   }
   const next = last.level + 1
   const raised = { level: next, entries: [...kept, { level: next, digest }] }
   if (kept.length < entries.length) {
-    const why = `${LEDGER} has level ${entries[kept.length].level} after level ${last.level}, and levels rise by one.`
+    const found = JSON.stringify(entries[kept.length])
+    const why = `${LEDGER} has ${found} after level ${last.level}. Each entry is a level one above the last and a digest.`
     return { why, ...raised }
   }
   // A level ahead is a bump someone meant, even where the document stays as it was.
@@ -61,9 +76,10 @@ export function repairSteps(repair: LedgerRepair, entries: LedgerEntry[]): strin
     const added = repair.entries.at(-1)!
     const entry = `{ "level": ${added.level}, "digest": "${added.digest}" }`
     const before = repair.entries.at(-2)
+    const kept = before ? `every entry after the first level ${before.level}` : 'every entry'
     steps.push(
-      before && repair.entries.length <= entries.length
-        ? `In ${LEDGER}, replace every entry after the first level ${before.level} with ${entry}.`
+      repair.entries.length <= entries.length
+        ? `In ${LEDGER}, replace ${kept} with ${entry}.`
         : `In ${LEDGER}, append ${entry}.`,
       `Say in the comment on CLIENT_LEVEL what level ${added.level} sends or reads.`,
     )

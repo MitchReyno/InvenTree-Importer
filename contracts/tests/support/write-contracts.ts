@@ -81,7 +81,11 @@ export function effectiveSchema(schema: unknown, components: Json): unknown {
   )
   if (typeof constraints.$ref === 'string') {
     const name = constraints.$ref.slice(COMPONENT_PREFIX.length)
-    if (Object.keys(constraints).length !== 1 || !Object.hasOwn(components, name)) {
+    if (
+      Object.keys(constraints).length !== 1 ||
+      !constraints.$ref.startsWith(COMPONENT_PREFIX) ||
+      !Object.hasOwn(components, name)
+    ) {
       throw new Error(`unsupported_schema_reference:${constraints.$ref}`)
     }
     return effectiveSchema(components[name], components)

@@ -102,6 +102,11 @@ None yet.
   - A level two ahead with an unchanged document was told to go back. A level ahead is always a meant bump, so its repair is the next level.
   - **Impact check.** The ledger's level 7 digest changed, because the media limit has a new name in the projection; no entry is merged yet, so the first one is replaced. `rg -n "CLIENT_LEVEL|level [<>=]" contracts/tests/support` shows the three level comparisons, each with a case below, at and above the last entry.
 
+- **2026-12-29T19:00+11:00, PR-A review round 4 (d2b38c438, Codex gpt-6.3-astra):** one blocking finding and one below the bar, both fixed.
+  - An entry with no digest passed when a good one followed it, and could never be corrected once merged. Every entry is now checked, and the repair starts at the first bad one.
+  - Below the bar: a reference to another part of the document with a prefix of the same length would have resolved to a component. The prefix is now checked.
+  - **Impact check.** `ledgerRepair` is the only reader of entries in contracts, and all its branches now start from the good ones. The history check compares whole entries, so it needs no shape of its own.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

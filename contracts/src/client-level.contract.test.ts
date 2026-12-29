@@ -254,6 +254,13 @@ describe('the write contract digest', () => {
     assert.throws(
       () =>
         digestAfter(
+          (copy) => (copy.components.schemas.ItemEdit = { $ref: '#/definitions/schema/Item' }),
+        ),
+      /unsupported_schema_reference/,
+    )
+    assert.throws(
+      () =>
+        digestAfter(
           (copy) => (copy.components.schemas.ItemEdit = { ...ref('Item'), maxProperties: 1 }),
         ),
       /unsupported_schema_reference/,
@@ -269,12 +276,14 @@ describe('the write contract digest', () => {
 })
 
 describe('the ledger', () => {
-  const entry = (level: number, digest: string): LedgerEntry => ({ level, digest })
+  const hash = (letter: string) => letter.repeat(64)
+  const entry = (level: number, letter: string): LedgerEntry => ({ level, digest: hash(letter) })
+  const malformed = (value: object) => value as LedgerEntry
 
   test('accepts the last entry, whatever level it starts at and whether or not the digest moved', () => {
-    assert.isNull(ledgerRepair([entry(7, 'a')], 7, 'a'))
-    assert.isNull(ledgerRepair([entry(7, 'a'), entry(8, 'b')], 8, 'b'))
-    assert.isNull(ledgerRepair([entry(7, 'a'), entry(8, 'a')], 8, 'a'))
+    assert.isNull(ledgerRepair([entry(7, 'a')], 7, hash('a')))
+    assert.isNull(ledgerRepair([entry(7, 'a'), entry(8, 'b')], 8, hash('b')))
+    assert.isNull(ledgerRepair([entry(7, 'a'), entry(8, 'a')], 8, hash('a')))
   })
 
   const repairs: [string, LedgerEntry[], number, string, number, LedgerEntry[]][] = [
@@ -286,17 +295,35 @@ describe('the ledger', () => {
     ['a level behind', [entry(7, 'a'), entry(8, 'b')], 7, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
     [
       'a level main took too, with both writes in the document',
-      [entry(7, 'a'), entry(8, 'main'), entry(8, 'branch')],
+      [entry(7, 'a'), entry(8, 'b'), entry(8, 'c')],
       8,
-      'both',
+      'd',
       9,
-      [entry(7, 'a'), entry(8, 'main'), entry(9, 'both')],
+      [entry(7, 'a'), entry(8, 'b'), entry(9, 'd')],
     ],
     ['a skipped level', [entry(7, 'a'), entry(9, 'b')], 9, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
+    [
+      'an entry with no digest under a good one',
+      [entry(7, 'a'), malformed({ level: 8 }), entry(9, 'b')],
+      9,
+      'b',
+      8,
+      [entry(7, 'a'), entry(8, 'b')],
+    ],
+    [
+      'an entry with a cut digest',
+      [entry(7, 'a'), malformed({ level: 8, digest: 'b' })],
+      8,
+      'b',
+      8,
+      [entry(7, 'a'), entry(8, 'b')],
+    ],
+    ['a malformed first entry', [malformed({})], 7, 'a', 7, [entry(7, 'a')]],
     ['no entries', [], 7, 'a', 7, [entry(7, 'a')]],
   ]
 
-  test.each(repairs)('%s is mended in one step', (_name, entries, level, digest, to, after) => {
+  test.each(repairs)('%s is mended in one step', (_name, entries, level, letter, to, after) => {
+    const digest = hash(letter)
     const repair = ledgerRepair(entries, level, digest)!
     assert.strictEqual(repair.level, to)
     assert.deepEqual(repair.entries, after)
@@ -310,8 +337,9 @@ describe('the ledger', () => {
   })
 
   test('the steps say whether to append the entry or replace what follows the good ones', () => {
-    const steps = (entries: LedgerEntry[]) => repairSteps(ledgerRepair(entries, 8, 'c')!, entries)
-    const collided = [entry(7, 'a'), entry(8, 'main'), entry(8, 'branch')]
+    const steps = (entries: LedgerEntry[]) =>
+      repairSteps(ledgerRepair(entries, 8, hash('d'))!, entries)
+    const collided = [entry(7, 'a'), entry(8, 'b'), entry(8, 'c')]
 
     assert.include(steps([entry(7, 'a')]), `In ${LEDGER}, append { "level": 8`)
     assert.include(
