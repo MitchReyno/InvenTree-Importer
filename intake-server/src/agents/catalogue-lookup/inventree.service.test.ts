@@ -8,6 +8,7 @@ const company = (pk: number, name: string, manufacturer = true): MatchCompany =>
   name,
   email: null,
   is_manufacturer: manufacturer,
+  is_supplier: false,
 })
 
 /** Match's company reads over `answers`, by the text searched for. */
