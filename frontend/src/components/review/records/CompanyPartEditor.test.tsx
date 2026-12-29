@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { LotRoundDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
 import { SavingContext } from '#/context'
 import {
   DIGIKEY,
@@ -23,6 +23,13 @@ import { CompanyPartEditor } from './CompanyPartEditor'
 import type { Save } from './draft'
 
 const makers = holdings().manufacturer_parts!.rows
+
+/** The batch once Yageo, or a company like it, is read after the page loaded. */
+function yageoReadAgain(more: Partial<CaptureSnapshotDto['observations'][number]>) {
+  const first = partBatch.observations.find(({ id }) => id === YAGEO.observation_id)!
+  const read = { ...first, id: DRAFT_MAKER.draft_id, ...more }
+  return { ...partBatch, observations: [...partBatch.observations, read] }
+}
 
 type View = {
   role?: PartRole
@@ -105,12 +112,11 @@ describe('CompanyPartEditor', () => {
     expect(screen.getByText(`Yageo (#${YAGEO.pk})`)).toBeVisible()
 
     // The server refused it, and the page has the company read since.
-    const first = partBatch.observations.find(({ id }) => id === YAGEO.observation_id)!
-    const other = { ...first, id: DRAFT_MAKER.draft_id, pk: '950', label: 'YAGEO' }
-    const both = { ...partBatch, observations: [...partBatch.observations, other] }
-    rerender(editor({ change, save, batch: both }))
+    rerender(editor({ change, save, batch: yageoReadAgain({ pk: '950', label: 'YAGEO' }) }))
     expect(screen.getByText(/^More than one manufacturer is named Yageo/)).toBeVisible()
     expect(screen.getByLabelText<HTMLInputElement>('MPN').value).toBe('RC0603')
+    expect(add()).toBeDisabled()
+    await pick('Manufacturer', 'Not chosen')
     expect(add()).toBeDisabled()
 
     // One the operator chooses is sent as theirs, with no name to check.
@@ -129,13 +135,9 @@ describe('CompanyPartEditor', () => {
     const change = makerPart()
     const { rerender } = render(editor({ change, save }))
     await userEvent.click(screen.getByRole('button', { name: 'Use Research’s part' }))
-    const first = partBatch.observations.find(({ id }) => id === YAGEO.observation_id)!
-    const again = { ...first, id: DRAFT_MAKER.draft_id }
-    const batch = { ...partBatch, observations: [...partBatch.observations, again] }
-    rerender(editor({ change, save, batch }))
+    rerender(editor({ change, save, batch: yageoReadAgain({}) }))
     expect(add()).toBeEnabled()
-
-    rerender(editor({ change, save }))
+    expect(pickerText('Manufacturer')).toBe(`Yageo (#${YAGEO.pk})`)
     await pick('Manufacturer', `Yageo (#${YAGEO.pk})`)
     await userEvent.click(add())
     expect(save).toHaveBeenCalledExactlyOnceWith({

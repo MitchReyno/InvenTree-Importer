@@ -129,7 +129,7 @@ Record edits SHALL cover:
 
 ### Requirement: A company filled in by name is never picked between like-named ones
 
-When a company part's company is filled in from the name Research proposed, the save SHALL carry that name. Under the batch's lock, the server SHALL find the companies the batch has read in that role with the name in any case. With several, it SHALL refuse the save and name each, and the editor SHALL ask which one it is. The company pickers SHALL show each company's ID.
+When a company part's company is filled in from the name Research proposed, the save SHALL carry that name. Under the batch's lock, the server SHALL find the companies the batch has read in that role with the name in any case. With several, it SHALL refuse the save and name each, and the editor SHALL ask which one it is. The company pickers SHALL show each InvenTree company's ID.
 
 #### Scenario: A session reads a like-named company
 

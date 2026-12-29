@@ -59,6 +59,7 @@ export function companyChoices(
     })),
     ...draftedCompanies(batch, role).map(({ name, company }) => ({
       value: companyChoiceValue(company),
+      // TODO(#1627): two new companies of one name look the same.
       label: `${name} (new)`,
       company,
     })),

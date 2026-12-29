@@ -269,7 +269,8 @@ export function CompanyPartEditor({
             choices={choices.map((item) => ({ value: item.value, label: item.label }))}
             value={picked}
             disabled={locked}
-            onReselect={() => setFilled(null)}
+            // "Not chosen" picked again while several share the name chooses none of them.
+            onReselect={() => picked && setFilled(null)}
             onChange={(next) => {
               setFilled(null)
               draft.setValue({
