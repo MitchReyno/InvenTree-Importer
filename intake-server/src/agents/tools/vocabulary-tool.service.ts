@@ -101,7 +101,7 @@ const REFUSALS = {
   full: {
     code: 'capacity_reached',
     says: ({ model, pk }: { model: string; pk: string }) =>
-      `InvenTree has ${model} ${pk}, but Research can add no more records to this batch. Choose one it has, or propose yours as new and name ${model} ${pk} first in your reason, so the operator can choose it.`,
+      `InvenTree has ${model} ${pk}, but Research can't add it to this batch. Choose one it has, or propose yours as new and name ${model} ${pk} first in your reason, so the operator can choose it.`,
   },
   unavailable: UNREAD,
   expired: UNREAD,
