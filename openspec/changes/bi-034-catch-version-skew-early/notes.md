@@ -139,6 +139,9 @@ None yet.
 
 - **2026-12-29T22:20+11:00, PR-A review round 13 (720e8df53, Codex gpt-6.3-astra):** one blocking finding, fixed. The design and task 1 said two branches on one level always conflict; identical entries, from bumps that change no document, merge cleanly. As this was the third stale claim, the whole design section, task 1, PR-A's rows, the proposal's lines and `contracts/TESTING.md` were read again against the code. That also corrected what a replayed receipt is matched on, which includes the session, and where the negative controls run.
 
+- **2026-12-29T22:45+11:00, PR-A review round 14 (e6f670d19, Codex gpt-6.3-astra):** one blocking finding, fixed. The choice for a branch changing its own unmerged level came last, after steps it contradicts. It is now worked out as a state of its own, checked like the main repair, and offered as step 2, ending with "stop here".
+  - **Impact check.** `repairSteps` now has two paths, and each is one state the test proves passes. The steps of the other path never depend on the first having been followed. The alternative is left out where the digest didn't move, since a raised level is then the change itself.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

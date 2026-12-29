@@ -3,11 +3,16 @@ export interface LedgerEntry {
   digest: string
 }
 
-/** Why the level and the ledger disagree with the document, and the state that mends it. */
-export interface LedgerRepair {
-  why: string
+interface LedgerState {
   level: number
   entries: LedgerEntry[]
+}
+
+/** Why the level and the ledger disagree with the document, and the state that mends it. */
+export interface LedgerRepair extends LedgerState {
+  why: string
+  /** The state to reach instead when this branch, not main, added the last good entry. */
+  unmerged: LedgerState | null
 }
 
 export const LEDGER = 'contracts/tests/fixtures/client-write-levels.json'
@@ -43,10 +48,18 @@ export function ledgerRepair(
   const kept = goodEntries(entries)
   const last = kept.at(-1)
   if (!last) {
-    return { why: `${LEDGER} has no valid first entry.`, level, entries: [{ level, digest }] }
+    const why = `${LEDGER} has no valid first entry.`
+    return { why, level, entries: [{ level, digest }], unmerged: null }
   }
   const next = last.level + 1
-  const raised = { level: next, entries: [...kept, { level: next, digest }] }
+  const raised = {
+    level: next,
+    entries: [...kept, { level: next, digest }],
+    unmerged:
+      last.digest === digest
+        ? null
+        : { level: last.level, entries: [...kept.slice(0, -1), { level: last.level, digest }] },
+  }
   if (kept.length < entries.length) {
     const found = JSON.stringify(entries[kept.length])
     const why = `${LEDGER} has ${found} after level ${last.level}. Each entry is a level one above the last and a digest.`
@@ -60,13 +73,15 @@ export function ledgerRepair(
     const why = `What a browser write accepts or answers changed since level ${last.level}, the last in ${LEDGER}.`
     return { why, ...raised }
   }
-  return level === last.level
-    ? null
-    : {
-        why: `CLIENT_LEVEL is ${level}, but ${LEDGER} ends at level ${last.level}.`,
-        level: last.level,
-        entries,
-      }
+  if (level === last.level) {
+    return null
+  }
+  const why = `CLIENT_LEVEL is ${level}, but ${LEDGER} ends at level ${last.level}.`
+  return { why, level: last.level, entries, unmerged: null }
+}
+
+function entryText({ level, digest }: LedgerEntry): string {
+  return `{ "level": ${level}, "digest": "${digest}" }`
 }
 
 /** The repair as steps for the contributor whose change made the test fail. */
@@ -76,25 +91,25 @@ export function repairSteps(repair: LedgerRepair, entries: LedgerEntry[]): strin
     "Bring this branch up to date with main. Keep main's entries first and unchanged in " +
       `${LEDGER} and run pnpm contracts:generate. If that changed anything, run this test again ` +
       'and follow its new steps instead.',
-    `Set CLIENT_LEVEL in contracts/src/client-level.ts to ${repair.level}.`,
   ]
+  if (repair.unmerged) {
+    const { level, entries: own } = repair.unmerged
+    steps.push(
+      `Only if main has no level ${level} entry, because this branch added it: set CLIENT_LEVEL to ${level}, ` +
+        `replace that entry and any after it with ${entryText(own.at(-1)!)}, and stop here.`,
+    )
+  }
+  steps.push(`Set CLIENT_LEVEL in contracts/src/client-level.ts to ${repair.level}.`)
   if (repair.entries !== entries) {
     const added = repair.entries.at(-1)!
-    const entry = `{ "level": ${added.level}, "digest": "${added.digest}" }`
     const before = repair.entries.at(-2)
-    const kept = before ? `every entry after the first level ${before.level}` : 'every entry'
+    const replaced = before ? `every entry after the first level ${before.level}` : 'every entry'
     steps.push(
       repair.entries.length <= entries.length
-        ? `In ${LEDGER}, replace ${kept} with ${entry}.`
-        : `In ${LEDGER}, append ${entry}.`,
+        ? `In ${LEDGER}, replace ${replaced} with ${entryText(added)}.`
+        : `In ${LEDGER}, append ${entryText(added)}.`,
       `Say in the comment on CLIENT_LEVEL what level ${added.level} sends or reads.`,
     )
-    if (before) {
-      steps.push(
-        `Only if this branch added the level ${before.level} entry and main has none, keep level ` +
-          `${before.level} instead and set that entry's digest to "${added.digest}".`,
-      )
-    }
   }
   return [
     repair.why,

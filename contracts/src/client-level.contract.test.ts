@@ -367,6 +367,26 @@ describe('the ledger', () => {
     }
   })
 
+  test('a branch that changes its own unmerged level again keeps the level, before any other step', () => {
+    const entries = [entry(7, 'a'), entry(8, 'b')]
+    const repair = ledgerRepair(entries, 8, hash('c'))!
+    const own = repair.unmerged!
+    assert.deepEqual(own, { level: 8, entries: [entry(7, 'a'), entry(8, 'c')] })
+    assert.isNull(ledgerRepair(own.entries, own.level, hash('c')))
+
+    const steps = repairSteps(repair, entries).split('\n')
+    assert.match(steps[2], /^2\. Only if main has no level 8 entry.* set CLIENT_LEVEL to 8,/)
+    assert.include(steps[2], `with { "level": 8, "digest": "${hash('c')}" }, and stop here.`)
+    assert.match(steps[3], /^3\. Set CLIENT_LEVEL .* to 9\.$/)
+  })
+
+  test('a level raised with nothing else changed is never told to go back', () => {
+    const entries = [entry(7, 'a')]
+    const repair = ledgerRepair(entries, 8, hash('a'))!
+    assert.isNull(repair.unmerged)
+    assert.notInclude(repairSteps(repair, entries), 'Only if')
+  })
+
   test('the steps say whether to append the entry or replace what follows the good ones', () => {
     const steps = (entries: LedgerEntry[]) =>
       repairSteps(ledgerRepair(entries, 8, hash('d'))!, entries)
