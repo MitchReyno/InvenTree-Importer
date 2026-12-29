@@ -172,8 +172,19 @@ describe('currentness.service', () => {
       const already = await world([named])
       await fieldsSuperseded(already.client, { ...about, fields: ['quantity'], told: [RESEARCH] })
       assert.deepEqual(kinds(already), [])
-      await fieldsSuperseded(already.client, { ...about, told: [RESEARCH] })
-      assert.deepEqual(kinds(already), [['proposal']], 'only what else goes stale')
+      const moved: RevisionChangeDto = {
+        kind: 'field',
+        subject_id: LOT,
+        field: 'quantity',
+        from: '500',
+        to: '480',
+      }
+      await fieldsSuperseded(already.client, {
+        ...about,
+        changes: [steps, moved],
+        told: [RESEARCH],
+      })
+      assert.deepEqual(kinds(already), [['field', 'proposal']], 'all but the answer')
     })
 
     test('nothing relies on changes nothing', async () => {

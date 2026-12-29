@@ -88,6 +88,21 @@ describe('an answer that gives the quantity an output named', () => {
     assert.deepEqual(await told(batch.leadJob), [{ kinds: ['override'], steps: [] }])
   })
 
+  test('is sent once to a session with another output that names only the packaging', async (t) => {
+    const { batch, research, answer, told } = await counted(t)
+    const counts = await research.publish([research.relied('quantity', '500')])
+    const packs = await research.publish([research.relied('packaging', null)])
+
+    await answer(batch.leadAttempt, '480')
+
+    assert.strictEqual(await staleReason(batch, counts), 'answer_received')
+    assert.strictEqual(await staleReason(batch, packs), 'answer_received')
+    assert.deepEqual(await told(research.jobId), [
+      { kinds: ['answer', 'value', 'proposal'], steps: ['left', 'packing'] },
+      { kinds: ['field', 'proposal'], steps: [] },
+    ])
+  })
+
   test('reaches Research with every step when it confirms the number, its output still current', async (t) => {
     const { batch, research, answer, told } = await counted(t)
     // One relies on the quantity by its fields too, the other only by the value it names.

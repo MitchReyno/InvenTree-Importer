@@ -410,7 +410,7 @@ export async function fieldsSuperseded(
      * current when the value does.
      */
     about?: readonly ReliedField[]
-    /** The sessions already sent `changes`: each is told only what else goes stale here. */
+    /** The sessions already sent the answer among `changes`: each is told only the rest. */
     told?: readonly string[]
   },
 ) {
@@ -448,7 +448,7 @@ export async function fieldsSuperseded(
         fields: input.fields,
         reason: input.message,
         changes: [
-          ...(told.has(lineage) ? [] : input.changes),
+          ...input.changes.filter(({ kind }) => kind !== 'answer' || !told.has(lineage)),
           ...(await staleChanges(client, relied.get(lineage)!, input.reason)),
         ],
       },
