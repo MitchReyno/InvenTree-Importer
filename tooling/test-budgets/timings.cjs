@@ -95,7 +95,10 @@ function attributes(text) {
   return values
 }
 
-/** Per-file summed case time from a node:test JUnit report. Only leaf cases count. */
+/**
+ * Per-file summed case time from a node:test JUnit report. Only leaf cases count. A file with a
+ * failed case is marked `failed`, as in readVitest, because its time may be cut short.
+ */
 function readJunit(xml, packageName) {
   const files = new Map()
   for (const match of xml.replace(/<!--[\s\S]*?-->/g, '').matchAll(TESTCASE)) {
@@ -116,6 +119,9 @@ function readJunit(xml, packageName) {
     }
     entry.seconds += seconds
     entry.tests.push({ name: tag.name ?? null, seconds })
+    if (tag.failure !== undefined) {
+      entry.failed = true
+    }
     files.set(path, entry)
   }
   return [...files.values()]
@@ -151,6 +157,7 @@ function readVitest(report, packageName, projectList = null) {
       // TODO(#639): a case that skips itself while running has no start time, so its work is left out.
       seconds: Math.max(0, (result.endTime - result.startTime) / 1000),
       tests,
+      ...(result.status === 'failed' && { failed: true }),
     }
   })
 }

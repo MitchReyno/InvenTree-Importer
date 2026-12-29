@@ -786,6 +786,44 @@ test('a job whose test kit run ended early is not judged by that run’s time', 
   assert.equal(over([]).length, 1)
 })
 
+test('a file that failed tells no speed, whichever runner reports it', () => {
+  // As Vitest writes a file whose import throws, one whose hook throws, and one with a failed case.
+  const names = Object.keys(CHECKED_IN.reference['frontend feature'])
+  const row = (name, status, seconds, assertionResults) => ({
+    name: `${ROOT}/${name}`,
+    status,
+    startTime: 1000,
+    endTime: 1000 + seconds * 1000,
+    assertionResults,
+  })
+  const report = {
+    testResults: names.map((name, index) =>
+      index % 3 === 2
+        ? row(name, 'failed', 0.001, [{ fullName: 'x', status: 'failed', duration: 1 }])
+        : row(name, 'failed', 0, index % 3 ? [{ fullName: 'x', status: 'skipped' }] : []),
+    ),
+  }
+  const projects = names.map((file) => ({ file: `${ROOT}/${file}`, projectName: 'feature' }))
+  const features = readVitest(report, 'frontend', projects)
+  assert.ok(features.every((file) => file.failed))
+  const others = ['frontend unit', 'frontend unit-dom'].flatMap((group) => filesOf(group, 1.5))
+  // The scripts run is left out as well: the job had a failure, and its time may be short.
+  const result = judge([...others, ...features], { 'frontend unit': 9.4, 'frontend scripts': 0.4 })
+  assert.deepEqual(Object.keys(result.speedGroups.frontend), ['frontend unit', 'frontend unit-dom'])
+  assert.deepEqual(result.violations, [])
+
+  // As Node 24 writes a failed case.
+  const junit = `<testsuites>
+<testcase name="ok" time="0.1" classname="test" file="${ROOT}/test-kit/src/a.test.ts"/>
+<testcase name="bad" time="0.1" classname="test" file="${ROOT}/test-kit/src/b.test.ts" failure="a &quot;q&quot; &lt;x>">
+<failure type="testCodeFailure" message="a &quot;q&quot; &lt;x>"></failure></testcase>
+</testsuites>`
+  assert.deepEqual(
+    readJunit(junit, 'test-kit').map((file) => file.failed),
+    [undefined, true],
+  )
+})
+
 test('a new reference takes in one group that changed, slower or quicker, and keeps the others', () => {
   const group = (pkg, seconds) =>
     timedFiles(pkg, 5, seconds).map((file) => ({ ...file, kind: 'unit' }))
@@ -815,6 +853,10 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
   const whole = { files: [...group('a', 1), ...group('b', 1)], elapsed: { 'c test:unit': 2 } }
   const short = { ...whole, elapsed: { 'c test:unit': 0.2 }, missing: ['reports/c.xml'] }
   assert.deepEqual(nextReference('a', [whole, short], runSpeed, reference), reference)
+  // Nor does it take the time of a file that failed.
+  const stopped = group('a', 0.001).map((file) => ({ ...file, failed: true }))
+  const failed = { files: [...stopped, ...group('b', 1)], elapsed: { 'c test:unit': 0.2 } }
+  assert.deepEqual(nextReference('a', [whole, failed], runSpeed, reference), reference)
 })
 
 test('every speed group has a checked-in reference with files to spare', () => {
@@ -963,6 +1005,12 @@ test('a job with one group reads a slowdown of all of it as a slow runner, until
   const at = (times) =>
     failedGates(filesOf('frontend component', times), { 'frontend component': 450 * times })
   assert.deepEqual(at(2), [])
+  // Below the ceiling, 700 s is too long on a runner of normal speed and not on a slow one.
+  const seconds = { 'frontend component': 700 }
+  assert.deepEqual(failedGates(filesOf('frontend component', 1), seconds), [
+    "frontend component: 700.00 s elapsed over its gate of 580 s × 1.00 for this run's speed",
+  ])
+  assert.deepEqual(failedGates(filesOf('frontend component', 1.5), seconds), [])
   assert.deepEqual(at(2.3), ['frontend component: 1035.00 s elapsed over its ceiling of 1000 s'])
 })
 

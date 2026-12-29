@@ -72,7 +72,7 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
   Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
-- Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. Each frontend project runs on its own.
+- Import and setup cost shows in the **elapsed gates**: CI times each frontend project whole, in a run of its own.
   CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
   They all fail Test speed over their gates, except the scripts project, which reports only.
 - A gate in `budgets.json` is one of two kinds:
@@ -88,7 +88,8 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 - A slow runner raises every file's time together, so the frontend's, contracts' and the intake server's file budgets and gates scale with their own job's speed. A fast runner shortens the gates, but never a file budget.
 - **The speed factor** is worked out per job from the package's groups in `runSpeed.groups` in `budgets.json`, and is the lowest of them. A group is one of:
   - **A package's files of one kind or project.** Its speed is the median, over its files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there. New files do not count, and a few that change speed or are removed move it little. A group with fewer than five of them is not used.
-  - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up. Neither counts in a job that left a report out, because a run that ended early has a short time.
+  - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up.
+- Only finished work counts, because a run or file that stops early has a short time. A failed file is left out, and a whole run counts only in a job that left every report and failed no file.
 - Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
   **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and passes until the gate's ceiling (#689). Slower imports or setup do not, because no file's time includes them.
 - Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which lowers the factor for its whole package. The summary shows each group's speed.

@@ -11,7 +11,7 @@
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { percentile, runSpeedFactors, speedGroup } = require('./report.cjs')
+const { finished, percentile, runSpeedFactors, speedGroup } = require('./report.cjs')
 
 const REFERENCE = join(__dirname, 'reference.json')
 const BUDGETS = join(__dirname, 'budgets.json')
@@ -40,7 +40,7 @@ function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
   const groups = runSpeed.groups[packageName]
   return {
     files: run.files
-      .filter((file) => groups.includes(speedGroup(file)))
+      .filter((file) => finished(file) && groups.includes(speedGroup(file)))
       .map((file) => ({ group: speedGroup(file), file: file.file, seconds: file.seconds / speed })),
     elapsed: groups
       // Only a run the report would measure by: one that ended early has a time too.

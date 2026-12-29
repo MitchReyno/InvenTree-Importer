@@ -55,26 +55,35 @@ function speedGroup(file) {
   return `${file.package} ${file.project ?? file.kind}`
 }
 
+/** Whether a file's time is of finished work. A failed or wholly skipped file may stop at once. */
+function finished(file) {
+  return !file.failed && file.seconds > 0
+}
+
 /**
  * How many times slower than the reference each group ran, for the groups with enough to go by.
  *
  * A group with reference times for its files is the median of each file's time over its own there,
  * so new files do not count and a few that change speed or go move it little. One with a single
  * number is a whole run's elapsed time over that number, which start-up dominates in a run of a few
- * quick tests. A job that lacks a report had a run that ended early, whose time tells nothing, so
- * no whole run counts there.
+ * quick tests.
+ *
+ * Only finished work tells a speed: a file must have passed, and a whole run counts only in a job
+ * that left every report and failed no file.
  */
 function groupSpeeds(groups, { files, elapsed = {}, missing = [] }, reference, minimumFiles) {
   const speeds = {}
+  const everyRunFinished = missing.length === 0 && !files.some((file) => file.failed)
   for (const group of groups) {
     const base = reference[group]
     if (typeof base === 'number') {
-      if (missing.length === 0 && elapsed[group] !== undefined) {
+      if (everyRunFinished && elapsed[group] !== undefined) {
         speeds[group] = elapsed[group] / base
       }
       continue
     }
     const ratios = files
+      .filter(finished)
       .filter((file) => speedGroup(file) === group && base?.[file.file] !== undefined)
       .map((file) => file.seconds / base[file.file])
     if (ratios.length >= minimumFiles) {
@@ -394,7 +403,7 @@ function run(argv) {
   return { text: `${lines.join('\n')}\n`, violations, absent }
 }
 
-module.exports = { SUITES, evaluate, percentile, run, runSpeedFactors, speedGroup }
+module.exports = { SUITES, evaluate, finished, percentile, run, runSpeedFactors, speedGroup }
 
 if (require.main === module) {
   const { text, violations, absent } = run(process.argv.slice(2))
