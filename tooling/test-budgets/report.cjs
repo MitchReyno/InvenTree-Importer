@@ -59,17 +59,17 @@ function speedGroup(file) {
  * How many times slower than the reference each group ran, for the groups with enough to go by.
  *
  * A group with reference times for its files is the median of each file's time over its own there,
- * so files added, removed or newly quick leave it alone. One with a single number is a whole run's
- * elapsed time over that number, which start-up dominates in a run of a few quick tests.
+ * so new files do not count and a few that change speed or go move it little. One with a single
+ * number is a whole run's elapsed time over that number, which start-up dominates in a run of a few
+ * quick tests. A job that lacks a report had a run that ended early, whose time tells nothing, so
+ * no whole run counts there.
  */
-function groupSpeeds(groups, files, elapsed, reference, minimumFiles) {
+function groupSpeeds(groups, { files, elapsed = {}, missing = [] }, reference, minimumFiles) {
   const speeds = {}
   for (const group of groups) {
     const base = reference[group]
     if (typeof base === 'number') {
-      // A run that crashed at its start left a short time and no files, and tells nothing.
-      const reported = files.some((file) => speedGroup(file) === group.replace(' test:', ' '))
-      if (reported && elapsed[group] !== undefined) {
+      if (missing.length === 0 && elapsed[group] !== undefined) {
         speeds[group] = elapsed[group] / base
       }
       continue
@@ -93,11 +93,11 @@ function groupSpeeds(groups, files, elapsed, reference, minimumFiles) {
  * measured has no factor.
  */
 // TODO(#689): the intake unit and component jobs run one group each, so a change that slows most of it reads as a slow runner.
-function runSpeedFactors(files, elapsed, runSpeed = {}, reference = {}) {
+function runSpeedFactors(timings, runSpeed = {}, reference = {}) {
   const factors = {}
   const groups = {}
   for (const [packageName, names] of Object.entries(runSpeed.groups ?? {})) {
-    const speeds = groupSpeeds(names, files, elapsed, reference, runSpeed.minimumFiles ?? 1)
+    const speeds = groupSpeeds(names, timings, reference, runSpeed.minimumFiles ?? 1)
     if (Object.keys(speeds).length > 0) {
       factors[packageName] = Math.min(...Object.values(speeds))
       groups[packageName] = speeds
@@ -131,14 +131,16 @@ function elapsedLimit(gate, budgets, runSpeed) {
   }
 }
 
-/** Evaluates files and gates against budgets; returns rows, violations and summaries. */
-function evaluate(files, elapsed, budgets, allow, reference) {
+/**
+ * Evaluates files and gates against budgets; returns rows, violations and summaries. `missing`
+ * names the reports the job did not leave.
+ */
+function evaluate(files, elapsed, budgets, allow, reference, missing = []) {
   const violations = []
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
   const { factors: runSpeed, groups: speedGroups } = runSpeedFactors(
-    files,
-    elapsed,
+    { files, elapsed, missing },
     budgets.runSpeed,
     reference,
   )
@@ -367,7 +369,12 @@ function run(argv) {
     const { files, elapsed, missing } = own
     absent.push(...missing.map((name) => `${job}: no report for \`${name}\``))
     // Each job had a runner of its own, so its speed is told from its own files alone.
-    jobs.push({ job, files, elapsed, result: evaluate(files, elapsed, budgets, allow, reference) })
+    jobs.push({
+      job,
+      files,
+      elapsed,
+      result: evaluate(files, elapsed, budgets, allow, reference, missing),
+    })
   }
   const violations = jobs.flatMap(({ result }) => result.violations)
   const lines = [

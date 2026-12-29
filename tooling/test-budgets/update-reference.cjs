@@ -29,8 +29,8 @@ function median(values) {
  * The run's speed is the median of its groups, not the lowest: one group that has become slower or
  * quicker then takes a new reference, and the others keep theirs.
  */
-function timesAtReferenceSpeed({ files, elapsed = {} }, packageName, runSpeed, reference) {
-  const speeds = runSpeedFactors(files, elapsed, runSpeed, reference).groups[packageName]
+function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
+  const speeds = runSpeedFactors(run, runSpeed, reference).groups[packageName]
   if (speeds === undefined) {
     throw new Error(
       `a run has too few of ${packageName}'s reference files to tell its speed; use runs from before they were removed`,
@@ -39,17 +39,17 @@ function timesAtReferenceSpeed({ files, elapsed = {} }, packageName, runSpeed, r
   const speed = percentile(Object.values(speeds), 0.5)
   const groups = runSpeed.groups[packageName]
   return {
-    files: files
+    files: run.files
       .filter((file) => groups.includes(speedGroup(file)))
       .map((file) => ({ group: speedGroup(file), file: file.file, seconds: file.seconds / speed })),
     elapsed: groups
-      // Only a run the report would measure by: one that crashed at its start has a time too.
+      // Only a run the report would measure by: one that ended early has a time too.
       .filter((group) => typeof reference[group] === 'number' && speeds[group] !== undefined)
-      .map((group) => ({ group, seconds: elapsed[group] / speed })),
+      .map((group) => ({ group, seconds: run.elapsed[group] / speed })),
   }
 }
 
-/** The reference with the package's groups measured again from each run's `{ files, elapsed }`. */
+/** The reference with the package's groups measured again from each run's `{ files, elapsed, missing }`. */
 function nextReference(packageName, runs, runSpeed, reference, exists = inRepository) {
   const groups = runSpeed.groups[packageName]
   if (groups === undefined) {

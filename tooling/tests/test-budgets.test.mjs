@@ -685,7 +685,7 @@ test('a package is as slow as its slowest-changing group, so one slowed group lo
   }
   const judge = (a, b, c, seconds) =>
     evaluate(
-      [...group('a', a), ...group('b', b), ...group('c', 0.01)],
+      [...group('a', a), ...group('b', b)],
       { 'a test:unit': seconds, ...(c && { 'c test:unit': c }) },
       GROUPED_BUDGETS,
       [],
@@ -715,9 +715,11 @@ test('a package is as slow as its slowest-changing group, so one slowed group lo
     'b unit': 3,
     'c test:unit': 2.5,
   })
-  // So is a run that crashed before it reported a file.
-  const crashed = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference)
-  assert.equal(crashed.runSpeed.a, 2)
+  // So is a whole run in a job that lacks a report, since one that ended early has a short time.
+  const short = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference, [
+    'reports/c.xml',
+  ])
+  assert.equal(short.runSpeed.a, 2)
 })
 
 test('the report judges the frontend by the reference it is given', (t) => {
@@ -773,6 +775,17 @@ test('a new reference keeps the budgets as strict, and takes in new files', () =
   )
 })
 
+test('a job whose test kit run ended early is not judged by that run’s time', (t) => {
+  const { files } = packagesRun(1)
+  // Its Vitest run failed, so its node:test run never started.
+  const elapsed = { 'test-kit test:unit': 0.8, [CONTRACTS_GATE]: 64 }
+  const job = (missing) => ({ 'test-speed-intake-packages': { files, elapsed, missing } })
+  const over = (missing) =>
+    reportOn(t, job(missing), { suites: ['intake'], ...CHECKED_IN }).violations
+  assert.deepEqual(over(['test-reports/test-kit.xml']), [])
+  assert.equal(over([]).length, 1)
+})
+
 test('a new reference takes in one group that changed, slower or quicker, and keeps the others', () => {
   const group = (pkg, seconds) =>
     timedFiles(pkg, 5, seconds).map((file) => ({ ...file, kind: 'unit' }))
@@ -785,7 +798,7 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
   for (const change of [0.5, 2]) {
     // The same change on a runner of normal speed and one half as fast again.
     const runs = [1, 1.5].map((speed) => ({
-      files: [...group('a', change * speed), ...group('b', speed), ...group('c', 0.01)],
+      files: [...group('a', change * speed), ...group('b', speed)],
       elapsed: { 'c test:unit': 2 * speed },
     }))
     assert.deepEqual(nextReference('a', runs, runSpeed, reference), {
@@ -798,16 +811,10 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
     /no run has c test:unit's elapsed time/,
   )
 
-  // A run that crashed at its start leaves a time but no file, and is not a measure of its group.
-  const healthy = {
-    files: [...group('a', 1), ...group('b', 1), ...group('c', 0.01)],
-    elapsed: { 'c test:unit': 2 },
-  }
-  const crashed = {
-    files: [...group('a', 1), ...group('b', 1)],
-    elapsed: { 'c test:unit': 0.2 },
-  }
-  assert.deepEqual(nextReference('a', [healthy, crashed], runSpeed, reference), reference)
+  // A run that ended early has a time too, and its job lacks a report.
+  const whole = { files: [...group('a', 1), ...group('b', 1)], elapsed: { 'c test:unit': 2 } }
+  const short = { ...whole, elapsed: { 'c test:unit': 0.2 }, missing: ['reports/c.xml'] }
+  assert.deepEqual(nextReference('a', [whole, short], runSpeed, reference), reference)
 })
 
 test('every speed group has a checked-in reference with files to spare', () => {
@@ -877,11 +884,7 @@ function slowed(elapsed, times) {
 const FRONTEND_OTHER = ['frontend unit', 'frontend unit-dom', 'frontend feature']
 
 function frontendOtherFiles(speed, changed = {}) {
-  const [scripts] = timedFiles('frontend', 1, 0.01)
-  return [
-    ...FRONTEND_OTHER.flatMap((group) => filesOf(group, speed * (changed[group] ?? 1))),
-    { ...scripts, project: 'scripts', kind: 'scripts' },
-  ]
+  return FRONTEND_OTHER.flatMap((group) => filesOf(group, speed * (changed[group] ?? 1)))
 }
 
 // What the elapsed gates took in CI runs of December 2026, by the runs' speed factor.
@@ -999,7 +1002,6 @@ function packagesRun(speed, { contracts = 1 } = {}) {
     files: [
       ...filesOf('contracts contract', speed * contracts),
       ...filesOf('media-decoder unit', speed),
-      ...timedFiles('test-kit', 1, 0.01).map((file) => ({ ...file, kind: 'unit' })),
     ],
     elapsed: { 'test-kit test:unit': CHECKED_IN.reference['test-kit test:unit'] * speed },
   }
