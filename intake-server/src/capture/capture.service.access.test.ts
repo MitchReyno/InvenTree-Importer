@@ -298,6 +298,10 @@ describe('capture.service', () => {
       const draft = { draft_id: testId('d', 1), kind: 'manufacturer' }
       await expect(start('maker', draft)).rejects.toMatchObject(conflict)
       await expect(start('Someone else')).rejects.toMatchObject(conflict)
+      const osram = { ...maker, id: testId('8', 41), pk: '8', label: 'Osram' }
+      tables.capture_observation!.push(osram)
+      await expect(start('Osram')).rejects.toMatchObject(conflict)
+      tables.capture_observation!.pop()
 
       // Read since the page loaded the batch, with no new revision.
       const other = { ...maker, id: testId('8', 40), pk: '7', label: 'MAKER' }
@@ -330,12 +334,14 @@ describe('capture.service', () => {
       assert.lengthOf((await drafted('Kingbright')).catalogue_drafts, 1)
       assert.deepEqual(told(), [], 'a draft answers nothing yet')
 
-      // The operator chose the company itself.
-      const after = await start(null)
-      assert.deepEqual(told(), ['mpn', 'manufacturer'])
-      const made = after.parts.find((part) => part.id === PART)!
-      assert(made.choice.mode === 'create')
-      assert.deepEqual(made.choice.spec.manufacturer, SPEC.manufacturer)
+      // The one company of that name, in any case, and then one the operator chose itself.
+      for (const name of ['MAKER', null]) {
+        const after = await start(name)
+        assert.deepEqual(told(), ['mpn', 'manufacturer'])
+        const made = after.parts.find((part) => part.id === PART)!
+        assert(made.choice.mode === 'create')
+        assert.deepEqual(made.choice.spec.manufacturer, SPEC.manufacturer)
+      }
     })
   })
 
