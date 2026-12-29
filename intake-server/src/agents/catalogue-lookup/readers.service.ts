@@ -1,12 +1,12 @@
 import { readBoundedBody } from '#/capture/bounded-body.ts'
-import { catalogueReader } from '#/capture/catalogue.ts'
+import { catalogueReader, type CatalogueTarget } from '#/capture/catalogue.ts'
 import { recordGone } from '#/execution/response.ts'
 import { matchReader, type MatchTarget } from '#/inventory/match-reads.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
 import type { LookupReaders } from './inventree.service.ts'
 
 /** The two read-only list calls and the detail read a lookup makes. */
-export type LookupTarget = Parameters<typeof catalogueReader>[0] & MatchTarget
+export type LookupTarget = CatalogueTarget & MatchTarget
 
 /** InvenTree's name for each record a lookup reads, which its missing-record reply gives. */
 const MODELS = { get_category: 'PartCategory', get_company: 'Company' } as const
