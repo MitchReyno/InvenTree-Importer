@@ -24,7 +24,7 @@ One batch of eight lots, read from the development database that day (the batch 
 
 Paths are under `intake-server/src`.
 
-- A lot is put on a session in one place only: `claimGroup` (`processing/lot-claim.service.ts`), in the transaction that creates the session. The rule is in `docs/agent-sessions.md` ("Grouping at claim", decided 2026-11-23): a session never takes a lot after its claim, so its inputs stay sealed. The main spec says a lot that becomes ready after the claim goes to a new session.
+- A lot is put on a session in one place only: `claimGroup` (`processing/lot-claim.service.ts`), in the transaction that creates the session. The rule was decided on 2026-11-23 and is in the main spec and `intake-server/src/processing/ARCHITECTURE.md`: a session never takes a lot after its claim, so its inputs stay sealed. The main spec says a lot that becomes ready after the claim goes to a new session.
 - The claim sweep ran on every pass of the session worker, about twice a second, and sealed whatever was unclaimed at that instant.
 - Match settles lots one at a time, each after its own inventory reads, so a batch's lots become ready about a second apart.
 - `sameGroupTerms` requires the same Match mode and the same step text.

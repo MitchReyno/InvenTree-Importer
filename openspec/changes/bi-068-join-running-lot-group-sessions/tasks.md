@@ -43,13 +43,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "A joined lot is introduced by the session's next turn", except its history, and "A lot never told to its session is released when the session can't go on".
 
-- TDD approach: RED: PostgreSQL cases that seed a joined lot in a queued, waiting and finished session and expect a wake, a prompt with only that lot's section, and a mark after settlement. Then a crashed, timed-out and put-back turn (no mark), a held lot (no wake), a lot gone before the claim (idled) and before the send (put back), each conversation loss (released, the peers kept), Cancel before the wake, and a session with no join rows, unchanged.
+- TDD approach: RED: PostgreSQL cases that seed a joined lot in a queued, waiting and finished session and expect a wake, a prompt with only that lot's section, and a mark after settlement. Then a crashed, timed-out and put-back turn (no mark), a held lot (no wake), a lot gone before the claim (idled) and before the send (put back), each lost conversation and missing sign-in (the lot released, done lots still `ready`, the others kept), Cancel before the wake, and a session with no join rows, unchanged.
 
 - Verification: the new cases and the existing lot-group, turn-claim and settlement files in CI; `pnpm test`; `pnpm test:obligations`.
 
 - Risks and decisions: the claim's role runs the release, so the test uses that role.
 
-- [ ] 1.1 Recheck design D2, D3 and D6 against `memberClaim`, the release paths and "Lots leave a group only for these causes" as `revalidate-stale-lots-in-session` merged them, and correct the design first. List every reader of memberships (`grep -rn "memberWork(\|attemptMembers(\|processing_attempt_lot\|processing_lot_work" intake-server/src`) and say for each whether a lot not yet introduced changes it.
+- [ ] 1.1 Recheck design D2, D3 and D6 against `memberClaim`, the release paths and "Lots leave a group only for these causes" as `revalidate-stale-lots-in-session` merged them, and correct the design first. List every reader of memberships (`grep -rn "memberWork(\|attemptMembers(\|processing_attempt_lot\|processing_lot_work" intake-server/src`) and of the turn count (`grep -rn "turnCount\|turn_count" intake-server/src`) and say for each whether a lot not yet introduced changes it.
 
 - [ ] 1.2 RED: add the cases above and see them fail for the expected reason.
 
@@ -65,13 +65,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `claimGroup` joins lots to a session, sets them aside for a running one, or forms a group (design D1, D3, D4, D5).
 
-- Scope and approach: the pure choice over candidate sessions; the terms both sides are compared by, built from the settings and the lot's mode without preparing an input; the join's writes beside `createLotGroupAttempt`; the settings column, contract field and default; the frontend draft carrying the field unchanged.
+- Scope and approach: the pure choice over candidate sessions; the terms both sides are compared by, built from the settings, the step text the lot was queued with and its mode, without preparing an input; the join's writes beside `createLotGroupAttempt`; the settings column, contract field and default; the frontend draft carrying the field unchanged.
 
 - Prerequisites: 1.
 
 - Acceptance: "A late lot joins an existing session between turns"; "Which sessions can take a late lot"; "A late lot waits for a session's turn to end", except its shown reason; "Finished sessions take late lots by setting", except its control; the three modified requirements.
 
-- TDD approach: RED: a decision table for the choice (each state, room, each compared field, the setting's three values either side of an hour, a lot that was there before, failed before or was started fresh); PostgreSQL cases for the writes, for a set-aside lot not blocking lots with other terms, and for joining a queued session with no slot free. Then the seeded sequence test (design, "Verification strategy").
+- TDD approach: RED: a decision table for the choice (each state, room, each compared field, the setting's three values either side of an hour, a lot that was there before, failed before, left before it was introduced or was started fresh; step text saved before and after queueing; a mix of lots that may and may not join); PostgreSQL cases for the writes, for a real Start fresh of an active lot (its times are equal), for a set-aside lot not blocking lots with other terms, and for joining a queued session with no slot free. Then the seeded sequence test (design, "Verification strategy").
 
 - Verification: those files in CI, the sequence test at `TEST_PROFILE=deep`, and `lot-groups.functional.test.ts` extended with a late lot on a finished session and added to `processing-stages` in `tooling/test-obligations/register.json`; `pnpm test`; frontend typecheck.
 

@@ -77,4 +77,4 @@ Assumptions, open to change in review:
 
 - The setting covers Research and Images together, starts as "Always", and "recently" is one hour, which is not itself a setting.
 - Room counts every lot the session has served, including those done or gone, because each adds to its conversation.
-- A lot queued by Start fresh, or after its session failed, gets a new session, so one bad conversation can't take it twice.
+- A lot queued by Start fresh, or after its session failed, gets a new session, so one bad conversation can't take it twice. So does a lot that left a session before a turn introduced it.

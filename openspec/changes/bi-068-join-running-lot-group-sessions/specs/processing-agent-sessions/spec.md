@@ -14,13 +14,19 @@ A queued Research or Images lot SHALL join a session of its batch and stage that
 
 ### Requirement: Which sessions can take a late lot
 
-A session can take a late lot only when it was sealed with the provider, sign-in method, model, effort, instructions, description style, web settings and Match mode the lot would be, has served fewer lots than its room allows, counting those done or gone, and has never held that lot. A finished session SHALL also need the finished-session setting to allow it. A lot queued by Start fresh, or after its session failed, SHALL get a new session.
+A session can take a late lot only when it was sealed with the provider, sign-in method, model, effort, instructions, description style, web settings and Match mode the lot would be, has served fewer lots than its room allows, counting those done or gone, and has never held that lot. The lot's step instructions SHALL be those saved when it was queued. A finished session SHALL also need the finished-session setting to allow it. A lot queued by Start fresh, after its session failed, or after leaving a session before a turn introduced it, SHALL get a new session.
 
 #### Scenario: Settings changed since the session was formed
 
 - **GIVEN** a finished Images session sealed with one model
 - **WHEN** the operator picks another model and a late lot becomes ready
 - **THEN** the lot goes to a new session with the new model.
+
+#### Scenario: Step instructions saved while a lot waits
+
+- **GIVEN** a lot queued before the operator changed the Research step instructions, and a finished session sealed after the change
+- **WHEN** the lot is claimed
+- **THEN** it doesn't join that session, and its own session follows the instructions it was queued with.
 
 #### Scenario: Start fresh gets a new session
 
@@ -30,7 +36,7 @@ A session can take a late lot only when it was sealed with the provider, sign-in
 
 ### Requirement: A late lot waits for a session's turn to end
 
-A lot SHALL NOT join a session whose turn is running. When only a running session could otherwise take it, the lot SHALL stay queued until that turn ends, with that as its shown reason, and other lots SHALL still be claimed.
+A lot SHALL NOT join a session whose turn is running. When only a running session could otherwise take it, the lot SHALL stay queued until that turn ends or passes its time limit, with that as its shown reason, and other lots SHALL still be claimed.
 
 #### Scenario: A lot arrives during a turn
 
@@ -70,13 +76,19 @@ The session's history SHALL show when each late lot joined, the same through eve
 
 ### Requirement: A lot never told to its session is released when the session can't go on
 
-When a session's conversation can't be resumed or it waits for a sign-in, each joined lot that no turn has introduced SHALL be released and queued again. Its other lots SHALL stay as they are.
+When a session's conversation can't be resumed or it waits for a sign-in, each joined lot that no turn has introduced SHALL be released and queued again for a new session, and each lot already done SHALL stay done with its output. Its other lots SHALL need Start fresh, as they do without a join.
 
 #### Scenario: Conversation lost
 
-- **GIVEN** a finished session holding lot A, which lot B has just joined
+- **GIVEN** a finished session holding lot A, which is done, and lot B, which has just joined
 - **WHEN** the session's conversation can't be resumed
-- **THEN** B is queued again and goes to another session, and A stays with the first, which offers Start fresh.
+- **THEN** B is queued again and goes to a new session, and A still reads as done with its result.
+
+#### Scenario: Several finished sessions and no sign-in
+
+- **GIVEN** three finished sessions with room, and a provider that is signed out
+- **WHEN** a late lot joins the first and its turn needs a sign-in
+- **THEN** the lot goes to a new session, which waits for the sign-in, and the other two finished sessions are untouched.
 
 ### Requirement: Finished sessions take late lots by setting
 

@@ -26,12 +26,13 @@ Goals are in the [proposal](proposal.md). The invariants:
 3. A joined lot stays owed a turn until a turn that was given its brief has run.
 4. A session never serves more lots than its cap, counting every lot it has served.
 5. A joined lot never waits on a session that only Start fresh can continue.
+6. A join never leaves a done lot needing Start fresh.
 
 ## Decisions and alternatives
 
 ### D1. Join between turns only (JL-1)
 
-`claimGroup` chooses its lots as today. For the first lot's terms (D3) it then looks at the batch's sessions of that stage that have room and still hold a lot. It tries the rows below in order, and the oldest session within a row:
+`claimGroup` places each claimable lot on its own, oldest first. It looks at the sessions of the lot's batch and stage that can take it (D3) and still hold a lot, tries the rows below in order, and takes the oldest session within a row:
 
 | Session state                                   | What the claim does                                                                           |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -40,7 +41,9 @@ Goals are in the [proposal](proposal.md). The invariants:
 | `running`                                       | As many of these lots as the session has room for are set aside for this pass                 |
 | any other                                       | Ignored                                                                                       |
 
-With none of these, a new group is formed as today. Lots set aside are skipped, not returned as `waiting`, so lots with other terms are still claimed in the same pass. A lot stops being set aside when the turn ends: the session is then queued, waiting, finished or no longer usable, and the next pass, half a second later, applies the table again. A turn is stopped at 15 minutes, which bounds the wait.
+Lots with none of these form a new group as today. So one that must have a new session (D3) never takes the others with it. Lots set aside are skipped, not returned as `waiting`, so other lots are still claimed in the same pass. The slot check and the early return for fewer lots than the cap run only once no lot can join a queued session. A lot stops being set aside when the turn ends: the session is then queued, waiting, finished or no longer usable, and the next pass, half a second later, applies the table again. A turn is stopped at 15 minutes. No lot is set aside for a session whose slot was claimed longer ago than that, as when its process can't be confirmed gone, so one stuck session can't hold lots. A session that goes straight into another turn can make a lot wait again.
+
+Three writers change a session's state without the batch lock: the worker's start sweep, held-slot recovery and `settleCancelledIdleSessions`. They only stop a running session, or settle one that is cancelled or holds no lot. The claim therefore checks the attempt's state as well as the session's.
 
 `interrupted` is left out. The wake sweep may resume it, but often the operator has to act first.
 
@@ -66,13 +69,13 @@ It writes nothing on the session. The claim's database role can't change a sessi
 
 Settlement marks as introduced exactly the lots the prompt held, and only when the turn ran to its end. A crash, a startup timeout or a put-back leaves them owed, and the next turn gives the brief again. A second copy is harmless.
 
-`memberClaim` treats a lot not yet introduced as before its first turn, whatever the session's turn count.
+A lot not yet introduced is before its first turn, whatever the session's turn count. Every reader that uses the turn count to ask that about a lot uses the helper instead: today `memberClaim`, and the same-revision decision item that `revalidate-stale-lots-in-session` adds (its D5).
 
 Rejected: an inbox notice telling the agent to call `read_lot`. It can be acknowledged without the lot being read, which was #1009's fourth finding.
 
 ### D3. Which session matches
 
-The session's first lot's input is compared with what a new session would seal from the settings saved now. The comparison needs only the settings and the lot's Match mode, not a prepared input, so the page can use it too (D7). These must be equal: profile, provider, sign-in method, model, effort, instruction and stage pack digests, step text, description style, web settings and Match mode. A turn runs under the session's own input, so any difference would run the lot under settings it wasn't sealed with. `settings_revision` is not compared, since any save changes it.
+The session's first lot's input is compared with what a new session would seal from the settings saved now. One field differs: a lot seals the step text saved when it was queued (`step_instructions`), so that text is compared with the session's, not the setting now. The comparison needs only the settings, that text and the lot's Match mode, not a prepared input, so the page can use it too (D7). These must be equal: profile, provider, sign-in method, model, effort, instruction and stage pack digests, step text, description style, web settings and Match mode. A turn runs under the session's own input, so any difference would run the lot under settings it wasn't sealed with. `settings_revision` is not compared, since any save changes it.
 
 The settings are read without a lock, as the claim does now. A save that lands just after is the same race as for a new session.
 
@@ -81,7 +84,7 @@ Room is the lower of the session's sealed cap and the setting now, less every lo
 A lot is not joined to a session when:
 
 - it has been in that session before (the membership key allows one row for each);
-- its latest membership ended as `failed`, or Start fresh queued it since its latest membership. It gets a new session, as the main spec says of Start fresh.
+- it must have a new session: its latest membership ended as `failed`, or ended before the lot was introduced, or Start fresh queued it since that membership. Start fresh is told by a `processing_lot_restart` row later than the membership's `joined_at`. Its `ended_at` won't do: Start fresh writes both in one transaction, with the same time.
 
 ### D4. Finished sessions are a setting (JL-2)
 
@@ -100,7 +103,7 @@ So a joined lot's own input is checked against one input's media limits, and the
 ### D6. A session that can't go on
 
 - **`failed`:** `settleFailedGroup` settles every lot, joined ones included, with no change.
-- **`resume_unavailable` or `waiting_for_login`:** `revalidate-stale-lots-in-session` lists the only causes a lot leaves for, and this adds one. Only Start fresh continues these, so a lot not yet introduced would be stuck. The same sweep, on the claim's connection, releases each one and queues it again with the step text it had. Its next session is another one, by D3. Introduced lots stay, as today.
+- **`resume_unavailable` or `waiting_for_login`:** `revalidate-stale-lots-in-session` lists the only causes a lot leaves for, and this adds one. Only Start fresh continues these, so a lot not yet introduced would be stuck. The same sweep, on the claim's connection, releases each one and queues it again with the step text it had. It gets a new session (D3), so it can't go on to use up one finished session after another. A lot that is done leaves as finished, and its job reads `ready`, by the check `settleFailedGroup` uses (`finishedIn`). Without that, a join would turn it from Done into waiting or failed. Introduced lots that aren't done stay, and need Start fresh as today.
 - **Cancelled by the operator:** its lots are cancelled with it, as today.
 
 A new group whose sign-in is missing holds its lots in `waiting_for_login` as today, because those lots have no join row. So a released lot can't go round in a loop.
@@ -125,22 +128,22 @@ One helper says whether a lot is waiting to be introduced: active membership, a 
 
 Events that can land between the steps, and what each does:
 
-| Gap                | Event                                  | Result                                                                                  |
-| ------------------ | -------------------------------------- | --------------------------------------------------------------------------------------- |
-| Join to wake       | Worker stops                           | The next pass wakes the session: the row says it is owed                                |
-| Join to wake       | Match holds the lot                    | Not runnable, so it wakes nothing. Its `match` item does later                          |
-| Join to turn claim | The lot leaves, or is retired          | No lot is owed. The turn's claim puts the session back as it was                        |
-| Turn claim to send | The lot leaves or its evidence changes | `openingChanged` puts the turn back                                                     |
-| Send to settlement | The lot leaves                         | The session is told, as today. Settlement marks the row, which no longer matters        |
-| Send to settlement | Another lot becomes ready              | It is set aside (D1)                                                                    |
-| Send to settlement | The turn crashes                       | Not introduced. The next turn gives the brief again, and three crashes fail the session |
-| Any                | The conversation can't be resumed      | D6 releases the lot                                                                     |
+| Gap                | Event                                                 | Result                                                                                  |
+| ------------------ | ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Join to wake       | Worker stops                                          | The next pass wakes the session: the row says it is owed                                |
+| Join to wake       | Match holds the lot                                   | Not runnable, so it wakes nothing. Its `match` item does later                          |
+| Join to turn claim | The lot leaves, or is retired                         | No lot is owed. The turn's claim puts the session back as it was                        |
+| Turn claim to send | The lot leaves or its evidence changes                | `openingChanged` puts the turn back                                                     |
+| Send to settlement | The lot leaves                                        | The session is told, as today. Settlement marks the row, which no longer matters        |
+| Send to settlement | Another lot becomes ready                             | It is set aside (D1)                                                                    |
+| Send to settlement | The turn crashes                                      | Not introduced. The next turn gives the brief again, and three crashes fail the session |
+| Any                | The conversation can't be resumed, or needs a sign-in | D6 releases the lot to a new session, and done lots stay done                           |
 
 ## Verification strategy
 
-- **Unit:** the session choice (D1, D3, D4) as a pure function over candidate sessions, covering every row of D1's table and every compared field; the joined prompt's text.
+- **Unit:** the choice for each lot (D1, D3, D4) as a pure function over candidate sessions, covering every row of D1's table and every compared field, with the step text changed on either side of the queueing; the joined prompt's text.
 - **PostgreSQL:** the claim's writes and refusals, the wake readers, settlement's marking, D6's sweep under the claim's own role, and Cancel in the gap before the wake.
-- **Seeded sequence test:** random orders of a lot becoming ready, joining, being held, released, retired, corrected or cancelled, with turns that end, crash, time out or lose their conversation, settings changes, and events in each gap above. It checks the five invariants after every step, and that every lot is finally introduced, released or ended.
+- **Seeded sequence test:** random orders of a lot becoming ready, joining, being held, released, retired, corrected or cancelled, with turns that end, crash, time out or lose their conversation, settings changes, and events in each gap above. It checks the six invariants after every step, and that every lot is finally introduced, released or ended.
 - **Live VM check:** a joined lot on a resumed Claude session gets its own published output, and earlier lots' outputs are untouched. Token use is recorded for a join to a finished session and for the same lot in a new one. Codex too when it is signed in; otherwise recorded as not run.
 
 Core flows touched:
@@ -151,12 +154,20 @@ Core flows touched:
 
 ## Migration, rollout and recovery
 
-One additive migration: the table, its guard (identity fixed, `introduced_turn` set once) and grants, and the settings column with its default. Existing sessions have no join rows and read as before, so no batch needs wiping. Setting the cap to 1 stops joins and grouping; "Never" stops only joins to finished sessions.
+One additive migration: the table, its guard (identity fixed, `introduced_turn` set once), and the settings column with its default. The grants, which `grants.ts` lists by column:
+
+| Role                       | Needs                                                                   |
+| -------------------------- | ----------------------------------------------------------------------- |
+| Claim (`grantAgentWriter`) | Select and insert on the join table                                     |
+| Session worker             | Select and update of `introduced_turn`                                  |
+| API                        | Select on the join table, and update of the new `agent_settings` column |
+
+Existing sessions have no join rows and read as before, so no batch needs wiping. Setting the cap to 1 stops joins and grouping; "Never" stops only joins to finished sessions.
 
 ## Risks and open decisions
 
-- **A lot can wait up to 15 minutes with a slot free.** Accepted by JL-1. The reason is shown (D7).
-- **One more turn can fail a session whose other lots are done.** Those lots keep their outputs, and lose only the conversation.
+- **A lot can wait for a turn, usually minutes and at most 15 for each turn, with a slot free.** Accepted by JL-1. The reason is shown (D7).
+- **One more turn can end a session whose other lots are done,** by failing, losing its conversation or needing a sign-in. Those lots stay done with their outputs, and lose only the conversation. While a sign-in is missing, each late lot can end one finished session this way.
 - **A long conversation may lower quality or cost more than a new one.** Room counts every lot served, which bounds it, and task 4 measures it. If a join to a finished session clearly costs more, the default is worth asking Mitch about again.
 - **Done lots read as working while the session works on a late one.** It happens today when a message wakes the session, and joins make it more common. Not changed here.
 - **`revalidate-stale-lots-in-session` changes `memberClaim` and the release paths.** This starts after it, and task 1 rechecks D2 and D6 against what it merged.
