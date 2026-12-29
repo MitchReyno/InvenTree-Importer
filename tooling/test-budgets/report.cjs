@@ -50,42 +50,60 @@ function allowedFor(allow, file) {
   return allow.find((entry) => entry.file === file) ?? null
 }
 
-/**
- * How much slower this run is than the reference, per package, and never below `fastest`.
- *
- * Where `reference` holds the package's own files, each file is compared with its own time there
- * and the factor is the median of those ratios, so files added, removed or newly quick leave it
- * alone. Otherwise it is the median time of the files that take at least `minimumFileSeconds`,
- * over the package's `referenceMedianSeconds`. A package with fewer than `minimumFiles` files to
- * go by, or no reference, gets none. Where `kinds` names a package's kinds, only those files
- * count, so its other tiers' timings cannot loosen a budget.
- *
- * File budgets and scaled elapsed gates scale by it, so a slow runner does not fail what is slow
- * only because the whole run is. It cannot tell a slow runner from a change that slows most files:
- * only a gate's ceiling, or a gate that does not scale, catches that.
- */
-// TODO(#689): a change that slows most files, or adds many quick intake files, moves the factor.
-function runSpeedFactors(files, runSpeed = {}, reference = {}, { fastest = 1 } = {}) {
-  const medians = runSpeed.referenceMedianSeconds ?? {}
-  const minimumFileSeconds = runSpeed.minimumFileSeconds ?? 0
-  const ratios = new Map()
-  for (const file of files) {
-    const own = reference[file.package]
-    if (runSpeed.kinds?.[file.package]?.includes(file.kind) === false) {
-      continue
-    }
-    const base = own ? own[file.file] : medians[file.package]
-    if (base === undefined || (!own && file.seconds < minimumFileSeconds)) {
-      continue
-    }
-    ratios.set(file.package, [...(ratios.get(file.package) ?? []), file.seconds / base])
-  }
+/** The speed group a file is in: its package, then its Vitest project if it has one, or its kind. */
+function speedGroup(file) {
+  return `${file.package} ${file.project ?? file.kind}`
+}
 
-  return Object.fromEntries(
-    [...ratios]
-      .filter(([, values]) => values.length >= (runSpeed.minimumFiles ?? 1))
-      .map(([pkg, values]) => [pkg, Math.max(fastest, percentile(values, 0.5))]),
-  )
+/**
+ * How many times slower than the reference each group ran, for the groups with enough to go by.
+ *
+ * A group with reference times for its files is the median of each file's time over its own there,
+ * so files added, removed or newly quick leave it alone. One with a single number is a whole run's
+ * elapsed time over that number, which start-up dominates in a run of a few quick tests.
+ */
+function groupSpeeds(groups, files, elapsed, reference, minimumFiles) {
+  const speeds = {}
+  for (const group of groups) {
+    const base = reference[group]
+    if (typeof base === 'number') {
+      // A run that crashed at its start left a short time and no files, and tells nothing.
+      const reported = files.some((file) => speedGroup(file) === group.replace(' test:', ' '))
+      if (reported && elapsed[group] !== undefined) {
+        speeds[group] = elapsed[group] / base
+      }
+      continue
+    }
+    const ratios = files
+      .filter((file) => speedGroup(file) === group && base?.[file.file] !== undefined)
+      .map((file) => file.seconds / base[file.file])
+    if (ratios.length >= minimumFiles) {
+      speeds[group] = percentile(ratios, 0.5)
+    }
+  }
+  return speeds
+}
+
+/**
+ * How much slower this run is than the reference, per package: its slowest-changing group.
+ *
+ * A slow runner slows every group; a change that slows some leaves the others where they were, so
+ * the lowest group keeps the slowed one from loosening its own limits. The groups come from
+ * `runSpeed.groups`, and those another job runs are left out. A package none of whose groups can be
+ * measured has no factor.
+ */
+// TODO(#689): the intake unit and component jobs run one group each, so a change that slows most of it reads as a slow runner.
+function runSpeedFactors(files, elapsed, runSpeed = {}, reference = {}) {
+  const factors = {}
+  const groups = {}
+  for (const [packageName, names] of Object.entries(runSpeed.groups ?? {})) {
+    const speeds = groupSpeeds(names, files, elapsed, reference, runSpeed.minimumFiles ?? 1)
+    if (Object.keys(speeds).length > 0) {
+      factors[packageName] = Math.min(...Object.values(speeds))
+      groups[packageName] = speeds
+    }
+  }
+  return { factors, groups }
 }
 
 /**
@@ -118,9 +136,17 @@ function evaluate(files, elapsed, budgets, allow, reference) {
   const violations = []
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
-  const runSpeed = runSpeedFactors(files, budgets.runSpeed, reference)
-  for (const packageName of new Set(files.map((file) => file.package))) {
-    if (reference?.[packageName] && runSpeed[packageName] === undefined) {
+  const { factors: runSpeed, groups: speedGroups } = runSpeedFactors(
+    files,
+    elapsed,
+    budgets.runSpeed,
+    reference,
+  )
+  for (const packageName of Object.keys(budgets.runSpeed?.groups ?? {})) {
+    const hasBudget = files.some(
+      (file) => file.package === packageName && budgets.perFileSeconds?.[file.kind] != null,
+    )
+    if (hasBudget && runSpeed[packageName] === undefined) {
       notices.push(
         `${packageName}: too few of its files are in reference.json to tell this run's speed, so its file budgets are not scaled`,
       )
@@ -140,7 +166,8 @@ function evaluate(files, elapsed, budgets, allow, reference) {
 
   for (const file of files) {
     const budget = budgets.perFileSeconds?.[file.kind]
-    const factor = runSpeed[file.package] ?? 1
+    // A fast run never tightens a file's budget.
+    const factor = Math.max(1, runSpeed[file.package] ?? 1)
     if (budget != null && file.seconds > budget * factor) {
       const scaled = factor > 1 ? ` × ${factor.toFixed(2)} for this run's speed` : ''
       record(
@@ -200,7 +227,7 @@ function evaluate(files, elapsed, budgets, allow, reference) {
       }
     })
 
-  return { violations, notices, summary, runSpeed }
+  return { violations, notices, summary, runSpeed, speedGroups }
 }
 
 function formatSeconds(value) {
@@ -223,9 +250,12 @@ function jobSection({ job, files, elapsed, result }, budgets) {
   }
   const factors = Object.entries(result.runSpeed)
   if (factors.length > 0) {
-    lines.push('', '| Package | Run speed factor |', '| --- | --- |')
+    lines.push('', '| Package | Run speed factor | Lowest of |', '| --- | --- | --- |')
     for (const [pkg, factor] of factors) {
-      lines.push(`| ${pkg} | ${factor.toFixed(2)} |`)
+      const measured = Object.entries(result.speedGroups[pkg]).map(
+        ([group, speed]) => `${group} ${speed.toFixed(2)}`,
+      )
+      lines.push(`| ${pkg} | ${factor.toFixed(2)} | ${measured.join(', ')} |`)
     }
   }
   const gates = Object.entries(elapsed)
@@ -357,7 +387,7 @@ function run(argv) {
   return { text: `${lines.join('\n')}\n`, violations, absent }
 }
 
-module.exports = { SUITES, evaluate, percentile, run, runSpeedFactors }
+module.exports = { SUITES, evaluate, percentile, run, runSpeedFactors, speedGroup }
 
 if (require.main === module) {
   const { text, violations, absent } = run(process.argv.slice(2))

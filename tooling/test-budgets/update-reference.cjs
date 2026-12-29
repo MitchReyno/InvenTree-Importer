@@ -1,16 +1,17 @@
 'use strict'
 
-// Rewrites reference.json, the file times a run's speed is judged by, from CI runs' reports.
+// Rewrites a package's part of reference.json, the times a run's speed is judged by, from CI runs'
+// reports.
 //
 // Usage: node tooling/test-budgets/update-reference.cjs <package> <speed.json>...
 //
 // Each report is a job's `test-speed-*` artifact. Give several, slow and fast, of every job that
-// runs the package. A run's times are divided by its speed under the present reference, so the new
-// one keeps the budgets as strict as they are.
+// runs the package's speed groups. A run's times are divided by its speed under the present
+// reference, so the new one keeps the budgets as strict as they are.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { percentile, runSpeedFactors } = require('./report.cjs')
+const { percentile, runSpeedFactors, speedGroup } = require('./report.cjs')
 
 const REFERENCE = join(__dirname, 'reference.json')
 const BUDGETS = join(__dirname, 'budgets.json')
@@ -19,35 +20,73 @@ const MINIMUM_SECONDS = 0.1
 
 const inRepository = (file) => existsSync(join(__dirname, '../..', file))
 
-/** The package's new reference from its files' times in each run. */
-function nextReference(packageName, runs, runSpeed, reference, exists = inRepository) {
-  const times = new Map()
-  for (const files of runs) {
-    const own = files.filter((file) => file.package === packageName)
-    const factor = runSpeedFactors(own, runSpeed, reference, { fastest: 0 })[packageName]
-    if (factor === undefined) {
-      throw new Error(
-        `a run has too few of ${packageName}'s reference files to tell its speed; use runs from before they were removed`,
-      )
-    }
-    for (const { file, seconds } of own) {
-      times.set(file, [...(times.get(file) ?? []), seconds / factor])
-    }
-  }
-  const missing = Object.keys(reference[packageName]).filter(
-    (file) => !times.has(file) && exists(file),
-  )
-  if (missing.length > 0) {
+function median(values) {
+  return Number(percentile(values, 0.5).toFixed(3))
+}
+
+/**
+ * A run's times by group and file, and by group alone for a whole run's, at the reference's speed.
+ * The run's speed is the median of its groups, not the lowest: one group that has become slower or
+ * quicker then takes a new reference, and the others keep theirs.
+ */
+function timesAtReferenceSpeed({ files, elapsed = {} }, packageName, runSpeed, reference) {
+  const speeds = runSpeedFactors(files, elapsed, runSpeed, reference).groups[packageName]
+  if (speeds === undefined) {
     throw new Error(
-      `no run has ${missing.length} reference files, such as ${missing[0]}; give the reports of every job that runs ${packageName}`,
+      `a run has too few of ${packageName}'s reference files to tell its speed; use runs from before they were removed`,
     )
   }
-  return Object.fromEntries(
-    [...times]
-      .map(([file, seconds]) => [file, Number(percentile(seconds, 0.5).toFixed(3))])
-      .filter(([, seconds]) => seconds >= MINIMUM_SECONDS)
-      .sort(([a], [b]) => (a < b ? -1 : 1)),
-  )
+  const speed = percentile(Object.values(speeds), 0.5)
+  const groups = runSpeed.groups[packageName]
+  return {
+    files: files
+      .filter((file) => groups.includes(speedGroup(file)))
+      .map((file) => ({ group: speedGroup(file), file: file.file, seconds: file.seconds / speed })),
+    elapsed: groups
+      .filter((group) => typeof reference[group] === 'number' && elapsed[group] !== undefined)
+      .map((group) => ({ group, seconds: elapsed[group] / speed })),
+  }
+}
+
+/** The reference with the package's groups measured again from each run's `{ files, elapsed }`. */
+function nextReference(packageName, runs, runSpeed, reference, exists = inRepository) {
+  const groups = runSpeed.groups[packageName]
+  if (groups === undefined) {
+    throw new Error(`${packageName} has no speed groups in budgets.json`)
+  }
+  const measured = runs.map((run) => timesAtReferenceSpeed(run, packageName, runSpeed, reference))
+  const next = { ...reference }
+  for (const group of groups) {
+    if (typeof reference[group] === 'number') {
+      const seconds = measured.flatMap((run) => run.elapsed).filter((row) => row.group === group)
+      if (seconds.length === 0) {
+        throw new Error(
+          `no run has ${group}'s elapsed time; give the reports of the job that runs it`,
+        )
+      }
+      next[group] = median(seconds.map((row) => row.seconds))
+      continue
+    }
+    const times = new Map()
+    for (const { file, seconds } of measured
+      .flatMap((run) => run.files)
+      .filter((row) => row.group === group)) {
+      times.set(file, [...(times.get(file) ?? []), seconds])
+    }
+    const missing = Object.keys(reference[group]).filter((file) => !times.has(file) && exists(file))
+    if (missing.length > 0) {
+      throw new Error(
+        `no run has ${missing.length} reference files of ${group}, such as ${missing[0]}; give the reports of every job that runs ${packageName}'s groups`,
+      )
+    }
+    next[group] = Object.fromEntries(
+      [...times]
+        .map(([file, seconds]) => [file, median(seconds)])
+        .filter(([, seconds]) => seconds >= MINIMUM_SECONDS)
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    )
+  }
+  return next
 }
 
 if (require.main === module) {
@@ -56,10 +95,13 @@ if (require.main === module) {
     throw new Error('usage: update-reference.cjs <package> <speed.json>...')
   }
   const json = (path) => JSON.parse(readFileSync(path, 'utf8'))
-  const reference = json(REFERENCE)
-  const runs = reports.map((path) => json(path).files)
-  reference[packageName] = nextReference(packageName, runs, json(BUDGETS).runSpeed, reference)
-  writeFileSync(REFERENCE, `${JSON.stringify(reference, null, 2)}\n`)
+  const next = nextReference(
+    packageName,
+    reports.map(json),
+    json(BUDGETS).runSpeed,
+    json(REFERENCE),
+  )
+  writeFileSync(REFERENCE, `${JSON.stringify(next, null, 2)}\n`)
 }
 
 module.exports = { nextReference }
