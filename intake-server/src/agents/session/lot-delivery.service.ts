@@ -291,8 +291,12 @@ export class GroupDeliveries {
   }
 }
 
+/**
+ * The next item for the turn. It counts as given only once its transaction has committed, so a
+ * read that fails, or whose commit's answer is lost, gives the same item again.
+ */
 export async function nextGroupDelivery(pool: Pool, group: LotGroup, deliveries: GroupDeliveries) {
-  return transaction(pool, async (client) => {
+  const next = await transaction(pool, async (client) => {
     await lockLineageBatch(client, group.lineageId)
     const lineages = await deliveryLineages(client, group, true)
     for (const lane of deliveryLanes(lineages)) {
@@ -304,14 +308,15 @@ export async function nextGroupDelivery(pool: Pool, group: LotGroup, deliveries:
       const payload = await deliverablePayload(client, row.kind, row.payload)
       const lot =
         lane === CONTROLS || lane === group.lineageId ? '' : `, lot ${await lotOfJob(client, lane)}`
-      const number = deliveries.give(lane, row.seq)
       return {
         text: `Inbox item ${row.id} (sequence ${row.seq}${lot}, ${row.kind}): ${JSON.stringify(payload)}`,
-        seq: number,
+        lane,
+        seq: row.seq,
       }
     }
     return undefined
   })
+  return next && { text: next.text, seq: deliveries.give(next.lane, next.seq) }
 }
 
 async function lotOfJob(client: PoolClient, jobId: string) {
