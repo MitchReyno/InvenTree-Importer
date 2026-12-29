@@ -56,8 +56,10 @@ function isSchemaObject(value: unknown): value is SchemaNode {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+type SubschemaTest = (child: unknown, keyword: string) => boolean
+
 /** Whether any direct sub-schema passes, told its keyword: those `mapSubschemas` copies, uncopied. */
-function someSubschema(schema: SchemaNode, test: (child: unknown, keyword: string) => boolean) {
+function someSubschema(schema: SchemaNode, test: SubschemaTest) {
   const read = (keyword: string) =>
     Object.prototype.propertyIsEnumerable.call(schema, keyword) ? schema[keyword] : undefined
 
@@ -147,15 +149,6 @@ interface PlainCache {
  */
 function inheritedToJson() {
   return 'toJSON' in Object.prototype || 'toJSON' in Array.prototype
-}
-
-/** What one rewrite has found of each schema. */
-type SchemaCache<Found> = Pick<WeakMap<SchemaNode, Found>, 'get' | 'set'>
-
-/** Keeps nothing while an inherited `toJSON` is present, since the hook may change a schema. */
-function schemaCache<Found>(hooked: boolean): SchemaCache<Found> {
-  const cache = new WeakMap<SchemaNode, Found>()
-  return hooked ? { get: () => undefined, set: () => cache } : cache
 }
 
 /**
@@ -260,23 +253,65 @@ function serialiser(hooked: boolean): (value: unknown) => string {
   return serialise
 }
 
+/** What one rewrite has found of each schema. */
+type SchemaCache<Found> = Pick<WeakMap<SchemaNode, Found>, 'get' | 'set'>
+
+/** How one rewrite reads schemas, and what it has found of them. */
+interface Reading {
+  plain: PlainCache
+  serialise: (value: unknown) => string
+  some: typeof someSubschema
+  nodeKeywords: SchemaCache<boolean>
+  structured: SchemaCache<boolean>
+  walks: SchemaCache<number>
+}
+
+/**
+ * With an inherited `toJSON`, serialising a schema may change any other. So nothing found is kept,
+ * and a schema is copied before its sub-schemas are visited, as the rewrite itself does.
+ */
+function hookedReading(): Reading {
+  const nothing = { get: () => undefined, set: () => new WeakMap<never, never>() }
+  return {
+    plain: { has: () => false, add: (value) => value },
+    serialise: serialiser(true),
+    some(schema, test) {
+      let found = false
+      mapSubschemas(schema, (child, keyword) => {
+        found ||= test(child, keyword)
+        return child
+      })
+      return found
+    },
+    nodeKeywords: nothing,
+    structured: nothing,
+    walks: nothing,
+  }
+}
+
+function plainReading(): Reading {
+  return {
+    plain: new WeakSet(),
+    serialise: serialiser(false),
+    some: someSubschema,
+    nodeKeywords: new WeakMap(),
+    structured: new WeakMap(),
+    walks: new WeakMap(),
+  }
+}
+
 /**
  * Whether a contract can be rewritten: it is plain JSON data, and avoids every keyword whose
  * meaning could change once a fragment moves.
  */
-function supported(
-  schema: unknown,
-  plain: PlainCache,
-  serialise: (value: unknown) => string,
-  nodeKeywords: SchemaCache<boolean>,
-): boolean {
-  if (!isJsonData(schema, plain)) {
+function supported(schema: unknown, reading: Reading): boolean {
+  if (!isJsonData(schema, reading.plain)) {
     return false
   }
   return (
     // A string's own method, so a form an inherited `toJSON` made `undefined` throws, not passes.
-    serialise(schema).search(UNSUPPORTED_KEYWORDS) === -1 &&
-    !usesNodeKeyword(schema as SchemaNode, nodeKeywords)
+    reading.serialise(schema).search(UNSUPPORTED_KEYWORDS) === -1 &&
+    !usesNodeKeyword(schema as SchemaNode, reading)
   )
 }
 
@@ -287,14 +322,13 @@ function supported(
  */
 const NODE_KEYWORDS = ['dependencies', '$schema']
 
-/** `known` keeps the answer for each schema, since contracts share sub-schemas. */
-function usesNodeKeyword(schema: SchemaNode, known: SchemaCache<boolean>): boolean {
-  let found = known.get(schema)
+function usesNodeKeyword(schema: SchemaNode, reading: Reading): boolean {
+  let found = reading.nodeKeywords.get(schema)
   if (found === undefined) {
     found =
       NODE_KEYWORDS.some((keyword) => Object.hasOwn(schema, keyword)) ||
-      someSubschema(schema, (child) => isSchemaObject(child) && usesNodeKeyword(child, known))
-    known.set(schema, found)
+      reading.some(schema, (child) => isSchemaObject(child) && usesNodeKeyword(child, reading))
+    reading.nodeKeywords.set(schema, found)
   }
   return found
 }
@@ -325,14 +359,14 @@ function isStructured(value: unknown): boolean {
  * compares those by deep equality, which an identical object passes at once but an equal copy
  * from another fragment may not, so such fragments are never merged.
  */
-function holdsStructuredData(schema: SchemaNode, known: SchemaCache<boolean>): boolean {
-  let found = known.get(schema)
+function holdsStructuredData(schema: SchemaNode, reading: Reading): boolean {
+  let found = reading.structured.get(schema)
   if (found === undefined) {
     found =
       isStructured(schema.const) ||
       (Array.isArray(schema.enum) && schema.enum.some(isStructured)) ||
-      someSubschema(schema, (child) => isSchemaObject(child) && holdsStructuredData(child, known))
-    known.set(schema, found)
+      reading.some(schema, (child) => isSchemaObject(child) && holdsStructuredData(child, reading))
+    reading.structured.set(schema, found)
   }
   return found
 }
@@ -356,13 +390,13 @@ function shareableAt(
   schema: SchemaNode,
   keyword: string,
   parent: SchemaNode,
-  structured: SchemaCache<boolean>,
+  reading: Reading,
 ): boolean {
   if (
     !('type' in schema) ||
     'patternProperties' in schema ||
     !definesWhatItRequires(schema) ||
-    holdsStructuredData(schema, structured)
+    holdsStructuredData(schema, reading)
   ) {
     return false
   }
@@ -376,12 +410,8 @@ function shareableAt(
  * How often each shareable sub-schema appears, keyed by its serialised form, exact only up to two.
  * Contracts share sub-schema objects, and a third walk of one would count what two have.
  */
-function countShareable(
-  schemas: SchemaNode[],
-  serialise: (value: unknown) => string,
-  structured: SchemaCache<boolean>,
-  walks: SchemaCache<number>,
-): Map<string, number> {
+function countShareable(schemas: SchemaNode[], reading: Reading): Map<string, number> {
+  const { serialise, some, walks } = reading
   const counts = new Map<string, number>()
 
   function visit(parent: SchemaNode) {
@@ -390,12 +420,12 @@ function countShareable(
       return
     }
     walks.set(parent, walked + 1)
-    someSubschema(parent, (schema, keyword) => {
+    some(parent, (schema, keyword) => {
       if (isSchemaObject(schema)) {
         const key = serialise(schema)
         if (
           key.length >= MIN_SHARED_SCHEMA_CHARACTERS &&
-          shareableAt(schema, keyword, parent, structured)
+          shareableAt(schema, keyword, parent, reading)
         ) {
           counts.set(key, (counts.get(key) ?? 0) + 1)
         }
@@ -421,17 +451,13 @@ function countShareable(
  * from the inlined schema.
  */
 export function sharedValidationSchemas(schemas: Record<string, unknown>): SharedValidationSchemas {
-  const hooked = inheritedToJson()
-  const plain: PlainCache = hooked ? { has: () => false, add: (value) => value } : new WeakSet()
-  const serialise = serialiser(hooked)
-  const nodeKeywords = schemaCache<boolean>(hooked)
-  const structured = schemaCache<boolean>(hooked)
+  const reading = inheritedToJson() ? hookedReading() : plainReading()
+  const { serialise } = reading
   // A contract registered under two names is compiled, and so counted, once for each.
   const eligible = Object.values(schemas).filter(
-    (schema): schema is SchemaNode =>
-      isSchemaObject(schema) && supported(schema, plain, serialise, nodeKeywords),
+    (schema): schema is SchemaNode => isSchemaObject(schema) && supported(schema, reading),
   )
-  const counts = countShareable(eligible, serialise, structured, schemaCache(hooked))
+  const counts = countShareable(eligible, reading)
   const rewritable = new Set(eligible)
   // Keyed by serialised form; ids are numbered in discovery order, which is deterministic for a
   // given registry and needs no hashing, so the module also runs in the browser.
@@ -453,7 +479,7 @@ export function sharedValidationSchemas(schemas: Record<string, unknown>): Share
       return schema
     }
     const serialised = serialise(schema)
-    if ((counts.get(serialised) ?? 0) > 1 && shareableAt(schema, keyword, parent, structured)) {
+    if ((counts.get(serialised) ?? 0) > 1 && shareableAt(schema, keyword, parent, reading)) {
       return share(schema, serialised)
     }
     return mapSubschemas(schema, rewrite)

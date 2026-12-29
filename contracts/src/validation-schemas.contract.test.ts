@@ -354,6 +354,31 @@ test('an inherited toJSON hook that adds a keyword leaves the later contract out
   assert.notProperty(rewritten.schemas, 'Second')
 })
 
+test('an inherited toJSON hook that changes a schema mid-walk is counted from its copy', () => {
+  const text = { type: 'string', description: 't'.repeat(240) } as SchemaNode
+  const parent: SchemaNode = {
+    type: 'object',
+    properties: { x: text },
+    additionalProperties: false,
+  }
+  Object.defineProperty(Object.prototype, 'toJSON', {
+    configurable: true,
+    value(this: unknown, key: string) {
+      if (this === text && key === '') {
+        parent.additionalProperties = text
+      }
+      return this
+    },
+  })
+  let rewritten
+  try {
+    rewritten = sharedValidationSchemas({ Parent: parent })
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'toJSON')
+  }
+  assert.isEmpty(rewritten.shared)
+})
+
 test('an inherited toJSON hook that hides a whole contract fails the rewrite', () => {
   const contract = { type: 'object', $id: 'urn:own', properties: {} }
   Object.defineProperty(Object.prototype, 'toJSON', {
