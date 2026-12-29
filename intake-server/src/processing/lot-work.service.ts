@@ -1,5 +1,7 @@
 import type { AgentSettingsDto, SealedMatchDto } from '@invimport/contracts'
+import { pinsOf } from './match/identity.service.ts'
 import { effectiveMatch } from './match/modes.service.ts'
+import { decodeIdentity, readMatch } from './match/state.service.ts'
 import { decodeSessionInput } from './session-input.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -8,6 +10,7 @@ import { followRestart, waitingToRestart } from '#/agents/tools/handover.service
 import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import type { Stage } from './model.ts'
+import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { supersedeJobAttempts } from './supersede.service.ts'
 import {
   attemptMembers,
@@ -24,7 +27,7 @@ import {
   updateLeavingJobState,
   updateJobUnclaimed,
 } from './jobs/lot-jobs.repository.ts'
-import { lockJobWithInput } from './inputs.repository.ts'
+import { lockJobWithInput, selectLotInputPins } from './inputs.repository.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
 import { selectPreviousMembershipFailed } from './attempts/attempt-lots.repository.ts'
 import { MembershipEnd, UnclaimedEnd } from './model.ts'
@@ -238,6 +241,7 @@ export async function settleFailedGroup(
   }
   for (const member of await attemptMembers(client, attemptId)) {
     if (await finishedIn(client, attemptId, member.lotId)) {
+      // TODO(#1604): no session is left to read a notice the lot has or gets later.
       await leaveGroup(client, group, member.jobId, 'finished', 'ready', { tell: false })
       continue
     }
@@ -272,10 +276,22 @@ export async function settleFailedGroup(
   }
 }
 
-/** Whether the attempt published the lot's stage output under its Match outcome now. */
+/**
+ * Whether the attempt finished the lot: it published the lot's stage output under its Match outcome
+ * now, and isn't pinned to a stale proposal that has left the lot's identity. No turn of such an
+ * attempt can run again, not even to read what the drop told it, though an identity that says the
+ * same keeps its output. The one rule for finished work.
+ */
 export async function finishedIn(client: PoolClient, attemptId: string, lotId: string) {
   const finished = await selectInForceLotProposal(client, attemptId, lotId)
-  return (finished.rowCount ?? 0) > 0
+  if (!finished.rowCount) {
+    return false
+  }
+  const row = await readMatch(client, lotId)
+  const held = new Set(row ? pinsOf(decodeIdentity(row)) : [])
+  const pins = await selectLotInputPins(client, attemptId, lotId)
+  const left = pins.rows.map(({ id }) => id).filter((id) => !held.has(id))
+  return pinnedIdentityCurrent(client, left)
 }
 
 /**

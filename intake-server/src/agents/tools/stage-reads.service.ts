@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import type {
   BriefVocabularyEntryDto,
+  CaptureObservationDto,
   ProcessingInputV7Dto,
   SessionReadGuideArgsDto,
   SessionReadVocabularyArgsDto,
@@ -8,8 +9,6 @@ import type {
 import { VOCABULARY_PAGE_MAX_ENTRIES } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { observationsInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { stageGuides } from '#/processing/stage-policy.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import { ToolRefusal } from './refusal.ts'
@@ -172,21 +171,19 @@ function matches(
 }
 
 /**
- * `read_vocabulary`: the batch's catalogue records as they stand now, read in one query, optionally of one kind and
+ * A page of `read_vocabulary`: the catalogue records among a batch's observations, optionally of one kind and
  * whose labels contain a search regardless of case, `VOCABULARY_PAGE_SIZE` to a page. A token
  * continues only the list it came from: once the matching records change, it is refused as
  * stale and the session reads again from the first page.
  */
-export async function readVocabulary(
-  client: PoolClient,
-  config: ProcessingConfig,
-  batchId: string,
+export function vocabularyPage(
+  observations: readonly CaptureObservationDto[],
+  targetContextId: string,
   input: SessionReadVocabularyArgsDto,
 ) {
   const cursor = continuedCursor(input)
-  const observations = await observationsInTransaction(client, config, batchId)
   const search = searchPattern(input.search)
-  const found = catalogueVocabulary(observations, config.targetContextId).filter((entry) =>
+  const found = catalogueVocabulary(observations, targetContextId).filter((entry) =>
     matches(entry, input.kind, search),
   )
   const list = listDigest(found)

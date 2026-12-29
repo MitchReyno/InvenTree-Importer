@@ -1,5 +1,11 @@
 import { assert, describe, test } from 'vitest'
-import { companiesAgree, companyKey, confirmedSearched, partNumber } from './identifiers.ts'
+import {
+  companiesAgree,
+  companyKey,
+  confirmedSearched,
+  partNumber,
+  sameCompanyName,
+} from './identifiers.ts'
 import { COMPANY_VECTORS, PART_NUMBER_VECTORS } from './testing/vectors/identifiers.ts'
 
 describe('identifiers', () => {
@@ -22,6 +28,18 @@ describe('identifiers', () => {
 
   test.each(PART_NUMBER_VECTORS)('part numbers $left and $right: $same', (vector) => {
     assert.strictEqual(partNumber(vector.left) === partNumber(vector.right), vector.same)
+  })
+
+  test.each([
+    ['National Semiconductor', 'National Semiconductor Corporation', true],
+    ['texas instruments', 'Texas Instruments, Inc.', true],
+    ['National Semiconductor', 'National Instruments', false],
+    ['Acme Semiconductor', 'Acme Electronics', false],
+    ['Vishay', 'Vishay Siliconix', false],
+    ['', 'Inc', false],
+  ])('%s and %s name one company: %s', (left, right, same) => {
+    assert.strictEqual(sameCompanyName(left, right), same)
+    assert.strictEqual(sameCompanyName(right, left), same)
   })
 
   test('a confirmed identifier counts as searched only when Match searched it as strongly', () => {

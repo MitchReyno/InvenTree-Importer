@@ -118,10 +118,10 @@ describe('the VM stage profile', () => {
     // A new category is proposed only after a search of InvenTree, which may be unavailable.
     assert.match(researchPack, /search InvenTree before proposing a new one/)
     assert.match(researchPack, /If InvenTree can't be searched, carry on/)
-    assert.match(
-      researchPack,
-      /For templates and companies the vocabulary is only what the batch has looked up/,
-    )
+    assert.match(researchPack, /For templates the vocabulary is only what the batch has looked up/)
+    // The same for a maker, and one that may be the same company is left to the operator.
+    assert.match(researchPack, /the vocabulary lacks the maker, search InvenTree before proposing/)
+    assert.match(researchPack, /get its reference anyway, propose yours as new and name the other/)
     // Research is offered every source kind, and each pack writes a whole reference with every field.
     for (const kind of SourceKind.anyOf.map((item) => item.const)) {
       assert.include(researchPack, kind)
@@ -193,6 +193,8 @@ describe('the VM stage profile', () => {
     )
     for (const item of [...guides.examine, ...guides.research, ...guides.images]) {
       assert.ok(item.bytes <= GUIDE_SECTION_MAX_BYTES, `${item.section} is ${item.bytes} bytes`)
+      // `ResearchV1` takes only proposed_new.
+      assert.notMatch(item.text, /propose_new/, item.section)
     }
     // The sections both stages read are the same text.
     for (const section of ['logos', 'logo-look-alikes', 'same-part']) {

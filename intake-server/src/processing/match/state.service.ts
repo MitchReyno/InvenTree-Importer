@@ -24,6 +24,7 @@ import {
   upsertMatchSearching,
 } from './match.repository.ts'
 import { selectCurrentOutcome, selectLatestOutcome } from './outcomes.repository.ts'
+import { droppedBy, tellStaleAmendments } from './stale-amendments.service.ts'
 
 /**
  * Why a search was requested: Check again is the operator's, an amendment or a match note
@@ -91,6 +92,7 @@ async function contentDigest(
 /**
  * Commits a search request for the lot: the next search generation, the identity it is for and
  * the keys to search with. The lot's identity revision advances when what the identity says changes.
+ * A stale amendment the new identity leaves out is told to the sessions that may propose the next.
  * The search itself runs after commit, in the API process; until it settles, no answer, claim or
  * queueing acts on the lot's earlier result. Caller holds the capture lock and, when queueing
  * follows, the media locks; this takes the lot's Match row.
@@ -185,6 +187,19 @@ export async function requestSearch(
     requestDigest: sha256(bytes),
     keysDigest: keysDigest(coreKeys),
   })
+  if (existing) {
+    const dropped = await droppedBy(client, decodeIdentity(existing), input.identity)
+    await tellStaleAmendments(
+      client,
+      {
+        batchId: input.batchId,
+        lotId: input.lotId,
+        from: existing.identityRevision,
+        to: identityRevision,
+      },
+      dropped,
+    )
+  }
   return { generation, request, identityRevision }
 }
 

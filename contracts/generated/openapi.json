@@ -57439,7 +57439,7 @@
                 "type": "string"
               },
               "fields": {
-                "maxItems": 5,
+                "maxItems": 6,
                 "uniqueItems": true,
                 "type": "array",
                 "items": {
@@ -57462,6 +57462,10 @@
                     },
                     {
                       "const": "resolution",
+                      "type": "string"
+                    },
+                    {
+                      "const": "match_notes",
                       "type": "string"
                     }
                   ]
@@ -58816,8 +58820,8 @@
                   }
                 }
               },
-              "categories": {
-                "$ref": "#/components/schemas/CategoryLookup"
+              "inventree": {
+                "$ref": "#/components/schemas/CatalogueLookup"
               }
             }
           },
@@ -63861,6 +63865,124 @@
                       "$ref": "#/components/schemas/MatchLot"
                     }
                   }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "use",
+                    "lot_id",
+                    "proposal_id",
+                    "stale_reason",
+                    "fields",
+                    "proposal",
+                    "withheld"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dropped_amendment",
+                      "type": "string"
+                    },
+                    "use": {
+                      "const": "context_only",
+                      "type": "string"
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "stale_reason": {
+                      "anyOf": [
+                        {
+                          "const": "source_superseded",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_removed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "answer_received",
+                          "type": "string"
+                        },
+                        {
+                          "const": "operator_correction",
+                          "type": "string"
+                        },
+                        {
+                          "const": "lot_regrouped",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "maxItems": 6,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "aliases",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cross_references",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolution",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match_notes",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "anyOf": [
+                        {
+                          "const": "evidence_deleted",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_unchecked",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
                 }
               ]
             }
@@ -66225,6 +66347,124 @@
                             "$ref": "#/components/schemas/MatchLot"
                           }
                         }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "use",
+                          "lot_id",
+                          "proposal_id",
+                          "stale_reason",
+                          "fields",
+                          "proposal",
+                          "withheld"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "dropped_amendment",
+                            "type": "string"
+                          },
+                          "use": {
+                            "const": "context_only",
+                            "type": "string"
+                          },
+                          "lot_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "proposal_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "stale_reason": {
+                            "anyOf": [
+                              {
+                                "const": "source_superseded",
+                                "type": "string"
+                              },
+                              {
+                                "const": "evidence_removed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "answer_received",
+                                "type": "string"
+                              },
+                              {
+                                "const": "operator_correction",
+                                "type": "string"
+                              },
+                              {
+                                "const": "lot_regrouped",
+                                "type": "string"
+                              },
+                              {
+                                "const": "subject_retired",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "fields": {
+                            "maxItems": 6,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "const": "mpn",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "manufacturer",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "aliases",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "cross_references",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "resolution",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "match_notes",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "proposal": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ResearchIdentityV1"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "withheld": {
+                            "anyOf": [
+                              {
+                                "const": "evidence_deleted",
+                                "type": "string"
+                              },
+                              {
+                                "const": "evidence_unchecked",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
                       }
                     ]
                   }
@@ -68473,6 +68713,124 @@
                     },
                     "match": {
                       "$ref": "#/components/schemas/MatchLot"
+                    }
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "use",
+                    "lot_id",
+                    "proposal_id",
+                    "stale_reason",
+                    "fields",
+                    "proposal",
+                    "withheld"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dropped_amendment",
+                      "type": "string"
+                    },
+                    "use": {
+                      "const": "context_only",
+                      "type": "string"
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "stale_reason": {
+                      "anyOf": [
+                        {
+                          "const": "source_superseded",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_removed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "answer_received",
+                          "type": "string"
+                        },
+                        {
+                          "const": "operator_correction",
+                          "type": "string"
+                        },
+                        {
+                          "const": "lot_regrouped",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "maxItems": 6,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "aliases",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cross_references",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolution",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match_notes",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "anyOf": [
+                        {
+                          "const": "evidence_deleted",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_unchecked",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }
@@ -70834,6 +71192,124 @@
                       "$ref": "#/components/schemas/MatchLot"
                     }
                   }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "use",
+                    "lot_id",
+                    "proposal_id",
+                    "stale_reason",
+                    "fields",
+                    "proposal",
+                    "withheld"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dropped_amendment",
+                      "type": "string"
+                    },
+                    "use": {
+                      "const": "context_only",
+                      "type": "string"
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "stale_reason": {
+                      "anyOf": [
+                        {
+                          "const": "source_superseded",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_removed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "answer_received",
+                          "type": "string"
+                        },
+                        {
+                          "const": "operator_correction",
+                          "type": "string"
+                        },
+                        {
+                          "const": "lot_regrouped",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "maxItems": 6,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "aliases",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cross_references",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolution",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match_notes",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "anyOf": [
+                        {
+                          "const": "evidence_deleted",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_unchecked",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
                 }
               ]
             }
@@ -70960,26 +71436,31 @@
             "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
           },
-          "category": {
+          "pk": {
             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
             "format": "int64",
             "type": "string"
           }
         }
       },
-      "CategoryLookup": {
+      "CatalogueLookup": {
         "anyOf": [
           {
             "additionalProperties": false,
             "type": "object",
             "required": [
               "state",
+              "kind",
               "results",
               "total"
             ],
             "properties": {
               "state": {
                 "const": "searched",
+                "type": "string"
+              },
+              "kind": {
+                "const": "category",
                 "type": "string"
               },
               "results": {
@@ -71003,15 +71484,6 @@
                       "minLength": 1,
                       "maxLength": 256,
                       "type": "string"
-                    },
-                    "path": {
-                      "minLength": 1,
-                      "maxLength": 250,
-                      "type": "string"
-                    },
-                    "parent_only": {
-                      "const": true,
-                      "type": "boolean"
                     },
                     "reference": {
                       "additionalProperties": false,
@@ -71057,6 +71529,112 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "maxLength": 250,
+                      "type": "string"
+                    },
+                    "parent_only": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "kind",
+              "results",
+              "total"
+            ],
+            "properties": {
+              "state": {
+                "const": "searched",
+                "type": "string"
+              },
+              "kind": {
+                "const": "company",
+                "type": "string"
+              },
+              "results": {
+                "maxItems": 25,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "pk",
+                    "name"
+                  ],
+                  "properties": {
+                    "pk": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "reference": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "observation_id",
+                        "target_context_id",
+                        "model",
+                        "pk"
+                      ],
+                      "properties": {
+                        "observation_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "target_context_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "const": "category",
+                              "type": "string"
+                            },
+                            {
+                              "const": "parameter_template",
+                              "type": "string"
+                            },
+                            {
+                              "const": "category_parameter",
+                              "type": "string"
+                            },
+                            {
+                              "const": "company",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "not_manufacturer": {
+                      "const": true,
+                      "type": "boolean"
                     }
                   }
                 }

@@ -11,7 +11,7 @@ import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
 import { workRestsOn } from './match/stage-work.service.ts'
-import { decodeIdentity, lockMatch, readMatch, requestSearch } from './match/state.service.ts'
+import { decodeIdentity, lockMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
@@ -142,10 +142,12 @@ export async function onLeadIdentity(
       ? await correctedIdentity(client, snapshot, lot, row)
       : undefined
 
-  if (corrected && !corrected.changed) {
-    // The lot is still what the operator said, so work resting on that alone goes on.
+  if (row && corrected?.unrevised) {
+    // The lot is still what the operator said, so work resting on that alone goes on. The search
+    // starts what is pinned to a dropped amendment again (`finishedIn`).
+    const standing = decodeIdentity(row)
     for (const stage of unended.keys()) {
-      if (await workRestsOn(client, snapshot.id, lotId, stage, corrected.identity)) {
+      if (await workRestsOn(client, snapshot.id, lotId, stage, standing)) {
         released.delete(stage)
         unended.delete(stage)
       }
@@ -370,8 +372,9 @@ export async function stableIdentityOf(client: PoolClient, batchId: string, lotI
 }
 
 /**
- * The lot's stable identity, when its value is these bytes and it is current, as are the
- * amendments merged into it: storing it again drops a stale one from a lot on Examine's identity.
+ * The lot's stable identity, when its value is these bytes and it is current. A stale amendment
+ * merged into it doesn't count: Match drops that one alone and tells the sessions, while storing
+ * the identity again would drop every amendment.
  */
 export async function identicalIdentity(
   client: PoolClient,
@@ -387,9 +390,7 @@ export async function identicalIdentity(
   if (!stored?.value_bytes.equals(valueBytes)) {
     return undefined
   }
-  const row = await readMatch(client, lotId)
-  const amendments = (row && decodeIdentity(row).amendments) ?? []
-  return (await pinnedIdentityCurrent(client, [stable, ...amendments])) ? stable : undefined
+  return (await pinnedIdentityCurrent(client, [stable])) ? stable : undefined
 }
 
 /**

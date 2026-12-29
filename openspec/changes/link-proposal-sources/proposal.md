@@ -33,7 +33,7 @@ Out of scope:
 - `processing_identity_basis`. It keeps what a lot looked like, not what a proposal points at.
 - Which changes write a stale row, and the second check at read time. Both stay. This change makes them read the same links; it does not show that either is unnecessary.
 - The pinned-identity check, which `revalidate-stale-lots-in-session` reworks.
-- Known gaps in what is matched, such as [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) and [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526). Fixing one here would hide a behavior change inside a refactor.
+- Known gaps in what is matched, such as [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525). Fixing one here would hide a behavior change inside a refactor.
 
 ## Reuse and dependency assessment
 

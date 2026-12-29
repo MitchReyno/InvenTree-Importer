@@ -25,6 +25,8 @@ export type BriefView = {
   /** The operator's instructions for this step, as the attempt was queued with them. */
   stepGuidance: Entry<'step_guidance'> | null
   identities: Entry<'identity'>[]
+  /** Research's stale amendments that no longer count towards a lot's identity. */
+  dropped: Entry<'dropped_amendment'>[]
   /** The lot's current facts record from Examine, in Research's brief. */
   lotFacts: Entry<'facts'>[]
   /** The lot's facts as they stood, the operator's included, in Research's brief. */
@@ -72,6 +74,7 @@ export function briefView(brief: SessionBriefDto): BriefView {
     batch: ofKind(entries, 'batch')[0] ?? null,
     stepGuidance: ofKind(entries, 'step_guidance')[0] ?? null,
     identities: ofKind(entries, 'identity'),
+    dropped: ofKind(entries, 'dropped_amendment'),
     lotFacts: ofKind(entries, 'facts'),
     values: ofKind(entries, 'values').flatMap((entry) => entry.values),
     observations,

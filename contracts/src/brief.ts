@@ -9,7 +9,13 @@ import {
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
+import {
+  AmendedIdentityField,
+  ExamineFactsV1,
+  ExamineIdentityV2,
+  ProposalStaleReason,
+  ResearchIdentityV1,
+} from './processing.ts'
 import { SEAL_STATES, StockBatch, StockCondition, StockPackaging } from './capture-stock.ts'
 import type { ValueUse } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
@@ -21,7 +27,7 @@ const object = <T extends TProperties>(properties: T) =>
 /**
  * A session's brief: what it is given before it starts, sealed into its input. The shared
  * sections come first, then its stage's. The Match section holds the lot's Match state, or every
- * lot's for Examine.
+ * lot's for Examine, and for Examine and Research the amendments that left their identities.
  */
 export const BRIEF_SHARED_SECTIONS = ['batch', 'human', 'asked', 'evidence', 'match'] as const
 export const BRIEF_STAGE_SECTIONS = {
@@ -399,6 +405,32 @@ export const BriefVocabularyEntry = object({
 /** A lot's Match state: what it was searched with, what was found and what runs in which mode. */
 export const BriefMatchEntry = object({ kind: Type.Literal('match'), match: MatchLot })
 
+/**
+ * Examine and Research: an amendment Research made to a lot's identity that went stale, so it no
+ * longer counts towards it. Context for the next identity, never a source: nothing may cite it.
+ */
+export const BriefDroppedAmendmentEntry = object({
+  kind: Type.Literal('dropped_amendment'),
+  use: Type.Literal('context_only'),
+  lot_id: Id,
+  proposal_id: Id,
+  /** `evidence_removed` also covers an observation that left the lot. */
+  stale_reason: ProposalStaleReason,
+  /** What it gave the identity. */
+  fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
+  /** The amendment as published; null when `withheld` says why it is left out. */
+  proposal: Type.Union([ResearchIdentityV1, Type.Null()]),
+  /**
+   * Why what it said is left out: evidence it rests on was deleted, or it couldn't be fully checked
+   * whether that evidence was.
+   */
+  withheld: Type.Union([
+    Type.Literal('evidence_deleted'),
+    Type.Literal('evidence_unchecked'),
+    Type.Null(),
+  ]),
+})
+
 export const BriefEntry = Type.Union([
   BriefBatchEntry,
   BriefInstructionEntry,
@@ -419,6 +451,7 @@ export const BriefEntry = Type.Union([
   BriefVocabularyEntry,
   BriefKeepOutEntry,
   BriefMatchEntry,
+  BriefDroppedAmendmentEntry,
 ])
 
 export const BriefSections = Type.Array(
@@ -518,28 +551,49 @@ export const VOCABULARY_PAGE_MAX_ENTRIES = 50
 /** The longest `read_vocabulary` search, matched against labels regardless of case. */
 export const VOCABULARY_SEARCH_MAX_CHARACTERS = 100
 
-/** The most InvenTree categories one `read_vocabulary` search returns. */
-export const CATEGORY_LOOKUP_MAX_RESULTS = 25
+/** The kinds `read_vocabulary` also looks up in InvenTree; of the rest it has the batch's own. */
+export const CATALOGUE_LOOKUP_KINDS = ['category', 'company'] as const satisfies readonly Static<
+  typeof VocabularyKind
+>[]
 
-/** What a `read_vocabulary` category search found in InvenTree, or why InvenTree wasn't searched. */
-export const CategoryLookup = Type.Union([
+/** The most InvenTree records one `read_vocabulary` search returns. */
+export const CATALOGUE_LOOKUP_MAX_RESULTS = 25
+
+const foundRecord = {
+  pk: PositivePk,
+  name: Type.String({ minLength: 1, maxLength: 256 }),
+  /** The reference to cite, when the batch holds it. */
+  reference: Type.Optional(BriefVocabularyEntry.properties.reference),
+}
+
+const searchedKind = <K extends VocabularyKindDto, R extends TSchema>(kind: K, result: R) =>
   object({
     state: Type.Literal('searched'),
-    results: Type.Array(
-      object({
-        pk: PositivePk,
-        name: Type.String({ minLength: 1, maxLength: 256 }),
-        path: Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS }),
-        /** It holds only subcategories, so a Part can't go in it. */
-        parent_only: Type.Optional(Type.Literal(true)),
-        /** The reference to cite, when the batch holds it. */
-        reference: Type.Optional(BriefVocabularyEntry.properties.reference),
-      }),
-      { maxItems: CATEGORY_LOOKUP_MAX_RESULTS },
-    ),
-    /** How many match in InvenTree; more than `results` holds means the list is partial. */
+    kind: Type.Literal(kind),
+    results: Type.Array(result, { maxItems: CATALOGUE_LOOKUP_MAX_RESULTS }),
+    /** At least how many match in InvenTree; more than `results` holds means the list is partial. */
     total: Type.Integer({ minimum: 0 }),
-  }),
+  })
+
+/** What a `read_vocabulary` search found in InvenTree, or why InvenTree wasn't searched. */
+export const CatalogueLookup = Type.Union([
+  searchedKind(
+    'category',
+    object({
+      ...foundRecord,
+      path: Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS }),
+      /** It holds only subcategories, so a Part can't go in it. */
+      parent_only: Type.Optional(Type.Literal(true)),
+    }),
+  ),
+  searchedKind(
+    'company',
+    object({
+      ...foundRecord,
+      /** InvenTree doesn't have it set up as a manufacturer. */
+      not_manufacturer: Type.Optional(Type.Literal(true)),
+    }),
+  ),
   object({
     state: Type.Literal('not_searched'),
     reason: Type.Union([Type.Literal('unavailable'), Type.Literal('limit_reached')]),
@@ -548,14 +602,15 @@ export const CategoryLookup = Type.Union([
 
 /**
  * `read_vocabulary`: the batch's catalogue records, optionally of one kind and matching a search,
- * a page at a time. A page token continues the same kind and search. The first page of a category
- * search also searches InvenTree, and `category`, sent alone, reads one of its categories.
+ * a page at a time. A page token continues the same kind and search. The first page of a search for
+ * a kind of `CATALOGUE_LOOKUP_KINDS` also searches InvenTree, and `pk`, sent with its kind alone,
+ * reads that one record into the batch.
  */
 export const SessionReadVocabularyArgs = object({
   kind: Type.Optional(VocabularyKind),
   search: Type.Optional(Type.String({ minLength: 1, maxLength: VOCABULARY_SEARCH_MAX_CHARACTERS })),
   page_token: Type.Optional(BriefPageToken),
-  category: Type.Optional(PositivePk),
+  pk: Type.Optional(PositivePk),
 })
 
 export const briefSchemas = {
@@ -567,7 +622,7 @@ export const briefSchemas = {
   SessionReadBriefBatchArgs,
   SessionReadGuideArgs,
   SessionReadVocabularyArgs,
-  CategoryLookup,
+  CatalogueLookup,
 }
 
 export type BriefStageDto = Static<typeof BriefStage>
@@ -584,6 +639,7 @@ export type SessionReadLotArgsDto = Static<typeof SessionReadLotArgs>
 export type SessionReadGuideArgsDto = Static<typeof SessionReadGuideArgs>
 export type SessionReadVocabularyArgsDto = Static<typeof SessionReadVocabularyArgs>
 export type BriefVocabularyEntryDto = Static<typeof BriefVocabularyEntry>
-export type CategoryLookupDto = Static<typeof CategoryLookup>
+export type CatalogueLookupDto = Static<typeof CatalogueLookup>
+export type CatalogueLookupKindDto = (typeof CATALOGUE_LOOKUP_KINDS)[number]
 export type VocabularyKindDto = Static<typeof VocabularyKind>
 export type SessionReadBriefBatchArgsDto = Static<typeof SessionReadBriefBatchArgs>
