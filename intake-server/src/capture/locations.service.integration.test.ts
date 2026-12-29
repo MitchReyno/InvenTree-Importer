@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -215,7 +216,7 @@ describe('capture locations', () => {
       })
       await s.media({ kind: 'move_many', evidence_ids: [secondY.evidenceId], group_id: y })
 
-      await s.edit({ kind: 'defaults', location: await s.observe('40') })
+      await s.edit(settingsSave(s.batch, { default_location: await s.observe('40') }))
       await s.edit({ kind: 'group_location', group_id: x, location: await s.observe('41') })
       await s.edit({ kind: 'group_location', group_id: y, location: await s.observe('42') })
       const parts = await s.choosePartsFor([firstLotId, secondLotId, emptyLotId])
@@ -244,7 +245,7 @@ describe('capture locations', () => {
       const before = new Map(
         material.subjects.map((value) => [value.subjectId, value.digest.toString('hex')]),
       )
-      await s.edit({ kind: 'defaults', location: await s.observe('44') })
+      await s.edit(settingsSave(s.batch, { default_location: await s.observe('44') }))
       material = await s.material([firstLotId, secondLotId, emptyLotId])
       const changed = material.subjects
         .filter((value) => before.get(value.subjectId) !== value.digest.toString('hex'))
@@ -280,7 +281,7 @@ describe('capture locations', () => {
       await s.fixture.seedEvidence([secondLotId])
       const x = (await s.media({ kind: 'group', label: 'X' })).groups[0].id
       await s.edit({ kind: 'group_location', group_id: x, location: await s.observe('41') })
-      await s.edit({ kind: 'defaults', location: await s.observe('40') })
+      await s.edit(settingsSave(s.batch, { default_location: await s.observe('40') }))
       await s.choosePartsFor([firstLotId, secondLotId])
       for (const lotId of [firstLotId, secondLotId]) {
         await s.edit({ kind: 'lot', id: lotId, quantity: { mode: 'set', value: '3' } })

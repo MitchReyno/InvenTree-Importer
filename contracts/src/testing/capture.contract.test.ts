@@ -129,9 +129,9 @@ describe('capture', () => {
 
       assert.throws(() => step({ events: 1 }, rename), 'capture_step_edit_unraised')
       // The same content rebuilt in another order is no edit.
-      const { defaults, ...rest } = oneLot()
-      const { location, quantity } = defaults
-      step({ events: 1 }, (read) => ({ ...rest, ...read, defaults: { location, quantity } }))
+      const { stock, ...rest } = oneLot()
+      const { lots, defaults } = stock
+      step({ events: 1 }, (read) => ({ ...rest, ...read, stock: { lots, defaults } }))
       assert.strictEqual(step({ events: 1 }, observe).revision, '2')
       assert.throws(() => step({ events: 0 }, observe), 'capture_step_observation_unpublished')
       assert.throws(

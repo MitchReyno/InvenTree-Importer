@@ -89,7 +89,7 @@ export function captureFrom(
     updated_at: stepAt(origin, 0),
     actor_id: origin.actor_id,
     target_context_id: origin.target_context_id,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [],
     lots: [],
     notes: [note(0, null, create.note)],

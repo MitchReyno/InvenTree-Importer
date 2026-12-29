@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Random orders of the values Examine and Research give and the operator replaces, through every
 // writer, with a lead's reads and publishes split around them, against design "Verification
@@ -970,8 +971,8 @@ async function run(
           step.value === 'unset'
             ? { mode: 'unset' }
             : { mode: 'set', value: { kind: step.value, seal: 'opened' } }
-        const base = { packaging: fresh.stock.defaults.packaging ?? { mode: 'unset' } }
-        return written(await edit({ kind: 'defaults', stock: { packaging, base } }), 0, 1)
+        const change = settingsSave(fresh, { stock: { packaging } as never })
+        return written(await edit(change), 0, 1)
       }
       case 'start': {
         const item = lotOf(fresh, step.lot)
@@ -1285,7 +1286,7 @@ async function run(
         return written(status, step.lot)
       }
       case 'same_item': {
-        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids ?? []
+        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids
         if (!first || !second) {
           return written('one observation')
         }

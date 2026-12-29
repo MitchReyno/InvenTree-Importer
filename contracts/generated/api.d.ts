@@ -8345,7 +8345,6 @@ export interface components {
             spec: components["schemas"]["CapturePartSpec"];
         };
         CaptureDefaults: {
-            quantity: components["schemas"]["CaptureQuantity"];
             location: components["schemas"]["CaptureLocation"];
         };
         CaptureContext: {
@@ -8478,24 +8477,9 @@ export interface components {
             };
             change: {
                 /** @constant */
-                kind: "settings";
-                title?: string;
-                quantity?: components["schemas"]["CaptureQuantity"];
-                location?: components["schemas"]["CaptureLocation"];
-                context?: components["schemas"]["CaptureContext"];
-                note?: string;
-                note_subject_id?: string | null;
-            } | {
-                /** @constant */
                 kind: "batch";
                 title?: string;
                 archived?: boolean;
-            } | {
-                /** @constant */
-                kind: "defaults";
-                quantity?: components["schemas"]["CaptureQuantity"];
-                location?: components["schemas"]["CaptureLocation"];
-                stock?: components["schemas"]["CaptureStockDefaultsEdit"];
             } | {
                 /** @constant */
                 kind: "add_part";

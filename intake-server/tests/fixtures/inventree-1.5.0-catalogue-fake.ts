@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
-import { unseededCatalogue, UNSEEDED_NAMES } from './effects-fake.ts'
+import { unseededCatalogue, UNSEEDED_NAMES } from './unseeded-catalogue.ts'
 import { pagedRows } from './inventory-match-lists.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
 import {

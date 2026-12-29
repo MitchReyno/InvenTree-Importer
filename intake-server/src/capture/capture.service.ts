@@ -17,7 +17,6 @@ import {
   selectSource,
   setBatchRevision,
   setBatchTitle,
-  updateBatchTitle,
   updateBatchTitleAndArchive,
 } from './batch.repository.ts'
 import { insertStream } from '#/db/stream.repository.ts'
@@ -29,7 +28,6 @@ import {
   insertLot,
   selectContributionKey,
   selectLinkedLots,
-  selectLotOrigin,
   selectLots,
   setBatchLotPart,
   setLotPart,
@@ -80,7 +78,7 @@ import {
   type CaptureSnapshotDto,
   type CaptureObservationDto,
   type CaptureCreationNoticeDto,
-  captureIntentFromLegacy,
+  emptySettingsIntent,
 } from '@invimport/contracts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
@@ -239,7 +237,6 @@ async function snapshot(
     actor_id: b.actor_id,
     target_context_id: b.target_context_id,
     defaults: {
-      quantity: value(null, 'quantity', unset),
       location: value(null, 'location', unset),
     },
     parts: subjects
@@ -400,9 +397,6 @@ async function insertSelection(
 ) {
   if (value === undefined) {
     return
-  }
-  if (subjectId === null && value.mode === 'inherit') {
-    fail('default_cannot_inherit')
   }
   if (value.mode === 'create') {
     if (field !== 'choice') {
@@ -603,14 +597,6 @@ async function applyLockedCaptureEdit(
     editedSubject = change.lot_id
   } else if (change.kind === 'note') {
     editedSubject = change.subject_id
-  } else if (change.kind === 'settings') {
-    if (change.note_subject_id !== undefined && change.note === undefined) {
-      fail('note_text_required', 400)
-    }
-    editedSubject = change.note_subject_id ?? null
-    if (editedSubject !== null) {
-      subject(editedSubject)
-    }
   }
   if (editedSubject !== null && retired.has(editedSubject)) {
     fail('lot_retired', 409)
@@ -624,12 +610,12 @@ async function applyLockedCaptureEdit(
 
   const nextRevision = (BigInt(b.revision) + 1n).toString()
 
-  const select = (subjectId: string | null, field: SelectionField, value: Selection | undefined) =>
+  const select = (subjectId: string, field: SelectionField, value: Selection | undefined) =>
     insertSelection(c, b, subjectId, field, value, nextRevision)
 
   const owner = { batchId: id, actorId: b.actor_id }
 
-  const retainContext = (subjectId: string | null, value: CaptureLotContextDto) =>
+  const retainContext = (subjectId: string, value: CaptureLotContextDto) =>
     retainCaptureContext(
       c,
       {
@@ -643,29 +629,9 @@ async function applyLockedCaptureEdit(
       value,
     )
 
-  const intentRetained = (await readSettingsIntent(c, id)) !== undefined
-  const legacyLocationWrite =
-    (change.kind === 'settings' || change.kind === 'defaults') && change.location !== undefined
-  const legacyContextWrite = change.kind === 'settings' && change.context !== undefined
-  if (intentRetained && (legacyLocationWrite || legacyContextWrite)) {
-    // Legacy clients cannot see intent; their batch-level writes would silently diverge from it.
-    fail('settings_intent_superseded', 409)
-  }
-
   switch (change.kind) {
     case 'batch_settings':
       await applyBatchSettings(c, b, change, nextRevision)
-      break
-    case 'settings':
-      await updateBatchTitle(c, id, change.title ?? null)
-      await select(null, 'quantity', change.quantity)
-      await select(null, 'location', change.location)
-      if (change.context !== undefined) {
-        await retainContext(null, change.context)
-      }
-      if (change.note !== undefined) {
-        await note(c, b, change.note_subject_id ?? null, change.note)
-      }
       break
     case 'batch':
       await updateBatchTitleAndArchive(c, id, {
@@ -805,13 +771,6 @@ async function applyLockedCaptureEdit(
     case 'group_location':
       await applyGroupLocation(c, b, change.group_id, change.location, nextRevision)
       break
-    case 'defaults':
-      await select(null, 'quantity', change.quantity)
-      await select(null, 'location', change.location)
-      if (change.stock !== undefined) {
-        await applyStockDefaults(c, owner, change.stock, nextRevision, { complete: false })
-      }
-      break
     case 'note':
       if (change.subject_id !== null) {
         subject(change.subject_id)
@@ -837,7 +796,7 @@ async function applyLockedCaptureEdit(
         // A quantity equal to the counts was taken from them, so it follows them; any other
         // quantity is the operator's own and stays.
         const after = await currentLotItemCount(c, id, lotId)
-        const quantity = await effectiveLotQuantity(c, id, lotId)
+        const quantity = await lotQuantity(c, id, lotId)
         if (after && after !== before) {
           if (quantity.mode === 'set' && Number(quantity.value) === before) {
             const [from, to] = [String(before), String(after)]
@@ -856,7 +815,6 @@ async function applyLockedCaptureEdit(
   }
   const stockChanged =
     (change.kind === 'lot' && change.stock !== undefined) ||
-    (change.kind === 'defaults' && change.stock !== undefined) ||
     (change.kind === 'batch_settings' && change.stock_defaults !== undefined)
   if (stockChanged) {
     await requireStockCurrency(c, id, retired)
@@ -894,28 +852,10 @@ async function quantityFollowedCount(
   })
 }
 
-/**
- * The quantity a lot would be imported with: its own, or the batch default it inherits. An agent
- * lot's quantity is only ever its own, because the operator must accept its estimate explicitly.
- */
-async function effectiveLotQuantity(c: PoolClient, batchId: string, lotId: string) {
-  const own = await quantitySelection(c, batchId, lotId, inherit)
-  if (own.mode !== 'inherit') {
-    return own
-  }
-  const lots = await selectLotOrigin(c, lotId)
-  return lots[0]?.origin === 'operator' ? await quantitySelection(c, batchId, null, unset) : own
-}
-
-/** A lot's or the batch's latest quantity selection, or what an absent one means. */
-async function quantitySelection(
-  c: PoolClient,
-  batchId: string,
-  subjectId: string | null,
-  absent: Selection,
-): Promise<Selection> {
-  const rows = await selectLatestSelection(c, batchId, subjectId, 'quantity')
-  return (rows[0]?.value as Selection | undefined) ?? absent
+/** The quantity given on a lot; `inherit` when none was. */
+async function lotQuantity(c: PoolClient, batchId: string, lotId: string): Promise<Selection> {
+  const rows = await selectLatestSelection(c, batchId, lotId, 'quantity')
+  return (rows[0]?.value as Selection | undefined) ?? inherit
 }
 
 type RecordChange = Extract<CaptureEditDto['change'], { kind: 'record' }>
@@ -1036,7 +976,6 @@ async function applyBatchSettings(
       { batchId: b.id, actorId: b.actor_id },
       change.stock_defaults,
       nextRevision,
-      { complete: true },
     )
   }
 
@@ -1093,7 +1032,7 @@ async function observeDefault(
  * Batch settings pickers use, so the observations, selection, intent and context all agree.
  */
 async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: CreationDefaults) {
-  const base = captureIntentFromLegacy(undefined)
+  const base = emptySettingsIntent()
   const location = defaults.location
     ? {
         mode: 'set' as const,

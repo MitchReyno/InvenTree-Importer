@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BriefEntryDto } from '@invimport/contracts'
+import { briefLot } from '#/test/brief'
 import {
   briefObservation,
   briefRef,
@@ -7,7 +8,14 @@ import {
   historyBrief,
   researchBriefEntries,
 } from '#/test/session-history'
-import { briefRefSummary, briefView, quantityWords, readingText, regionWords } from './brief-view'
+import {
+  briefLotLabel,
+  briefRefSummary,
+  briefView,
+  quantityWords,
+  readingText,
+  regionWords,
+} from './brief-view'
 
 function correction(revision: string, before: string[], after: string[]): BriefEntryDto {
   return {
@@ -36,6 +44,17 @@ describe('a brief as the session page shows it', () => {
 
     expect(corrected.corrections.map((entry) => entry.revision)).toEqual(['6', '7'])
     expect(view.corrections).toEqual([])
+  })
+
+  it('names a lot by its label, or by whether it is the brief’s own', () => {
+    const label = briefLotLabel(
+      { lots: [briefLot({ lot_id: H.otherLot, label: 'Packet B' })] },
+      H.lot,
+    )
+
+    expect(label(H.otherLot)).toBe('Packet B')
+    expect(label(H.lot)).toBe('This lot')
+    expect(briefLotLabel({ lots: [] }, null)(H.lot)).toBe('A lot')
   })
 
   it('lists the lot’s values', () => {
@@ -70,7 +89,7 @@ describe('a brief as the session page shows it', () => {
 
   it('says what quantity a lot edit left', () => {
     expect(quantityWords({ mode: 'set', value: '480' })).toBe('quantity 480')
-    expect(quantityWords({ mode: 'inherit' })).toBe('quantity from the batch')
+    expect(quantityWords({ mode: 'inherit' })).toBe('quantity not given')
   })
 
   it('summarises the brief at the start from its sealed counts, leaving out what it doesn’t hold', () => {

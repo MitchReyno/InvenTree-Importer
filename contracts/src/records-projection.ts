@@ -1858,11 +1858,8 @@ export function projectRecords({
     })
   }
 
-  // A lot that inherits takes the batch default, as approval does.
-  const quantityOf = (quantity: (typeof activeLots)[number]['quantity']) => {
-    const resolved = quantity.mode === 'inherit' ? capture.defaults.quantity : quantity
-    return resolved.mode === 'set' ? resolved.value : null
-  }
+  const quantityOf = (quantity: (typeof activeLots)[number]['quantity']) =>
+    quantity.mode === 'set' ? quantity.value : null
 
   const partIds = new Set(parts.map((part) => part.id))
   const addedLots = new Set(

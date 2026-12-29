@@ -124,7 +124,7 @@ test('add_tags past the 32 a lot holds is refused', () => {
 test('Batch settings send every default; unchanged ones write nothing, changed ones need their base', () => {
   const current = stockDefaults({ defaults: { currency: set('AUD') }, lots: [] })
   const complete = (edit: Parameters<typeof planStockDefaultsEdit>[1]) =>
-    planStockDefaultsEdit(current, edit, { complete: true })
+    planStockDefaultsEdit(current, edit)
 
   const seen = { batch: UNSET, tags: UNSET, packaging: UNSET, currency: set('AUD') }
   assert.deepEqual(complete({ currency: set('AUD'), base: seen }), { write: {} })
@@ -137,14 +137,5 @@ test('Batch settings send every default; unchanged ones write nothing, changed o
   refused(
     () => complete({ currency: set('AUD'), base: { currency: set('AUD') } }),
     'stock_base_missing',
-  )
-  // A `defaults` edit changes only the defaults it names.
-  assert.deepEqual(
-    planStockDefaultsEdit(
-      current,
-      { batch: set('x'), base: { batch: UNSET } },
-      { complete: false },
-    ),
-    { write: { batch: set('x') } },
   )
 })

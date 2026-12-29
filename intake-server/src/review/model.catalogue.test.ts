@@ -8,7 +8,7 @@ import {
   MEMORY,
   UNUSED,
 } from '#test/support/catalogue-snapshot.ts'
-import { reviewVectorSnapshot, VECTOR_LOT_A, VECTOR_PART } from '#test/support/review-vectors.ts'
+import { VECTOR_LOT_A, VECTOR_PART } from '#test/support/review-vectors.ts'
 
 const batchSettings = (
   selection: CaptureSettingsIntentDto['supplier']['selection'],
@@ -27,17 +27,12 @@ const digest = (snapshot: CaptureSnapshotDto, id: string) =>
 describe('review of a Part made from catalogue drafts', () => {
   test('the Part keeps its own spec, and brings every draft it needs', () => {
     const material = catalogueMaterial(catalogueSnapshot())
-    const { lots } = reviewVectorSnapshot
     assert.isEmpty(material.issues)
     assert.lengthOf(material.parts, 1)
     assert.deepInclude(material.parts[0]!.spec.category, { draft_id: EPROM })
     assert.lengthOf(material.catalogue, 6)
-    for (const { record, lotIds } of material.catalogue) {
+    for (const { record } of material.catalogue) {
       assert.notStrictEqual(record.draftId, UNUSED)
-      assert.sameMembers(
-        lotIds,
-        lots.map((lot) => lot.id),
-      )
     }
   })
 

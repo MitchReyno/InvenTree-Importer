@@ -526,20 +526,16 @@ export function planLotStockEdit(
 
 /**
  * Stock defaults against the batch's defaults as they stand, as `planLotStockEdit` does a lot's.
- * With `complete` every default is sent, an omitted one as unset.
+ * Every default is sent, an omitted one as unset.
  */
 export function planStockDefaultsEdit(
   current: StockDefaultSelections,
   edit: CaptureStockDefaultsEditDto,
-  { complete }: { complete: boolean },
 ): StockEditPlan<StockDefaultField> {
   const write: Partial<Record<StockDefaultField, StockSelection>> = {}
   const changed: StockDefaultField[] = []
   for (const field of STOCK_DEFAULT_FIELDS) {
-    const sent = (edit[field] as StockSelection | undefined) ?? (complete ? UNSET : undefined)
-    if (sent === undefined) {
-      continue
-    }
+    const sent = (edit[field] as StockSelection | undefined) ?? UNSET
     const base = edit.base[field] as StockSelection | undefined
     if (base === undefined) {
       throw new StockDetailError('stock_base_missing')

@@ -74,7 +74,7 @@ const input = {
   batch_id: id(50),
   source_id: id(51),
   capture_revision: '12',
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   notes: [],
   observations: [],
   profile_id: 'synthetic-session/1',

@@ -75,9 +75,9 @@ export function suppliedPlan(
   return { plan, keys }
 }
 
-/** A save of a batch's settings that chooses the first of `suppliers`, each an ID and a name. */
+/** A save of a batch's settings that chooses the first of `suppliers`, each an ID, a name and its text. */
 export function supplierSettings(
-  suppliers: readonly { draft_id: string; name: string }[],
+  suppliers: readonly { draft_id: string; name: string; description?: string }[],
   chosen = suppliers[0],
 ) {
   return {
@@ -95,10 +95,10 @@ export function supplierSettings(
       shared_tags: { manual: [], auto: false },
     },
     notes: { batch: null, order: null },
-    drafts: suppliers.map(({ draft_id, name }) => ({
+    drafts: suppliers.map(({ draft_id, name, description = '' }) => ({
       draft_id,
       kind: 'company' as const,
-      value: { name, description: '', also_manufacturer: false, logo: null },
+      value: { name, description, also_manufacturer: false, logo: null },
     })),
   }
 }

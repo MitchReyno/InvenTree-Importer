@@ -58,7 +58,7 @@ In scope, by pull request (the [design](design.md) gives each one's removals, pr
 | PR-G | `bench-intake-input/6`, proposals `/1`, `/5`, `/6`, `native-agent/2`, `shared-vm-agent/1`, the test-only `bridge` route and every Processing and agents `/6` branch                | After PR-E and PR-F                          |
 | PR-H | The review and media-input version forks                                                                                                                                           | Now                                          |
 | PR-I | Capture snapshot fields omitted to keep earlier bytes                                                                                                                              | After #1138 merges                           |
-| PR-J | The pre-intent `settings` and `defaults` change kinds, if every field they write has another writer; the batch context row stays (Q8)                                              | After PR-I                                   |
+| PR-J | The pre-intent `settings` and `defaults` change kinds and the batch-wide default quantity only they write; the batch context row stays (Q8)                                        | After PR-I                                   |
 | PR-K | Effects cutover, switch, run retirement and activation, and the pre-0065 retained-deployment readers; claim grants made unconditional                                              | After BI-042 PR-Z                            |
 | PR-L | Effects plans `/1`–`/3`, `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1` and their paths; fixtures moved to `/4`; one deployment per target | After PR-K                                   |
 | PR-M | `documentary-crop/1`                                                                                                                                                               | Now                                          |
@@ -105,6 +105,7 @@ Deltas written now, for requirements no other active change holds:
 - `header-workflow-status`: "An idle summary needs proof" and "The summary names what needs attention" (PR-B), "Stage rows in workflow details" (PR-E).
 - `batch-navigation`: "Second tab row" (PR-E).
 - `development-launcher`: "Launcher brings up the VM, tunnels and relays" (PR-F).
+- `capture-records`: "Capture selection modes and history" (PR-J).
 - `capture-media`: "Media full-resolution crop source" (PR-M).
 - `processing-lot-forming`: "One Examine lead session per batch" (PR-B).
 - `review-records`: "Steering routed to the proposing step" (PR-B), "Locations view" (PR-E).
@@ -127,7 +128,7 @@ Requirements another active change's delta holds are listed in the design with t
 
 - **Contracts:** a PR moves `CLIENT_LEVEL` when its regenerated contracts change BI-034's effective write-contract projection, `ErrorDto` included, or what a write means (design D9; BI-028 holds the requirement). By trial, PR-M moves it and PR-H does not; each other PR finds out in its derivation.
 
-- **Data:** PR-G, PR-H, PR-I and PR-K to PR-M each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
+- **Data:** PR-G to PR-M each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
 
 - **Known issues:** PR-G is the planned fix for #386, #411, #412, #1043 and #1165 and rechecks #393, #394, #410 and #506.
 

@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -203,15 +204,9 @@ describe('a value that changes', () => {
     })
     assert.strictEqual(await stale(counted), 'operator_correction')
     assert.isNull(await stale(packed))
-    await edit(fixture, batchId, {
-      kind: 'defaults',
-      quantity: { mode: 'unset' },
-      location: { mode: 'unset' },
-      stock: {
-        packaging: { mode: 'set', value: { kind: 'tube' } },
-        base: { packaging: { mode: 'unset' } },
-      },
-    })
+    const tube = { mode: 'set' as const, value: { kind: 'tube' } }
+    const read = await snapshotOf(fixture, batchId)
+    await edit(fixture, batchId, settingsSave(read, { stock: { packaging: tube } }))
     assert.strictEqual(await stale(packed), 'operator_correction')
     assert.deepEqual((await items()).map(toldNow), [['quantity: 480'], ['packaging: tube']])
   })

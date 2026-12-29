@@ -118,16 +118,6 @@ export function insertBatch(client: PoolClient, batch: typeof captureBatches.$in
   return executeDatabaseQuery(queryDatabase(client).insert(captureBatches).values(batch))
 }
 
-/** Sets the title, keeping the current one where `title` is null. */
-export function updateBatchTitle(client: PoolClient, id: string, title: string | null) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .update(captureBatches)
-      .set({ title: sql`coalesce(${title}, ${captureBatches.title})` })
-      .where(eq(captureBatches.id, id)),
-  )
-}
-
 /** Sets the title and archive state, keeping each current one where its value is null. */
 export function updateBatchTitleAndArchive(
   client: PoolClient,

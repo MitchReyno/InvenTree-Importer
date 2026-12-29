@@ -24,8 +24,6 @@ export interface NamedObservation {
 /** A catalogue draft a selected Part needs, with its text as InvenTree will store it. */
 export interface MaterialCatalogueDraft {
   record: CatalogueRecord
-  /** The selected lots whose Parts use it, directly or through another draft. */
-  lotIds: string[]
   names: NamedObservation[]
 }
 

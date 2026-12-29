@@ -33,7 +33,7 @@ const batch = {
   ...EMPTY_CAPTURE,
   id: id(1),
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref('1') } },
+  defaults: { location: { mode: 'set', value: ref('1') } },
   parts: [
     {
       id: partId,
