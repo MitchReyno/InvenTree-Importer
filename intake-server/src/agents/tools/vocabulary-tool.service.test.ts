@@ -176,7 +176,15 @@ describe('reading the vocabulary, and InvenTree with it', () => {
 
   test('a company match says when it is no manufacturer, and has its reference too', async () => {
     held.observations = [
-      observed(4, '7', { model: 'company', label: 'Rockby', path: undefined }),
+      {
+        id: testId('d', 4),
+        model: 'company',
+        pk: '7',
+        target_context_id: context,
+        label: 'Rockby',
+        mapping: { kind: 'company', manufacturer: false, supplier: true },
+        observed_at: '2026-12-27T00:00:00.000Z',
+      },
       // A category of the same ID is another record.
       observed(5, '8'),
     ]

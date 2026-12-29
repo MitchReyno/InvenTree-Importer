@@ -2,9 +2,14 @@
 
 ## ADDED Requirements
 
-### Requirement: A maker is filled from Match only by its name
+### Requirement: Match fills a maker only by its name, and only when Research gives none
 
-When Research gives no manufacturer for a Part or any of its lots, Records SHALL fill one from the lot's merged identity only when exactly one manufacturer the batch has read has that name, apart from trade and legal endings such as "Corporation". When Research gives one that is new, or an existing one that can't be used as a manufacturer, Records SHALL NOT fill another in its place. The operator then chooses.
+Records SHALL fill a Part's manufacturer from its lots' merged identity only when both hold:
+
+- no current Research output about the Part or its lots gives a manufacturer, whether existing or new;
+- exactly one manufacturer the batch has read has the merged identity's name, apart from trade and legal endings such as "Corporation".
+
+Otherwise Match SHALL fill none.
 
 #### Scenario: Another maker with the same first word
 
@@ -29,3 +34,9 @@ When Research gives no manufacturer for a Part or any of its lots, Records SHALL
 - **GIVEN** a Part with two lots, where Research gives no manufacturer for one and a new manufacturer for the other
 - **WHEN** Records proposes values for the Part
 - **THEN** no manufacturer is filled in, whichever lot comes first
+
+#### Scenario: Two outputs for one lot
+
+- **GIVEN** a lot for which Research published twice, once with no manufacturer and once with a new one
+- **WHEN** Records proposes values for its Part
+- **THEN** no manufacturer is filled in, whichever output is read first

@@ -509,9 +509,9 @@ describe('the maker Match names, among the companies the batch has read', () => 
 
   /**
    * The company a Part's proposed MPN goes under, or undefined when the operator must choose.
-   * `outputs` holds what Research published for each of the Part's lots, in order.
+   * `outputs` holds the makers in what Research published for each of the Part's lots, in order.
    */
-  function filled(makers: Record<number, string>, ...outputs: (keyof typeof given)[]) {
+  function filled(makers: Record<number, string>, ...outputs: (keyof typeof given)[][]) {
     const lots = [diodeLots[0], diodeLots[1]]
     const blank = captureWith(
       [
@@ -537,11 +537,15 @@ describe('the maker Match names, among the companies the batch has read', () => 
       company(supplierOnly.observation_id, supplierOnly.pk, agreed, false),
       ...Object.entries(makers).map(([pk, label], index) => company(id(950 + index), pk, label)),
     ]
-    const jobs = outputs.map((output, index) => {
-      const maker = given[output]
-      const manufacturer = maker && { company: maker, mpn: 'NMC27C16Q', ...said }
-      const value = research(lots[index]!, { manufacturer }) as typeof crystalResearch
-      return job(700 + index, lots[index]!, 'research', [proposal(710 + index, value)])
+    const jobs = outputs.map((published, index) => {
+      const lot = lots[index]!
+      const proposals = published.map((output, order) => {
+        const maker = given[output]
+        const manufacturer = maker && { company: maker, mpn: 'NMC27C16Q', ...said }
+        const value = research(lot, { manufacturer }) as typeof crystalResearch
+        return proposal(710 + index * 10 + order, value)
+      })
+      return job(700 + index, lot, 'research', proposals)
     })
     const merged = [
       { field: 'mpn' as const, value: 'NMC27C16Q', stage: 'examine' as const },
@@ -566,7 +570,10 @@ describe('the maker Match names, among the companies the batch has read', () => 
 
   test('one that differs only by an ending is filled in', () => {
     assert.strictEqual(filled({ 72: 'National Semiconductor Corporation' }), '72')
-    assert.strictEqual(filled({ 71: 'National Instruments', 72: agreed }, 'none', 'none'), '72')
+    assert.strictEqual(
+      filled({ 71: 'National Instruments', 72: agreed }, ['none', 'none'], ['none']),
+      '72',
+    )
   })
 
   test('one that only starts the same is not', () => {
@@ -577,11 +584,13 @@ describe('the maker Match names, among the companies the batch has read', () => 
     assert.isUndefined(filled({ 72: agreed, 73: 'National Semiconductor Ltd' }))
   })
 
-  test('none is, once Research gives a maker of its own for either lot', () => {
+  test('none is, once any Research output for the Part gives a maker', () => {
     for (const own of ['proposed_new', 'supplier_only'] as const) {
-      assert.isUndefined(filled({ 72: agreed }, own), own)
-      assert.isUndefined(filled({ 72: agreed }, own, 'none'), own)
-      assert.isUndefined(filled({ 72: agreed }, 'none', own), own)
+      assert.isUndefined(filled({ 72: agreed }, [own]), own)
+      assert.isUndefined(filled({ 72: agreed }, [own], ['none']), own)
+      assert.isUndefined(filled({ 72: agreed }, ['none'], [own]), own)
+      assert.isUndefined(filled({ 72: agreed }, [own, 'none']), own)
+      assert.isUndefined(filled({ 72: agreed }, ['none', own]), own)
     }
   })
 })

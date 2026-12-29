@@ -47,7 +47,16 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:16+11:00, impact check before round 4.** The rule's inputs are now all of Research's outputs for the Part and Match's merged maker. `git grep currentOutput` lists the other readers: each picks one lot's values to show, and none fills a company. Tried: the maker on the first lot, the second lot and the only lot; no maker on either; the old rule, which fails the new test.
 
+- **Round 4**, Codex gpt-6.3-astra on `595d0db9d`: 3 blocking, 1 not.
+  - Two Research outputs for one lot could still let Match fill a maker. Four rounds have found this class, each because the rule looked at one chosen output. It is now stated over all of them: Match fills a maker only when no current output gives one. No order or count of outputs can change that.
+  - When lots' outputs disagree, Records uses the first (Pre-existing, for every field, and not about Match). Filed as #1609.
+  - The proposal still promised a link draft without its conditions. Fixed.
+  - The tool test's company was built like a category. It now has the fields a company has.
+
+- **2026-12-30T04:23+11:00, impact check before round 5.** `currentOutput` returns what it did, as the first of all outputs. Tried every pair of outputs (none, new, supplier only) on one lot and on two, in both orders.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
 - \#1608 (Pre-existing): a proposal that cites a category or company the batch hasn't read is accepted, though Records doesn't use it.
+- \#1609 (Pre-existing): Records uses the first of Research's outputs for a Part and hides that another disagrees.
