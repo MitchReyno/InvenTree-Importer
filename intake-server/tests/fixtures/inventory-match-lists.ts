@@ -1,3 +1,4 @@
+import type { Pool } from 'pg'
 import type { Client, Json } from './inventree-1.5.0-shared.ts'
 
 // Match's list reads: the rows, their order and how each model's list serialises them.
@@ -62,6 +63,19 @@ function idFilter(query: URLSearchParams, name: string): string | null {
 function flag(query: URLSearchParams, name: string, fallback: boolean) {
   const value = query.get(name)
   return value === null ? fallback : ['true', '1'].includes(value.toLowerCase())
+}
+
+/** Whether a test marked this Part as one InvenTree doesn't buy. */
+export async function unpurchaseablePart(pool: Pool, pk: string) {
+  try {
+    const marked = await pool.query('SELECT 1 FROM fake_unpurchaseable_part WHERE pk = $1', [pk])
+    return marked.rowCount === 1
+  } catch (error) {
+    if ((error as { code?: string }).code !== UNDEFINED_TABLE) {
+      throw error
+    }
+    return false
+  }
 }
 
 /** The full Part serializer's fields Match reads; IPN defaults to "" as InvenTree's does. */
