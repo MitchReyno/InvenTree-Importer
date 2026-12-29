@@ -51,11 +51,11 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Acceptance: the digest matches the ledger at the current level (7 when it was added); each negative control fails with a message naming the fix; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
 
-- TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on temporary copies of the document; then script tests on temporary ledger pairs.
+- TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on copies of a small document of the test's own; then script tests on temporary ledger pairs.
 
 - Verification: the new contracts and tooling tests, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; `pnpm db:intake test:files src/agents/session-tools.integration.test.ts` for the PG replay case; the full tiers and the CI step's first run on the PR.
 
-- Risks and decisions: the history check compares with the first parent of the run's merge commit, so two PRs appending the same level both pass until one merges, and a rerun keeps the older base; the other then conflicts in the ledger and needs a new merge with `main`; a TypeBox upgrade that reorders output changes digests, which then needs a bump.
+- Risks and decisions: the history check compares with the first parent of the run's merge commit, so two PRs appending the same level both pass until one merges, and a rerun keeps the older base; the other then needs a new merge with `main`, where different entries for one level conflict and identical ones, from bumps that change no document, do not; a TypeBox upgrade that reorders output changes digests, which then needs a bump.
 
 - [x] 1.1 Confirm which operations are non-GET, and how `generate.cjs` emits path-item parameters, operation parameters, request bodies, media constraints and success responses.
 

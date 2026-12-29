@@ -137,6 +137,8 @@ None yet.
 
 - **2026-12-29T22:00+11:00, PR-A review round 12 (d48cd1ab2, Codex gpt-6.3-astra):** one blocking finding, fixed. The history check's tests used the developer's own Git settings, so commit signing or a hook's index would fail them. They now set those aside for the whole file, as `docs-check.test.mjs` does for its own calls. The contracts test runs no Git.
 
+- **2026-12-29T22:20+11:00, PR-A review round 13 (720e8df53, Codex gpt-6.3-astra):** one blocking finding, fixed. The design and task 1 said two branches on one level always conflict; identical entries, from bumps that change no document, merge cleanly. As this was the third stale claim, the whole design section, task 1, PR-A's rows, the proposal's lines and `contracts/TESTING.md` were read again against the code. That also corrected what a replayed receipt is matched on, which includes the session, and where the negative controls run.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
