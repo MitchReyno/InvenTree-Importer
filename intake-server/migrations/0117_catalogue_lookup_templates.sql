@@ -102,9 +102,9 @@ FROM (
 ) AS profile, (VALUES (
 '- Settle the category first. Then list the templates InvenTree links to it: read_vocabulary with kind category_parameter and category, its pk, and nothing else. Use an existing category''s pk; a new one has no links yet.
 - Each result is a link: its own pk, the template''s name and units, and template, the template''s pk. Choose those your sources give values for.
-- To cite one, send kind category_parameter and the link''s pk alone. The answer has two entries: cite one as the template and the other as the category_mapping. A result that shows both references already needs no call.
-- One marked inherited is linked to a category above. Get its template instead, with kind parameter_template and the template''s pk alone, and cite it with a null category_mapping.
-- For a value no linked template fits, search kind parameter_template for a word or two of the name, then for other names it may have. Get its reference by its pk and cite it with a null category_mapping. The operator decides about the link.
+- To cite one, send kind category_parameter and the link''s pk alone. The answer has two entries: cite one as the template and the other as the category_mapping. When a result already shows the references you need, use them and make no call.
+- One marked inherited is linked to a category above. Cite its template with a null category_mapping. If it shows no template_reference, get one with kind parameter_template and the template''s pk alone.
+- For a value no linked template fits, search kind parameter_template for a word or two of the name, then for other names it may have. If the match shows no reference, get one by its pk. Cite it with a null category_mapping. The operator decides about the link.
 - One marked unusable is disabled or isn''t for Parts. Don''t cite it.
 - Check the units fit your value.
 - A batch has room for a limited number of templates, and your lookups are limited, so get only those you will cite. Lots of one category share them.
