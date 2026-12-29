@@ -146,6 +146,14 @@ export interface MatchCompany {
   is_supplier: boolean
 }
 
+/** An entry of a selection list, which a parameter may take as its value. */
+export interface MatchSelectionEntry {
+  pk: string
+  list: string
+  value: string
+  active: boolean
+}
+
 export interface MatchRowsByKind {
   search_parts: MatchPart
   list_manufacturer_parts: MatchManufacturerPart
@@ -159,6 +167,9 @@ export interface MatchRowsByKind {
   list_top_categories: MatchCategory
   search_parameter_templates: MatchTemplate
   list_companies: MatchCompany
+  list_selection_entries: MatchSelectionEntry
+  search_template_values: MatchParameter
+  list_parts_by_value: MatchPart
 }
 
 export type MatchListResult<Row> = { kind: 'found'; count: number; rows: Row[] } | MatchUnavailable
@@ -333,6 +344,17 @@ function projectCompany(value: unknown): MatchCompany {
   }
 }
 
+/** `SelectionEntrySerializer` (common/serializers.py in InvenTree 1.7.8) names its PK `id`. */
+function projectSelectionEntry(value: unknown): MatchSelectionEntry {
+  const row = object(value)
+  return {
+    pk: pk(row.id),
+    list: pk(row.list),
+    value: requiredText(row.value),
+    active: flag(row.active),
+  }
+}
+
 function projectPartDetail(value: unknown): MatchPartDetail {
   return { ...projectPart(value), purchaseable: flag(object(value).purchaseable) }
 }
@@ -370,6 +392,9 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
   list_top_categories: projectCategory,
   search_parameter_templates: projectTemplate,
   list_companies: projectCompany,
+  list_selection_entries: projectSelectionEntry,
+  search_template_values: projectParameter,
+  list_parts_by_value: projectPart,
 }
 
 /**
@@ -413,6 +438,13 @@ function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
   }
   if (operation.kind === 'list_companies') {
     return namedAsAsked(operation, row as MatchCompany)
+  }
+  if (operation.kind === 'list_selection_entries') {
+    const entry = row as MatchSelectionEntry
+    return entry.list === operation.selection_list && entry.active
+  }
+  if (operation.kind === 'search_template_values') {
+    return (row as MatchParameter).template === operation.template
   }
   return true
 }

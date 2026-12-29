@@ -53,6 +53,7 @@ import {
   madeReceipt,
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
+import { requireParameterValueReads } from './parameter-value-reads.service.ts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media/media-preparation.service.ts'
 import { evidencePreview } from './media/media-preview.ts'
@@ -438,6 +439,11 @@ export async function retainedPreparation(
       { batchId: row.batch_id, commandId: row.prepare_command_id },
       catalogue,
       plan.companies ?? [],
+    )
+    await requireParameterValueReads(
+      client,
+      { batchId: row.batch_id, commandId: row.prepare_command_id },
+      plan.parts,
     )
   }
   if (

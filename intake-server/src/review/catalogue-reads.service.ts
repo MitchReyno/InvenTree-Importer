@@ -16,12 +16,11 @@ import {
 import type { CompanyBinding, PartBinding } from '#/execution/effects/effects-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
-import type { MatchListResult, MatchReader } from '#/inventory/match-reads.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
 import { lotOfDraft, lotOfSupplier } from './catalogue-bindings.service.ts'
 import {
-  CLASH_PAGE,
   clashIn,
   clashRead,
   twinIn,
@@ -33,63 +32,25 @@ import {
 import { draftIssue, draftName, shortened } from './catalogue-material.ts'
 import { eachOf } from './each-of.ts'
 import { issue } from './issue.ts'
+import { pageOf, searchList, type Unsearched } from './list-search.ts'
 import { journalledReader } from './match/match-gate.service.ts'
-import { selectDraftListReads } from './match/match-validations.repository.ts'
+import { selectSubjectListReads } from './match/match-validations.repository.ts'
 import type { ManualMaterial } from './model.ts'
 import { listIntent } from './read-journal.service.ts'
 
-/** Pages a name search takes: a short name can match the text of many others. */
-const MAX_CLASH_PAGES = 5
-
 type Catalogue = readonly CatalogueBinding[]
 
-function list(reader: MatchReader, operation: MatchListOperation) {
-  return reader.list(operation) as Promise<MatchListResult<ClashRow>>
-}
-
-function pageOf(operation: MatchListOperation, page: number): MatchListOperation {
-  return 'offset' in operation ? { ...operation, offset: page * CLASH_PAGE } : operation
-}
-
-/**
- * The record that would refuse the create, null when the whole list was read without one,
- * `too_many` when the list is too long to read, or `unknown`. A list that spans pages counts as whole when its total held and every row came once:
- * a row missed by a change between pages is still refused by InvenTree when the create is sent.
- */
-async function findClash(
+/** The record that would refuse the create, or null, or why that isn't known. */
+function findClash(
   reader: MatchReader,
   operation: MatchListOperation,
   catalogue: Catalogue,
   binding: RecordDraft,
 ) {
-  const seen = new Set<string>()
-  let total: number | undefined
-  for (let page = 0; page < MAX_CLASH_PAGES; page += 1) {
-    const result = await list(reader, pageOf(operation, page))
-    if (result.kind !== 'found' || (total !== undefined && result.count !== total)) {
-      return 'unknown'
-    }
-    const clash = clashIn(catalogue, binding, result.rows)
-    if (clash) {
-      return clash
-    }
-    total = result.count
-    const before = seen.size
-    result.rows.forEach((row) => seen.add(row.pk))
-    if (seen.size !== before + result.rows.length) {
-      return 'unknown'
-    }
-    if (seen.size === total) {
-      return null
-    }
-    if (!result.rows.length) {
-      return 'unknown'
-    }
-  }
-  return 'too_many'
+  return searchList<ClashRow, Clash>(reader, operation, (rows) => clashIn(catalogue, binding, rows))
 }
 
-function uncheckedText(binding: RecordDraft, reason: 'unknown' | 'too_many') {
+function uncheckedText(binding: RecordDraft, reason: Unsearched) {
   return reason === 'unknown'
     ? `InvenTree couldn’t be checked for ${draftName(binding)}. No executable preparation was created; prepare again.`
     : `Too many InvenTree records match the name of ${draftName(binding)} to check it. Use a record InvenTree has, or a longer name.`
@@ -341,7 +302,12 @@ export async function requireCatalogueReads(
   catalogue: Catalogue,
   companies: readonly CompanyBinding[],
 ) {
-  const reads = await selectDraftListReads(client, scope.batchId, scope.commandId)
+  const reads = await selectSubjectListReads(
+    client,
+    scope.batchId,
+    scope.commandId,
+    'catalogue_draft',
+  )
   const admitted = [...catalogue.filter((binding) => !binding.prior), ...companies].flatMap(
     (binding) => {
       const operation = clashRead(catalogue, binding)
@@ -351,8 +317,8 @@ export async function requireCatalogueReads(
   const expected = new Map(admitted.map(({ binding, operation }) => [binding.draftId, operation]))
   const pages = new Map<string, number>()
   for (const read of reads) {
-    const operation = expected.get(read.draftId)
-    const page = pages.get(read.draftId) ?? 0
+    const operation = expected.get(read.subjectId)
+    const page = pages.get(read.subjectId) ?? 0
     verifyBytes(read.intentBytes, read.intentDigest)
     verifyBytes(read.receiptBytes, read.receiptDigest)
     if (
@@ -363,7 +329,7 @@ export async function requireCatalogueReads(
     ) {
       fail('retained_preparation_corrupt', 409)
     }
-    pages.set(read.draftId, page + 1)
+    pages.set(read.subjectId, page + 1)
   }
   if (admitted.some(({ binding }) => !binding.prior && !pages.has(binding.draftId))) {
     fail('retained_preparation_corrupt', 409)

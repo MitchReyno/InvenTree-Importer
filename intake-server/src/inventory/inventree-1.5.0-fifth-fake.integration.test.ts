@@ -767,6 +767,65 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.strictEqual((await send('POST', '/api/company/part/', seller)).status, 201)
   })
 
+  test('a selection list replaces the choices, and a value taken once is refused again', async () => {
+    // `get_choices`, `Parameter.clean` and `validate_uniqueness` (common/models.py): read from
+    // 1.7.8's source, not recorded.
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 3185, name: 'Listed grade', choices: 'Industrial', selectionlist: 31 },
+        { pk: 3186, name: 'Taken once', unique: 1 },
+        { pk: 3187, name: 'Ohms once', units: 'ohm', unique: 1 },
+      ],
+      selectionEntries: [
+        { pk: 311, list: 31, value: 'Commercial' },
+        { pk: 312, list: 31, value: 'Military', active: false },
+      ],
+    })
+    const row = { model_type: 'part', model_id: 3188 }
+    await fake.seedMatch({
+      parts: [
+        { pk: 3188, name: 'Has them' },
+        { pk: 3189, name: 'Wants them' },
+      ],
+      parameters: [
+        { pk: 3193, template: 3186, data: 'AB-1', ...row },
+        { pk: 3194, template: 3187, data: '1 kΩ', ...row },
+      ],
+    })
+    const page = 'limit=100&offset=0'
+    const pks = async (path: string) =>
+      ((await send('GET', `${path}&${page}`)).body as { results: Json[] }).results.map(
+        ({ pk }) => pk,
+      )
+    const listed = await send('GET', `/api/selection/31/entry/?active=true&${page}`)
+    assert.deepEqual(
+      (listed.body as { results: Json[] }).results.map(({ value }) => value),
+      ['Commercial'],
+    )
+    const add = (template: string, data: string) =>
+      send('POST', '/api/parameter/', { model_type: 'part', model_id: '3189', template, data })
+    const taken = { status: 400, body: { data: ['Parameter value must be unique'] } }
+    const choice = { status: 400, body: { data: ['Invalid choice for parameter value'] } }
+    for (const value of ['Industrial', 'Military', 'commercial']) {
+      assert.deepEqual(await add('3185', value), choice, value)
+    }
+    assert.deepEqual(await add('3186', 'ab-1'), taken)
+    assert.deepEqual(await add('3187', '1000'), taken)
+    assert.deepEqual(
+      await pks(`/api/part/?parameter_3187=1000&ordering=name`),
+      await pks(`/api/part/?parameter_3186=AB-1&ordering=name`),
+    )
+    assert.deepEqual(await pks(`/api/part/?parameter_3186=ab-1&ordering=name`), [])
+    assert.deepEqual(await pks(`/api/parameter/?template=3186&search=ab&ordering=data`), [3193])
+    for (const [template, value] of [
+      ['3185', 'Commercial'],
+      ['3186', 'AB-2'],
+      ['3187', '1001'],
+    ] as const) {
+      assert.strictEqual((await add(template, value)).status, 201, value)
+    }
+  })
+
   test('a Part that isn’t purchaseable refuses its company parts, listed or created', async () => {
     // `limit_choices_to` on both `part` fields (company/models.py): read from 1.5.0's source, not
     // recorded.
@@ -2837,6 +2896,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get('/api/parameter/template/1/'),
       json('POST', '/api/parameter/template/'),
       get(`/api/parameter/?model_type=part&model_id=1&ordering=template&${page}`),
+      get(`/api/parameter/?template=1&search=x&ordering=data&${page}`, ['search']),
+      get(`/api/part/?parameter_1=x&ordering=name&${page}`),
+      get(`/api/selection/1/entry/?active=true&value=x&${page}`, ['value']),
       get('/api/parameter/1/'),
       json('POST', '/api/parameter/'),
       json('PATCH', '/api/parameter/1/'),
@@ -2919,10 +2981,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
     if (name === 'offset') {
       return ['-1', '10001', 'x', '']
     }
-    if (/^(parent|category|manufacturer|supplier|part|model_id|order)$/.test(name)) {
+    if (/^(parent|category|manufacturer|supplier|part|model_id|order|template)$/.test(name)) {
       return ['0', '-1', 'x', '1,2', '9223372036854775808', '']
     }
-    const free = ['name', 'search', 'MPN', 'SKU', 'batch', 'tags__name', 'tag_name'].includes(name)
+    const free = /^(name|search|MPN|SKU|batch|tags__name|tag_name|value|parameter_1)$/.test(name)
     if (value.endsWith('upload_date')) {
       // Either direction is read.
       return ['date', `${value}x`, '']
@@ -3053,6 +3115,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
   test('the front door takes every list the app’s Match reads build', async () => {
     const page = { limit: 100, offset: 100 }
     await fake.seedMatch({ categories: [{ pk: 4401, name: 'Listed under' }] })
+    await fake.seedCatalogue({ templates: [{ pk: 4402, name: 'Listed by value' }] })
     const operations: MatchListOperation[] = [
       { kind: 'search_parts', search: 'x', ...page },
       { kind: 'list_manufacturer_parts', mpn: 'x', ...page },
@@ -3067,6 +3130,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
       { kind: 'search_parameter_templates', search: 'x', ...page },
       { kind: 'list_companies', name: 'x', ...page },
       { kind: 'list_companies', search: 'x', ...page },
+      { kind: 'list_selection_entries', selection_list: '7', value: 'x', ...page },
+      { kind: 'search_template_values', template: '4402', search: 'x', ...page },
+      { kind: 'list_parts_by_value', template: '4402', value: 'x', ...page },
     ]
     for (const operation of operations) {
       const reply = await send('GET', matchListPath(operation))

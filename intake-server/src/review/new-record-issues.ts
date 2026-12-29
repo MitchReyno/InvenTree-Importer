@@ -138,13 +138,37 @@ export function draftedValueIssues(
         ? valueIssue(
             parameter,
             draftName(draft),
-            { ...draft.spec, selectionList: false },
+            { ...draft.spec, selectionList: null, unique: 'none' },
             lotId,
             draft,
           )
         : []
     }),
   )
+}
+
+/** A new Part's values for templates InvenTree has, and each lot that needs the Part. */
+export interface NewPartValues {
+  subjectId: string
+  name: string
+  lotIds: string[]
+  values: { template: string; value: string }[]
+}
+
+export function newPartValues(
+  material: Effects,
+  parts: readonly PartBinding[],
+  catalogue: readonly CatalogueBinding[],
+): NewPartValues[] {
+  return parts.flatMap((part) => {
+    const lotIds = newPartLots(material, [part]).map(({ lotId }) => lotId)
+    const values = part.spec.parameters.flatMap((parameter) => {
+      const template = templatePk(parameter, catalogue)
+      return template ? [{ template, value: parameter.value }] : []
+    })
+    const { subjectId, spec } = part
+    return lotIds.length && values.length ? [{ subjectId, name: spec.name, lotIds, values }] : []
+  })
 }
 
 /** A template InvenTree has, as preparation has just read it. */
