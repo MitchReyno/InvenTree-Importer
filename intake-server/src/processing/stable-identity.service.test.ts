@@ -16,7 +16,7 @@ import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import { matchResult, partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { identityContent } from './match/identity.service.ts'
-import { decisionModes, outcomeRecord } from './match/outcome.ts'
+import { coveredOf, decisionModes, outcomeRecord } from './match/outcome.ts'
 import { keysDigest } from './match/state.service.ts'
 import {
   builtOn,
@@ -106,11 +106,16 @@ function fillExistingPart(
 
   const basis = { kind: 'decision', decision: 'fill_gaps' } as const
   const part = partCandidate({ missing: [{ kind: 'datasheet' }] })
-  const outcome = outcomeRecord(LOT, 2n, basis, decisionModes('fill_gaps', part))
+  // The question about the Part took the revision before.
+  const outcome = outcomeRecord(LOT, 3n, basis, decisionModes('fill_gaps', part))
   conclude(outcome, part)
+  Object.assign(find('processing_match_outcome', { lot_id: LOT, revision: '3' })[0]!, {
+    covered_bytes: Buffer.from(coveredOf({ candidates: [part] })),
+    question_id: testId('5', 1),
+  })
 
   const sealed: SealedMatchDto = {
-    outcome: { revision: '2', basis },
+    outcome: { revision: '3', basis },
     mode: { stage: 'research', mode: 'gaps', fields: ['datasheet'] },
     binding,
     identity_revision: '1',
