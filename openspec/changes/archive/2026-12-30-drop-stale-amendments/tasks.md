@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `drop-stale-amendments`.
-- Related changes: [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) needs task 1 before its PR-C.
+- Related changes: [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) needs task 1 before its PR-C.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the delta specs under `specs/`.
 - Reuse decision: Match's sweep, existing inbox changes and the brief's removal filter.
 
@@ -65,11 +65,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change drop-stale-amendments`, strict validation and no unchecked box.
 
-- [ ] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 2.2 Run `pnpm openspec:overlap --change drop-stale-amendments`, then sync the delta specs into the main specs.
+- [x] 2.2 Run `pnpm openspec:overlap --change drop-stale-amendments`, then sync the delta specs into the main specs.
 
-- [ ] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 

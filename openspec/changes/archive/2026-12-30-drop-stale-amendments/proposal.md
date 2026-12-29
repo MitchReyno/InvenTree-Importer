@@ -11,7 +11,7 @@ Mitch decided this on 2026-12-29: drop the amendment, but make sure that each ag
 ## Change identity and linked items
 
 - Canonical change name: `drop-stale-amendments`.
-- Related changes: [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) specified the hold this change reverses. [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) builds on this one.
+- Related changes: [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/) specified the hold this change reverses. [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) builds on this one.
 
 ## Current behavior and evidence
 
