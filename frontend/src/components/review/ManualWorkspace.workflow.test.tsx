@@ -1125,7 +1125,10 @@ test('a cached preparation remains visible but cannot be approved before the mou
   await screen.findByText('Packet A · 0.000001')
   // The wait is quiet: no banner appears in the page while the mounted read lands.
   expect(screen.queryByText(/Verifying/)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeDisabled()
+  const approve = screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+  expect(approve).toHaveAttribute('aria-disabled', 'true')
+  expect(approve).toHaveAccessibleDescription('Updating…')
+  await userEvent.click(approve)
   expect(client.approve).not.toHaveBeenCalled()
   const complete = finish
   if (!complete) {
@@ -1134,11 +1137,8 @@ test('a cached preparation remains visible but cannot be approved before the mou
   await act(async () => {
     complete(snapshot)
   })
-  await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' }),
-    ).toBeEnabled(),
-  )
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
   expect(client.approve).not.toHaveBeenCalled()
 })
 
@@ -1614,7 +1614,8 @@ test('a new preparation and its round are not called unavailable before the list
   expect(screen.queryByText(/This preparation can’t be approved here/)).not.toBeInTheDocument()
   await landPreparation()
   const approve = screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
-  await waitFor(() => expect(approve).toBeEnabled())
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
 
   const landRound = holdNextRead(client)
   await user.click(approve)
@@ -1706,7 +1707,8 @@ test('an approved round is neither loading nor called unavailable when the read 
     cache: connectedCache(),
   })
   const approve = await screen.findByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
-  await waitFor(() => expect(approve).toBeEnabled())
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
   vi.mocked(client.workspace).mockRejectedValueOnce(new Error('offline'))
   await user.click(approve)
   view.rerender(<ManualWorkspace {...props} stage="results" runId={runId} />)
@@ -1729,7 +1731,8 @@ test('Approve says it is updating even when the cached list is from before its p
   })
   const name = 'Approve 1 lot and add to InvenTree'
   const approve = await screen.findByRole('button', { name })
-  await waitFor(() => expect(approve).toBeEnabled())
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
 
   // A cache write is not a read, so the page waits for its own again.
   const land = holdNextRead(client)
