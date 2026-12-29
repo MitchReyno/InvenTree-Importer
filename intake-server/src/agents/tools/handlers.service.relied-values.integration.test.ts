@@ -3,18 +3,13 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { valueRef } from '@invimport/contracts'
 import { recordPhotoRelease } from './photo-release.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { ledLot } from '#test/support/field-figures.ts'
+
 import { researcher } from '#test/support/relied-values.ts'
-import {
-  edit,
-  result,
-  snapshotOf,
-  stageJob,
-  tools,
-  type Result,
-} from '#test/support/stage-outputs.ts'
+import { result, stageJob, tools, type Result } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { publishFacts } from '#test/support/value-notices.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 

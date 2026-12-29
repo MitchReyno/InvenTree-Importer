@@ -1,5 +1,6 @@
+import { observe } from './batch-routes.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from 'vitest'
+
 import {
   partDestinationKey,
   partTransferKey,
@@ -40,11 +41,7 @@ export async function observeRecord<M extends CatalogueModel>(
   model: M,
   pk: string,
 ) {
-  const path = `/batches/${f.capture.batch.id}/observations`
-  const observed = await f.fixture.http(path, { model, pk })
-  assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-  const target = observed.value.target_context_id as string
-  return { observation_id: observed.value.id as string, target_context_id: target, model, pk }
+  return observe(f.fixture, f.capture.batch.id, model, pk)
 }
 
 /** A plan that creates a Part with one parameter, then its files and one stock line on it. */

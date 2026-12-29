@@ -1,11 +1,10 @@
+import { inputOf, receiptAttempts, running } from '#test/support/stage-sessions.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   READ_LEVEL_HEADER,
   type BriefEntryDto,
-  type CaptureSnapshotDto,
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
@@ -16,7 +15,6 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { running } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { testCleanup } from '@invimport/test-kit'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
@@ -27,6 +25,8 @@ import { recordingScheduler, scriptedRunner } from '#test/support/continuation.t
 import { clientLevel } from '#test/support/client-level.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { ofKind, successorOf } from '#test/support/stage-briefs.ts'
 
 useSystemClock()
 
@@ -51,12 +51,7 @@ describe('session-history-brief', () => {
 
   /** Every entry of the brief an attempt's input sealed; these briefs fit their manifests. */
   async function sealedEntries(fixture: Fixture, attemptId: string) {
-    const rows = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-      `SELECT i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-      [attemptId],
-    )
-    const manifest = decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
+    const { manifest } = await inputOf(fixture, attemptId)
     const { brief } = manifest
     return {
       brief,
@@ -65,22 +60,6 @@ describe('session-history-brief', () => {
         return page.entries
       }),
     }
-  }
-
-  function ofKind<K extends BriefEntryDto['kind']>(entries: readonly BriefEntryDto[], kind: K) {
-    return entries.filter(
-      (entry): entry is Extract<BriefEntryDto, { kind: K }> => entry.kind === kind,
-    )
-  }
-
-  async function snapshotOf(fixture: Fixture, batchId: string) {
-    return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  }
-
-  async function successorOf(batch: Batch, label: string, stage: 'research' | 'images') {
-    const lot = await batch.lot(label)
-    const row = (await batch.successors(lot.id)).find((item) => item.stage === stage)!
-    return { lot, row }
   }
 
   /** Research asks its quantity question; the operator answers it. */
@@ -186,12 +165,7 @@ describe('session-history-brief', () => {
   }
 
   async function leadManifest(fixture: Fixture, attemptId: string) {
-    const rows = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-      `SELECT i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-      [attemptId],
-    )
-    return decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
+    return (await inputOf(fixture, attemptId)).manifest
   }
 
   test('a session’s history carries each attempt’s sealed brief at its queue time', async (t) => {

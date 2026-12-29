@@ -8,15 +8,15 @@ import {
   readRun,
   startedDispatch,
   writer,
-  type Fixture,
   type StartedDispatch,
 } from './manual-dispatch.ts'
+import type { ManualFixture } from './manual.ts'
 
 type ChildOptions = NonNullable<Parameters<typeof sendFilesInProcess>[3]>
 
 /** The runner's pass over `fixture`, whose child sends in this process under the apply role. */
 export function sendFiles(
-  fixture: Fixture,
+  fixture: ManualFixture,
   { checkpoint, profile, ...changes }: Partial<RecordFilesPass> & ChildOptions = {},
 ) {
   const pass: RecordFilesPass = {
@@ -45,7 +45,7 @@ export function sendFiles(
 }
 
 /** Applies a dispatch and settles it as the runner does, in this process. */
-export const applyDispatched = (fixture: Fixture, dispatch: StartedDispatch) =>
+export const applyDispatched = (fixture: ManualFixture, dispatch: StartedDispatch) =>
   attemptDispatch(fixture, dispatch, writer('ok'), undefined, undefined, {
     apply: (_config, { runId, recoveryIds }) => applyInProcess(fixture, runId, { recoveryIds }),
     release: async () => undefined,
@@ -53,7 +53,7 @@ export const applyDispatched = (fixture: Fixture, dispatch: StartedDispatch) =>
 
 /** A round that was applied, so its files are due. */
 export async function appliedRound(
-  fixture: Fixture,
+  fixture: ManualFixture,
   approved?: Parameters<typeof startedDispatch>[1],
 ) {
   const dispatch = await startedDispatch(fixture, approved)
@@ -63,7 +63,7 @@ export async function appliedRound(
 
 /** One of a round's two commands for its files, as its button sends it. */
 export async function pressFiles(
-  fixture: Fixture,
+  fixture: ManualFixture,
   runId: string,
   action: 'attach' | 'stop',
   revision?: string,

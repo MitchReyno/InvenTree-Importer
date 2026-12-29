@@ -1,11 +1,7 @@
+import { observe as observeIn } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
-import type {
-  CaptureSnapshotDto,
-  ManualPreviewDto,
-  ManualRunDto,
-  CaptureObservationDto,
-} from '@invimport/contracts'
+import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { randomUUID } from 'node:crypto'
 import { manualFixture } from '#test/support/manual.ts'
 import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
@@ -66,20 +62,10 @@ describe('supported-effects', () => {
   async function createChoice(fixture: Fixture, description?: string) {
     const captured = await fixture.seedCapture()
     let batch = captured.batch
-    async function observe<M extends 'category' | 'parameter_template' | 'category_parameter'>(
+    const observe = <M extends 'category' | 'parameter_template' | 'category_parameter'>(
       model: M,
       pk: string,
-    ) {
-      const response = await fixture.http(`/batches/${batch.id}/observations`, { model, pk })
-      assert.strictEqual(response.status, 201, JSON.stringify(response.value))
-      const observed = response.value as CaptureObservationDto
-      return {
-        observation_id: observed.id,
-        target_context_id: observed.target_context_id,
-        model,
-        pk: observed.pk,
-      }
-    }
+    ) => observeIn(fixture, batch.id, model, pk)
     const category = await observe('category', '81')
     const template = await observe('parameter_template', '201')
     const categoryMapping = await observe('category_parameter', '301')

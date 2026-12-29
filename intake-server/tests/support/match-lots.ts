@@ -3,13 +3,8 @@ import { captureLogs, type CapturedLogs } from './logs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, type TestContext } from 'vitest'
-import type {
-  BatchMatchDto,
-  CaptureSnapshotDto,
-  MatchQuestionDto,
-  StageProfileId,
-} from '@invimport/contracts'
+import { type TestContext } from 'vitest'
+import type { MatchQuestionDto, StageProfileId } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -17,8 +12,8 @@ import type { Pool } from 'pg'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from './processing.ts'
 import type { Fixture } from './lot-pipeline.ts'
-
-export const MPN = 'RC0603FR-0710KL'
+import { edit as editIn } from './batch-routes.ts'
+import { MPN } from './known-parts.ts'
 
 export const YAGEO = '61'
 
@@ -131,12 +126,6 @@ export async function operatorLots(fixture: Fixture, mpn: string | null) {
   return { capture, part, a: capture.packetA, b: capture.packetB }
 }
 
-export async function readMatch(fixture: Fixture, batchId: string) {
-  const read = await fixture.http(`/batches/${batchId}/match`)
-  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-  return read.value as BatchMatchDto
-}
-
 export async function stageJobs(fixture: Fixture, lotId: string) {
   // Lots queued since wait unclaimed until the session worker's claim groups them.
   await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
@@ -172,21 +161,9 @@ export function answer(question: MatchQuestionDto, optionId: string) {
   }
 }
 
-export function openQuestion(match: BatchMatchDto, lotId: string) {
-  return match.questions.find((question) => question.lot_id === lotId && question.state === 'open')
-}
-
 /** Binds a Part subject of the batch to the existing InvenTree Part `pk`, as the picker would. */
 export async function existingPart(fixture: Fixture, batchId: string, pk: string) {
-  const edit = async (change: unknown) => {
-    const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-    const response = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: current.revision,
-      change,
-    })
-    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-    return response.value as CaptureSnapshotDto
-  }
+  const edit = (change: Record<string, unknown>) => editIn(fixture, batchId, change)
   const label = `Existing ${pk}`
   const added = await edit({ kind: 'add_part', label })
   const part = added.parts.find((item) => item.label === label)!

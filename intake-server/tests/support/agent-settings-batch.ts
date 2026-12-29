@@ -4,13 +4,12 @@ import type {
   AgentSettingsUpdateDto,
   ProcessingInputV7Dto,
 } from '@invimport/contracts'
-import { processingFixture } from './processing.ts'
+
 import { transaction } from '#/db/database.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
+import type { Fixture } from './lot-pipeline.ts'
 
 /** Claude on with subscription sign-in as the default, Codex on with an API key. */
 export function bothProviders(expected_revision: string): AgentSettingsUpdateDto {
@@ -69,7 +68,7 @@ export async function queueLotAttempt(
   })
 }
 
-export async function sealedInput(
+export async function inputManifest(
   fixture: Fixture,
   inputId: string,
 ): Promise<ProcessingInputV7Dto> {

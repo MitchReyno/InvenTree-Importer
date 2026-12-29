@@ -3,10 +3,12 @@ import { validate } from '@invimport/contracts'
 import { researchSession } from '#test/support/category-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { citations, edit, inputOf, researchOutput, result } from '#test/support/stage-outputs.ts'
+import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
 import { CATEGORY_LOOKUPS_PER_ATTEMPT, RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
 import { categoryLookupServer } from './serve.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
+import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 

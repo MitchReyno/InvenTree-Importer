@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { validate } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
-import { matchOf, type StageFixture } from './stage-preparation.ts'
+
+import { matchOf } from './batch-routes.ts'
+import type { ManualFixture } from './manual.ts'
 
 /** Each lot's representative Research attempt and its last message sequence. */
 const researchAttempts = new Map<string, { id: string; sequence: number }>()
@@ -24,7 +26,7 @@ async function mediaSource(client: PoolClient, file: { evidence: string; version
  * datasheet: only the rows Review reads, written with constraint triggers off.
  */
 export async function researchDatasheet(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   lotId: string,
   datasheet: { url?: string; version?: { evidence: string; version: string } },

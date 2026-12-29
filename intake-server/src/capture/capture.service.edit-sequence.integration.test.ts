@@ -3,7 +3,8 @@ import { assert, expect, test, describe } from 'vitest'
 import type { CaptureEditDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { captureRevision, withSessions } from '#test/support/session-questions.ts'
+import { withSessions } from '#test/support/session-questions.ts'
+import { captureRevision } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

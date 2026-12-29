@@ -33,9 +33,6 @@ import {
 import { captureLogs } from '#test/support/logs.ts'
 
 import {
-  Result,
-  tools,
-  result,
   groupItems,
   settleClear,
   anchorOf,
@@ -48,6 +45,7 @@ import {
   lotLeavingDuringSharedPreview,
 } from '#test/support/lot-groups.ts'
 import { stageJobs, groupBatch, requeueLot } from '#test/support/lot-jobs.ts'
+import { tools, result, type Result } from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 

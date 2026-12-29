@@ -3,15 +3,9 @@ import { assert, test, describe } from 'vitest'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
-  sealedInput,
   stageInput,
   ofKind,
-  snapshotOf,
-  edit,
-  running,
-  call,
   toolNames,
-  withClients,
   readBatchTakes,
   successorOf,
   allPages,
@@ -23,6 +17,8 @@ import { transaction } from '#/db/database.ts'
 import { resolveSessionCapability } from './capability.service.ts'
 import { readBriefPage, retainBriefView } from './brief-read.service.ts'
 import { BRIEF_VIEWS_PER_ATTEMPT } from '#/processing/brief/brief-pages.service.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { running, call, withClients, inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -48,7 +44,7 @@ describe('reading a sealed brief', () => {
       ])
       // A page of an older brief gives its own revision as the base for writes, and says a newer
       // one exists.
-      const sealed = stageInput((await sealedInput(stage.fixture, stage.leadAttempt)).manifest)
+      const sealed = stageInput((await inputOf(stage.fixture, stage.leadAttempt)).manifest)
       const old = await call(lead, 'read_batch', { revision: sealed.brief.revision })
       assert.strictEqual(old.revision, sealed.brief.revision)
       assert.deepEqual(old.brief!.newer, { revision: read.revision })
@@ -80,7 +76,7 @@ describe('reading a sealed brief', () => {
       }
       const fresh = await call(session, 'read_lot', { lot_id: led.id })
       assert.strictEqual(fresh.error, 'brief_revision_unavailable')
-      const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+      const sealed = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
       const sealedPage = await call(session, 'read_lot', {
         lot_id: led.id,
         revision: sealed.brief.revision,
@@ -177,7 +173,7 @@ describe('reading a sealed brief', () => {
       const led = await batch.lot('led 0603 red')
       await largeNotes(fixture, batchId)
       const attemptId = await requeueResearch(fixture, batchId, led.id)
-      const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
+      const manifest = stageInput((await inputOf(fixture, attemptId)).manifest)
       await withClients(async (open) => {
         const session = await open(batch.deps.toolUrl, await running(fixture, attemptId))
 
@@ -289,10 +285,7 @@ describe('reading a sealed brief', () => {
       })
       // A new input seals again too.
       const attemptId = await requeueResearch(fixture, batchId, led.id)
-      assert.strictEqual(
-        stageInput((await sealedInput(fixture, attemptId)).manifest).stage,
-        'research',
-      )
+      assert.strictEqual(stageInput((await inputOf(fixture, attemptId)).manifest).stage, 'research')
     })
 
     test('a continued view dropped by a read at once is kept again with the page it served', async (t) => {
