@@ -599,6 +599,8 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-29T19:00+11:00, review round 2** (same reviewer, on `4b0f3cea4`): nothing blocking. Four wording points in the plan, all fixed: which item answers a hold when the dropped amendment had added nothing, a cause the store check does not see and why that is safe, the basis repair's hold, and the lists that omitted the new shapes. #1282's PR should check that `claimPinnedIdentity`'s request to publish again does not contradict its drop notice.
 
+- **2026-12-29T19:30+11:00, review round 3** (same reviewer, on `c2a705089`): nothing blocking. One gap in the plan, fixed: no PR gave the fields it returns a read level, so a tab open across the deploy would have refused the whole response. PR-C and PR-D now each add one. PR-A needs none, since nothing returns the fields yet.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

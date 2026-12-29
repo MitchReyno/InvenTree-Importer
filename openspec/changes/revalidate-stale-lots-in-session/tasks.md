@@ -169,7 +169,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.2 RED: add the cases above and run them failing.
 
-- [ ] 5.3 GREEN: the migration, the insert, the handler, the tool and the notice lines.
+- [ ] 5.3 GREEN: the migration, the insert, the handler, the tool, the notice lines and PR-C's read level (design, Migration), with cases in `intake-server/src/api/read-level.test.ts` that an older level gets neither the new fields nor the new change kinds and keeps `MatchLot`'s `identity` and `identity_revision`.
 
 - [ ] 5.4 Verify the named files, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
 
@@ -243,7 +243,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.2 RED: add the cases above and run them failing.
 
-- [ ] 8.3 GREEN: the migration, the extracted store, the handler and the tool.
+- [ ] 8.3 GREEN: the migration, the extracted store, the handler and the tool. Give `kept_from`, `kept_under` and `patched_fields` PR-D's read level (design, Migration), with a case that an older level gets none of them.
 
 - [ ] 8.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
 
