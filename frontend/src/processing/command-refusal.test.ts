@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { processingCommandRefusal } from './command-refusal'
 
 const refused = (status: number, code: string) => new IntakeRequestError(status, code)
@@ -10,7 +11,10 @@ describe('processingCommandRefusal', () => {
     [412, 'revision_conflict', /batch changed/],
     [412, 'stale_attempt', /session changed/],
     [409, 'attempt_terminal', /already finished/],
-    [409, 'match_waiting', /waits for Match/],
+    [409, 'match_waiting', /^Nothing selected can start now/],
+    [409, 'media_not_ready', /still being prepared/],
+    [409, 'media_input_capacity', /more photos or documents/],
+    [409, 'processing_capacity', /as many sessions/],
     [409, 'batch_archived', /Resume it first/],
     [409, 'a_code_added_later', /was not accepted/],
   ])('says why %i %s was refused', (status, code, words) => {
@@ -32,9 +36,16 @@ describe('processingCommandRefusal', () => {
     for (const failure of [
       new TypeError('Failed to fetch'),
       refused(500, 'internal_error'),
-      refused(400, 'invalid_request'),
+      new WritesBlocked('update_required'),
     ]) {
-      expect(processingCommandRefusal(failure)).toBeUndefined()
+      expect(processingCommandRefusal(failure, { unanswered: true })).toBeUndefined()
     }
+    expect(processingCommandRefusal(new TypeError('Failed to fetch'))).toBeUndefined()
+  })
+
+  it('says a first send that was blocked wasn’t sent', () => {
+    expect(processingCommandRefusal(new WritesBlocked('update_required'))).toMatch(
+      /reload the page/,
+    )
   })
 })

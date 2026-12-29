@@ -1,4 +1,4 @@
-import { isRefused, leavesEarlierSendUnknown } from '#/operator/command-failure'
+import { outcomeUnknown } from '#/operator/command-failure'
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import { useQueryClient } from '@tanstack/react-query'
@@ -78,7 +78,7 @@ export function ProcessingMatch({
   const [busy, setBusy] = useState<Busy>(null)
   const [error, setError] = useState('')
   // A command's key is kept until it is confirmed or refused, so a retry can't apply it twice.
-  const keys = useRef(new Map<string, string>())
+  const sends = useRef(new Map<string, { key: string; unanswered: boolean }>())
 
   const routed = questionId ? match?.questions.find((item) => item.id === questionId) : undefined
   // Pins the first open read of the named question; polling never swaps the form's question.
@@ -164,19 +164,19 @@ export function ProcessingMatch({
     if (fenced || busy || !ready()) {
       return
     }
-    const key = keys.current.get(intent) ?? crypto.randomUUID()
-    keys.current.set(intent, key)
+    const send = sends.current.get(intent) ?? { key: crypto.randomUUID(), unanswered: false }
+    sends.current.set(intent, send)
     setBusy(target)
     setError('')
     try {
-      await work(key)
-      keys.current.delete(intent)
+      await work(send.key)
+      sends.current.delete(intent)
     } catch (failure) {
-      // A refusal from before the server looked for an earlier send leaves that one unknown.
-      if (isRefused(failure) && !leavesEarlierSendUnknown(failure)) {
-        keys.current.delete(intent)
+      setError(matchCommandFailure(failure, send.unanswered))
+      send.unanswered = outcomeUnknown(failure, send.unanswered)
+      if (!send.unanswered) {
+        sends.current.delete(intent)
       }
-      setError(matchCommandFailure(failure))
     } finally {
       setBusy(null)
     }

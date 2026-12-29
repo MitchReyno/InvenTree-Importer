@@ -8,6 +8,7 @@ import {
   failureMessage,
   isRefused,
   leavesEarlierSendUnknown,
+  outcomeUnknown,
 } from './command-failure'
 
 const refused = (status: number, code: string) =>
@@ -101,6 +102,17 @@ describe('failureMessage', () => {
     expect(definiteRefusal(new IntakeRequestError(400, 'invalid_request'))).toMatchObject({
       beforeLookup: true,
     })
+  })
+
+  it('leaves an unanswered send unknown until a refusal settles it', () => {
+    const outdated = new WritesBlocked('update_required')
+    const archived = new IntakeRequestError(409, 'batch_archived')
+    expect([outcomeUnknown(outdated, false), outcomeUnknown(outdated, true)]).toEqual([false, true])
+    expect([outcomeUnknown(archived, false), outcomeUnknown(archived, true)]).toEqual([
+      false,
+      false,
+    ])
+    expect(outcomeUnknown(new TypeError('Failed to fetch'), false)).toBe(true)
   })
 
   it('says which refusals leave an earlier send of the same command unknown', () => {

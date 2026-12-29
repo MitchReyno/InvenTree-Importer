@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MatchAnswerRecordDto, MatchQuestionDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { matchPart, matchQuestion } from '#/test/match'
 import {
   answerWords,
@@ -77,13 +78,18 @@ describe('a refused answer', () => {
     expect(matchCommandFailure(refused(409, code))).toMatch(words)
   })
 
+  it('says a first send that was blocked wasn’t sent', () => {
+    expect(matchCommandFailure(new WritesBlocked('update_required'))).toMatch(/reload the page/)
+    expect(matchCommandFailure(new TypeError('Failed to fetch'))).toMatch(/^Not confirmed/)
+  })
+
   it('is not confirmed without a reply, after a server error, or when it says nothing of an earlier send', () => {
     for (const failure of [
       new TypeError('Failed to fetch'),
       refused(500, 'internal_error'),
-      refused(400, 'invalid_request'),
+      new WritesBlocked('update_required'),
     ]) {
-      expect(matchCommandFailure(failure)).toMatch(/^Not confirmed/)
+      expect(matchCommandFailure(failure, true)).toMatch(/^Not confirmed/)
     }
   })
 })

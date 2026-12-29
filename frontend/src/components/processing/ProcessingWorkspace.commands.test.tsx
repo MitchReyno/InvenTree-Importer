@@ -7,6 +7,7 @@ import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { validate, type ProcessingSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
@@ -362,6 +363,38 @@ test.each([
   await waitFor(() => expect(cancel).toBeEnabled())
   await user.click(cancel)
   expect(await screen.findByText(words)).toBeVisible()
+})
+
+test('only live lots are offered for a new attempt', async () => {
+  const part = { id: 'a0000000-0000-4000-8000-0000000000aa', label: 'A Part' }
+  mount(clientFixture(), undefined, {
+    ...batch,
+    parts: [part] as typeof batch.parts,
+  })
+  const choices = await screen.findByRole('group', { name: /Select saved subjects/ })
+  expect(within(choices).getByRole('checkbox', { name: 'Packet A' })).toBeEnabled()
+  expect(within(choices).queryByRole('checkbox', { name: 'A Part' })).toBeNull()
+})
+
+test('a start blocked by an update says so, unless an earlier send of it got no answer', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start
+    .mockRejectedValueOnce(new WritesBlocked('update_required'))
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockRejectedValueOnce(new WritesBlocked('update_required'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'match_waiting'))
+  mount(client)
+  await user.click(await screen.findByRole('checkbox', { name: 'Packet A' }))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  const words = [/reload the page/, /not confirmed/, /not confirmed/, /^Nothing selected can start/]
+  for (const [index, said] of words.entries()) {
+    await waitFor(() => expectAvailable(queue))
+    await user.click(queue)
+    await waitFor(() => expect(client.start).toHaveBeenCalledTimes(index + 1))
+    expect(await screen.findByText(said)).toBeVisible()
+  }
+  expect(new Set(client.start.mock.calls.map((call) => call[2])).size).toBe(1)
 })
 
 test('a first visit shows the Processing skeleton, not a reading line', async () => {

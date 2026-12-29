@@ -28,6 +28,7 @@ export const START_FRESH_REFUSAL_TEXT: Record<StartFreshRefusal, string> = {
   session_reap_pending:
     'An earlier attempt still holds its slot until its process is confirmed stopped.',
   identity_waiting: 'The lot’s identity is being revised; wait for that to finish.',
+  // TODO(#1546): also given for a lot Match has left out, which nothing is waiting for.
   match_waiting: 'Match is still searching or waiting for your answer for this lot.',
   agent_profile_retired: 'This step’s agent profile has been retired.',
   unsupported_processing_stage: 'This step can’t run as an agent session.',

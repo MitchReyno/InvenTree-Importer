@@ -203,6 +203,14 @@ export function isRefused(error: unknown) {
 }
 
 /**
+ * Whether a request may still have been saved after this failure. `unanswered`: an earlier send of
+ * the same request got no answer, which a refusal that says nothing of it doesn't settle.
+ */
+export function outcomeUnknown(error: unknown, unanswered: boolean) {
+  return !isRefused(error) || (unanswered && leavesEarlierSendUnknown(error))
+}
+
+/**
  * A command definitely refused, which may be sent again once the reason passes. Null when the
  * outcome is unknown.
  */

@@ -2,8 +2,7 @@ import {
   definiteRefusal,
   classifyFailure,
   failureMessage,
-  isRefused,
-  leavesEarlierSendUnknown,
+  outcomeUnknown,
   refusedForAccess,
 } from '#/operator/command-failure'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -149,8 +148,11 @@ export function answerWords(question: MatchQuestionDto, answer: MatchAnswerRecor
   }
 }
 
-/** What a failed Match command says: why it was refused, or that its outcome is unknown. */
-export function matchCommandFailure(failure: unknown) {
+/**
+ * What a failed Match command says: why it was refused, or that its outcome is unknown.
+ * `unanswered`: an earlier send under the same key got no answer.
+ */
+export function matchCommandFailure(failure: unknown, unanswered = false) {
   if (refusedForAccess(failure)) {
     return failureMessage(classifyFailure(failure))
   }
@@ -166,7 +168,7 @@ export function matchCommandFailure(failure: unknown) {
         return 'The batch is archived. Resume it to change its matches.'
     }
   }
-  if (isRefused(failure) && !leavesEarlierSendUnknown(failure)) {
+  if (!outcomeUnknown(failure, unanswered)) {
     return failureMessage(classifyFailure(failure))
   }
 

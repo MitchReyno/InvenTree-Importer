@@ -1,4 +1,9 @@
-import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  outcomeUnknown,
+  refusedForAccess,
+} from '#/operator/command-failure'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
@@ -383,7 +388,9 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  const startSubmission = useRef<{ fingerprint: string; key: string } | null>(null)
+  const startSubmission = useRef<{ fingerprint: string; key: string; unanswered: boolean } | null>(
+    null,
+  )
   // Pins the first exact question/context read for this URL, during render so no frame shows it
   // as unavailable. Polling cannot substitute another; warm cache data cannot establish one.
   if (!questionId) {
@@ -453,11 +460,12 @@ export function ProcessingWorkspace({
   /**
    * `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words.
    * `fromDrawer` commands were sent from the open drawer, which then shows their refusal.
+   * `unanswered`: an earlier send under the same key got no answer.
    * `answering` commands leave a refused answer to its form, which keeps the draft and says why.
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false, answering = false } = {},
+    { startFresh = false, fromDrawer = false, answering = false, unanswered = false } = {},
   ) {
     if (!commandReadAvailable()) {
       throw new Error('processing_fresh_read_required')
@@ -479,7 +487,7 @@ export function ProcessingWorkspace({
       commandFailed = true
       commandFailure = failure
       refusedAnswer = answering ? confirmedAnswerRefusal(failure) : null
-      refusedWhy = processingCommandRefusal(failure, { startFresh })
+      refusedWhy = processingCommandRefusal(failure, { startFresh, unanswered })
       if (refusedForAccess(failure)) {
         // A read would wait for access, and nothing changed for one to show.
         refuse(failureMessage(classifyFailure(failure)))
@@ -603,13 +611,21 @@ export function ProcessingWorkspace({
     }
     const fingerprint = JSON.stringify(input)
     if (startSubmission.current?.fingerprint !== fingerprint) {
-      startSubmission.current = { fingerprint, key: crypto.randomUUID() }
+      startSubmission.current = { fingerprint, key: crypto.randomUUID(), unanswered: false }
     }
-    const key = startSubmission.current.key
-    void perform(async () => {
-      await client.start(batch.id, input, key)
-      startSubmission.current = null
-    }).catch(() => {})
+    const submission = startSubmission.current
+
+    const send = async () => {
+      try {
+        await client.start(batch.id, input, submission.key)
+        startSubmission.current = null
+      } catch (failure) {
+        submission.unanswered = outcomeUnknown(failure, submission.unanswered)
+        throw failure
+      }
+    }
+
+    void perform(send, { unanswered: submission.unanswered }).catch(() => {})
   }
 
   /**
@@ -1166,24 +1182,23 @@ export function ProcessingWorkspace({
         disabled={batch.archived}
         aria-label="Select saved subjects for a new processing attempt"
       >
-        {[...batch.lots.filter((lot) => !retiredLotIds.has(lot.id)), ...batch.parts].map(
-          (subject) => (
-            <label key={subject.id}>
-              <input
-                type="checkbox"
-                checked={selected.includes(subject.id)}
-                onChange={() =>
-                  setSelected((previous) =>
-                    previous.includes(subject.id)
-                      ? previous.filter((id) => id !== subject.id)
-                      : [...previous, subject.id],
-                  )
-                }
-              />
-              {subject.label}
-            </label>
-          ),
-        )}
+        {/* Only a lot has work to start; the server never starts any for a Part. */}
+        {liveLots.map((subject) => (
+          <label key={subject.id}>
+            <input
+              type="checkbox"
+              checked={selected.includes(subject.id)}
+              onChange={() =>
+                setSelected((previous) =>
+                  previous.includes(subject.id)
+                    ? previous.filter((id) => id !== subject.id)
+                    : [...previous, subject.id],
+                )
+              }
+            />
+            {subject.label}
+          </label>
+        ))}
       </Selection>
       <QueueActions>
         <Button
@@ -1694,8 +1709,11 @@ function unreadAfterFailureMessage(
     // The form holds the send: this answer can't be sent again, even after a refresh.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
   }
-  // One from before the server looked for an earlier send leaves that send unknown.
-  if (refusedAnswer && !(refusedAnswer.kind === 'retry' && refusedAnswer.beforeLookup)) {
+  if (refusedAnswer?.kind === 'retry' && refusedAnswer.beforeLookup) {
+    // Only the form knows whether an earlier send of this answer got no reply.
+    return 'Current status is unavailable. The answer form says what happened to your answer, which is kept.'
+  }
+  if (refusedAnswer) {
     // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'
   }

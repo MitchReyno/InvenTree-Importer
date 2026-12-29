@@ -439,7 +439,7 @@ test('a resent answer refused before the server looked for it stays unconfirmed,
   await user.click(await within(form).findByRole('button', { name: 'Try again' }))
 
   expect(
-    await within(drawer).findByText(/^Command not confirmed and current status is unavailable/),
+    await within(drawer).findByText(/^Current status is unavailable. The answer form says/),
   ).toBeVisible()
   expect(within(form).getByText(/the server didn’t answer/)).toBeVisible()
   expect(screen.queryByText(/wasn’t accepted/)).toBeNull()
