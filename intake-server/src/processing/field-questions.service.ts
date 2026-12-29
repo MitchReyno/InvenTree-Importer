@@ -27,6 +27,7 @@ import {
   partAgentValues,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
 import { fieldAnswerChange } from './field-answer.ts'
 import { MAX_FIELD_QUESTIONS_BYTES } from './limits.ts'
@@ -55,7 +56,6 @@ export function questionsOf(
   settings: AgentDecisionSettingsDto,
   figures: ProposalFigureStates = new Map(),
 ): FieldQuestionDto[] {
-  // TODO(#1549): an approved lot still asks.
   return capture.lots
     .filter((lot) => !lot.retired && !lot.excluded)
     .flatMap((lot) => {
@@ -105,7 +105,25 @@ function shownFigures(fields: readonly LotField[], states: ProposalFigureStates)
   }
 }
 
-/** Every asked field's question in the batch; none without its Match read. */
+/**
+ * Which of these lots an approved round has claimed: an answer can no longer change what it
+ * imports, so they ask nothing. One the round is over without adding is no longer claimed.
+ */
+async function approvedLots(
+  client: Pool | PoolClient,
+  binding: CaptureBinding,
+  capture: CaptureSnapshotDto,
+  lotIds: ReadonlySet<string>,
+) {
+  const lots = capture.lots.filter((lot) => lotIds.has(lot.id))
+  const claims = await claimsReader(client).lots(
+    binding.targetId,
+    lots.map((lot) => lot.contribution_key),
+  )
+  return new Set(lots.filter((lot) => claims.get(lot.contribution_key)?.live).map((lot) => lot.id))
+}
+
+/** Every question asked of the batch's unapproved lots; none without its Match read. */
 export async function batchFieldQuestions(
   client: Pool | PoolClient,
   binding: CaptureBinding,
@@ -120,7 +138,10 @@ export async function batchFieldQuestions(
   }
   const settings = read ?? (await readAgentSettings(client, binding))
   const figures = await proposalFigureStates(client, capture.id)
-  return questionsOf(capture, processing, match, settings, figures)
+  const questions = questionsOf(capture, processing, match, settings, figures)
+  const asking = new Set(questions.map((question) => question.lot_id))
+  const approved = await approvedLots(client, binding, capture, asking)
+  return questions.filter((question) => !approved.has(question.lot_id))
 }
 
 /** The field-questions read, within its own size limit. */
@@ -174,14 +195,20 @@ export function fieldQuestionHooks(config: ProcessingConfig) {
 
 const IDENTITY_FIELDS: ReadonlySet<string> = new Set(['mpn', 'manufacturer'])
 
-/** One lot's asked fields, with the values their options stand for, from a fresh read. */
+/**
+ * One lot's asked fields, with the values their options stand for, from a fresh read; none once it
+ * is approved.
+ */
 async function lotQuestions(
   client: PoolClient,
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
   lotId: string,
 ) {
-  return (await lotFieldState(client, config, capture, lotId)).asked
+  const { asked } = await lotFieldState(client, config, capture, lotId)
+  const asking = new Set(asked.map(({ question }) => question.lot_id))
+  const approved = await approvedLots(client, config, capture, asking)
+  return approved.has(lotId) ? [] : asked
 }
 
 /**

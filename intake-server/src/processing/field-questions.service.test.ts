@@ -17,6 +17,8 @@ import {
 import { MAX_FIELD_QUESTIONS_BYTES, SESSION_RESULT_BUDGET_BYTES } from './limits.ts'
 import { RESULT_PROJECTION_BYTES, sealed } from './model.ts'
 import { batchFieldQuestions, questionsOf } from './field-questions.service.ts'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 
 const SETTINGS: AgentDecisionSettingsDto = {
   low_confidence: 'provisional',
@@ -179,5 +181,27 @@ describe('field questions service', () => {
     const { capture, processing } = lowBatch()
     const unused = {} as never
     assert.deepEqual(await batchFieldQuestions(unused, unused, capture, processing, undefined), [])
+  })
+
+  test('only a batch that asks looks for its lots’ approvals, and an unapproved lot still asks', async () => {
+    const asksIn = async (lot: object) => {
+      const { capture, processing, match } = lowBatch(lot)
+      const { pool, queries } = fakePool([{ match: '', reply: () => [] }])
+      const asked = await batchFieldQuestions(
+        pool,
+        FAKE_BINDING,
+        capture,
+        processing,
+        match,
+        SETTINGS,
+      )
+      return {
+        asked: asked.map((question) => question.field),
+        looked: queries.some(({ text }) => text.includes('executor_operation')),
+      }
+    }
+
+    assert.deepEqual(await asksIn({}), { asked: ['quantity'], looked: true })
+    assert.deepEqual(await asksIn({ retired: true }), { asked: [], looked: false })
   })
 })

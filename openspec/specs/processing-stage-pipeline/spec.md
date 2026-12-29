@@ -603,6 +603,8 @@ The MPN and manufacturer a lot's outcome, question, hold and plan use SHALL be t
 
 The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date code and condition. A Low value in one SHALL be asked about, and SHALL be used as provisional or held by the Low setting. One Examine could not determine SHALL be asked about, and held when important. A field that is not important SHALL NOT be held.
 
+A lot SHALL ask about none of these once a round has been approved for it, because an answer can no longer change what is imported. It SHALL ask again if that round ends without adding it. An answer sent for an approved lot SHALL be refused as no longer asked.
+
 #### Scenario: A setting changes the outcome at once
 
 - **GIVEN** a condition at Low, asked, while Low values are provisional and condition is important
@@ -614,6 +616,12 @@ The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date c
 - **GIVEN** a lot whose packaging Examine could not determine, while packaging is not important
 - **WHEN** Review reads the lot
 - **THEN** the packaging is asked about and holds nothing
+
+#### Scenario: A question left when the lot is approved
+
+- **GIVEN** a lot whose packaging is asked about, and which the operator approves without answering
+- **WHEN** the header, the batch's own page or the Batches page is read
+- **THEN** none of them says the lot needs an answer, and a page still showing the question has its answer refused
 
 ### Requirement: A doubtful identity holds Research and Images, not Match
 

@@ -8,6 +8,7 @@ import {
   type FieldQuestionsDto,
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
+import { approveContribution } from '#test/support/contribution-approval.ts'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import {
   estimate,
@@ -220,6 +221,40 @@ describe('field questions', () => {
     const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === led.lot.id)!
     assert.deepEqual(lot.quantity, { mode: 'set', value: '100' })
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+  })
+
+  test('a lot asks nothing once a round is approved for it, and refuses an answer still on a page', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const before = await openCounts(batch, led.lot.id)
+    const lead = await running(fixture, batch.leadAttempt)
+    const published = await result(
+      tools(batch).propose(lead, facts(led, estimate(led, '50', 'low', ['100']))),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    const [shown] = await questionsOf(batch, led.lot.id)
+    assert.strictEqual(shown.field, 'quantity')
+
+    const { actorId, targetId, targetContextId } = fixture.config
+    await approveContribution(fixture.db.pool, targetId, led.lot.id, {
+      actorId,
+      contextId: targetContextId,
+    })
+
+    assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+    assert.deepEqual(await openCounts(batch, led.lot.id), before)
+    const { revision } = await snapshotOf(fixture, batchId)
+    const late = await fixture.http(`/batches/${batchId}/field-answers`, {
+      lot_id: led.lot.id,
+      field: 'quantity',
+      basis: shown.basis,
+      expected_capture_revision: revision,
+      answer: { kind: 'choice', option_id: '1' },
+    })
+    assert.strictEqual(late.status, 409, JSON.stringify(late.value))
+    assert.deepInclude(late.value as object, { code: 'field_question_changed', questions: [] })
+    assert.strictEqual((await snapshotOf(fixture, batchId)).revision, revision)
   })
 
   test('an identity edit sent from its question applies only while the question is asked with that basis', async (t) => {
