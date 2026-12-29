@@ -531,7 +531,7 @@ describe('field questions', () => {
     const known = before.observations.find((item) => item.id === refs.company.observation_id)!
     await fixture.db.pool.query(
       `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
-       SELECT $1,batch_id,target_id,target_context_id,model,'9062',upper(label),observed_at,mapping
+       SELECT $1,batch_id,target_id,target_context_id,model,'9062',upper(label),observed_at+interval '1 second',mapping
        FROM capture_observation WHERE id=$2`,
       [randomUUID(), known.id],
     )
