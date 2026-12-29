@@ -41,7 +41,7 @@ FROM (
     'for one without, send its kind and pk alone to get it.'
   ),
     '- manufacturer and MPN: only when a source establishes them, as the vocabulary names the company, or proposed_new.',
-    '- manufacturer and MPN: only when a source establishes them, as the vocabulary names the company, or proposed_new. When the vocabulary lacks the maker, search InvenTree before proposing a new one: read_vocabulary with kind company and the maker''s name, then its shorter or older names. Cite a match that is the same company, as you do a category. When one may be the same but you can''t tell, get its reference anyway, propose yours as new and name the other in your reason, so the operator can choose. If InvenTree can''t be searched, carry on and say in your reason that it wasn''t checked.'
+    '- manufacturer and MPN: only when a source establishes them, as the vocabulary names the company, or proposed_new. When the vocabulary lacks the maker, search InvenTree before proposing a new one: read_vocabulary with kind company and the maker''s name, then its shorter or older names. Cite a match that is the same company, as you do a category. When one may be the same but you can''t tell, get its reference anyway, propose yours as new and name the other first in your reason, so the operator can choose. If InvenTree can''t be searched, carry on and say in your reason that it wasn''t checked.'
   ),
     'For templates and companies the vocabulary is only what the batch has looked up, so say the record wasn''t in it, not that the inventory lacks it. For a category, say whether InvenTree was searched.',
     'For templates the vocabulary is only what the batch has looked up, so say the record wasn''t in it, not that the inventory lacks it. For a category or company, say whether InvenTree was searched.'
@@ -62,7 +62,7 @@ FROM (
   SELECT profile_id, stage, section, replace(replace(
     convert_from(text_bytes,'UTF8'),
     'gets one when you send category with its pk, alone. One marked parent_only can''t hold a Part.',
-    'gets one when you send its kind and pk alone. One marked parent_only can''t hold a Part.' || E'\n' || '- With kind company, a search looks in InvenTree''s companies, also without endings such as Corporation or Ltd. A match with another name may still be the maker: check with a source, not by the likeness. One marked not_manufacturer isn''t set up as a manufacturer; cite it if it is the maker. Only when you can''t get its reference, propose it as new and name it in your reason.'
+    'gets one when you send its kind and pk alone. One marked parent_only can''t hold a Part.' || E'\n' || '- With kind company, a search looks in InvenTree''s companies, also without endings such as Corporation or Ltd. A match with another name may still be the maker: check with a source, not by the likeness. One marked not_manufacturer isn''t set up as a manufacturer; cite it if it is the maker. Only when you can''t get its reference, propose it as new and name it first in your reason.'
   ),
     '- For templates, mappings and companies, the vocabulary holds only',
     '- For templates and mappings, the vocabulary holds only'

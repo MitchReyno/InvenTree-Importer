@@ -78,7 +78,7 @@ const oneEntry = (entry: BriefVocabularyEntryDto) => ({
 
 /** What to do about a record with no reference to cite, so a match already found isn't lost. */
 const PROPOSE_NEW =
-  'propose it as new. If a search listed the record, name it in your reason, so the operator can choose it. If not, say InvenTree was not checked.'
+  'propose it as new. If a search listed the record, name it first in your reason, so the operator can choose it. If not, say InvenTree was not checked.'
 
 const UNREAD = {
   code: 'tool_unavailable',
@@ -101,7 +101,7 @@ const REFUSALS = {
   full: {
     code: 'capacity_reached',
     says: ({ model, pk }: { model: string; pk: string }) =>
-      `InvenTree has ${model} ${pk}, but this batch has no room for another record. Choose one it has, or propose yours as new and name ${model} ${pk} in your reason, so the operator can choose it.`,
+      `InvenTree has ${model} ${pk}, but Research can add no more records to this batch. Choose one it has, or propose yours as new and name ${model} ${pk} first in your reason, so the operator can choose it.`,
   },
   unavailable: UNREAD,
   expired: UNREAD,

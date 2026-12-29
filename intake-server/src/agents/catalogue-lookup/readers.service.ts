@@ -33,6 +33,8 @@ async function ownMissing({ kind }: ReadOperation, response: Response): Promise<
   return new Response(null, { status: recordGone(404, body, MODELS[kind]) ? 404 : 502 })
 }
 
+const unread = async () => new Response(null, { status: 404 })
+
 /** Readers of the lookups' own, so a session's reads never make the operator's pickers busy. */
 export function lookupReaders(target: LookupTarget): LookupReaders {
   const { targetContextId, list, matchList } = target
@@ -42,8 +44,9 @@ export function lookupReaders(target: LookupTarget): LookupReaders {
 
   return {
     catalogue: {
-      // A numeric search also reads that ID, whose answer no lookup uses, so its 404 can't matter.
-      search: catalogueReader({ list, read: target.read, targetContextId }).search,
+      // A numeric search also reads that ID for the pickers. No lookup uses the answer, so it isn't
+      // asked for, and can't lose the matches.
+      search: catalogueReader({ list, read: unread, targetContextId }).search,
       record: catalogueReader({ list, read, targetContextId }).record,
     },
     match: matchReader({ matchList, read, targetContextId }),
