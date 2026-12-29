@@ -5,13 +5,19 @@
 //
 // Usage: node tooling/test-budgets/update-reference.cjs <package> <speed.json>...
 //
-// Each report is a job's `test-speed-*` artifact. Give several, slow and fast, of every job that
+// Each report is a job's `test-speed-*` artifact, from a job whose tests all passed. Give several, slow and fast, of every job that
 // runs the package's speed groups. A run's times are divided by its speed under the present
 // reference, so the new one keeps the budgets as strict as they are.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { finished, percentile, runSpeedFactors, speedGroup } = require('./report.cjs')
+const {
+  everyRunFinished,
+  finished,
+  percentile,
+  runSpeedFactors,
+  speedGroup,
+} = require('./report.cjs')
 
 const REFERENCE = join(__dirname, 'reference.json')
 const BUDGETS = join(__dirname, 'budgets.json')
@@ -30,6 +36,10 @@ function median(values) {
  * quicker then takes a new reference, and the others keep theirs.
  */
 function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
+  // Without every group, one that changed could pass for the runner's speed.
+  if (!everyRunFinished(run)) {
+    throw new Error('a run failed a test or left a report out; use runs whose tests all passed')
+  }
   const speeds = runSpeedFactors(run, runSpeed, reference).groups[packageName]
   if (speeds === undefined) {
     throw new Error(
@@ -43,7 +53,6 @@ function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
       .filter((file) => finished(file) && groups.includes(speedGroup(file)))
       .map((file) => ({ group: speedGroup(file), file: file.file, seconds: file.seconds / speed })),
     elapsed: groups
-      // Only a run the report would measure by: one that ended early has a time too.
       .filter((group) => typeof reference[group] === 'number' && speeds[group] !== undefined)
       .map((group) => ({ group, seconds: run.elapsed[group] / speed })),
   }
@@ -85,7 +94,7 @@ function nextReference(packageName, runs, runSpeed, reference, exists = inReposi
         `no run has ${missing.length} reference files of ${group}, such as ${missing[0]}; give the reports of every job that runs ${packageName}'s groups`,
       )
     }
-    // A file that every run skipped or failed keeps the time it had.
+    // A file that skipped every case in every run keeps the time it had.
     const unfinished = Object.entries(reference[group]).filter(
       ([file]) => reportedGroup.get(file) === group && !times.has(file),
     )

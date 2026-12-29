@@ -60,6 +60,11 @@ function finished(file) {
   return !file.failed && file.seconds > 0
 }
 
+/** Whether every run of a job finished: it left every report and failed no file. */
+function everyRunFinished({ files, missing = [] }) {
+  return missing.length === 0 && !files.some((file) => file.failed)
+}
+
 /**
  * How many times slower than the reference each group ran, for the groups with enough to go by.
  *
@@ -71,13 +76,14 @@ function finished(file) {
  * Only finished work tells a speed: a file must have passed, and a whole run counts only in a job
  * that left every report and failed no file.
  */
-function groupSpeeds(groups, { files, elapsed = {}, missing = [] }, reference, minimumFiles) {
+function groupSpeeds(groups, timings, reference, minimumFiles) {
   const speeds = {}
-  const everyRunFinished = missing.length === 0 && !files.some((file) => file.failed)
+  const { files, elapsed = {} } = timings
+  const wholeRunsCount = everyRunFinished(timings)
   for (const group of groups) {
     const base = reference[group]
     if (typeof base === 'number') {
-      if (everyRunFinished && elapsed[group] !== undefined) {
+      if (wholeRunsCount && elapsed[group] !== undefined) {
         speeds[group] = elapsed[group] / base
       }
       continue
@@ -403,7 +409,16 @@ function run(argv) {
   return { text: `${lines.join('\n')}\n`, violations, absent }
 }
 
-module.exports = { SUITES, evaluate, finished, percentile, run, runSpeedFactors, speedGroup }
+module.exports = {
+  SUITES,
+  evaluate,
+  everyRunFinished,
+  finished,
+  percentile,
+  run,
+  runSpeedFactors,
+  speedGroup,
+}
 
 if (require.main === module) {
   const { text, violations, absent } = run(process.argv.slice(2))

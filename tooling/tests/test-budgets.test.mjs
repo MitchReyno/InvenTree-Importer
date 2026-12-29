@@ -805,9 +805,9 @@ test('a file that failed tells no speed, whichever runner reports it', () => {
   })
   const report = {
     testResults: names.map((name, index) =>
-      index % 3 === 2
+      index % 2 === 1
         ? row(name, 'failed', 0.001, [{ fullName: 'x', status: 'failed', duration: 1 }])
-        : row(name, 'failed', 0, index % 3 ? [{ fullName: 'x', status: 'skipped' }] : []),
+        : row(name, 'failed', 0, index % 4 ? [{ fullName: 'x', status: 'skipped' }] : []),
     ),
   }
   const projects = names.map((file) => ({ file: `${ROOT}/${file}`, projectName: 'feature' }))
@@ -889,14 +889,18 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
     assert.deepEqual(nextReference('a', runs, runSpeed, reference), expected)
   }
 
-  // A run that ended early has a time too, and its job lacks a report.
+  // A job that failed may lack a group, and one that changed would then pass for the runner's speed.
   const whole = { files: [...group('a', 1), ...group('b', 1)], elapsed: { 'c test:unit': 2 } }
-  const short = { ...whole, elapsed: { 'c test:unit': 0.2 }, missing: ['reports/c.xml'] }
-  assert.deepEqual(nextReference('a', [whole, short], runSpeed, reference), reference)
-  // Nor does it take the time of a file that failed.
-  const stopped = group('a', 0.001).map((file) => ({ ...file, failed: true }))
-  const failed = { files: [...stopped, ...group('b', 1)], elapsed: { 'c test:unit': 0.2 } }
-  assert.deepEqual(nextReference('a', [whole, failed], runSpeed, reference), reference)
+  const [first, ...rest] = whole.files
+  for (const incomplete of [
+    { ...whole, missing: ['reports/c.xml'] },
+    { ...whole, files: [{ ...first, failed: true }, ...rest] },
+  ]) {
+    assert.throws(
+      () => nextReference('a', [whole, incomplete], runSpeed, reference),
+      /use runs whose tests all passed/,
+    )
+  }
 })
 
 test('every speed group has a checked-in reference with files to spare', () => {
