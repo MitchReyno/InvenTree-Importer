@@ -77,6 +77,7 @@ const USES = [
   'refused a changed value',
   'kept on a value set again',
   'followed a count it also saw',
+  'told an answer',
 ]
 const STEPS = 14
 /** A run forms its batch and takes about twenty steps, each reading the whole batch again. */
@@ -241,19 +242,26 @@ const opening = fc
 
 /**
  * Research identifies a lot, the operator decides it is a new Part, Research writes from the lot's
- * values, one of those changes, it writes from what it read and then from a new read, and the
+ * values, one of those changes or an answer gives the count, it writes from what it read and then from a new read, and the
  * operator sets the quantity to what it is.
  */
 const writes = fc
-  .record({ lot, count: fc.boolean() })
+  .record({
+    lot,
+    change: fc.constantFrom<((lot: number) => Event)[]>(
+      (lot) => ({ kind: 'quantity', lot, value: '480' }),
+      (lot) => ({ kind: 'stock', lot, field: 'packaging', value: 'first' }),
+      // What the lots are first counted as, or another number.
+      (lot) => ({ kind: 'answer_question', lot, value: '500' }),
+      (lot) => ({ kind: 'answer_question', lot, value: '480' }),
+    ),
+  })
   .map((given): Event[] => [
     { kind: 'research', lot: given.lot, mpn: 1, maker: 1, choice: false, merge: true },
     { kind: 'match', pick: 2 },
     uses(given.lot, ['quantity', 'packaging'], true),
     uses(given.lot, ['packaging'], false),
-    given.count
-      ? { kind: 'quantity', lot: given.lot, value: '480' }
-      : { kind: 'stock', lot: given.lot, field: 'packaging', value: 'first' },
+    given.change(given.lot),
     uses(given.lot, ['quantity', 'packaging'], true, { fresh: false }),
     uses(given.lot, ['quantity', 'packaging'], true),
     uses(given.lot, [], false),
@@ -613,6 +621,40 @@ class Reliances {
         change.kind === 'proposal' ? [change.proposal_id] : [],
       ),
     }))
+  }
+}
+
+/**
+ * After an answer, every session but the asker whose current output used the lot's quantity has it
+ * once, wherever its notices put it, and nobody has it twice.
+ */
+async function checkAnswerTold(
+  batch: Batch,
+  questionId: string,
+  lotId: string,
+  before: readonly Relying[],
+) {
+  const sent = await batch.fixture.db.pool.query<{ lineage: string; times: number }>(
+    `SELECT i.session_lineage_id AS lineage, count(*)::int AS times
+     FROM agent_session_inbox i JOIN agent_session_lineage l ON l.id=i.session_lineage_id
+     CROSS JOIN LATERAL jsonb_array_elements(i.payload->'changes') c
+     WHERE l.batch_id=$1 AND i.kind='revision' AND c->>'question_id'=$2 GROUP BY 1`,
+    [batch.batchId, questionId],
+  )
+  const times = new Map(sent.rows.map((row) => [row.lineage, row.times]))
+  assert.isFalse(times.has(batch.leadJob), 'the asker told of its own answer')
+  for (const [lineage, count] of times) {
+    assert.strictEqual(count, 1, `told an answer twice: ${lineage}`)
+  }
+  const used = before.filter(
+    ({ stale, lot, fields, values }) =>
+      !stale &&
+      lot === lotId &&
+      (fields.includes('quantity') || values.some(({ field }) => field === 'quantity')),
+  )
+  for (const { lineage } of used) {
+    assert.isTrue(times.has(lineage), `not told an answer: ${lineage}`)
+    saw('told an answer')
   }
 }
 
@@ -1008,6 +1050,7 @@ async function run(
         if (!asked.ok || asked.existing_question) {
           return written(asked.ok ? 'already asked' : String(asked.error))
         }
+        const using = await relyingOutputs(batch)
         const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
           schema_version: 'bench-intake-answer/2',
           expected_question_revision: '1',
@@ -1021,6 +1064,7 @@ async function run(
         })
         if (answered.status === 200) {
           record.sent(item.id, 'quantity', step.value, 'answer')
+          await checkAnswerTold(batch, String(asked.id), item.id, using)
         }
         return written(answered.status, step.lot)
       }

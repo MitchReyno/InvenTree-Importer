@@ -1,4 +1,9 @@
-import type { ProcessingFieldDto } from '@invimport/contracts'
+import {
+  valueRef,
+  type ProcessingFieldDto,
+  type RecordValue,
+  type ReliedField,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { BATCH, fakeLotGroup, OWNER } from './fake-lot-group.ts'
@@ -20,6 +25,8 @@ export interface FakeProposal {
   kind?: string
   /** The lot the lead's own proposal is about, which its job doesn't say. */
   about?: string
+  /** The values of its lot it names. */
+  names?: Partial<Record<ReliedField, RecordValue>>
 }
 
 const JOBS = [
@@ -88,6 +95,24 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
         const known = direct.map(({ id }) => id)
         return [...found, ...resting(known).filter(({ id }) => !known.includes(id))]
       },
+    },
+    // `selectReliedValues`
+    {
+      match: "jsonb_to_recordset(p.relies_on->'values')",
+      reply: ([, lots]) =>
+        current().flatMap(({ by, id, names = {} }) => {
+          const lot = lotOf(by)
+          if (lot === null || !(lots as unknown[]).includes(lot)) {
+            return []
+          }
+          return Object.entries(names).map(([field, value]) => ({
+            id,
+            lineage: by,
+            lot_id: lot,
+            field,
+            ref: valueRef(lot, field as ReliedField, value),
+          }))
+        }),
     },
     // `selectProposalsOnObservations`: no identity where it stands
     {

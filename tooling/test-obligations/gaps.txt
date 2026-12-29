@@ -164,7 +164,6 @@ intake-server/src/processing/processing.service.ts integration-test
 intake-server/src/processing/proposal-staleness.repository.ts integration-test
 intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/question-details.repository.ts integration-test
-intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/review/events.service.ts integration-test
