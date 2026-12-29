@@ -33,7 +33,6 @@ import { serverQueryKey } from '#/queries/scope'
 import { color, radius, size, space } from '#/theme/generated/tokens'
 import {
   Banner,
-  Button,
   ChangeSummary,
   DebugDetails,
   SegmentedControl,
@@ -54,11 +53,12 @@ import {
 import { ChoicePicker } from '#/forms'
 import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
+import { CommandButton } from './CommandButton'
 import { PlannedProvenanceFiles } from './PlannedProvenanceFiles'
 import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
 import { tileFit } from '#/media/photo-frame'
-import { useServerScope } from '#/context'
+import { useCommandWait, useServerScope } from '#/context'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
@@ -67,6 +67,8 @@ interface Props {
   preview: ManualPreviewDto | null
   pinnedPreparationId?: string
   busy: boolean
+  /** The workspace is still to be read since what the address names was opened. */
+  reading?: boolean
   choose: (preview: ManualPreviewDto) => void
   /** Prepares exactly these lots; the new preparation is then shown. */
   prepareLots: (lotIds: string[]) => void
@@ -85,6 +87,7 @@ export function ReadyToAdd({
   preview,
   pinnedPreparationId,
   busy,
+  reading = false,
   choose,
   prepareLots,
   approve,
@@ -93,6 +96,7 @@ export function ReadyToAdd({
   released,
 }: Props) {
   const scope = useServerScope()
+  const waiting = useCommandWait()
   const ownedTest = writesTo?.writes === 'owned_test'
   const [view, setView] = useState<'type' | 'tree'>('type')
   const [grouping, setGrouping] = useState<'category' | 'location'>('category')
@@ -186,8 +190,7 @@ export function ReadyToAdd({
 
   return (
     <Layout data-columns="two" data-view={treeShown ? 'tree' : 'type'}>
-      {/* TODO(#1402): shows for a moment after preparing, before the list is read again. */}
-      {pinnedPreparationId && !current && (
+      {pinnedPreparationId && !current && !reading && (
         <Banner tone="warn">
           This preparation can’t be approved here: it is stale, already approved or older than those
           shown, and no other has been put in its place. Choose a current one, or change the lots
@@ -218,7 +221,9 @@ export function ReadyToAdd({
                       aria-describedby={round && `not-added-${id}`}
                       checked={ticked.includes(id)}
                       disabled={
-                        busy || (!ticked.includes(id) && ticked.length >= MAX_SELECTED_LOTS)
+                        busy ||
+                        waiting !== undefined ||
+                        (!ticked.includes(id) && ticked.length >= MAX_SELECTED_LOTS)
                       }
                       onChange={() => toggle(id)}
                     />
@@ -253,11 +258,13 @@ export function ReadyToAdd({
               })}
             </LotRows>
             {untickedAll && <Small role="status">Tick at least one lot to add.</Small>}
-            {(!matches || !current) && ticked.length > 0 && (preview === null || !busy) && (
-              <Button disabled={busy} onClick={() => prepareLots(ticked)}>
-                Show what will change
-              </Button>
-            )}
+            {(!matches || !current) &&
+              ticked.length > 0 &&
+              (preview === null || !(busy || reading)) && (
+                <CommandButton disabled={busy} onClick={() => prepareLots(ticked)}>
+                  Show what will change
+                </CommandButton>
+              )}
           </>
         )}
         {toSettle.length > 0 && <ApprovalCheck batch={batch} issues={toSettle} />}
@@ -334,7 +341,11 @@ export function ReadyToAdd({
             </Controls>
           )}
         </HeadRow>
-        {!preview ? (
+        {!preview && pinnedPreparationId && reading ? (
+          <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
+            {null}
+          </ReadState>
+        ) : !preview ? (
           <Paragraph>Nothing is prepared yet.</Paragraph>
         ) : (
           <>
@@ -424,9 +435,9 @@ export function ReadyToAdd({
           )
         }
         primary={
-          <Button variant="primary" size="lg" disabled={!approvable} onClick={approve}>
+          <CommandButton variant="primary" size="lg" disabled={!approvable} onClick={approve}>
             Approve {lots} {lots === 1 ? 'lot' : 'lots'} and add to {approvalDestination(writesTo)}
-          </Button>
+          </CommandButton>
         }
       />
     </Layout>

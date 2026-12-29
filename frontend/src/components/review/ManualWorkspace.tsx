@@ -36,6 +36,7 @@ import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
 import { useApprovalTarget } from '#/header/approval-target'
 import {
+  CommandWaitContext,
   useApiClients,
   useConfirmation,
   useReportRefreshing,
@@ -459,7 +460,14 @@ export function ManualWorkspace({
     })
   }
 
-  const disabled = Boolean(busy) || connectionLost || waitingForFirstRead
+  // A command opens what it made before the list is read again, and a failed read can't settle it.
+  const reading = Boolean(busy) || waitingForFirstRead || connectionLost
+  // A wait alone is said on each command; a command under way or a lost connection has its banner.
+  const waitReason =
+    waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
+  const disabled = reading
+  // Changes' commands give the wait as their reason, so it doesn't also disable them.
+  const changesDisabled = disabled && waitReason === undefined
   let content: ReactNode
   if (!workspace) {
     content = null
@@ -476,9 +484,7 @@ export function ManualWorkspace({
         processing={processingFresh.data}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
-        waitReason={
-          waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
-        }
+        waitReason={waitReason}
         selected={validSelected}
         setSelection={setSelected}
         maxSelected={MAX_SELECTED_LOTS}
@@ -501,7 +507,8 @@ export function ManualWorkspace({
         batch={batch}
         workspace={workspace}
         preview={displayedPreview}
-        busy={disabled}
+        busy={changesDisabled}
+        reading={reading}
         choose={choosePreparation}
         pinnedPreparationId={preparationId}
         prepareLots={prepareLots}
@@ -518,7 +525,8 @@ export function ManualWorkspace({
         workspace={workspace}
         media={mediaQuery.data}
         focusedRunId={runId}
-        busy={disabled}
+        busy={changesDisabled}
+        reading={reading}
         command={command}
         targetUrl={targetUrl}
         writesTo={writesTo}
@@ -579,7 +587,7 @@ export function ManualWorkspace({
           read={client.issuePage}
         />
       )}
-      {stale && workspace && (
+      {stale && workspace && !waitingForFirstRead && (
         <Banner tone="warn">
           Saved capture changed in another client. Your review display has not silently changed.
           <br />
@@ -598,7 +606,7 @@ export function ManualWorkspace({
         hasData={workspace !== undefined}
         skeleton={stage === 'review' ? <ReviewSkeleton /> : <ChangesSkeleton />}
       >
-        {content}
+        <CommandWaitContext.Provider value={waitReason}>{content}</CommandWaitContext.Provider>
       </ReadState>
     </>
   )

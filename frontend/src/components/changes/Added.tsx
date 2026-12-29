@@ -14,6 +14,8 @@ import {
   TargetChip,
   groundBehindOnField,
   PageStack,
+  ReadState,
+  Skeleton,
 } from '#/components/ui'
 import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
 import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
@@ -40,6 +42,8 @@ interface Props {
   media?: MediaSnapshotDto
   focusedRunId?: string
   busy: boolean
+  /** The workspace is still to be read since what the address names was opened. */
+  reading?: boolean
   command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
   /** The InvenTree web address from the connection status, for links to added records. */
   targetUrl: string | null
@@ -75,6 +79,7 @@ export function Added({
   media: files,
   focusedRunId,
   busy,
+  reading = false,
   command,
   targetUrl,
   writesTo,
@@ -150,8 +155,12 @@ export function Added({
           {runs.length === 0 && (
             <Paragraph $onField>Nothing has been added to InvenTree from this batch yet.</Paragraph>
           )}
-          {/* TODO(#1402): shows for a moment after Approve, before the new round is read. */}
-          {focusedRunId && !focused && (
+          {focusedRunId && !focused && reading && (
+            <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
+              {null}
+            </ReadState>
+          )}
+          {focusedRunId && !focused && !reading && (
             <div role="status">
               <Banner tone="warn">
                 That approval round is unavailable, and no other has been put in its place.{' '}
