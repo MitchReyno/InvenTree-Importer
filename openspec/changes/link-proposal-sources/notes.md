@@ -41,3 +41,9 @@ A fresh reviewer found nothing blocking and confirmed the fixes from round 1. Tw
 
 - `main` was merged in, and the migration renumbered from `0112` to `0113`. `research-datasheet.ts` keeps the shared insert with `main`'s imports.
 - The check of the contract compared the objects that name a source, so a second id added to one of them would have been missed. It now compares each field, and the Examine fixtures refer to every kind of source.
+
+**Impact check of the merge and fixes.** `main` added no insert of a proposal and didn't change the proposal contract, and its `0112` doesn't touch proposals. Only two tests name the migration. Removing one kind of reference from the fixtures fails the contract check, which names each missing field.
+
+### Round 3, at `25ce6293`
+
+A fresh reviewer read only what the merge changed and found nothing blocking. The impact check above was missing, and is added.
