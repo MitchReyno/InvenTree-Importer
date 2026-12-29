@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import type { TestHooks } from '@invimport/test-kit'
 import { until } from '@invimport/test-kit/io'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -17,26 +17,35 @@ import { runSessionTurn, type SessionDriver } from './session-runner.service.ts'
 
 useSystemClock()
 
-/** The pool, whose reads of an attempt's state alone fail with the codes in `failures`, in turn. */
+type Query = (...given: unknown[]) => Promise<unknown>
+
+/**
+ * The pool, whose reads of an attempt's state alone fail with the codes in `failures`, in turn. A
+ * delivery reads the state too, but only once its transaction has begun.
+ */
 function failingStateReads(pool: Pool, failures: string[]) {
+  const connect = async () => {
+    const client = await pool.connect()
+    // Any wrapper this connection's last user was given.
+    Reflect.deleteProperty(client, 'query')
+    const query = client.query.bind(client) as Query
+    let first = true
+    const failing: Query = (...given) => {
+      const text = (given[0] as { text?: string }).text ?? String(given[0])
+      const alone = first && text.startsWith('select "state" from "processing_attempt"')
+      first = false
+      const code = alone ? failures.shift() : undefined
+      return code
+        ? Promise.reject(Object.assign(new Error('database said no'), { code }))
+        : query(...given)
+    }
+    client.query = failing as PoolClient['query']
+    return client
+  }
   return new Proxy(pool, {
     get: (target, key) => {
-      const value: unknown = Reflect.get(target, key, target)
-      if (typeof value !== 'function') {
-        return value
-      }
-      if (key !== 'query') {
-        return value.bind(target)
-      }
-      return (...given: unknown[]) => {
-        const text = (given[0] as { text?: string }).text ?? String(given[0])
-        // `selectNativeAttemptState`
-        if (text.startsWith('select "state" from "processing_attempt"') && failures.length > 0) {
-          const code = failures.shift()
-          return Promise.reject(Object.assign(new Error('database said no'), { code }))
-        }
-        return value.apply(target, given) as unknown
-      }
+      const value: unknown = key === 'connect' ? connect : Reflect.get(target, key, target)
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value
     },
   })
 }

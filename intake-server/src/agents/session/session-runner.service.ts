@@ -74,11 +74,7 @@ import {
 import { SessionCapacityUnavailable, type SessionTurn } from './session-adapters.ts'
 import { log } from '#/events/log.ts'
 import { lockBatchArchivedSharedForSend, lockBatchRowShared } from '#/capture/reads.service.ts'
-import {
-  watchedAttemptState,
-  jobsForShareNoWait,
-  lineageForShareNoWait,
-} from '#/processing/reads.service.ts'
+import { jobsForShareNoWait, lineageForShareNoWait } from '#/processing/reads.service.ts'
 import { lockMatchRowsForShare } from '#/processing/match/reads.service.ts'
 import {
   lockSessionSettlement,
@@ -109,7 +105,7 @@ import {
   openingManifest,
   turnPending,
 } from './turn/turn-opening.service.ts'
-import { watchAttempt } from './turn/attempt-watch.ts'
+import { readAttempt, watchAttempt } from './turn/attempt-watch.ts'
 import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.ts'
 
 /** Tools every session gets. */
@@ -593,6 +589,7 @@ export async function runSessionTurn(
   // Only the accepted prefix is acknowledged, and only when the turn succeeds.
   const deliveries = new TurnDeliveries()
   const session = { attemptId, jobId: current.jobId, group: current.group }
+  // TODO(#1601): a read whose connection stalls holds the turn open after it ends.
   // A poll is the retry: a read gives an item only once it has returned it.
   const inboxReads = briefFailures(
     { failed: 'session_inbox_retrying', recovered: 'session_inbox_recovered' },
@@ -701,7 +698,7 @@ export async function runSessionTurn(
   let unreadable: { error: unknown } | undefined
   const watching = watchAttempt(
     attemptId,
-    () => watchedAttemptState(pool, attemptId),
+    () => readAttempt(pool, attemptId),
     turnControl.signal,
     (failure) => {
       unreadable = failure

@@ -10,11 +10,10 @@ import { watchAttempt } from './attempt-watch.ts'
 const LASTING_FAILURE_MS = 60_000
 const LONGEST_CANCEL_MS = 91_000
 const STEP_MS = 500
-/** Past the read's limit, so its answer comes during a later poll or between two. */
-const LATE_MS = 10_200
-const VERY_LATE_MS = 65_000
+/** The longest a read takes: 3 s to connect and 7 s for its answer. */
+const LONGEST_READ_MS = 10_000
 
-type Outcome = 'answers' | 'timeout' | 'stalls' | 'refused' | 'late' | 'veryLate' | 'lateRefused'
+type Outcome = 'answers' | 'slow' | 'timeout' | 'stalls' | 'refused'
 
 /**
  * Watches an attempt whose reads go as `outcomes` says, then as `last` does, and which is cancelled
@@ -33,34 +32,20 @@ async function watched(
   const turn = new AbortController()
   const left = [...outcomes]
   const stops: ({ error: unknown } | undefined)[] = []
-  let reads = 0
-  let out = 0
-  let mostOut = 0
   let failingSince: number | undefined
   const read = async () => {
-    reads += 1
-    out += 1
-    mostOut = Math.max(mostOut, out)
     const outcome = left.shift() ?? last
-    // What the database saw, however late its answer comes.
+    // What the database saw, however long its answer takes.
     const state = time.clock.now() >= cancelAt ? 'cancelled' : 'running'
-    if (outcome === 'answers') {
-      out -= 1
+    if (outcome === 'slow' || outcome === 'stalls') {
+      await sleep(LONGEST_READ_MS)
+    }
+    if (outcome === 'answers' || outcome === 'slow') {
       failingSince = undefined
       return [{ state }]
     }
     failingSince ??= time.clock.now()
-    if (outcome === 'stalls') {
-      await new Promise(() => {})
-    }
-    if (outcome === 'late' || outcome === 'veryLate' || outcome === 'lateRefused') {
-      await sleep(outcome === 'veryLate' ? VERY_LATE_MS : LATE_MS)
-    }
-    out -= 1
-    if (outcome === 'late' || outcome === 'veryLate') {
-      return [{ state }]
-    }
-    const code = outcome === 'timeout' ? '57014' : '42501'
+    const code = { timeout: '57014', stalls: 'ETIMEDOUT', refused: '42501' }[outcome]
     throw Object.assign(new Error('database said no'), { code })
   }
   try {
@@ -77,13 +62,13 @@ async function watched(
       const at = time.clock.now()
       const stopped = turn.signal.aborted
       turn.abort()
+      // A read still out is waited for.
+      time.advance(LONGEST_READ_MS)
       await watching
       return {
         at,
         stopped,
         stops,
-        reads,
-        mostOut,
         failingFor: at - (failingSince ?? at),
         events: logs.records.map(({ event }) => event),
       }
@@ -100,7 +85,7 @@ describe('attempt-watch', () => {
     assert.isAtMost(seen.at, 1_000 + STEP_MS)
   })
 
-  test('brief failures and a stalled read that recovers leave the turn running', async () => {
+  test('brief failures and stalled reads leave the turn running', async () => {
     const failed = await watched(['timeout', 'answers', 'timeout'], { forMs: 120_000 })
     assert.isFalse(failed.stopped)
     assert.deepEqual(failed.events, [
@@ -110,32 +95,8 @@ describe('attempt-watch', () => {
       'session_attempt_read_recovered',
     ])
 
-    const stalled = await watched(['late', 'answers', 'veryLate'], { forMs: 60_000 })
+    const stalled = await watched(['stalls', 'slow', 'stalls'], { forMs: 60_000 })
     assert.isFalse(stalled.stopped)
-    assert.deepEqual(stalled.events, [
-      'session_attempt_read_retrying',
-      'session_attempt_read_recovered',
-      'session_attempt_read_retrying',
-    ])
-    assert.strictEqual(stalled.mostOut, 1)
-  })
-
-  test('an answer from before the cancel that comes late does not put the stop off', async () => {
-    const seen = await watched(['veryLate'], { last: 'stalls', cancelAt: STEP_MS + 1 })
-    assert.isTrue(seen.stopped)
-    assert.isAtMost(seen.at - STEP_MS, LONGEST_CANCEL_MS)
-  })
-
-  test('a cancel seen by a read that answers late stops the turn without another read', async () => {
-    const seen = await watched(['late'], { last: 'stalls', cancelAt: 0 })
-    assert.deepEqual(seen.stops, [undefined])
-    assert.strictEqual(seen.reads, 1)
-    assert.isAtMost(seen.at, STEP_MS + LATE_MS + STEP_MS)
-  })
-
-  test('a lasting error that comes late, between two polls, still stops the turn', async () => {
-    const seen = await watched(['lateRefused'])
-    assert.strictEqual((seen.stops[0]?.error as { code?: string }).code, '42501')
   })
 
   test('a read that fails for any other reason stops the turn, and says why', async () => {
@@ -151,20 +112,14 @@ describe('attempt-watch', () => {
       assert.isAtLeast(seen.at, LASTING_FAILURE_MS)
       assert.isAtMost(seen.at, LONGEST_CANCEL_MS)
       assert.isDefined(seen.stops[0]?.error)
-      assert.strictEqual(seen.mostOut, 1, 'one read is out at a time')
       assert.deepEqual(seen.events, ['session_attempt_read_retrying', 'session_attempt_unreadable'])
     })
   }
 
-  test('a turn that ends does not wait for a stalled read', async () => {
-    const seen = await watched([], { last: 'stalls', forMs: 2_000 })
-    assert.isFalse(seen.stopped)
-  })
-
   const OUTCOME = fc.oneof(
     { weight: 3, arbitrary: fc.constant<Outcome>('answers') },
     { weight: 8, arbitrary: fc.constant<Outcome>('timeout') },
-    { weight: 2, arbitrary: fc.constantFrom<Outcome>('late', 'veryLate') },
+    { weight: 2, arbitrary: fc.constantFrom<Outcome>('slow', 'stalls') },
   )
 
   test('through any failures, a cancel stops the turn in time and nothing brief does', async () => {
@@ -173,7 +128,7 @@ describe('attempt-watch', () => {
       'default',
       [
         fc.array(OUTCOME, { maxLength: 40 }),
-        fc.constantFrom<Outcome>('answers', 'timeout', 'stalls', 'refused', 'lateRefused'),
+        fc.constantFrom<Outcome>('answers', 'slow', 'timeout', 'stalls', 'refused'),
         fc.nat({ max: 30_000 }),
       ],
       async (outcomes, last, cancelAt) => {

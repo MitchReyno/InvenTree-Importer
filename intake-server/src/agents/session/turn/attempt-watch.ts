@@ -1,58 +1,21 @@
+import type { Pool } from 'pg'
 import { briefFailures } from '#/db/brief-failures.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
+import { queryWithin } from '#/db/database.ts'
 import { log } from '#/events/log.ts'
+import { watchedAttemptState } from '#/processing/reads.service.ts'
 import { sleep } from '#/time/clock.ts'
 
 /** How often a running turn's attempt is read. */
 const CANCEL_POLL_MS = 500
-/** Longer than the pool's connection and statement timeouts together, which a stalled socket escapes. */
-const READ_LIMIT_MS = 10_000
-
-/** A read no reply came to. Its code is a socket timeout's, so it counts as a brief failure. */
-class AttemptReadStalled extends IntakeError {
-  readonly code = 'ETIMEDOUT'
-}
+/** Past the server's `statement_timeout`, which a stalled connection never reports. */
+const ANSWER_LIMIT_MS = 7_000
 
 /** The session's attempt as read, or no row. */
 type AttemptRead = () => Promise<readonly { state: string }[]>
 
-function isRunning(rows: Awaited<ReturnType<AttemptRead>>) {
-  return rows[0]?.state === 'running'
-}
-
-/**
- * The read, failing once it has waited `READ_LIMIT_MS`. The next call waits on a read that is still
- * out instead of starting another, so a stalled database holds one connection. Of what comes too late,
- * only `running` can have changed since, so only that is read again.
- */
-function limitedRead(read: AttemptRead, signal: AbortSignal): AttemptRead {
-  let out: { answer: ReturnType<AttemptRead>; late: boolean } | undefined
-  return async () => {
-    const answered = new AbortController()
-    const limit = sleep(READ_LIMIT_MS, { signal: AbortSignal.any([signal, answered.signal]) }).then(
-      () => 'stalled' as const,
-    )
-    try {
-      for (;;) {
-        out ??= { answer: read(), late: false }
-        const current = out
-        const rows = await Promise.race([current.answer, limit]).catch((error: unknown) => {
-          out = undefined
-          throw error
-        })
-        if (rows === 'stalled') {
-          current.late = true
-          throw new AttemptReadStalled('attempt_read_stalled')
-        }
-        out = undefined
-        if (!current.late || !isRunning(rows)) {
-          return rows
-        }
-      }
-    } finally {
-      answered.abort()
-    }
-  }
+/** The attempt's state, read on a connection given up when no answer comes. */
+export function readAttempt(pool: Pool, attemptId: string) {
+  return queryWithin(pool, ANSWER_LIMIT_MS, (client) => watchedAttemptState(client, attemptId))
 }
 
 /**
@@ -70,15 +33,14 @@ export async function watchAttempt(
     { failed: 'session_attempt_read_retrying', recovered: 'session_attempt_read_recovered' },
     { attempt_id: attemptId },
   )
-  const limited = limitedRead(read, signal)
   while (!signal.aborted) {
     await sleep(CANCEL_POLL_MS, { signal }).catch(() => undefined)
     if (signal.aborted) {
       return
     }
     try {
-      const rows = await reads.attempt(limited)
-      if (rows && !isRunning(rows)) {
+      const rows = await reads.attempt(read)
+      if (rows && rows[0]?.state !== 'running') {
         stop()
       }
     } catch (error) {

@@ -1,6 +1,6 @@
 import { MAX_ANSWER_SUMMARY_BYTES } from '@invimport/contracts'
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
-import type { Pool, PoolClient } from 'pg'
+import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.repository.ts'
 import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
@@ -27,9 +27,9 @@ export const HAS_SESSION_HISTORY = `EXISTS (
            WHERE m.job_id=j.id AND s.session_state IS NOT NULL
              AND c.actor_id=$3 AND c.target_id=$4 AND c.target_context_id=$5)`
 
-export function selectNativeAttemptState(pool: Pool | PoolClient, id: string) {
+export function selectNativeAttemptState(client: PoolClient, id: string) {
   return executeDatabaseQuery(
-    queryDatabase(pool)
+    queryDatabase(client)
       .select({ state: processingAttempts.state })
       .from(processingAttempts)
       .where(eq(processingAttempts.id, id)),
