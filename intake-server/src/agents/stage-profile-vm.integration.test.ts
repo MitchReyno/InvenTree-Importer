@@ -35,7 +35,7 @@ useSystemClock()
 describe('stage-profile-vm', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']
 
-  /** A `/4` Examine lead sealed by normal queueing under the stage input switch. */
+  /** An Examine lead sealed by normal queueing. */
   async function stageLead(
     t: TestHooks,
     web: boolean,
@@ -43,7 +43,6 @@ describe('stage-profile-vm', () => {
   ) {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     testCleanup(t).after(() => fixture.dispose())
-    fixture.config.syntheticRoute = 'local'
     const settings = await fixture.http('/agent-settings')
     await saveAgentSettings(
       fixture.api.pool,
@@ -290,7 +289,7 @@ describe('stage-profile-vm', () => {
 
   for (const web of [true, false]) {
     test(
-      `a /4 lead runs on the paired VM with its sealed web setting ${web ? 'on' : 'off'}`,
+      `a lead runs on the paired VM with its sealed web setting ${web ? 'on' : 'off'}`,
       { timeout: 60000 },
       async (t) => {
         const { manifest, seen, outcome, failures } = await pairedStageTurn(t, { web })
@@ -314,7 +313,7 @@ describe('stage-profile-vm', () => {
   }
 
   test(
-    'a /4 fetch is released before the next tool request reaches the tool server',
+    'a fetch is released before the next tool request reaches the tool server',
     { timeout: 60000 },
     async (t) => {
       const turn = await pairedStageTurn(t, {
@@ -454,13 +453,12 @@ describe('stage-profile-vm', () => {
   )
 
   /**
-   * A cleared `/4` Research lot's turn through the paired VM. With `hold`, Match starts holding the
+   * A cleared Research lot's turn through the paired VM. With `hold`, Match starts holding the
    * lot after the runner's own pre-send check, while the coordinator waits for a peer.
    */
-  /** A batch formed under `/4` by normal queueing, its successors sealing a VM subscription. */
+  /** A batch formed by normal queueing, its successors sealing a VM subscription. */
   function vmStageBatch(t: TestHooks) {
     return formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       beforeMatch: async (fixture) => {
         const settings = await fixture.http('/agent-settings')
@@ -482,7 +480,7 @@ describe('stage-profile-vm', () => {
     })
   }
 
-  test('the scheduler runs a normally queued /4 command', { timeout: 120000 }, async (t) => {
+  test('the scheduler runs a normally queued command', { timeout: 120000 }, async (t) => {
     const batch = await vmStageBatch(t)
     const lot = await batch.lot('led 0603 red')
     const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!

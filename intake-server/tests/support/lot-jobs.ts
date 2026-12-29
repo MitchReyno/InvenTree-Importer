@@ -31,7 +31,7 @@ export async function groupBatch(
   t: Parameters<typeof formedBatch>[0],
   lotsPerSession: { research: number; images: number },
 ) {
-  return formedBatch(t, { stageInputs: true, note: THREE_LOTS, lotsPerSession })
+  return formedBatch(t, { note: THREE_LOTS, lotsPerSession })
 }
 
 /** Requeues a lot stage as a release does, through the production path. */

@@ -405,8 +405,6 @@ describe('a session’s inbox', () => {
       assert.strictEqual(await deliverablePayload(client, 'revision', untouched), untouched)
       const message = { text: 'Hello' }
       assert.strictEqual(await deliverablePayload(client, 'chat', message), message)
-      const earlier = { fields: ['quantity'], reason: 'Changed.' }
-      assert.strictEqual(await deliverablePayload(client, 'revision', earlier), earlier)
     })
   })
 })

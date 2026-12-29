@@ -44,7 +44,6 @@ describe('image-tools', () => {
       statusIntervalMs: 0,
       imageBudget,
       evidenceDelivery,
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
       imageOperations: operations,
     })
@@ -115,7 +114,7 @@ describe('image-tools', () => {
   }
 
   test('each /7 stage is offered only its own image tools', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const names = async (attempt: string) => {
@@ -151,7 +150,7 @@ describe('image-tools', () => {
   })
 
   test('inspect_region, preview_images and match_logo return the decoder image within the budget', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const calls: string[] = []
     const session = tools(batch, fakeImageOperations(calls))
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -230,7 +229,7 @@ describe('image-tools', () => {
   })
 
   test('image tools refuse what the session was not given, or a recipe that does not fit', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const calls: string[] = []
     const session = tools(batch, fakeImageOperations(calls))
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -287,7 +286,6 @@ describe('image-tools', () => {
 
   test('a peer may cite a released shared page after its owner leaves, within its own scope', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       images: true,
       lotsPerSession: { images: 2, research: 2 },
     })
@@ -360,7 +358,6 @@ describe('image-tools', () => {
   for (const end of ['departure', 'retirement'] as const) {
     test(`a question preview rechecks its member after ${end} while rendering`, async (t) => {
       const batch = await formedBatch(t, {
-        stageInputs: true,
         images: true,
         lotsPerSession: { images: 2, research: 2 },
       })
@@ -376,7 +373,6 @@ describe('image-tools', () => {
         store: batch.store,
         statusIntervalMs: 0,
         imageBudget: new Map(),
-        deliveredMedia: new Map(),
         figurePreviewWaitMs: 0,
       }
       const session = sessionTools(context)
@@ -447,7 +443,6 @@ describe('image-tools', () => {
 
   test('a running Images member needs its current identity even for a photo-only proposal', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       images: true,
       lotsPerSession: { images: 2, research: 2 },
     })
@@ -491,7 +486,7 @@ describe('image-tools', () => {
   })
 
   test('propose_images publishes images/1 and queues the app’s rendering of each crop', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture } = batch
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -620,7 +615,7 @@ describe('image-tools', () => {
 
   test('a synthetic /7 Images session publishes an accepted images/1 through propose_images', async (t) => {
     const own = ownedResources(t)
-    const batch = await formedBatch({ after: own }, { stageInputs: true, images: true })
+    const batch = await formedBatch({ after: own }, { images: true })
     const server = await startSessionToolServer({
       ...batch.serverOptions,
       imageOperations: fakeImageOperations(),
@@ -659,7 +654,7 @@ describe('image-tools', () => {
   }
 
   test('propose_images refuses a photo outside the lot now, and a recipe given twice', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture } = batch
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -729,7 +724,7 @@ describe('image-tools', () => {
   })
 
   test('a spent image budget refuses before the decoder runs', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const calls: string[] = []
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const imager = await running(batch.fixture, images.attemptId)
@@ -756,7 +751,7 @@ describe('image-tools', () => {
   })
 
   test('a crop’s photo must be cited, and removing it stales the proposal', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture } = batch
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -806,7 +801,7 @@ describe('image-tools', () => {
   })
 
   test('a label the decoder would count as too long is refused before rendering', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const calls: string[] = []
     const session = tools(batch, fakeImageOperations(calls))
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -829,7 +824,7 @@ describe('image-tools', () => {
   })
 
   test('a worker runs a bounded number of image tool calls; another is refused before reading pages', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const real = fakeImageOperations()
     let release: () => void = () => {}
     const held = new Promise<void>((resolve) => {
@@ -858,7 +853,6 @@ describe('image-tools', () => {
       store: counting,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       imageOperations: holding,
       imageToolsRunning: { count: 0 },
     })
@@ -881,7 +875,7 @@ describe('image-tools', () => {
   })
 
   test('a lot’s newer images/1 reads first, ordered by publication, not by clock', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture } = batch
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')

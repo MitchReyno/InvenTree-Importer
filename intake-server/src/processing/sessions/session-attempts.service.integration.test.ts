@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
-import { seedPhoto } from '#test/support/sessions.ts'
+import { seedPhoto, triggeredLeads } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import {
   readAgentSettings,
@@ -106,7 +106,7 @@ describe('what a queued attempt seals', () => {
   })
 
   test('the Examine lead session uses the examine step choice', async () => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2' })
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('0'),
@@ -161,7 +161,7 @@ describe('what a queued attempt seals', () => {
     }
   })
 
-  test('a VM web attempt seals the saved web research at queue time; other profiles seal it off', async () => {
+  test('a VM web attempt seals the saved web research at queue time; a host attempt seals it off', async () => {
     const fixture = await processingFixture()
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, {
@@ -178,15 +178,6 @@ describe('what a queued attempt seals', () => {
         'shared-vm-agent/4',
       )
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
-      // The other VM profile has no web access, so it seals both off too.
-      const vmTools = await queueLotAttempt(
-        fixture,
-        capture,
-        capture.packetB.id,
-        'images',
-        undefined,
-        'shared-vm-agent/1',
-      )
       // Turned off while the attempt waits for a slot: it keeps what it was queued with.
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('1'),
@@ -200,10 +191,6 @@ describe('what a queued attempt seals', () => {
       const unsealed = sealed(withoutWeb)
       assert.throws(() => decodeSessionInput(unsealed.bytes, unsealed.digest), /^invalid_contract$/)
       assert.deepEqual((await sealedInput(fixture, host.inputId)).web, {
-        public_pages: false,
-        prefer_datasheets: false,
-      })
-      assert.deepEqual((await sealedInput(fixture, vmTools.inputId)).web, {
         public_pages: false,
         prefer_datasheets: false,
       })
@@ -295,15 +282,12 @@ describe('what a queued attempt seals', () => {
       release(() => server.close())
       await saveAgentSettings(fixture.api.pool, fixture.config, withEfforts('0'))
       const capture = await fixture.seedCapture()
-      const attempt = await queueLotAttempt(
-        fixture,
-        capture,
-        capture.packetA.id,
-        'research',
-        undefined,
-        'synthetic-session/1',
+      const [lead] = await triggeredLeads(fixture, [capture.batch.id])
+      const input = await fixture.db.pool.query<{ input_id: string }>(
+        'SELECT input_id FROM processing_attempt WHERE id=$1',
+        [lead.attempt],
       )
-      assert.strictEqual((await sealedInput(fixture, attempt.inputId)).agent, null)
+      assert.strictEqual((await sealedInput(fixture, input.rows[0].input_id)).agent, null)
       const outcome = await runSessionTurn(
         {
           pool: fixture.runner.pool,
@@ -312,23 +296,19 @@ describe('what a queued attempt seals', () => {
           toolUrl: server.url,
           drivers: { 'synthetic-session/1': syntheticSessionDriver },
         },
-        attempt.attemptId,
+        lead.attempt,
         AbortSignal.timeout(30_000),
       )
-      assert.notStrictEqual(outcome, 'failed')
+      assert.strictEqual(outcome, 'finished')
       const row = await fixture.db.pool.query<{ sent_effort: string | null; actual_model: string }>(
         'SELECT sent_effort,actual_model FROM agent_session WHERE attempt_id=$1',
-        [attempt.attemptId],
+        [lead.attempt],
       )
       assert.deepEqual(row.rows[0], { sent_effort: null, actual_model: 'synthetic' })
-      const job = await fixture.db.pool.query<{ job_id: string }>(
-        'SELECT job_id FROM processing_attempt WHERE id=$1',
-        [attempt.attemptId],
-      )
       const history = (
-        await fixture.http(`/batches/${capture.batch.id}/processing/${job.rows[0].job_id}/history`)
+        await fixture.http(`/batches/${capture.batch.id}/processing/${lead.job}/history`)
       ).value as SessionHistoryDto
-      const read = history.session.attempts.find((item) => item.id === attempt.attemptId)
+      const read = history.session.attempts.find((item) => item.id === lead.attempt)
       assert.strictEqual(read?.selection, null)
       assert.strictEqual(read && 'sent_effort' in read, false)
     })
@@ -345,7 +325,7 @@ describe('what a queued attempt seals', () => {
     }
 
     test('a step’s attempt seals its own text at queue time, and an edit reaches only later work', async () => {
-      const fixture = await processingFixture()
+      const fixture = await processingFixture({ profileId: 'native-agent/3' })
       try {
         await saveInstructions(fixture, { research: RESEARCH_A })
         const capture = await fixture.seedCapture()
@@ -360,7 +340,7 @@ describe('what a queued attempt seals', () => {
         // The profile's instructions and their digest don't change with the operator's text.
         assert.strictEqual(
           before.manifest.instruction_sha256,
-          sessionProfiles['native-agent/2'].instructionDigest,
+          sessionProfiles['native-agent/3'].instructionDigest,
         )
         const inbox = await inboxCount(fixture)
 
@@ -370,7 +350,10 @@ describe('what a queued attempt seals', () => {
         assert.deepEqual([after.id, after.digest], [before.id, before.digest])
         assert.strictEqual(await inboxCount(fixture), inbox)
         // A resumed turn carries only its inbox count, never the text again.
-        assert.strictEqual(openingText(after.manifest, 1, true).includes(RESEARCH_A), false)
+        assert.strictEqual(
+          openingText(after.manifest, 1, true, research.attemptId).includes(RESEARCH_A),
+          false,
+        )
         // Work queued after the save, in another batch, gets the new text.
         const later = await fixture.seedCapture()
         const next = await queueLotAttempt(fixture, later, later.packetA.id, 'research')
@@ -391,11 +374,11 @@ describe('what a queued attempt seals', () => {
     test('the Examine lead seals only Examine’s own text; a synthetic lead seals none', async () => {
       const cases = [
         {
-          profileId: 'native-agent/2',
+          profileId: 'native-agent/3',
           saved: { examine: EXAMINE, research: RESEARCH_A },
           sealed: EXAMINE,
         },
-        { profileId: 'native-agent/2', saved: { research: RESEARCH_A }, sealed: undefined },
+        { profileId: 'native-agent/3', saved: { research: RESEARCH_A }, sealed: undefined },
         { profileId: 'synthetic-session/1', saved: { examine: EXAMINE }, sealed: undefined },
       ] as const
       for (const { profileId, saved, sealed } of cases) {
@@ -412,9 +395,10 @@ describe('what a queued attempt seals', () => {
             "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
             [capture.batch.id],
           )
-          const { manifest } = await inputOf(fixture, lead.rows[0].current_attempt_id)
+          const attemptId = lead.rows[0].current_attempt_id
+          const { manifest } = await inputOf(fixture, attemptId)
           assert.strictEqual(manifest.stage_instructions, sealed, label)
-          const opening = openingText(manifest, 0, false)
+          const opening = openingText(manifest, 0, false, attemptId)
           assert.strictEqual(opening.includes(RESEARCH_A), false, label)
           assert.strictEqual(
             opening.includes('Operator guidance for this step'),
@@ -429,7 +413,6 @@ describe('what a queued attempt seals', () => {
 
     test('a /7 lead and its lots seal their step’s text in the input and the brief’s human facts', async (t) => {
       const batch = await formedBatch(t, {
-        stageInputs: true,
         profileId: 'shared-vm-agent/4',
         beforeExamine: async (fixture) => {
           await saveInstructions(
@@ -509,7 +492,7 @@ describe('what a queued attempt seals', () => {
     })
 
     test('a /7 attempt with no step instructions has no guidance entry or line', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+      const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
       const lead = (await inputOf(batch.fixture, batch.leadAttempt)).manifest
       assert.strictEqual('stage_instructions' in lead, false)
       assert.deepEqual(guidanceOf(briefEntries(lead)), [])

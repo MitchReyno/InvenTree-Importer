@@ -15,7 +15,7 @@ useSystemClock()
 
 describe('stored flags', () => {
   test('the table keeps one row a lineage and content, and only a reasoned resolution of a problem', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot('led 0603 red')
     const content = {

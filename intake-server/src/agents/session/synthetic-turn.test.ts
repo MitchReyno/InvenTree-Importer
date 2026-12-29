@@ -1,7 +1,7 @@
 import {
   conforms,
   type ProcessingMediaSourceDto,
-  type SessionInputDto,
+  type ProcessingInputV7Dto,
   type StageModeDto,
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
@@ -44,7 +44,10 @@ function manifest({
   stage = 'research',
 }: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
   const { bytes, digest } = lotInput(lot, undefined, undefined, [PIN])
-  const input = decodeSessionInput(bytes, digest) as Extract<SessionInputDto, { match: unknown }>
+  const input = decodeSessionInput(bytes, digest) as Extract<
+    ProcessingInputV7Dto,
+    { match: unknown }
+  >
   const media = mediaInputs(lot, photo ? [PHOTO] : [], [], input.batch_id)
   return {
     ...input,

@@ -147,7 +147,7 @@ export async function approvePreparation(
         })
         // Reservation reads the claims again before it writes.
         const claims = claimsReader(client)
-        // A `/7` batch's lots need this preparation's successful pass 3, still current.
+        // A batch's lots need this preparation's successful pass 3, still current.
         const stageFacts = await requireMatchValidations(
           client,
           match,

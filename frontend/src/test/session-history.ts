@@ -545,13 +545,13 @@ export function researchBriefEntries(): BriefEntryDto[] {
   ]
 }
 
-/** Where a `/7` attempt's brief sits in a history page. */
+/** Where an attempt's brief sits in a history page. */
 export function briefRef(attempt: string = H.attempt, minute = 1): SessionHistoryBriefRefDto {
   const { brief } = historyBrief()
   return { attempt_id: attempt, at: at(minute), stage: brief.stage, sections: brief.sections }
 }
 
-/** One `/7` attempt's brief as its read returns it. */
+/** One attempt's brief as its read returns it. */
 export function historyBrief(
   entries: BriefEntryDto[] = researchBriefEntries(),
   { attempt = H.attempt, minute = 1 }: { attempt?: string; minute?: number } = {},

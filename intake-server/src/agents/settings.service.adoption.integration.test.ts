@@ -69,7 +69,7 @@ describe('adopting credentials in a settings save', () => {
   })
 
   test('host page saves use only key presence reported by the worker', async (t) => {
-    const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'native-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const page = { ...bothProviders('0'), page_save: 1 as const }
     const save = (codex: boolean) =>

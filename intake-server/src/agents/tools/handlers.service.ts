@@ -9,10 +9,9 @@ import {
   type RecordObservationArgsDto,
   type RegroupArgsDto,
   type ProcessingSourceDto,
-  type SessionProposalDto,
   type WebPageSourceDto,
   type ProcessingRelianceDto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
   type AskingField,
   type QuestionFigureDto,
   MATERIAL_FACTS,
@@ -25,7 +24,6 @@ import {
   type SessionReadInboxArgsDto,
   type SessionReadGuideArgsDto,
   type SessionProposeImagesArgsDto,
-  type ProcessingInputV7Dto,
   type SessionToolErrorDto,
   webPageUrlAccepted,
 } from '@invimport/contracts'
@@ -43,19 +41,18 @@ import {
 } from '#/processing/stable-identity.service.ts'
 import { appendEvent } from '#/db/authority.ts'
 import {
-  leadBatchView,
   proposeLot,
   recordLotEstimate,
   recordObservation,
   regroup,
   type LotFormingResult,
 } from '#/capture/evidence-observations.service.ts'
-import { ProcessingError, sealed } from '#/processing/model.ts'
+import { sealed } from '#/processing/model.ts'
 import { examineReferences, proposalCitations, referenceRelied } from '#/processing/provenance.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, principalForLot, type SessionPrincipal } from './capability.service.ts'
-import { hostStageInput } from '#/processing/sessions/session-policy.ts'
+import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { refuseMisplacedValues, requireCurrentValues } from './relied-values.service.ts'
 import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
@@ -75,7 +72,7 @@ import {
   storeQuestionBasis,
   type QuestionBasis,
 } from './question-dedupe.service.ts'
-import { readBriefPage, requireEstimateEvidenceRead, stagePrincipal } from './brief-read.service.ts'
+import { readBriefPage, requireEstimateEvidenceRead } from './brief-read.service.ts'
 import { readGuide } from './stage-reads.service.ts'
 import { readVocabularyTool } from './vocabulary-tool.service.ts'
 import { checkNewCategory } from '#/agents/category-lookup/ask.service.ts'
@@ -136,7 +133,6 @@ import {
   batchStream,
   publicationLot,
   withSession,
-  hasBrief,
   withBriefRead,
   withLeadSession,
   ok,
@@ -173,24 +169,6 @@ const FIGURE_PREVIEW_POLL_MS = 200
 export const FIGURE_PREVIEW_MAX_BYTES = 6 * 1024 * 1024
 
 /**
- * Queues a stable identity's successors. A successor input over capacity (its brief past the
- * page bounds) is refused with its cause, and the whole proposal rolls back with it.
- */
-async function queueSuccessors(queue: () => Promise<unknown>) {
-  try {
-    await queue()
-  } catch (error) {
-    if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
-      refuse(
-        'capacity_reached',
-        'The lot’s Research and Images inputs would be over capacity, so this proposal was not published. Tell the operator.',
-      )
-    }
-    throw error
-  }
-}
-
-/**
  * A proposal can't rely on deleted evidence, even evidence delivered before it was deleted: a
  * cited version, an observation on one, or an evidence note of a deleted item.
  */
@@ -223,17 +201,14 @@ async function refuseRemovedSources(
 }
 
 /**
- * A `/7` session publishes its stage's typed output, refused as correctable when its kind or a
- * field isn't its stage's or its mode's; earlier sessions publish `/5` or `/6`.
+ * A session publishes its stage's typed output, refused as correctable when its kind or a field
+ * isn't its stage's or its mode's.
  */
 function publishedProposal(
   principal: SessionPrincipal,
   args: unknown,
   current: SealedMatchDto | undefined,
-): RetainedSessionProposalDto {
-  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    return validated<{ proposal: SessionProposalDto }>('SessionProposeArgs', args).proposal
-  }
+): StageProposalDto {
   const given = args !== null && typeof args === 'object' ? (args as { proposal?: unknown }) : {}
   const foreign = foreignFieldRefusal(given.proposal)
   if (foreign) {
@@ -242,7 +217,7 @@ function publishedProposal(
   const { proposal } = validated<SessionStageProposeArgsDto>(
     'SessionStageProposeArgs',
     args,
-    hostStageInput(principal.manifest) ? WEB_ADDRESSES : [],
+    hostAgentProfile(principal.manifest.profile_id) ? WEB_ADDRESSES : [],
   )
   refuseUnstorableText(proposal, '/proposal')
   refuseHostWebSources(principal, proposal)
@@ -261,23 +236,20 @@ function publishedProposal(
   return proposal
 }
 
-/** An Images session's `images/1`, refused unless this is a `/7` Images session. */
+/** An Images session's `images/1`, refused unless this is an Images session. */
 function imagesProposal(
   principal: SessionPrincipal,
   args: unknown,
   current: SealedMatchDto | undefined,
 ): ImagesProposalDto {
-  if (
-    principal.manifest.schema_version !== 'bench-intake-input/7' ||
-    principal.manifest.stage !== 'images'
-  ) {
+  if (principal.manifest.stage !== 'images') {
     refuse('tool_not_allowed', 'Only an Images session proposes images.')
   }
   const { proposal } = validated<SessionProposeImagesArgsDto>('SessionProposeImagesArgs', args)
   refuseUnstorableText(proposal, '/proposal')
   refuseRepeatedRecipes(proposal)
   refuseUncitedRecipeSources(proposal)
-  const refusal = stageOutputRefusal(principal.manifest as ProcessingInputV7Dto, proposal, current)
+  const refusal = stageOutputRefusal(principal.manifest, proposal, current)
   if (refusal) {
     throw refusal
   }
@@ -285,13 +257,13 @@ function imagesProposal(
 }
 
 /**
- * Keeps what a `/7` research/1 or images/1 was published under: the lot's Match outcome revision,
+ * Keeps what a research/1 or images/1 was published under: the lot's Match outcome revision,
  * as the session works under it, and the lot's identity revision then.
  */
 async function recordPublishedUnder(
   client: PoolClient,
   principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
   proposalId: string,
 ) {
   const pinned = proposal.schema_version === 'research/1' || proposal.schema_version === 'images/1'
@@ -309,10 +281,10 @@ async function recordPublishedUnder(
   )
 }
 
-/** The Match mode a `/7` lot session works in now: the one it last acknowledged, else sealed. */
+/** The Match mode a lot session works in now: the one it last acknowledged, else sealed. */
 async function currentMatch(client: PoolClient, principal: SessionPrincipal) {
   const manifest = principal.manifest
-  if (manifest.schema_version !== 'bench-intake-input/7' || !('match' in manifest)) {
+  if (!('match' in manifest)) {
     return undefined
   }
   return effectiveMatch(
@@ -324,22 +296,17 @@ async function currentMatch(client: PoolClient, principal: SessionPrincipal) {
 }
 
 /**
- * A `/7` Research or Images session publishes nothing for a lot Match holds (a question, a
+ * A Research or Images session publishes nothing for a lot Match holds (a question, a
  * pending search or amendment, or a stage the outcome skips or holds): it stops work on the lot
  * until its mode arrives. A lot Match has never seen is left to the claim gate.
  */
 async function refuseHeldLot(
   client: PoolClient,
   principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
 ) {
   const manifest = principal.manifest
-  const lotStage = manifest.stage === 'research' || manifest.stage === 'images'
-  if (
-    manifest.schema_version !== 'bench-intake-input/7' ||
-    principal.subjectId === null ||
-    !lotStage
-  ) {
+  if (principal.subjectId === null || !('match' in manifest)) {
     return
   }
   const row = await readMatch(client, principal.subjectId)
@@ -361,7 +328,7 @@ async function refuseHeldLot(
     client,
     principal.subjectId,
     manifest.stage as MatchStage,
-    'match' in manifest ? manifest.match : undefined,
+    manifest.match,
     { attemptId: principal.attemptId, lineageId: principal.jobId },
   )
   // Work under an earlier outcome goes stale when its mode changes; what stops it here is the
@@ -486,17 +453,17 @@ async function storeProposalImages(
 }
 
 /**
- * A `/7` identity retires the lot's earlier ones, so it can't rely on one of them, or on anything
- * built on one: it would be current, and queue successors, while resting on what it made stale.
+ * An identity retires the lot's earlier ones, so it can't rely on one of them, or on anything
+ * built on one: it would be current, and Match would queue work from it, while resting on what it
+ * made stale.
  */
 async function refuseRelyingOnRetired(
   client: PoolClient,
   principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
   proposalId: string,
 ) {
   const identity =
-    principal.manifest.schema_version === 'bench-intake-input/7' &&
     proposal.schema_version === 'examine-identity/2' &&
     proposal.relies_on.fields.includes('identity')
   if (!identity) {
@@ -555,8 +522,8 @@ function refuseUnstorableText(value: unknown, path: string): void {
   }
 }
 
-/** The quantity a `/7` lead's facts record gives, which becomes the lot's estimate. */
-function leadEstimate(principal: SessionPrincipal, proposal: RetainedSessionProposalDto) {
+/** The quantity a lead's facts record gives, which becomes the lot's estimate. */
+function leadEstimate(principal: SessionPrincipal, proposal: StageProposalDto) {
   if (principal.subjectId !== null || proposal.schema_version !== 'examine-facts/1') {
     return undefined
   }
@@ -566,30 +533,11 @@ function leadEstimate(principal: SessionPrincipal, proposal: RetainedSessionProp
     : undefined
 }
 
-/** Under `/7` a lot's estimate is Examine's typed output's, so `propose_lot` takes none. */
-function refuseStageEstimate(principal: SessionPrincipal, input: ProposeLotArgsDto) {
-  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    return
-  }
-  const given = (['estimated_quantity', 'quantity_basis'] as const).filter(
-    (field) => input[field] !== undefined,
-  )
-  if (!given.length) {
-    return
-  }
-  const reason = 'Give the estimate as the quantity of the lot’s examine-facts/1.'
-  throw new ToolRefusal(
-    'validation_failed',
-    `propose_lot takes no ${given.join(' or ')} in this session. Retry without it, then publish the estimate as the quantity of the lot's examine-facts/1.`,
-    given.map((field) => ({ path: `/${field}`, rule: 'not_allowed', reason })),
-  )
-}
-
 /**
  * The contract's pattern bounds a web page URL's scheme, length and authority; the URL parser
  * also has to accept it as an absolute http(s) URL with a host and no credentials.
  */
-function refuseUnacceptedWebPages(proposal: Pick<RetainedSessionProposalDto, 'sources'>) {
+function refuseUnacceptedWebPages(proposal: Pick<StageProposalDto, 'sources'>) {
   proposal.sources.forEach((source, index) => {
     if (source.kind === 'web_page' && !webPageUrlAccepted(source.url)) {
       throw new ToolRefusal(
@@ -614,8 +562,8 @@ const WEB_ADDRESSES = ['web_page', 'url']
  * A host session has no web access, so an address it publishes is one it never read: any web page
  * source, and the datasheet's address.
  */
-function refuseHostWebSources(principal: SessionPrincipal, proposal: RetainedSessionProposalDto) {
-  if (!hostStageInput(principal.manifest)) {
+function refuseHostWebSources(principal: SessionPrincipal, proposal: StageProposalDto) {
+  if (!hostAgentProfile(principal.manifest.profile_id)) {
     return
   }
   if (proposalCitations(proposal).some((source) => source.kind === 'web_page')) {
@@ -638,12 +586,11 @@ function refuseHostWebSources(principal: SessionPrincipal, proposal: RetainedSes
  */
 async function requireDeliveredSources(
   client: PoolClient,
-  context: SessionToolContext,
   principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
 ) {
   const manifest = principal.manifest
-  const delivered = await deliveredSourcePredicate(client, context, principal)
+  const delivered = await deliveredSourcePredicate(client, principal)
   for (const source of proposalCitations(proposal)) {
     // An agent-reported web page is the one source the app never delivers.
     if (source.kind === 'web_page') {
@@ -703,21 +650,12 @@ async function requireDeliveredSources(
 }
 
 /**
- * A `/7` proposal relies only on what is current: no proposal already stale, every observation
+ * A proposal relies only on what is current: no proposal already stale, every observation
  * active and at the revision it cites (not one the operator has corrected since the session read it), and every
  * lot's observation set at the version it cites. Anything else is refused as stale, so the
- * session reads its brief again and cites the current facts. Earlier inputs keep accepting such a
- * proposal, as before.
+ * session reads its brief again and cites the current facts.
  */
-async function requireCurrentReliance(
-  client: PoolClient,
-  principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
-) {
-  // TODO(#386): a `/6` proposal citing a moved lot set is kept, then marked stale, not refused.
-  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    return
-  }
+async function requireCurrentReliance(client: PoolClient, proposal: StageProposalDto) {
   const proposals: string[] = []
   const observations: { id: string; revision: string }[] = []
   const sets: { lot: string; version: string }[] = []
@@ -786,7 +724,7 @@ async function requireCurrentReliance(
  * could not determine included, since Match and the field's question start from that too.
  */
 function carriesIdentity(
-  proposal: Extract<RetainedSessionProposalDto, { schema_version: 'examine-identity/2' }>,
+  proposal: Extract<StageProposalDto, { schema_version: 'examine-identity/2' }>,
 ) {
   return (
     proposal.candidates.length > 0 ||
@@ -797,23 +735,19 @@ function carriesIdentity(
 }
 
 /** Whether a proposal relies on its own lot's observation set. */
-function reliesOnOwnSet(proposal: RetainedSessionProposalDto) {
+function reliesOnOwnSet(proposal: StageProposalDto) {
   return proposal.relies_on.sources.some(
     (source) => source.kind === 'observation_set' && source.lot_id === proposal.subject_id,
   )
 }
 
 /**
- * A `/7` Examine identity of a lot that says what the item is, or relies on `identity`, rests on that
+ * An Examine identity of a lot that says what the item is, or relies on `identity`, rests on that
  * lot's observation set and relies on `identity`: otherwise it couldn't replace the one its
  * successors were queued on. Markings alone need neither.
  */
-function requireOwnObservationSet(
-  principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
-) {
+function requireOwnObservationSet(proposal: StageProposalDto) {
   if (
-    principal.manifest.schema_version === 'bench-intake-input/7' &&
     proposal.schema_version === 'examine-identity/2' &&
     // Anything but markings says what the item is, whatever fields it names.
     (proposal.relies_on.fields.includes('identity') || carriesIdentity(proposal)) &&
@@ -824,11 +758,7 @@ function requireOwnObservationSet(
       'An identity relies on identity and on its lot’s observation set: name identity in relies_on.fields and cite the current observation set from your brief.',
     )
   }
-  if (
-    principal.manifest.schema_version === 'bench-intake-input/7' &&
-    proposal.schema_version === 'examine-facts/1' &&
-    !reliesOnOwnSet(proposal)
-  ) {
+  if (proposal.schema_version === 'examine-facts/1' && !reliesOnOwnSet(proposal)) {
     refuse(
       'validation_failed',
       'A lot’s facts rely on its observation set: cite the current observation set from your brief.',
@@ -843,7 +773,7 @@ function relianceRefusal(message: string, path: string, reason: string): never {
 }
 
 /** What a lot is doesn't depend on how many it holds, so a quantity edit never stales it. */
-function refuseQuantityReliance(proposal: RetainedSessionProposalDto) {
+function refuseQuantityReliance(proposal: StageProposalDto) {
   const field = proposal.relies_on.fields.indexOf('quantity')
   if (field >= 0) {
     relianceRefusal(
@@ -863,7 +793,7 @@ function refuseQuantityReliance(proposal: RetainedSessionProposalDto) {
 async function refuseExamineReliance(
   client: PoolClient,
   principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
 ) {
   const facts = proposal.schema_version === 'examine-facts/1'
   const identity = proposal.schema_version === 'examine-identity/2'
@@ -924,9 +854,6 @@ async function refuseExamineReliance(
       )
     }
   }
-  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    return
-  }
   const observations = sources.flatMap((source, index) =>
     source.kind === 'evidence_observation' ? [{ id: source.evidence_observation_id, index }] : [],
   )
@@ -951,7 +878,7 @@ async function refuseExamineReliance(
 }
 
 /** An Examine value names its sources among what its output relies on (design D4). */
-function refuseUnreliedReferences(proposal: RetainedSessionProposalDto) {
+function refuseUnreliedReferences(proposal: StageProposalDto) {
   if (
     proposal.schema_version !== 'examine-identity/2' &&
     proposal.schema_version !== 'examine-facts/1'
@@ -991,7 +918,7 @@ function valuePages(value: unknown, path: string): { url: string; path: string }
 }
 
 /** A web page behind a Research value is one the output lists among its own sources (CS-5). */
-function refuseUnlistedValuePages(proposal: RetainedSessionProposalDto) {
+function refuseUnlistedValuePages(proposal: StageProposalDto) {
   if (
     proposal.schema_version !== 'research/1' &&
     proposal.schema_version !== 'research-identity/1'
@@ -1013,7 +940,7 @@ function refuseUnlistedValuePages(proposal: RetainedSessionProposalDto) {
 }
 
 /** A Research value's source kind is one its own sources can be. */
-function refuseUnsupportedSourceKind(proposal: RetainedSessionProposalDto) {
+function refuseUnsupportedSourceKind(proposal: StageProposalDto) {
   if (proposal.schema_version !== 'research/1') {
     return
   }
@@ -1028,7 +955,7 @@ function refuseUnsupportedSourceKind(proposal: RetainedSessionProposalDto) {
 }
 
 /** Examine's markings rest on their observations, as a relied-on observation does. */
-function markedObservations(proposal: RetainedSessionProposalDto) {
+function markedObservations(proposal: StageProposalDto) {
   if (proposal.schema_version !== 'examine-identity/2') {
     return []
   }
@@ -1043,11 +970,7 @@ function markedObservations(proposal: RetainedSessionProposalDto) {
  * Examine's markings are of its lot: each names an active observation of the lot it is about,
  * so a correction to one of them reaches the identity.
  */
-async function requireOwnMarkings(
-  client: PoolClient,
-  batchId: string,
-  proposal: RetainedSessionProposalDto,
-) {
+async function requireOwnMarkings(client: PoolClient, batchId: string, proposal: StageProposalDto) {
   if (proposal.schema_version !== 'examine-identity/2') {
     return
   }
@@ -1066,21 +989,15 @@ async function requireOwnMarkings(
 }
 
 /**
- * The question an `ask` publishes. A `/7` session may also name evidence the question rests on
+ * The question an `ask` publishes. It may also name evidence the question rests on
  * and the conflict it settles, which the duplicate check compares and are kept beside it, and
  * whether its lot's approval waits for the answer (`blocks`).
  */
-function askOf(
-  principal: SessionPrincipal,
-  args: unknown,
-): { ask: SessionAskArgsV2Dto; basis: QuestionBasis | null; blocks: boolean } {
-  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
-    return {
-      ask: validated<SessionAskArgsV2Dto>('SessionAskArgsV2', args),
-      basis: null,
-      blocks: false,
-    }
-  }
+function askOf(args: unknown): {
+  ask: SessionAskArgsV2Dto
+  basis: QuestionBasis
+  blocks: boolean
+} {
   const {
     new_evidence: newEvidence,
     conflict,
@@ -1164,10 +1081,9 @@ async function requireFigures(
   client: PoolClient,
   principal: SessionPrincipal,
   figures: NonNullable<SessionAskArgsV2Dto['figures']>,
-  context: SessionToolContext,
 ): Promise<ResolvedFigure[]> {
-  const delivered = await deliveredSourcePredicate(client, context, principal)
-  const pages = await deliveredPages(client, context, principal)
+  const delivered = await deliveredSourcePredicate(client, principal)
+  const pages = await deliveredPages(client, principal)
   const resolved = await resolveFigures(client, principal.batchId, figures, {
     delivered,
     pages: (versionId) => pages.get(versionId) ?? new Set(),
@@ -1208,7 +1124,7 @@ async function queuePreviews(
 type FigureField = AskingField | 'nos_signals'
 
 /** Each field's question figures an Examine record gives, with where they sit in the record. */
-function materialFigures(proposal: RetainedSessionProposalDto) {
+function materialFigures(proposal: StageProposalDto) {
   const given: { field: FigureField; path: string; figures: QuestionFigureDto[] }[] = []
   if (proposal.schema_version === 'examine-identity/2') {
     for (const field of ['mpn', 'manufacturer'] as const) {
@@ -1237,15 +1153,14 @@ function materialFigures(proposal: RetainedSessionProposalDto) {
 async function requireMaterialFigures(
   client: PoolClient,
   principal: SessionPrincipal,
-  proposal: RetainedSessionProposalDto,
-  context: SessionToolContext,
+  proposal: StageProposalDto,
 ) {
   const given = materialFigures(proposal)
   if (!given.length) {
     return []
   }
-  const delivered = await deliveredSourcePredicate(client, context, principal)
-  const pages = await deliveredPages(client, context, principal)
+  const delivered = await deliveredSourcePredicate(client, principal)
+  const pages = await deliveredPages(client, principal)
   const resolved: { field: FigureField; figures: ResolvedFigure[] }[] = []
   for (const { field, path, figures } of given) {
     const result = await resolveFigures(client, principal.batchId, figures, {
@@ -1572,15 +1487,15 @@ export function sessionTools(context: SessionToolContext) {
 
   /**
    * Checks and stores a proposal under the call's capture lock: its lot, its delivered and current
-   * sources, then the message, row and outbox item, and what a lead's identity queues. Returns its
-   * ID and the stream to publish the change on.
+   * sources, then the message, row and outbox item, and what a lead's identity stops and has Match
+   * search. Returns its ID and the stream to publish the change on.
    */
   const publish = async (
     client: PoolClient,
     principal: SessionPrincipal,
     capture: LockedCapture,
     onWriter: boolean,
-    proposal: RetainedSessionProposalDto,
+    proposal: StageProposalDto,
   ) => {
     refuseUnacceptedWebPages(proposal)
     // The lead session proposes for any live lot of its batch; a lot session for its own lot.
@@ -1593,19 +1508,14 @@ export function sessionTools(context: SessionToolContext) {
       refuse('validation_failed', 'A proposal must be for this session’s lot.')
     }
     await refuseMisplacedValues(client, proposal)
-    await requireDeliveredSources(client, context, principal, proposal)
-    // A `/7` lot session publishes nothing for a lot Review retired.
-    if (
-      principal.manifest.schema_version === 'bench-intake-input/7' &&
-      principal.subjectId !== null &&
-      (await lotRetired(client, principal.subjectId))
-    ) {
+    await requireDeliveredSources(client, principal, proposal)
+    // A lot session publishes nothing for a lot Review retired.
+    if (principal.subjectId !== null && (await lotRetired(client, principal.subjectId))) {
       refuse('stale', 'Your lot was retired in Review; there is nothing more to publish for it.')
     }
     const input = principal.manifest
     if (
-      input.schema_version === 'bench-intake-input/7' &&
-      (input.stage === 'research' || input.stage === 'images') &&
+      input.stage !== 'examine' &&
       !(await pinnedIdentityCurrent(client, input.pinned_proposal_ids))
     ) {
       refuse(
@@ -1613,11 +1523,11 @@ export function sessionTools(context: SessionToolContext) {
         'The identity for this lot changed. Wait for its fresh identity before publishing.',
       )
     }
-    await requireCurrentReliance(client, principal, proposal)
+    await requireCurrentReliance(client, proposal)
     await requireCurrentValues(client, capture.snapshot, proposal)
     await refuseHeldLot(client, principal, proposal)
     await requireOwnMarkings(client, principal.batchId, proposal)
-    requireOwnObservationSet(principal, proposal)
+    requireOwnObservationSet(proposal)
     await refuseExamineReliance(client, principal, proposal)
     if (proposal.schema_version === 'research-identity/1') {
       refuseQuantityReliance(proposal)
@@ -1637,12 +1547,11 @@ export function sessionTools(context: SessionToolContext) {
     if (estimate) {
       await requireEstimateEvidenceRead(client, context.config, principal, proposal.subject_id)
     }
-    // A stable `/7` identity retires the lot's earlier ones and releases their successors in
+    // A stable identity retires the lot's earlier ones and releases their successors in
     // its own transaction, which needs the writer; without it, it isn't stored at all.
     if (
       !onWriter &&
       principal.subjectId === null &&
-      principal.manifest.schema_version === 'bench-intake-input/7' &&
       proposal.schema_version === 'examine-identity/2' &&
       reliedObservationSet(proposal) !== null
     ) {
@@ -1652,7 +1561,7 @@ export function sessionTools(context: SessionToolContext) {
     if (!onWriter && proposal.schema_version === 'examine-facts/1') {
       refuse('tool_not_allowed', 'This worker cannot publish the lot’s facts.')
     }
-    const material = await requireMaterialFigures(client, principal, proposal, context)
+    const material = await requireMaterialFigures(client, principal, proposal)
     const envelope = await sealSessionEnvelope(client, principal, 'proposal', proposal)
     await requireRoom(client, principal, 'proposals', sealed(proposal).bytes.length)
     const { messageId, streamId } = await retainSessionMessage(client, capture, principal, envelope)
@@ -1675,10 +1584,7 @@ export function sessionTools(context: SessionToolContext) {
       payload: { proposal_id: id },
     })
     await storeMaterialFigures(client, principal.batchId, id, material)
-    if (
-      principal.manifest.schema_version === 'bench-intake-input/7' &&
-      principal.subjectId !== null
-    ) {
+    if (principal.subjectId !== null) {
       // Research's amendment or match notes wait for the writer loop to apply them.
       await recordIdentityWork(
         client,
@@ -1701,12 +1607,9 @@ export function sessionTools(context: SessionToolContext) {
       )
       await recordPublishedUnder(client, principal, proposal, id)
     }
-    // Every `/7` identity keeps its lot as it saw it, stable or not, for the claim and Review
+    // Every identity keeps its lot as it saw it, stable or not, for the claim and Review
     // gate to compare: an identity built on it rests on that lot too.
-    if (
-      proposal.schema_version === 'examine-identity/2' &&
-      principal.manifest.schema_version === 'bench-intake-input/7'
-    ) {
+    if (proposal.schema_version === 'examine-identity/2') {
       await recordIdentityBasis(
         client,
         principal.batchId,
@@ -1730,16 +1633,13 @@ export function sessionTools(context: SessionToolContext) {
       })
 
     await tellValues()
-    // A stable identity from the lead session starts the lot's Research and Images. It
-    // takes the media and job locks, so it runs before the estimate publishes to the stream.
-    // A `/7` facts record replaces the lot's earlier one and starts nothing.
+    // A stable identity from the lead session requests the lot's Match search, whose settlement
+    // starts Research and Images. A facts record replaces the lot's earlier one and starts nothing.
     if (proposal.schema_version === 'examine-facts/1') {
       await supersedeEarlierFacts(client, principal.batchId, proposal.subject_id, id)
     } else if (onWriter && principal.subjectId === null) {
       await refuseRelyingOnRetired(client, principal, proposal, id)
-      await queueSuccessors(() =>
-        onLeadIdentity(client, context.config, capture.snapshot, proposal, id),
-      )
+      await onLeadIdentity(client, capture.snapshot, proposal, id)
     }
     await tellValues()
     // Examine's estimate reaches Review as the lot's estimated quantity, unless the
@@ -1751,30 +1651,19 @@ export function sessionTools(context: SessionToolContext) {
   }
 
   return {
-    read_batch: async (token: string, args: unknown) => {
-      // A `/7` lead reads its brief, which carries the batch with full readings.
-      if (await hasBrief(context, token)) {
-        return withBriefRead(context, token, async (client, principal) => {
-          const input = validated<SessionReadBriefBatchArgsDto>('SessionReadBriefBatchArgs', args)
-          const stage = stagePrincipal(principal)
-          if (stage.manifest.stage !== 'examine') {
-            refuse('tool_not_allowed', 'Only the batch Examine lead session reads the whole batch.')
-          }
-          const read = await readBriefPage(client, context.config, stage, input)
-          return {
-            result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
-            read,
-          }
-        })
-      }
-      return withSession(context, token, { capture: false }, async (client, principal) => {
-        validated('SessionReadBatchArgs', args)
-        if ((principal.stage as string) !== 'examine') {
+    // The lead reads its brief, which carries the batch with full readings.
+    read_batch: (token: string, args: unknown) =>
+      withBriefRead(context, token, async (client, principal) => {
+        const input = validated<SessionReadBriefBatchArgsDto>('SessionReadBriefBatchArgs', args)
+        if (principal.manifest.stage !== 'examine') {
           refuse('tool_not_allowed', 'Only the batch Examine lead session reads the whole batch.')
         }
-        return ok(client, principal, { batch: await leadBatchView(client, principal.batchId) })
-      })
-    },
+        const read = await readBriefPage(client, context.config, principal, input)
+        return {
+          result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
+          read,
+        }
+      }),
 
     read_lot: (token: string, args: unknown) =>
       withBriefRead(context, token, async (client, session) => {
@@ -1783,8 +1672,7 @@ export function sessionTools(context: SessionToolContext) {
         const principal =
           principalForLot(session, input.lot_id) ??
           refuse('tool_not_allowed', 'This session does not serve that lot.')
-        const stage = stagePrincipal(principal)
-        if (stage.manifest.stage === 'examine') {
+        if (principal.manifest.stage === 'examine') {
           refuse('tool_not_allowed', 'The Examine lead session reads its brief with read_batch.')
         }
         // A session reads only the lots it serves.
@@ -1792,7 +1680,7 @@ export function sessionTools(context: SessionToolContext) {
           refuse('tool_not_allowed', 'This session does not serve that lot.')
         }
         const { lot_id: _lotId, ...request } = input
-        const read = await readBriefPage(client, context.config, stage, request)
+        const read = await readBriefPage(client, context.config, principal, request)
         return {
           result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
           read,
@@ -1802,8 +1690,7 @@ export function sessionTools(context: SessionToolContext) {
     read_guide: (token: string, args: unknown) =>
       withSession(context, token, { capture: false }, async (client, principal) => {
         const input = validated<SessionReadGuideArgsDto>('SessionReadGuideArgs', args)
-        const stage = stagePrincipal(principal)
-        return ok(client, principal, await readGuide(client, stage.manifest, input))
+        return ok(client, principal, await readGuide(client, principal.manifest, input))
       }),
 
     read_vocabulary: (token: string, args: unknown) => readVocabularyTool(context, token, args),
@@ -1827,7 +1714,6 @@ export function sessionTools(context: SessionToolContext) {
     propose_lot: (token: string, args: unknown) =>
       withLeadSession(context, token, async (client, principal) => {
         const input = validated<ProposeLotArgsDto>('ProposeLotArgs', args)
-        refuseStageEstimate(principal, input)
         // The reason is stored in the outbox's jsonb, which refuses NUL and unpaired surrogates.
         if (input.separation_reason !== undefined && !storableText(input.separation_reason)) {
           throw new ToolRefusal(
@@ -2008,7 +1894,7 @@ export function sessionTools(context: SessionToolContext) {
         token,
         { capture: true, lot: (principal) => publicationLot(principal, args, 'ask') },
         async (client, principal, capture) => {
-          const { ask, basis, blocks } = askOf(principal, args)
+          const { ask, basis, blocks } = askOf(args)
           // Only the lead session may ask about the whole batch or another subject of it.
           const liveLots = capture!.snapshot.lots.filter((lot) => !lot.retired).map((lot) => lot.id)
           const subjects = [...liveLots, ...capture!.snapshot.parts.map((part) => part.id)]
@@ -2024,12 +1910,8 @@ export function sessionTools(context: SessionToolContext) {
           if (stepProblem) {
             throw new ToolRefusal('validation_failed', stepProblem.message, [stepProblem.issue])
           }
-          // A `/7` lot session asks nothing about a lot Review retired: it couldn't be answered.
-          if (
-            principal.manifest.schema_version === 'bench-intake-input/7' &&
-            principal.subjectId !== null &&
-            (await lotRetired(client, principal.subjectId))
-          ) {
+          // A lot session asks nothing about a lot Review retired: it couldn't be answered.
+          if (principal.subjectId !== null && (await lotRetired(client, principal.subjectId))) {
             refuse(
               'stale',
               'Your lot was retired in Review; there is nothing more to ask about it.',
@@ -2042,26 +1924,17 @@ export function sessionTools(context: SessionToolContext) {
             ])
           }
           if (ask.replaces !== undefined) {
-            await requireReplaceable(
-              client,
-              principal,
-              ask.replaces,
-              basis
-                ? {
-                    asked: ask.subject_id ?? principal.subjectId,
-                    replaced: await questionSubject(
-                      client,
-                      context.config,
-                      capture!.snapshot,
-                      ask.replaces,
-                    ),
-                  }
-                : undefined,
-            )
+            await requireReplaceable(client, principal, ask.replaces, {
+              asked: ask.subject_id ?? principal.subjectId,
+              replaced: await questionSubject(
+                client,
+                context.config,
+                capture!.snapshot,
+                ask.replaces,
+              ),
+            })
           }
-          const figures = ask.figures
-            ? await requireFigures(client, principal, ask.figures, context)
-            : []
+          const figures = ask.figures ? await requireFigures(client, principal, ask.figures) : []
           if (ask.preview) {
             previews = {
               lotId: principal.subjectId,
@@ -2071,12 +1944,10 @@ export function sessionTools(context: SessionToolContext) {
             }
             return ok(client, principal)
           }
-          // A `/7` question already asked is returned, not asked again; one that names the open
+          // A question already asked is returned, not asked again; one that names the open
           // question it replaces is a new question by definition.
-          if (basis) {
-            await requireNamedEvidence(client, principal, basis)
-          }
-          if (basis && ask.replaces === undefined) {
+          await requireNamedEvidence(client, principal, basis)
+          if (ask.replaces === undefined) {
             // A figure of evidence the earlier question didn't show is new evidence too.
             const shown = figures.map((item) => ({
               evidence_id: item.figure.source.evidence_id,
@@ -2150,9 +2021,7 @@ export function sessionTools(context: SessionToolContext) {
           if (ask.replaces !== undefined) {
             await replaceQuestion(client, principal.jobId, ask.replaces, id)
           }
-          if (basis) {
-            await storeQuestionBasis(client, principal.batchId, id, basis)
-          }
+          await storeQuestionBasis(client, principal.batchId, id, basis)
           await storeQuestionFigures(client, principal, id, figures)
           await appendSessionOutbox(client, principal.attemptId, {
             kind: 'question',

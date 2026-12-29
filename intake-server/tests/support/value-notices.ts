@@ -1,4 +1,4 @@
-/** A formed `/7` batch's lead publishing values, and the overrides its sessions were told. */
+/** A formed batch's lead publishing values, and the overrides its sessions were told. */
 import assert from 'node:assert/strict'
 import type { RevisionChangeDto } from '@invimport/contracts'
 import { type Batch, type Led } from './field-figures.ts'

@@ -665,6 +665,139 @@ New rows for the design's "Deferred spec deltas", for PR-Z:
 | `processing-agent-sessions` "Synthetic sessions run only on the host" (its refused `none none plain` offer still holds) | None   | Plain lanes    |
 | `shared-vm-execution` "The oldest plain guest" and "Cumulative fallback on the plain route" (scenarios)                 | BI-034 | Plain lanes    |
 
+## PR-G derivation (task 7.1)
+
+Searched the packages, guides, specs and open plans for the version, profile and proposal names, `inventory`, `pipeline`, `match_batches`, `bridge` and "earlier input", then followed the type errors.
+
+| Site                                                                                                                     | Outcome                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `bench-intake-input/6`, proposals without a version, `/5` and `/6`                                                       | Removed from the contracts and every reader. A proposal must name a typed version                                                     |
+| `native-agent/2`, `shared-vm-agent/1`                                                                                    | Removed. The app and worker refuse to start on them, as on any unknown profile                                                        |
+| The Inventory stage                                                                                                      | Removed. Start refuses it with 400 `invalid_request`                                                                                  |
+| `pipeline`, `match_batches`, `steps.inventory`, `inventory_waiting`                                                      | Removed from reads                                                                                                                    |
+| The `bridge` route                                                                                                       | Removed. `INTAKE_SYNTHETIC_ROUTE` accepts `local` only                                                                                |
+| `onLeadIdentity` queueing Research and Images itself                                                                     | Removed. Match queues them once it settles                                                                                            |
+| Observation correction sent when an observation joins a lot                                                              | Removed. Regrouping already tells the lot                                                                                             |
+| The synthetic lead's untyped estimate and its last-read checks                                                           | Removed. `examine-facts/1` carries the count                                                                                          |
+| Supplier, `not_reused` and `required_missing` in `CatalogueProposal`, and Records' reader of tags                        | Kept: Records still reads them, though nothing fills them now ([#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447)) |
+| Inventory in the Settings model picker                                                                                   | Kept until PR-O                                                                                                                       |
+| The synthetic lead's older checkpoint shapes (`readFrom` or `fromNote` unset, an identity key with the set version only) | Kept: the plan names them nowhere. Added to PR-O                                                                                      |
+
+- **Departure.** An Examine identity is now published even while another photo of its lot is still being prepared. It used to be refused, because an earlier input queued Research and Images in the same step. Match reserves the media when it settles; if a photo is still not ready then, the stages wait for Start, as they already did after any other Match result. Publishing therefore takes no media lock, so a decode settling meanwhile cannot delay it.
+
+- **RED.** Start with `inventory`, a proposal without a version, and each case the migration refuses.
+
+- **Migration `0111`.** It refuses an input before `/7` and an untyped proposal by name, then narrows the checks and deletes the two profile rows. The development database (1 batch, all `/7`) has neither, so it needs no wipe.
+
+- **Client level.** Start's request no longer allows three stages, so the write level moves to 7. Read fields were removed too: a tab left open across the upgrade shows failed reads until it reloads (design D9).
+
+- **Fixtures.** `formedBatch` now always runs Match, so tests that formed a batch and skipped Match settle it first.
+
+- **Known issues.** `/6` was the only way to reach [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412), [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043), [#1165](https://github.com/MitchReyno/InvenTree-Importer/issues/1165) and [#1091](https://github.com/MitchReyno/InvenTree-Importer/issues/1091). [#393](https://github.com/MitchReyno/InvenTree-Importer/issues/393) is gone as well: every notice names the proposal it makes stale, and 300 seeded runs pass without its exemption. [#394](https://github.com/MitchReyno/InvenTree-Importer/issues/394) and [#410](https://github.com/MitchReyno/InvenTree-Importer/issues/410) still happen on `/7`.
+
+- **Found: [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446)** (Pre-existing). The synthetic lead can leave a lot with no identity when Undo lands before it fetches the photo.
+
+- **Other plans.** BI-034's section 8 stored stale `/6` proposals, so it is marked not needed.
+
+- **Core flows: `processing-start`, `processing-examine`, `processing-stages`, `processing-match`.** Their tests now run the typed pipeline only.
+
+- **Before round 1.** Read each removed branch in the claim, Start, replacement, Start fresh, currentness and publication code against what `/7` did there: apart from the departure above, `/7` keeps its path. Searched for every reader of the media lock an identity used to take: photo removal locks the batch, as publishing does, so a removed photo is still refused. Compared the write contract before and after, which gave the client level. Searched for leftover versions, profiles and `inventory`: refusal tests and the exceptions in the table are left. The changed database tests found eight that relied on the old pipeline without naming it; each now tests the rule `/7` has.
+
+- **First CI run of the full tiers**, on the draft's first commit: 31 tests failed, none on a product fault. Most were fixtures that started a lot Match had not cleared, or tests of what only an earlier session did, which are gone. Two show rules that now hold everywhere. A chat that arrives between the claim and the opening puts the turn back unsent, so those tests wait for the opening. A Codex turn reports its start only once its opening is sent, so nothing can fail between the two; the effort test now covers a turn refused before its opening. A Part has no Research job, so the header's stage counts are tested without one. The table-ownership map was also out of date.
+
+- **#516** goes with the Inventory stage; its TODO is removed.
+
+- **Departure.** The scripted profile's opening is now the short one every other profile gets. It used to repeat the lead, ask and catalogue rules, which its stage packs carry. The scripted driver reads none of it.
+
+- **Round 1** (`e104b1430`, two Opus 5.6 reviewers: server; client, contracts and docs). No fault in what a user gets. Nine blocking findings, all in records or fixtures, all valid:
+  - The Records projection tests used Research outputs the contract refuses, on Parts, which have no Research job. Every output is now validated and belongs to a lot. Values no step can fill have their own helper, marked #1447.
+  - Three guides still named Inventory or a retired profile. `stages.md` said the scripted opening had not changed. A comment and two lines of these notes were wrong.
+  - Most preparation and approval tests skip Match, on a server with no Processing profile, which can't exist. They skipped it before too, through `bridge`. Recorded as [#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455) (Pre-existing), as it takes a settled Match for the lots of about 60 files.
+  - Of the smaller findings, the stale comments, test names and the unused read-level entry are fixed. Left as they are: `lotSession` seeds only a session's rows and says so, and a replaced lot session's history is covered by the claim, history and replacement tests.
+
+- **Before round 2.** The fixes change comments, guides, fixtures and tests only. Searched the guides, sources and tests again for Inventory's prerequisites, pipeline versions, the retired profiles and earlier batches. Projected the frontend's batch with its Match read as well as without: the records are the same. Ran the Records tests with every output validated, which also caught a price the contract refuses and a list longer than one proposal may hold.
+
+- **Round 2** (`dc1dd8ec3`, one fresh Opus 5.6 reviewer). No runtime fault. Two blocking findings, both valid: the agents guide still said a stable identity queues Research and Images, and the PR's review and verification text was not filled in. Of five smaller ones:
+  - Introduced: no test covered a reading from a label once the operator writes that photo's note, as the removed count tests had. One does now. Four comments are wrapped again.
+  - Pre-existing, fixed here: the simulated batch kept a replaced identity current, and the processing guide left Match out of regrouping.
+  - The older checkpoint shapes stay with PR-O.
+
+- **Before round 3.** Took out the comparison the new test covers: only that test failed. The simulated batch now makes earlier records of the same kind stale, as `retireEarlierIdentities` and `supersedeEarlierFacts` do; one expected state changed, and all 159 scripted-lead tests pass, the seeded sequences included. Read `settleOutcomeStages` for the guide's new sentence.
+
+- **Round 3** (`7f5cd69c2`, one fresh Opus 5.6 reviewer). No runtime fault. Two blocking findings, both valid and Introduced: the regrouping comment and guide still said an identity queues work, and two entries in `tests/placement.json` described removed code. One smaller finding, Pre-existing and fixed here: the simulated batch kept records current after their lot was regrouped.
+
+- **Descriptions left behind.** Rounds 1 to 3 each found sentences describing removed behaviour, so this was searched as a class instead of case by case:
+  - Every compound name this PR takes out of the code, looked for in guides, comments, JSON and open plans. Outside other changes' plans, one placement entry and one main spec (left for PR-Z) still had one. The plans of BI-034, BI-048, BI-072, BI-079 and `revalidate-stale-lots-in-session` name code as it was when they were written.
+  - Every sentence joining an identity or a successor to queueing or starting. Besides the reviewer's two, five comments and one line of `stages.md` said the identity queues work. They now say Match does.
+  - The placement entry of every test file this PR changes. Five, the reviewer's two included, were out of date. Two test titles named a switch that is gone.
+
+- **Before round 4.** The simulated batch now makes what relied on a regrouped set stale, as `lotRegrouped` does: all 159 scripted-lead tests pass with no expected state changed. Checked the reason the lead writes as `agent_writer` against its grants: it needs them for Match's search.
+
+- **Round 4** (`8bfd4e14a`, one fresh Opus 5.6 reviewer). No runtime fault. Two blocking findings, both valid:
+  - Introduced: four sentences about removed behaviour were left, three of them in tests, which the search above had skipped, and one that named Inventory only. Six more were older or only awkward. All are corrected.
+  - The simulated batch said a lead that moves an observation gets no notice. The server tells it once for each proposal that cited the observation (`observationRemoved`). The simulation now does so, with a test of its own.
+
+- **Before round 5.** Repeated the identity-and-queue search over test files, and read every other mention of Inventory in Processing, agents, guides and contracts: the rest are Settings, import runs, the InvenTree target or tests that Inventory is refused. Compared the simulated move with `bumpObservationSet` step by step: citing proposals first, then the set left, then the set joined. All 159 scripted-lead tests still pass.
+
+- **Round 5** (`d87cf91d7`, one fresh Opus 5.6 reviewer). Nothing blocking. Four small suggestions, all taken: the new test moved where the placement register sees it and checks which proposals the notices name, the older-set identity test also checks the stale row and that no search was requested, and three comments say a waiting session is superseded.
+
+- **Before round 6.** Merged `main`, which had taken migration `0099`, so this change's is now `0100`. The two touch different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only on `main`. Searched what `main` brought for names this change deleted.
+
+- **Round 6** (`9734b4fb0`, one fresh Opus 5.6 reviewer). No runtime fault and the merge is sound; it also ran four integration files where `main`'s new code meets this change (102 tests, all passed). Two false records, both fixed: these round 5 and 6 entries had gone into PR-B's list, and the PR text said nothing but tests, comments and guides had changed since an earlier CI run.
+
+- **Before round 7.** Merged `main` again for #1463, which reads a batch's profile from any of its sessions when it has no Examine lead. Its fix stays. Its `/6` branches and the version check go, because every input is `/7`, and the lead's profile and the batch's now share one reader. Start still asks for the lead's profile, since it checks whether Examine has yet to run. #1463's own two integration tests pass here, as do the unit tests of both readers.
+
+- **Round 7** (`19cdd96aa`, one fresh Opus 5.6 reviewer). No runtime fault and the merge is sound. One blocking finding: two test fakes still described how a batch's version used to be chosen. One is reworded and the other's route, which nothing used, is gone. A comment #1463 left out of date is corrected too.
+
+- **Before round 8.** Merged `main` again for #1399, without conflicts. It moves session tests into the integration tier and removes nothing this change relies on. The removed fake route had no reader: the two unit files that use that fake pass without it.
+
+- **Round 8** (`b97ca16f8`, round 7's reviewer again, for the small difference). No runtime fault and the merge is sound. Three blocking findings, all text: the round 7 entry was in PR-B's list, the comment on `effectiveJobStates` claimed states for a batch that has none, and the PR text misdescribed the reviewers and which commit some tests ran on. All fixed, in a commit that changes only that comment and these notes.
+
+- **Before round 9.** Merged `main` for #1468. It merged without conflicts but would not have compiled: its new `startup-timeouts` test used `lotSession`, which this change had replaced throughout that file. The test now uses `leadSession`, as its siblings do. Searched the rest of what #1468 adds for names and versions this change removed: none.
+
+- **Round 9** (`d20dad02f`, the same reviewer, for this merge). No runtime fault and the merge is sound. One blocking finding, a wrong count of test files in the round 8 entry above, now corrected.
+
+- **Before round 10.** Merged `main` for #1453, which moves every non-functional server test into `src`. The one conflict was `tests/placement.json`, where `main`'s side stands. This change's two new tests moved by the same rules: the migration's to `src/processing/`, beside `0088`'s, and the simulated batch's to `src/agents/`. Compared this change's added and removed lines file by file, by name, before and after the merge: identical outside the register and these notes.
+
+- **Round 10** (`a37c60899`, the same reviewer, for this merge). No runtime fault, the merge is sound and both tests are in the right place. The reviewer repeated the comparison with the same result. One blocking finding, a wrong file count in the entry above, now removed.
+
+- **Before round 11.** Merged `main` for #1470, #1474 and #1486. #1486 splits seven test files this change edits, so each of those edits was put back where its case went, and every line this change had added to them was checked for in the new files. The session-rows case for an input the app would refuse stays out: this change had already moved it to `lot-claim.service.inputs.integration.test.ts` ("Start fresh is refused for a claimed lot whose inputs no session can take now"). #1470's batched reads keep their code, and the to-do comment for #1097, which it closes, is gone. Its query-count test no longer names the removed `stageInputs` option. Merged again for #1450, which lists batches by field question in the header: its branch for a batch of an earlier pipeline, the test of that branch and its `stageInputs` options are gone, and its counts are otherwise as `main` has them. Its new scenario in the `header-workflow-status` main spec still says "a `/7` batch"; PR-Z rewords it, since no delta here changes that requirement. #1475, the InvenTree 1.7 recordings, merged with no conflict.
+
+- **Round 11** (`d3bfdddcc`, the same reviewer, on the merges only). No fault in code or tests. The note above quoted a to-do marker for a closed issue, which stopped CI before its suites, and the PR body still called round 10's commit the code to merge. Both are reworded.
+
+- **Before round 12.** CI passed on `6b12f92e6`, but `main` had taken #1462, #1479, #1493 and #1494. #1462 took migration `0100`, so this change's is now `0101`; the two change different tables. `CLIENT_LEVEL` moved only here and `READ_LEVEL` only there. #1494 splits the proposed-records and driver-mapping test files, so this change's edits to them moved with their cases. #1462's new tests came without the removed synthetic route and test options, and the two `ARCHITECTURE.md` lines both sides changed have `main`'s new rule without naming `/7`. #1497 then moved the Match cases; they lost the same options, and the cases this change removed stay removed.
+
+- **Round 12** (`261873cd9`, the same reviewer, on the merges only). No runtime fault, and no case lost. The merge had dropped this change's edit to the "Observation corrections" line of the Processing guide, and a new test from #1462 gave its reads the removed `pipeline` field. Both are put right.
+
+- **Round 13** (`260e4568b`, the same reviewer). It confirmed round 12's fixes and found nothing new.
+
+- **Before round 14.** Merged `main` for #1467, #1498 and #1499. #1467 took migration `0101`, so this change's is now `0102`; `0101` only adds a column to `agent_session`. #1498 splits the stage brief, output and profile test files, so each case this change edits, renames or removes was matched by name where it went. Every test title and every line was then counted across the old base, both sides and the result. On `260e4568b` the speed check failed for `start-fresh-eligibility.service.test.ts`: the first of its cases to read eligibility compiles the contract schemas, as in the files listed under #1101, so it is listed there too. #1471, frontend only, merged with no conflict.
+
+- **Round 14** (`9ea36312c`, the same reviewer, on the merges only). No fault in code, tests or the migration, and nothing lost in the split. The note above named the wrong slow case and left out #1471. Both are put right.
+
+- **Before round 15.** Merged `main` for #1485 (releasing claims). It took migration `0102`, so this change's is now `0103`; the two alter different tables. The only conflict was a comment in `approve-preparation.service.ts`. In each of the 19 files both sides changed, this change's edits are line for line what they were before the merge. This change moves the client level to 7 and #1485 the read level to 13, so neither replaces the other. #1485 names no input, profile or stage this change removes.
+
+- **Round 15** (`f6b3ef997`, the same reviewer). No findings. CI passed. Coveralls marked three levels as failed for falling by 0.3% or less; Mitch approved merging with them red.
+
+- **Before round 16.** Merged `main` for eleven more commits: #1469, #1495, #1496, #1500, #1508, #1509, #1512, #1515, #1520, #1521 and #1523, then #1519 and #1533 with no conflict. Migrations `0103` to `0110` are theirs, so this change's is now `0111`. Eighteen files conflicted. What #1469, #1520 and #1523 add is kept, with its version checks removed:
+  - `valueNotices` asked whether the lead's input was `/7`, which also skipped a batch with no lead. It now asks `leadInputProfile` whether the batch has a lead, so a batch without one is still skipped (`TODO(#1490)`).
+  - `read_vocabulary` and the relied-value checks no longer check the input or accept the untyped proposal. The case that an earlier input's output names no values is gone with that input.
+  - Every edit this change makes to a file was compared before and after the merge, and every test title counted.
+
+- **Round 16** (`70fb1cfcd`, the same reviewer). Nothing blocking; one wording point on the PR description.
+
+- **Before round 17.** CI failed on `70fb1cfcd` in three test files `main` had not touched, one this change edits and two that use `fake-question.ts`, which it edits: answering a question now reads the batch's lead input and tells sessions of changed values (#1469, #1520). The local run had covered only the test files `main` touched. `fake-question.ts` serves the lead's input again, and the stepped-answer case's Research output names the quantity it used, as Research now must. No production code changed. Then merged `main` for #1391 and #1535.
+
+- **Round 17** (`cd7e4fa72`, the same reviewer). Code, tests and merge sound. The note above said this change edits all three files; put right.
+
+New row for the design's "Deferred spec deltas", for PR-Z:
+
+| Requirement                                                                  | Holder | Removed family   |
+| ---------------------------------------------------------------------------- | ------ | ---------------- |
+| `processing-agent-sessions` "Host sessions run under the host stage profile" | None   | `native-agent/2` |
+
 ## Open items
 
-- None. #1156, listed here before, is fixed.
+- [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
+- [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446) (Pre-existing): the synthetic lead can leave a lot with no identity after an Undo.
+- [#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455) (Pre-existing): most preparation and approval tests run without Match.

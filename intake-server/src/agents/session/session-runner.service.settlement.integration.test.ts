@@ -12,7 +12,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { expectedToolProfile, stagePacks } from '#/processing/stage-policy.service.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 import {
   runSessionTurn,
   syntheticSessionDriver,
@@ -42,15 +42,12 @@ describe('session-runner claims and settlement', () => {
     test(`a ${profileId} session seals its stage pack, and the claim checks it`, async (t) => {
       // Registered before the batch, so a stalled turn is joined before its database goes.
       const own = ownedResources(t)
-      const batch = await formedBatch(t, { stageInputs: true, profileId })
+      const batch = await formedBatch(t, { profileId })
       const { fixture, leadAttempt } = batch
       const lead = stageInput((await attemptInput(fixture, leadAttempt)).manifest)
       assert.strictEqual(lead.profile_id, profileId)
       assert.strictEqual(lead.instruction_version, profileId)
-      assert.strictEqual(
-        lead.tool_profile_version,
-        expectedToolProfile(profileId, lead.schema_version),
-      )
+      assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
       assert.strictEqual(lead.stage_instructions_sha256, stagePacks[profileId]!.examine)
       if (profileId === 'native-agent/3') {
         assert.strictEqual(lead.session_route, 'local')
@@ -97,54 +94,23 @@ describe('session-runner claims and settlement', () => {
   }
 
   describe('claiming and settling a stage turn', () => {
-    test('the claim checks the sealed stage pack and tool profile; a retained /6 input keeps its binding', async (t) => {
-      const legacy = await formedBatch(t)
-      // The switch turns on after the batch's attempts were sealed as `/6`.
-      legacy.fixture.config.syntheticRoute = 'local'
+    test('the claim gives a session its sealed stage pack and tools, and refuses a pack that doesn’t match', async (t) => {
       const seen: { instructions: string; tools: string[] }[] = []
-      const deps = { ...legacy.deps, drivers: { 'synthetic-session/1': recording(seen) } }
-      const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-      assert.strictEqual(
-        (await sealedInput(legacy.fixture, row.attempt_id)).manifest.schema_version,
-        'bench-intake-input/6',
-      )
-      assert.strictEqual(
-        await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
-        'waiting_input',
-      )
-      const profile = await legacy.fixture.db.pool.query<{ text: string }>(
-        "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id='synthetic-session/1'",
-      )
-      assert.strictEqual(seen[0].instructions, profile.rows[0].text)
-      assert.strictEqual(seen[0].tools.includes('read_lot'), false)
-
-      const stage = await formedBatch(t, { stageInputs: true })
+      const stage = await formedBatch(t)
       const stageDeps = { ...stage.deps, drivers: { 'synthetic-session/1': recording(seen) } }
       const { row: stageRow } = await successorOf(stage, 'led 0603 red', 'research')
-      // A paired synthetic worker must leave this local input and its capacity for the right worker.
-      const bridge = {
-        ...stageDeps,
-        config: { ...stageDeps.config, syntheticRoute: 'bridge' as const },
-      }
-      assert.strictEqual(
-        await runSessionTurn(bridge, stageRow.attempt_id, new AbortController().signal),
-        'queued',
-      )
-      assert.strictEqual(seen.length, 1)
-      const untouched = await stage.fixture.db.pool.query(
-        'SELECT turn_count::text, EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=$1) AS held FROM agent_session WHERE attempt_id=$1',
-        [stageRow.attempt_id],
-      )
-      assert.deepEqual(untouched.rows, [{ turn_count: '0', held: false }])
       assert.strictEqual(
         await runSessionTurn(stageDeps, stageRow.attempt_id, new AbortController().signal),
         'waiting_input',
       )
+      const profile = await stage.fixture.db.pool.query<{ text: string }>(
+        "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id='synthetic-session/1'",
+      )
       const pack = await stage.fixture.db.pool.query<{ text: string }>(
         "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_stage_instructions WHERE profile_id='synthetic-session/1' AND stage='research'",
       )
-      assert.strictEqual(seen[1].instructions, `${profile.rows[0].text}\n\n${pack.rows[0].text}`)
-      assert.ok(seen[1].tools.includes('read_lot'))
+      assert.strictEqual(seen[0].instructions, `${profile.rows[0].text}\n\n${pack.rows[0].text}`)
+      assert.ok(seen[0].tools.includes('read_lot'))
 
       // A sealed stage pack digest that doesn't match the stored pack is refused at claim.
       const { row: images } = await successorOf(stage, 'led 0603 red', 'images')
@@ -171,7 +137,7 @@ describe('session-runner claims and settlement', () => {
     })
 
     test('a turn’s settlement waits for an ungroup holding the batch and doesn’t requeue for its withdrawal', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
       await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -203,7 +169,7 @@ describe('session-runner claims and settlement', () => {
             await syntheticSessionDriver(turn, context)
             await fixture.db.pool.query(
               `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-           VALUES(gen_random_uuid(),$1,$2,1,'Keep the shelf together',$3)`,
+             VALUES(gen_random_uuid(),$1,$2,1,'Keep the shelf together',$3)`,
               [batchId, group, fixture.identity.actor],
             )
             await deliverInstructions(fixture.api.pool, fixture.config, batchId)
@@ -211,7 +177,7 @@ describe('session-runner claims and settlement', () => {
             await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR UPDATE', [batchId])
             await holder.query(
               `INSERT INTO agent_session_inbox_withdrawal(item_id)
-           SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 AND payload->>'group_id'=$2`,
+             SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 AND payload->>'group_id'=$2`,
               [row.job_id, group],
             )
             locked()
@@ -228,7 +194,7 @@ describe('session-runner claims and settlement', () => {
         for (let tries = 0; ; tries++) {
           const blocked = await fixture.db.pool.query(
             `SELECT 1 FROM pg_stat_activity
-          WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
+            WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
             [holderPid],
           )
           if (blocked.rowCount) {
@@ -253,13 +219,13 @@ describe('session-runner claims and settlement', () => {
 
   describe('an instruction read before an ungroup', () => {
     test('a /7 session keeps an instruction it read before the ungroup, and isn’t woken by a withdrawn one', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
       // The session runs, reading the batch's instruction, and waits on its question.
       await fixture.db.pool.query(
         `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-     VALUES(gen_random_uuid(),$1,NULL,1,'Count every reel',$2)`,
+       VALUES(gen_random_uuid(),$1,NULL,1,'Count every reel',$2)`,
         [batchId, fixture.identity.actor],
       )
       await deliverInstructions(fixture.api.pool, fixture.config, batchId)
@@ -285,7 +251,7 @@ describe('session-runner claims and settlement', () => {
       const group = grouped.groups[0].id
       await fixture.db.pool.query(
         `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-     VALUES(gen_random_uuid(),$1,$2,1,'Keep the shelf together',$3)`,
+       VALUES(gen_random_uuid(),$1,$2,1,'Keep the shelf together',$3)`,
         [batchId, group, fixture.identity.actor],
       )
       await deliverInstructions(fixture.api.pool, fixture.config, batchId)
@@ -305,7 +271,7 @@ describe('session-runner claims and settlement', () => {
         const id = made.groups.find((item) => item.label === label)!.id
         await fixture.db.pool.query(
           `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-       VALUES(gen_random_uuid(),$1,$2,1,$3,$4)`,
+         VALUES(gen_random_uuid(),$1,$2,1,$3,$4)`,
           [batchId, id, text, fixture.identity.actor],
         )
         await deliverInstructions(fixture.api.pool, fixture.config, batchId)
@@ -320,7 +286,7 @@ describe('session-runner claims and settlement', () => {
         await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR UPDATE', [batchId])
         await holder.query(
           `INSERT INTO agent_session_inbox_withdrawal(item_id)
-       SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 AND payload->>'group_id'=$2`,
+         SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 AND payload->>'group_id'=$2`,
           [row.job_id, bin],
         )
         const waking = transaction(fixture.runner.pool, (client) =>
@@ -332,7 +298,7 @@ describe('session-runner claims and settlement', () => {
         for (let tries = 0; ; tries++) {
           const blocked = await fixture.db.pool.query(
             `SELECT 1 FROM pg_stat_activity
-          WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
+            WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
             [holderPid],
           )
           if (blocked.rowCount) {

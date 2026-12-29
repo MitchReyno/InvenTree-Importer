@@ -12,7 +12,6 @@ import {
   type SettledLookup,
 } from '#/agents/category-lookup/ask.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
-import { stagePrincipal } from './brief-read.service.ts'
 import type { SessionPrincipal } from './capability.service.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
@@ -133,7 +132,7 @@ export async function readVocabularyTool(
   let limited = false
   const first = await withSession(context, token, { capture: false }, async (client, principal) => {
     input = validated<SessionReadVocabularyArgsDto>('SessionReadVocabularyArgs', args)
-    if (stagePrincipal(principal).manifest.stage !== 'research') {
+    if (principal.manifest.stage !== 'research') {
       refuse('tool_not_allowed', 'Only Research sessions look up the catalogue vocabulary.')
     }
     const { category } = input

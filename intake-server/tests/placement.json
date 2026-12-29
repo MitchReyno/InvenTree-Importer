@@ -21,7 +21,7 @@
     "file": "tests/processing/stage-briefs.functional.test.ts",
     "reason": "cross-area",
     "areas": ["agents", "processing"],
-    "why": "cases start the session worker and assert the lead input version it or triggerExamine seals, the Match question, the Research brief read and the worker refusing the switch"
+    "why": "one case runs the lead and a lot's Research in a session worker process (agents) and asserts the brief Research reads and the Match question its amendment raises (processing); the other asserts a VM pairing refuses scripted agents"
   },
   {
     "file": "tests/agents/agent-effort.functional.test.ts",
@@ -127,6 +127,12 @@
     "reason": "outside-src",
     "subject": "tooling/dev.cjs",
     "why": "the one case spawns tooling/dev.cjs and asserts the whole dev app: retained data, proxied HTTP and WebSocket, media processing and reloads"
+  },
+  {
+    "file": "tests/dev/live-app.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "tooling/dev.cjs",
+    "why": "the one case spawns tooling/dev.cjs from a repository of its own and asserts a live app's refusals, start, stop on a source change and private files"
   },
   {
     "file": "tests/dev/tooling.functional.test.ts",

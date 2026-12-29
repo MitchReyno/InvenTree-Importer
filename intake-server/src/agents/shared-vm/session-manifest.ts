@@ -1,8 +1,7 @@
-import { validate, type SessionInputDto } from '@invimport/contracts'
+import { validate, type ProcessingInputV7Dto } from '@invimport/contracts'
 
-/** A sealed session manifest relayed to the VM, checked against the version it names. */
-export function sessionManifest(value: unknown): SessionInputDto {
-  const version = (value as { schema_version?: unknown } | null)?.schema_version
-  validate(version === 'bench-intake-input/7' ? 'ProcessingInputV7' : 'ProcessingInputV6', value)
-  return value as SessionInputDto
+/** A sealed session manifest relayed to the VM, checked against its contract. */
+export function sessionManifest(value: unknown): ProcessingInputV7Dto {
+  validate('ProcessingInputV7', value)
+  return value as ProcessingInputV7Dto
 }

@@ -113,7 +113,6 @@ describe('the operator correcting an identity in Records', () => {
   test('an MPN with a drafted manufacturer is the operator’s correction, searched with the drafted name', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({})
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -165,7 +164,6 @@ describe('the operator correcting an identity in Records', () => {
   test('removing the last identifier an operator correction rests on lapses it and holds preparation for a fresh search', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({})
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: REEL,
       fixture: pipeline,
@@ -278,7 +276,6 @@ describe('the operator correcting an identity in Records', () => {
       stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
     })
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
       fixture: pipeline,
@@ -403,7 +400,6 @@ describe('the operator correcting an identity in Records', () => {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const read = await records(fixture, batchId)
-    assert.strictEqual(read.pipeline, 'match')
     const location = read.records.find((record) => record.key === 'location:proposed:44')
     assert.deepEqual(location?.location_proposal?.reasons, [
       { lot_id: reel.id, reason: 'from 1N4148WS-7-F’s existing stock', part_pk: '3104' },
@@ -449,7 +445,7 @@ describe('the operator correcting an identity in Records', () => {
   })
 
   test('confirming the merged identity’s own MPN records no correction', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+    const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
     const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
@@ -487,7 +483,7 @@ describe('the operator correcting an identity in Records', () => {
   })
 
   test('confirming a proposed Part with an identifier Match didn’t search corrects the identity and searches again', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+    const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
     const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
@@ -550,7 +546,6 @@ describe('the operator correcting an identity in Records', () => {
 
   test('confirming a lot’s own proposed Part keeps its Match binding; another MPN, another Part or someone else’s draft rebinds', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
     })

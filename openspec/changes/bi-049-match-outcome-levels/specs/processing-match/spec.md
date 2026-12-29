@@ -30,13 +30,19 @@ A lot with candidates SHALL get one app-owned question, listed in Needs you, quo
 
 ### Requirement: Validation compares the resolved target
 
-Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule. For an outcome that recorded manufacturer and supplier Part levels, pass 3 SHALL also read them again, with the company and code the outcome pinned, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails. A level recorded as ambiguous SHALL block the lot whatever the read finds, until Match decides the lot again. A level recorded as not applicable or unresolved, and an outcome without levels, such as an operator-chosen Part or a clear verdict, SHALL get no level reads or level findings.
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; a clear verdict and an explicit New Part SHALL each take a new Part or the earlier run's Part for the same draft, but not one the New Part's question showed. Records SHALL apply the same rule. For an outcome that recorded manufacturer and supplier Part levels, pass 3 SHALL also read them again, with the company and code the outcome pinned, and SHALL block the lot when an existing one is gone, one to be created now exists, more than one matches, or the read fails. A level recorded as ambiguous SHALL block the lot whatever the read finds, until Match decides the lot again. A level recorded as not applicable or unresolved, and an outcome without levels, such as an operator-chosen Part or a clear verdict, SHALL get no level reads or level findings.
 
 #### Scenario: New Part against an earlier run's Part
 
 - **GIVEN** lots A and B on one draft, A approved so its run created Part 144, and B then decided New Part with 144 among its candidates
 - **WHEN** B is prepared
 - **THEN** it is blocked until the operator gives B a draft of its own, while B with a clear verdict would add its stock to 144.
+
+#### Scenario: New Part decided before its Part was made
+
+- **GIVEN** a lot decided New Part with 144 among its candidates, and a round that created Part 200 from its draft and was refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** its stock is added to 200, and no second Part is created.
 
 #### Scenario: Supplier Part created meanwhile
 

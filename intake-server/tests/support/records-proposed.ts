@@ -193,7 +193,6 @@ export async function publishBatchCode(
     config: fixture.config,
     statusIntervalMs: 0,
     imageBudget: new Map(),
-    deliveredMedia: new Map(),
     figurePreviewWaitMs: 0,
   })
   const inbox = (await tools.read_inbox(token, { after_seq: '0' })) as {

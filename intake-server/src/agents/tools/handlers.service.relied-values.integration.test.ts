@@ -2,9 +2,6 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { valueRef } from '@invimport/contracts'
 import { recordPhotoRelease } from './photo-release.service.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { sha256 } from '#/db/authority.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { ledLot } from '#test/support/field-figures.ts'
 import { researcher } from '#test/support/relied-values.ts'
@@ -24,7 +21,7 @@ useSystemClock()
 const FACTS = { quantity: '500', packaging: { kind: 'bag', seal: 'opened' } }
 
 async function counted(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const led = await ledLot(batch)
   const factsId = await publishFacts(batch, led, FACTS)
   return { batch, led, factsId, research: await researcher(batch) }
@@ -149,7 +146,7 @@ describe('the values a Research output relies on', () => {
   })
 
   test('Images names none', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture } = batch
     const { lot, attemptId } = await stageJob(batch, 'led 0603 red', 'images')
     const imager = await running(fixture, attemptId)
@@ -214,43 +211,6 @@ describe('the values a Research output relies on', () => {
       ['/proposal/relies_on/values', 'not_allowed'],
     ])
     const plain = await crop({})
-    assert.isTrue(plain.ok, JSON.stringify(plain))
-  })
-
-  test('an output of an earlier input names none', async (t) => {
-    const batch = await formedBatch(t, {})
-    const { fixture } = batch
-    const { lot, attemptId } = await stageJob(batch, 'led 0603 red', 'research')
-    const stored = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-      `SELECT i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-       JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-      [attemptId],
-    )
-    const { manifest_bytes, manifest_digest } = stored.rows[0]
-    const manifest = decodeSessionInput(manifest_bytes, manifest_digest)
-    const text = evidenceNotes(manifest.notes, manifest.batch_id)[0]
-    const note = {
-      kind: 'note',
-      note_id: text.id,
-      text_sha256: sha256(Buffer.from(text.text, 'utf8')).toString('hex'),
-    }
-    const propose = async (more: object) =>
-      result(
-        tools(batch).propose(await running(fixture, attemptId), {
-          proposal: {
-            schema_version: 'bench-intake-proposal/5',
-            subject_id: lot.id,
-            summary: 'Red LEDs.',
-            sources: [note],
-            relies_on: { fields: ['identity'], sources: [note], ...more },
-          },
-        }),
-      )
-    const values = [{ lot_id: lot.id, field: 'quantity', ref: valueRef(lot.id, 'quantity', null) }]
-    assert.deepEqual(issues(await propose({ values })), [
-      ['/proposal/relies_on/values', 'not_allowed'],
-    ])
-    const plain = await propose({})
     assert.isTrue(plain.ok, JSON.stringify(plain))
   })
 })

@@ -117,7 +117,6 @@ describe('host-releases-sequence', () => {
         // Registered before the batch, so the server and its writes end before the database goes.
         const own = ownedResources(t)
         const batch = await formedBatch(t, {
-          stageInputs: true,
           images: true,
           profileId: 'native-agent/3',
           lotsPerSession: { research: 2, images: 2 },

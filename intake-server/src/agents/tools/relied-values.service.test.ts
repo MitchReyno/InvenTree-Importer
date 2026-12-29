@@ -1,4 +1,4 @@
-import { valueRef, type RetainedSessionProposalDto } from '@invimport/contracts'
+import { valueRef, type StageProposalDto } from '@invimport/contracts'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import { FACTS, factsRoute, LOT, lotCapture, lotFacts } from '#test/support/lot-facts.ts'
@@ -20,7 +20,7 @@ function output(relies_on: { values?: object[]; sources?: object[] }) {
     summary: 'Ten diodes.',
     sources,
     relies_on: { fields: ['identity'], sources, ...relies_on },
-  } as unknown as RetainedSessionProposalDto
+  } as unknown as StageProposalDto
 }
 
 describe('relied-values.service', () => {

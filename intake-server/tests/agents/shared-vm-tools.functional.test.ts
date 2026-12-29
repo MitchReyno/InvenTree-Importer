@@ -193,7 +193,7 @@ describe('shared-vm-tools', () => {
     )
   }
 
-  /** A queued `/4` Examine lead, sealed by the Examine trigger. */
+  /** A queued Examine lead, sealed by the Examine trigger. */
   async function examineSession(own: Own, selection: AgentSelectionDto, web: boolean) {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
@@ -204,11 +204,11 @@ describe('shared-vm-tools', () => {
   }
 
   /**
-   * A queued `/4` Research session Match lets run: a lot of a formed batch, started again once
+   * A queued Research session Match lets run: a lot of a formed batch, started again once
    * the turn's selection is saved, so its input seals that selection and the lot's Match outcome.
    */
   async function researchSession(t: TestContext, selection: AgentSelectionDto, web: boolean) {
-    const formed = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const formed = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, batchId } = formed
     await saveSelection(fixture, selection, web)
     const lot = await formed.lot('led 0603 red')

@@ -17,7 +17,6 @@ useSystemClock()
 const LOT = LOTS[0]!
 const LEAD = { id: testId('2', 9), subject_id: null, stage: 'examine' as const }
 const RESEARCH = { id: LOT.job, subject_id: LOT.lot, stage: 'research' as const }
-const STAGE_INPUT = 'bench-intake-input/7' as const
 
 /** One transaction holding the batch and its photos, as every caller has them. */
 async function world() {
@@ -65,14 +64,11 @@ describe('session-attempts.service', () => {
       const pinned = testId('7', 1)
       examine(LOT.lot, pinned)
 
-      const lead = await prepare(LEAD, { inputVersion: STAGE_INPUT })
-      const lot = await prepare(RESEARCH, {
-        inputVersion: STAGE_INPUT,
-        pinnedProposalIds: [pinned],
-      })
+      const lead = await prepare(LEAD)
+      const lot = await prepare(RESEARCH, { pinnedProposalIds: [pinned] })
 
       assert.isNull(lead.manifest.subject)
-      assert.strictEqual(lead.manifest.schema_version, STAGE_INPUT)
+      assert.strictEqual(lead.manifest.schema_version, 'bench-intake-input/7')
       assert.strictEqual(lot.manifest.subject!.id, LOT.lot)
       assert.deepEqual(lot.manifest.pinned_proposal_ids, [pinned])
     })
@@ -81,7 +77,7 @@ describe('session-attempts.service', () => {
       const { prepare, state } = await world()
       state.instructions = { research: 'Saved since.' }
       const sealedWith = async (options: object) => {
-        const { manifest } = await prepare(RESEARCH, { inputVersion: STAGE_INPUT, ...options })
+        const { manifest } = await prepare(RESEARCH, options)
         return manifest.stage_instructions
       }
 
@@ -93,39 +89,29 @@ describe('session-attempts.service', () => {
       assert.strictEqual(await sealedWith({}), 'Saved since.')
     })
 
-    test('is refused for a stage, profile or provider that cannot run it', async () => {
+    test('is refused for a stage or provider that cannot run it', async () => {
       const { refusal, state } = await world()
-      const seal = { inputVersion: STAGE_INPUT }
 
-      assert.strictEqual(await refusal(RESEARCH, seal), 'sealed')
+      assert.strictEqual(await refusal(RESEARCH), 'sealed')
       for (const job of [
         { ...RESEARCH, subject_id: null },
         { ...RESEARCH, stage: 'examine' as const },
       ]) {
-        assert.strictEqual(await refusal(job, seal), 'unsupported_processing_stage')
+        assert.strictEqual(await refusal(job), 'unsupported_processing_stage')
       }
-      assert.strictEqual(await refusal(RESEARCH), 'unsupported_processing_profile')
       assert.strictEqual(
-        await refusal(RESEARCH, seal, { profileId: 'native-agent/2' }),
-        'unsupported_processing_profile',
-      )
-      assert.strictEqual(
-        await refusal(RESEARCH, seal, { channelSecret: '' }),
+        await refusal(RESEARCH, {}, { channelSecret: '' }),
         'processing_channel_unconfigured',
       )
       state.provider = false
-      assert.strictEqual(await refusal(RESEARCH, seal), 'agent_settings_required')
+      assert.strictEqual(await refusal(RESEARCH), 'agent_settings_required')
     })
 
     test('the synthetic session needs no provider', async () => {
       const { prepare, state } = await world()
       state.provider = false
 
-      const { manifest } = await prepare(
-        LEAD,
-        { inputVersion: STAGE_INPUT },
-        { profileId: 'synthetic-session/1' },
-      )
+      const { manifest } = await prepare(LEAD, {}, { profileId: 'synthetic-session/1' })
 
       assert.strictEqual(manifest.profile_id, 'synthetic-session/1')
     })
@@ -143,7 +129,6 @@ describe('session-attempts.service', () => {
       '1',
       media,
       null,
-      { inputVersion: STAGE_INPUT },
     )
 
     const [input] = find('processing_input', { id: inputId })
@@ -182,7 +167,6 @@ describe('session-attempts.service', () => {
         '1',
         media,
         null,
-        { inputVersion: STAGE_INPUT },
       ),
     ).rejects.toMatchObject({ code: 'processing_channel_unconfigured', statusCode: 503 })
     assert.lengthOf(tables.processing_input!, before)

@@ -277,6 +277,7 @@ test('a writable mock or writable designated local stack starts the apply runner
   assert.equal(startsApplyRunner({ version: 1 }, false), true)
   assert.equal(startsApplyRunner({ version: 1 }, true), false)
   assert.equal(startsApplyRunner({ version: 2 }, false), false)
+  assert.equal(startsApplyRunner({ version: 2, writer }, false), true, 'a designated live app')
   assert.equal(startsApplyRunner({ version: 3 }, true), false)
   assert.equal(startsApplyRunner({ version: 3 }, false), false, 'not yet designated')
   assert.equal(startsApplyRunner({ version: 3, writer }, false), true)
@@ -545,4 +546,93 @@ test('a requested sign-in mode reaches the API whole, and is never started as an
   })
   const { INTAKE_ACCESS_MODE: _mode, ...valuesOnly } = signIn
   assert.deepEqual(launch(valuesOnly), { mode: 'development-key' })
+})
+
+const { setupWriterEnvironment } = require('../dev/stack.cjs')
+
+test('setup is told where the writer token is only to write or to designate', () => {
+  const TOKEN_FILE = '/private/live/writer-token'
+  const live = { kind: 'read-only', origin: 'https://inventory.example.invalid', live: true }
+  const { live: _live, ...reading } = live
+  const environment = (target, options = {}) =>
+    setupWriterEnvironment({
+      target,
+      resolved: {
+        readOnly: Boolean(options.readOnly),
+        live: target.live ? { writerTokenFile: TOKEN_FILE } : null,
+      },
+      publicOrigin: 'http://127.0.0.1:4330',
+      readKey: 'synthetic-read-token',
+      designation: options.designation ?? null,
+      reapAgents: Boolean(options.reapAgents),
+    })
+  const writes = { INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: 'http://127.0.0.1:4330' }
+  assert.deepEqual(environment(live), { ...writes, INTAKE_INVENTREE_WRITER_TOKEN_FILE: TOKEN_FILE })
+  assert.deepEqual(environment({ kind: 'local-inventree' }), writes)
+  const designation = { confirmOrigin: live.origin, label: 'Workshop' }
+  assert.deepEqual(environment(live, { designation }), {
+    INTAKE_INVENTREE_WRITER_TOKEN_FILE: TOKEN_FILE,
+    INTAKE_DEV_API_KEY: 'synthetic-read-token',
+    INTAKE_DESIGNATE_ORIGIN: live.origin,
+    INTAKE_DESIGNATE_LABEL: 'Workshop',
+  })
+  for (const [target, options] of [
+    [live, { reapAgents: true }],
+    [{ kind: 'local-inventree' }, { reapAgents: true }],
+    [{ kind: 'local-inventree' }, { readOnly: true }],
+    [reading, { readOnly: true }],
+    [{ kind: 'fake' }, {}],
+  ]) {
+    assert.deepEqual(environment(target, options), {}, JSON.stringify([target, options]))
+  }
+})
+
+test('no app process of a live app is told where the writer token is', () => {
+  const settings = {
+    INTAKE_INVENTREE_URL: 'https://inventory.example.invalid',
+    INTAKE_INVENTREE_TOKEN: 'synthetic-read-token',
+    INTAKE_INVENTREE_READ_ONLY: 'false',
+    INTAKE_INVENTREE_WRITE_ORIGIN: 'https://inventory.example.invalid',
+    INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+    INTAKE_ACCESS_MODE: 'inventree-login',
+    INTAKE_USE_MOCK_AI_AGENTS: 'false',
+  }
+  const resolved = resolveDevelopmentSettings(settings, {
+    stateDirectory: '/state',
+    repository: '/work/repository',
+  })
+  const target = {
+    kind: 'read-only',
+    origin: settings.INTAKE_INVENTREE_URL,
+    credentialRef: 'synthetic',
+    live: true,
+  }
+  const state = {
+    version: 2,
+    apiUrl: 'postgres://api',
+    writer: {
+      runnerUrl: 'postgres://intake_runner',
+      applyUrl: 'postgres://intake_apply',
+      deploymentId: 'dep',
+      runnerConfigPath: '/state/retained/runner.json',
+    },
+  }
+  const targetEnv = apiTargetEnv(target, state, 'synthetic-read-token', { readOnly: false })
+  assert.equal(targetEnv.INTAKE_DEPLOYMENT_ID, 'dep')
+  const shared = {
+    resolved,
+    settings,
+    state,
+    targetEnv,
+    publicOrigin: 'http://127.0.0.1:4330',
+    profile: resolved.profile,
+    root: '/state',
+  }
+  for (const env of [
+    apiChildEnvironment({ ...shared, apiPort: 4331, targetKind: target.kind, secretsDir: '/s' }),
+    agentChildEnvironment(shared),
+    serviceEnvironment({ PATH: '/bin' }, settings, () => '/state'),
+  ]) {
+    assert.doesNotMatch(JSON.stringify(env), /writer-token|WRITER_TOKEN|intake_apply|runner\.json/)
+  }
 })

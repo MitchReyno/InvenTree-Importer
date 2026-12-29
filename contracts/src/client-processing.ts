@@ -187,7 +187,7 @@ export function processingClient(
         }),
       ),
 
-    /** The brief a `/7` attempt of the session started from. */
+    /** The brief an attempt of the session started from. */
     brief: (id: string, jobId: string, attemptId: string) =>
       successfulData(
         client.GET('/api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', {

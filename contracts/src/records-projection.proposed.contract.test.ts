@@ -190,7 +190,7 @@ const job = (n: number, subject: string, stage: string, proposals: object[]) => 
   questions: [],
 })
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 const matchLot = (lotId: string, values: object = {}) => ({
   lot_id: lotId,
@@ -242,7 +242,6 @@ const match = (lots: object[]) =>
   ({
     batch_id: id(1),
     capture_revision: '9',
-    pipeline: 'match',
     lots,
     questions: [],
   }) as unknown as BatchMatchDto
@@ -529,36 +528,15 @@ test('a proposed category, manufacturer and parameter keep Research’s reasons,
   validate('BatchRecords', result)
 })
 
-test('a stale proposal and a retained /6 proposal fill no proposed value', () => {
-  const retained = {
-    schema_version: 'bench-intake-proposal/6',
-    subject_id: crystalLot,
-    summary: 'A 16 MHz crystal.',
-    sources: [note],
-    relies_on: relies,
-    catalogue: {
-      category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
-      parameters: [
-        {
-          name: 'Frequency',
-          value: '16 MHz',
-          template: ref(903, 'parameter_template'),
-          category_mapping: ref(905, 'category_parameter'),
-          sources: [note],
-        },
-      ],
-      manufacturer: null,
-      supplier: null,
-    },
-  }
-  for (const proposals of [[proposal(710, crystalResearch, 'stale')], [proposal(711, retained)]]) {
-    const result = project({
-      processing: processing([job(700, crystalLot, 'research', proposals)]),
-    })
-    const part = byKey(result, `part:${crystalPart}`)
-    assert.strictEqual(part.proposed_values, undefined)
-    assert.strictEqual(part.confirm_all, undefined)
-  }
+test('a stale proposal fills no proposed value', () => {
+  const result = project({
+    processing: processing([
+      job(700, crystalLot, 'research', [proposal(710, crystalResearch, 'stale')]),
+    ]),
+  })
+  const part = byKey(result, `part:${crystalPart}`)
+  assert.strictEqual(part.proposed_values, undefined)
+  assert.strictEqual(part.confirm_all, undefined)
 })
 
 test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn once they go stale', () => {
@@ -700,7 +678,7 @@ test('a confirmed datasheet fills what’s missing, while a description change s
   ])
 })
 
-test('a /7 batch proposes its matched Part’s stock location with its reason, and keeps no ask box', () => {
+test('a matched Part’s stock location is proposed with its reason', () => {
   const result = project({
     processing: processing([]),
     match: match([
@@ -712,7 +690,6 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
       ),
     ]),
   })
-  assert.strictEqual(result.pipeline, 'match')
   const proposed = byKey(result, 'location:proposed:44')
   assert.strictEqual(proposed.state, 'choose')
   assert.deepEqual(proposed.lot_ids, [stockedLot])
@@ -744,8 +721,6 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
     kept.records.some((record) => record.key === 'location:proposed:44'),
     false,
   )
-  // An earlier batch has no Match read, so it keeps the Inventory step's ask box.
-  assert.strictEqual(project({}).pipeline, undefined)
 })
 
 test('an agent-made lot with no Part yet gets a proposed Part, which Confirm all starts and links', () => {
@@ -1661,7 +1636,7 @@ test('an existing Part offers Research’s other values as changes only where th
     ['manufacturer', 'MCU-1'],
     ['parameter', 'Frequency: 16 MHz'],
   ])
-  assert.include(earlier.unsupported?.[2]?.why, 'fifth effects version')
+  assert.include(earlier.unsupported?.[2]?.why, 'isn’t set up to write those changes')
 
   // One Match found missing is a fill, not a change.
   const filled = partOf({

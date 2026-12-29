@@ -143,7 +143,7 @@ describe('reading a batch’s Match', () => {
   })
 
   test('a decided lot’s Part has the LED_MPN and maker its latest search listed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     await fake.seedMatch({ parts: [{ pk: 415, name: LED_MPN }] })

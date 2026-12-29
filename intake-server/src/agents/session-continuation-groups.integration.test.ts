@@ -145,7 +145,6 @@ describe('session-continuation-groups', () => {
   /** A three-lot research group, its turn settled through the runner, then the case's facts. */
   async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCase) {
     const batch: GroupBatch = await formedBatch(t, {
-      stageInputs: true,
       note: '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel',
       lotsPerSession: { research: 3, images: 3 },
     })
@@ -430,7 +429,7 @@ describe('session-continuation-groups', () => {
       (c) => {
         assert.strictEqual(c.action, 'message')
         assert.deepEqual(c.needs, ['unarchive'])
-        // Its taken message waits for the edited lot's identity, not for Match or Inventory.
+        // Its taken message waits for the edited lot's identity, not for Match.
         assert.deepEqual(c.waits_for, ['identity'])
       },
     ],

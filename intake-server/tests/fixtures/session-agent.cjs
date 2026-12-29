@@ -290,7 +290,11 @@ async function callTool(name, toolArgs) {
   return result
 }
 
-/** Calls status, then (in delivery mode) waits for an in-turn message naming an inbox item. */
+/** The lot a question is about: the test's, as a lead's opening names none, or the opening's. */
+function questionSubject(opening) {
+  return settings.subjectId ?? JSON.parse(opening).subject_id
+}
+
 // A three-step question about the session's lot: a choice, a number and a choice.
 function steppedQuestion(subjectId) {
   return {
@@ -347,6 +351,7 @@ function nestedStderr() {
   )
 }
 
+/** Calls status, then (in delivery mode) waits for an in-turn message naming an inbox item. */
 async function work(waitForDelivery, opening) {
   if (mode === 'resume-only') {
     await callTool('status', { text: process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY })
@@ -434,16 +439,13 @@ async function work(waitForDelivery, opening) {
         ...(read.read_token ? { read_token: read.read_token } : {}),
       })
     } else {
-      // A stage session's opening is a brief that names no subject, so its test gives one.
-      const subject = settings.subjectId ?? JSON.parse(opening).subject_id
-      const asked = await callTool('ask', steppedQuestion(subject))
+      const asked = await callTool('ask', steppedQuestion(questionSubject(opening)))
       log({ event: 'asked', ok: asked?.ok, id: asked?.id, error: asked?.error })
     }
   }
   // Fetches the first photo of its manifest from the opening, previews a question with that
   // page as a figure, then asks it.
   if (mode === 'ask-figure') {
-    const parsed = JSON.parse(opening)
     const fetched = await callTool('fetch_evidence', settings.figureSource)
     const page = fetched?.pages?.[0]
     const figures =
@@ -466,7 +468,7 @@ async function work(waitForDelivery, opening) {
             why: 'Shows the packet.',
           }))
         : undefined
-    const question = { ...steppedQuestion(parsed.subject_id), figures }
+    const question = { ...steppedQuestion(questionSubject(opening)), figures }
     const preview = await callTool('ask', { ...question, preview: true })
     log({ event: 'previewed', ok: preview?.ok, error: preview?.error, preview: preview?.preview })
     const asked = await callTool('ask', question)
@@ -517,12 +519,7 @@ function threadReply(id) {
   const apiKey = args.some((arg) => arg.includes('model_provider="bench_openai"'))
   return {
     thread: { id },
-    // `invalid-model` names a model the session record refuses, so recording the start fails.
-    model: settings.reflectModel
-      ? process.env.OPENAI_API_KEY
-      : mode === 'invalid-model'
-        ? 'not a model'
-        : 'fake-codex-model',
+    model: settings.reflectModel ? process.env.OPENAI_API_KEY : 'fake-codex-model',
     approvalPolicy: 'never',
     // The sandbox it was started with, as the real app-server reports it.
     sandbox: {
@@ -739,7 +736,7 @@ async function inboxActions(opening) {
     await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
   }
   if (settings.agent === 'ask') {
-    await callTool('ask', steppedQuestion(JSON.parse(opening).subject_id))
+    await callTool('ask', steppedQuestion(questionSubject(opening)))
   }
 }
 

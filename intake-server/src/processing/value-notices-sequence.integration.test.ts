@@ -1564,7 +1564,7 @@ describe('value-notices-sequence', () => {
           closing,
         ],
         async (written, opened, events, responses, closed) => {
-          const batch = await formedBatch(t, { stageInputs: true, identify: true })
+          const batch = await formedBatch(t, { identify: true })
           const { fake, reader } = await fakeMatchReader(t, batch.fixture)
           await fake.seedMatch({
             parts: PARTS.map((part) => ({

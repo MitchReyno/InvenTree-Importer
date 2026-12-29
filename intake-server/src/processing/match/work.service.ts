@@ -182,7 +182,7 @@ export function matchWork(sources: {
 }
 
 /**
- * Reads and counts a `/7` batch's Match work inside the caller's snapshot, from the Match read and
+ * Reads and counts a batch's Match work inside the caller's snapshot, from the Match read and
  * the jobs and live lots taken in the same transaction.
  */
 export async function readMatchWork(

@@ -23,7 +23,7 @@ useSystemClock()
 describe('Review’s flags', () => {
   /** A formed batch whose lead flagged the LED lot. */
   async function flagged(t: TestContext, ...flags: ((lotId: string) => object)[]) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
     const raised = []

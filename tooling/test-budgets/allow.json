@@ -228,6 +228,10 @@
     "issue": 1101
   },
   {
+    "file": "intake-server/src/processing/start-fresh-eligibility.service.test.ts",
+    "issue": 1101
+  },
+  {
     "file": "intake-server/src/capture/capture.service.test.ts",
     "issue": 1101
   },

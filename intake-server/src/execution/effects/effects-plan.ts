@@ -73,8 +73,7 @@ export const STAGE_EFFECTS_CAPABILITY = 'owned-fake-effects/3'
 /** `bench-effects-plan/4`'s one build, held by the owned fake and by designated servers. */
 export const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
 export const OWNED_FOURTH_EFFECTS_CAPABILITY = 'owned-fake-effects/4'
-export const DESIGNATED_EFFECTS_BUILD = FOURTH_EFFECTS_BUILD
-export const DESIGNATED_EFFECTS_CAPABILITY = 'inventree-effects/1'
+export const DESIGNATED_FOURTH_EFFECTS_CAPABILITY = 'inventree-effects/1'
 /** `bench-effects-plan/5`'s one build, held as `/4`'s is. */
 export const FIFTH_EFFECTS_BUILD = 'bench-effects/5'
 export const OWNED_FIFTH_EFFECTS_CAPABILITY = 'owned-fake-effects/5'
@@ -92,13 +91,13 @@ export type EffectsCapability =
   | typeof RECORD_EFFECTS_CAPABILITY
   | typeof STAGE_EFFECTS_CAPABILITY
   | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
-  | typeof DESIGNATED_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_FOURTH_EFFECTS_CAPABILITY
   | typeof OWNED_FIFTH_EFFECTS_CAPABILITY
   | typeof DESIGNATED_FIFTH_EFFECTS_CAPABILITY
 /** The capabilities whose own manifest their plans seal. */
 export type RealServerCapability =
   | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
-  | typeof DESIGNATED_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_FOURTH_EFFECTS_CAPABILITY
   | typeof OWNED_FIFTH_EFFECTS_CAPABILITY
   | typeof DESIGNATED_FIFTH_EFFECTS_CAPABILITY
 export type EffectKind =
@@ -128,7 +127,7 @@ export const EFFECTS_VERSIONS = {
   'bench-effects-plan/3': { build: STAGE_EFFECTS_BUILD, capabilities: [STAGE_EFFECTS_CAPABILITY] },
   [FOURTH_EFFECTS_VERSION]: {
     build: FOURTH_EFFECTS_BUILD,
-    capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_EFFECTS_CAPABILITY],
+    capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_FOURTH_EFFECTS_CAPABILITY],
   },
   [FIFTH_EFFECTS_VERSION]: {
     build: FIFTH_EFFECTS_BUILD,

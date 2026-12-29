@@ -76,7 +76,6 @@ export function requestTargetsApi() {
       paused_truncated: false,
       work_truncated: false,
       sessions_truncated: false,
-      match_batches: [],
     }))
     // `registerProcessing` (processing/routes.ts), `registerManual` (review/routes.ts) and
     // `registerCapture` (capture/routes.ts): the lists of a database with no batches.

@@ -333,7 +333,7 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow th
 
 #### Scenario: InvenTree answers with an error
 
-- **GIVEN** a granted check made 2 minutes ago, and an InvenTree that now answers identity reads with a 500, as it does for a deactivated owner
+- **GIVEN** a granted check made 2 minutes ago, and an InvenTree that now answers identity reads with a 500
 - **WHEN** the owner opens a batch
 - **THEN** the request is refused with `access_unverified`, without the outage allowance.
 
@@ -342,6 +342,12 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow th
 - **GIVEN** a granted check made 16 minutes ago and an InvenTree that has stopped
 - **WHEN** the owner opens a batch
 - **THEN** the request is refused with `access_unverified`.
+
+#### Scenario: Owner deactivated in InvenTree
+
+- **GIVEN** a granted check made 2 minutes ago, and an owner since deactivated in InvenTree, which now answers their role read with no roles
+- **WHEN** access is next checked
+- **THEN** access is refused with `access_denied`, without the outage allowance.
 
 ### Requirement: Only a granted check widens access
 

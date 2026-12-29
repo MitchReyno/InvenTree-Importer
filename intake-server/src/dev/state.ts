@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import { OWNED_FOURTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { OWNED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import {
   FAKE_READER_TOKEN,
@@ -12,6 +12,7 @@ import {
 import { developmentRuntimeUrl } from './postgres-url.ts'
 import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
+import { localRunnerConfigPath } from './writer-files.ts'
 
 export interface FakeDevState {
   version: 1
@@ -22,7 +23,7 @@ export interface FakeDevState {
   processingUrl: string
   mediaUrl: string
   fakeUrl: string
-  /** The `owned-fake-effects/4` runner, holding the fake's writer token. */
+  /** The `owned-fake-effects/5` runner, holding the fake's writer token. */
   runnerConfig: ManualRunnerConfig
   runnerConfigPath: string
   /** The fake's reader token, which the web reads with. */
@@ -43,11 +44,13 @@ export interface ReadOnlyDevState {
   blobRoot: string
   channelSecret: string
   target: Extract<DevelopmentTarget, { kind: 'read-only' }>
+  /** Only a live app has one: present once its server has been designated. */
+  writer?: LocalWriterState
 }
 
 /**
- * A writable local stack's runner: its roles, its designated deployment and where its private
- * configuration is. The writer token is never here; setup puts it in that configuration only.
+ * A writable local stack's or live app's runner: its roles, its designated deployment and where its
+ * private configuration is. The writer token is never here; setup puts it in that configuration only.
  */
 export interface LocalWriterState {
   runnerUrl: string
@@ -62,11 +65,6 @@ export interface LocalDevState extends Omit<ReadOnlyDevState, 'version' | 'targe
   target: Extract<DevelopmentTarget, { kind: 'local-inventree' }>
   /** Present once the local stack has been designated and given a runner. */
   writer?: LocalWriterState
-}
-
-/** The runner's private configuration, beside the gate in retained state. */
-export function localRunnerConfigPath(root: string) {
-  return join(root, 'retained/runner.json')
 }
 
 function localWriter(value: unknown, root: string, databaseName: string): LocalWriterState {
@@ -88,6 +86,9 @@ function localWriter(value: unknown, root: string, databaseName: string): LocalW
   developmentRuntimeUrl(fields.applyUrl, databaseName)
   return fields as unknown as LocalWriterState
 }
+
+/** An app that writes to a designated server: the local stack, or a live app's. */
+export type WritableDevState = LocalDevState | ReadOnlyDevState
 
 export type DevState = FakeDevState | ReadOnlyDevState | LocalDevState
 
@@ -118,8 +119,10 @@ function readonlyState(
     throw new Error('invalid_readonly_dev_target')
   }
   const fields = target as Record<string, unknown>
+  const live = !local && fields.live === true
   if (
-    Object.keys(fields).sort().join(',') !== 'credentialRef,kind,origin' ||
+    Object.keys(fields).sort().join(',') !==
+      (live ? 'credentialRef,kind,live,origin' : 'credentialRef,kind,origin') ||
     fields.kind !== (local ? 'local-inventree' : 'read-only') ||
     typeof fields.origin !== 'string' ||
     typeof fields.credentialRef !== 'string'
@@ -132,6 +135,7 @@ function readonlyState(
         INTAKE_TARGET_PROFILE: 'read-only',
         INTAKE_READ_ORIGIN: fields.origin,
         INTAKE_CREDENTIAL_REF: fields.credentialRef,
+        ...(live ? { INTAKE_LIVE_APP: '1' } : {}),
       })
   if (
     binding.kind === 'fake' ||
@@ -144,10 +148,11 @@ function readonlyState(
   for (const url of [state.apiUrl, state.processingUrl, state.mediaUrl, state.schedulerUrl]) {
     developmentRuntimeUrl(url, state.databaseName)
   }
-  if (!local && value.writer !== undefined) {
+  const writable = local || live
+  if (!writable && value.writer !== undefined) {
     throw new Error('invalid_local_writer_state')
   }
-  if (local && value.writer !== undefined) {
+  if (writable && value.writer !== undefined) {
     localWriter(value.writer, root, state.databaseName)
   }
   return state
@@ -268,7 +273,7 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     fields.credential !== FAKE_WRITER_TOKEN ||
     raw.readKey !== FAKE_READER_TOKEN ||
     fields.attachmentCapability !== MEDIA_CAPABILITY ||
-    fields.effectsCapability !== OWNED_FOURTH_EFFECTS_CAPABILITY
+    fields.effectsCapability !== OWNED_FIFTH_EFFECTS_CAPABILITY
   ) {
     throw new Error('invalid_dev_profile')
   }

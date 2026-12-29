@@ -45,7 +45,7 @@ export interface ProcessingJobRow {
   subject_id: string | null
   stage: Stage | 'examine'
   revision: string
-  /** Null only while a `/7` lot job waits unclaimed, and in the ends reached from there. */
+  /** Null only while a lot job waits unclaimed, and in the ends reached from there. */
   current_attempt_id: string | null
   state: State
 }

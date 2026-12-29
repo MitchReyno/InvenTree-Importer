@@ -11,19 +11,20 @@ Apply an approved plan through one supervised writer that journals a committed i
 The executor SHALL apply only plans whose version, build and capability match a qualified capability:
 
 - the owned-fake capabilities `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`, `owned-fake-effects/2`, `owned-fake-effects/3` or `owned-fake-effects/4`;
-- the designated-server capability `inventree-effects/1`.
+- the owned-fake capability `owned-fake-effects/5`;
+- the designated-server capabilities `inventree-effects/1` and `inventree-effects/2`.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`, and no earlier plan version SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the designated writer's identity read.
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Unsupported plan
 
 - **GIVEN** retained plan bytes with an unknown field, a changed build or an unsupported capability
 - **WHEN** apply starts
-- **THEN** it refuses before any HTTP request except the designated writer's identity read.
+- **THEN** it refuses before any HTTP request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Record drafts without the record-creation capability
 
-- **GIVEN** a batch with a new-location draft and a deployment with none of `owned-fake-effects/2`, `/3`, `/4` or `inventree-effects/1`
+- **GIVEN** a batch with a new-location draft and a deployment with none of `owned-fake-effects/2` to `/5` or `inventree-effects/1` or `/2`
 - **WHEN** a lot using that location is prepared
 - **THEN** preparation reports `record_creation_unavailable` and nothing is created.
 
@@ -79,13 +80,19 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 - **GIVEN** a new `pnpm dev` mock namespace
 - **WHEN** development setup provisions it
-- **THEN** its only deployment runs build `bench-effects/4` with `owned-fake-effects/4`, the fake answers as InvenTree 1.5.0, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
+- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.7.8, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
 
 #### Scenario: Earlier plan against a designated server
 
 - **GIVEN** a `designated-inventree` deployment with `inventree-effects/1`
 - **WHEN** a `bench-effects-plan/3` plan is reserved for it
 - **THEN** reservation refuses with `unsupported_capability` and nothing is sent.
+
+#### Scenario: Stock details need the fifth version
+
+- **GIVEN** a deployment with `inventree-effects/1` and a lot with a confirmed batch
+- **WHEN** the lot is prepared
+- **THEN** preparation reports that stock details need a newer capability, and the lot can't be approved with its batch dropped.
 
 ### Requirement: Apply launch is explicit and separate
 
@@ -149,7 +156,7 @@ Every mutation SHALL require a matching private activation record held outside t
 
 ### Requirement: Apply one committed intent per actual request
 
-Each of a run's target requests, including precondition reads, verification reads and transfers, SHALL have its own committed request intent before it is sent. On a designated server, the writer's identity read that the runner sends before it claims a dispatch isn't one of the run's requests: it changes nothing, and needs no writer claim, activation or intent. The transport SHALL make exactly one HTTP request per intent, with no implicit retry, redirect following or connection reuse, and with five-second transport and body deadlines. Record responses SHALL be bounded at 64 KiB; attachment downloads are bounded at the 20 MiB media maximum plus an 8 KiB frame.
+Each of a run's target requests, including precondition reads, verification reads and transfers, SHALL have its own committed request intent before it is sent. On a designated server, the server version read and the writer's identity read that the runner sends before it claims a dispatch aren't among the run's requests: they change nothing, and need no writer claim, activation or intent. The transport SHALL make exactly one HTTP request per intent, with no implicit retry, redirect following or connection reuse, and with five-second transport and body deadlines. Record responses SHALL be bounded at 64 KiB; attachment downloads are bounded at the 20 MiB media maximum plus an 8 KiB frame.
 
 #### Scenario: HTTP 421
 
@@ -165,7 +172,7 @@ Each of a run's target requests, including precondition reads, verification read
 
 ### Requirement: Apply effect certainty
 
-Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separately from its state, and only a complete matching success response SHALL confirm a create. An intent without a result, a lost, redirected or malformed response, or an error status alone SHALL leave the effect unknown, while every trustworthy returned PK SHALL still be retained.
+Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separately from its state, and only a complete matching success response SHALL confirm a create. An intent without a result, a lost, redirected or malformed response, or an error status that isn't a refusal ("Apply refused writes") SHALL leave the effect unknown, while every trustworthy returned PK SHALL still be retained.
 
 #### Scenario: Accepted create, lost response
 
@@ -189,11 +196,11 @@ Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separate
 
 - **GIVEN** an update of an existing record whose writer was killed after the intent committed and before a result was recorded
 - **WHEN** the run is read
-- **THEN** the effect is unknown and attributed to the record its intent names, `verify_effect` is offered, and the update is never sent again.
+- **THEN** the effect is unknown and attributed to the record its intent names, `verify_effect` is offered, and the update isn't sent again, unless it is a tags update whose check finds no tags.
 
 ### Requirement: Apply unknown outcomes block further creates
 
-An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode. A run MAY look up only its own exact keys: a `/4` link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, and an owned-fake stock attachment of a media or `/1`–`/3` plan is found by its artifact key. A key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
+An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt, until a check or the operator's answer settles it. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode. A run MAY look up only its own exact keys, and a key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
 
 #### Scenario: Unknown create in round A
 
@@ -205,7 +212,13 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 
 - **GIVEN** a `/4` stock create whose response was lost before any primary key was retained
 - **WHEN** recovery is requested
-- **THEN** the create stays unknown and blocks as above, and no barcode scan is offered as a way to adopt it, because the key is linked only after a confirmed create.
+- **THEN** the create blocks as above until the operator answers for it, and no barcode scan is offered as a way to adopt it, because the key is linked only after a confirmed create.
+
+#### Scenario: Exact keys a run may look up
+
+- **GIVEN** a `/4` link, or an owned-fake stock attachment of a media or `/1`–`/3` plan
+- **WHEN** its result is checked
+- **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, the attachment is found by its artifact key, and nothing else is looked up.
 
 ### Requirement: Apply durable cancellation
 
@@ -231,7 +244,7 @@ Cancellation SHALL be a durable, idempotent request on the run, checked before e
 
 ### Requirement: Apply original-run recovery
 
-Recovery SHALL be a selected action under the original run and approval: resume an operation never sent, verify a known output or attributed effect, verify or repair a selected attachment, resend a sent request whose plan version marks it resendable, or settle a link as unlinked. A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent at most once, only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
+Recovery SHALL be a selected action under the original run and approval: resume an operation never sent, verify a known output or attributed effect, verify or repair a selected attachment, resend a resendable request, settle a link as unlinked, answer for a lost create, or keep a changed record as it is. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
 
 #### Scenario: Resume proven-not-sent work
 
@@ -283,7 +296,7 @@ Recovery SHALL be a selected action under the original run and approval: resume 
 
 ### Requirement: Apply attachment confirmation
 
-An attachment transfer SHALL be confirmed only when the downloaded bytes and hash match the approved artifact and its destination matches the approved stock or Part, and a lost acknowledgement SHALL stay unknown until that check. A Part attachment whose response was lost before its remote PK was retained can't be checked; it SHALL stay unknown with manual inspection offered, never another upload. Every supporting blob SHALL be checked before the first stock request, and an attachment failure SHALL NOT hide confirmed stock.
+An attachment transfer SHALL be confirmed only when the downloaded bytes and hash match the approved artifact and its destination matches the approved stock or Part, and a lost acknowledgement SHALL stay unknown until that check. An upload with no retained remote PK SHALL stay unknown until the operator answers for it, and SHALL never be sent again. Every supporting blob SHALL be checked before the first stock request, and an attachment failure SHALL NOT hide confirmed stock.
 
 #### Scenario: Attachment fails after stock
 
@@ -301,7 +314,7 @@ An attachment transfer SHALL be confirmed only when the downloaded bytes and has
 
 - **GIVEN** a datasheet attachment upload whose response was lost before its remote PK was retained
 - **WHEN** the run is read
-- **THEN** the attachment is unknown, manual inspection in InvenTree is offered, and no verification or replacement upload is.
+- **THEN** the attachment is unknown, the operator is told which file to look for on which Part and can give its ID or say nothing was made, and no replacement upload is offered.
 
 ### Requirement: Apply truthful run results
 
@@ -319,11 +332,18 @@ A run SHALL report its round, state, overall and per-operation certainty, dispat
 - **WHEN** the run is read after restart
 - **THEN** the intent-only operation is unknown and never retried, and the confirmed one reports its original stock PK.
 
+#### Scenario: Write waiting for its answer
+
+- **GIVEN** a run whose dispatch is running, while a write it sent, or is checking, has no known result
+- **WHEN** the run, its batch's attention items or the header is read
+- **THEN** the run is `running`, or `stopping` once a cancellation newer than what the dispatch was asked for is recorded, and nothing says it needs checking or somebody's attention
+- **AND** it is `recovery_required` as soon as the dispatch is over with that result still unknown.
+
 #### Scenario: Refused value
 
-- **GIVEN** a supported effect whose latest create got HTTP 400 and has no attributed record
+- **GIVEN** a supported effect other than an upload, whose every write got HTTP 400 with a JSON object that names no record
 - **WHEN** the run is read
-- **THEN** the effect is marked `rejected`, its certainty stays unknown and the run stays `recovery_required`.
+- **THEN** the effect is marked `rejected` with certainty `none`, and the run is `settled_incomplete` when nothing else is unknown.
 
 #### Scenario: Permission error is not a rejection
 
@@ -451,7 +471,7 @@ Under `bench-effects-plan/4`, a create's own reply SHALL confirm it only when it
 
 - a stock create answers with a one-element list;
 - quantities compare as decimals, whole numbers as text, and a sent `model_type` of `part` as `part.part`;
-- every approved tag is present, and other valid tags are allowed. Case is ignored only between tags written wholly in ASCII;
+- every approved tag is present in any case, and other valid tags are allowed;
 - a company sent with a logo shows an image, whose content isn't checked;
 - `copy_category_parameters` and fields the plan didn't send aren't compared.
 
@@ -471,7 +491,7 @@ Any other reply SHALL leave the effect unknown with every trustworthy primary ke
 
 ### Requirement: Apply real stock attachments
 
-Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the shared attachment endpoint with `model_type` `stockitem` and the confirmed stock PK. They SHALL be confirmed as Part attachments are: the retained remote PK, its metadata and downloaded bytes matching the approved version's digest. An upload whose response is lost before its PK is retained SHALL stay unknown, be shown for manual inspection, and never be uploaded again.
+Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the shared attachment endpoint with `model_type` `stockitem` and the confirmed stock PK. They SHALL be confirmed as Part attachments are: the retained remote PK, its metadata and downloaded bytes matching the approved version's digest. An upload whose response is lost before its PK is retained SHALL stay unknown until the operator answers for it, and never be uploaded again.
 
 #### Scenario: Stock photo attached
 
@@ -483,7 +503,7 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 
 - **GIVEN** a stock attachment upload whose response is lost before a PK is retained
 - **WHEN** recovery is offered
-- **THEN** no upload is offered again, and the Added view names the stock item to inspect in InvenTree.
+- **THEN** no upload is offered again, and the Added view names the file and the stock item to look on in InvenTree, and takes the operator's answer.
 
 #### Scenario: Stock line found changed before its photo
 
@@ -493,12 +513,7 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 
 ### Requirement: An effect on a deleted record settles
 
-A verification of an unknown effect with one known primary key SHALL confirm it if its own record reads back as sent, whatever happened to its Part or stock item. InvenTree's deleted-record 404 for its own record SHALL settle it:
-
-- a location, company, Part, parameter, manufacturer, supplier or stock create as `own_record_missing`;
-- a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill (`/3`, `/4`) as `part_missing`, if its Part or stock item answers its deleted-record 404 too, and otherwise as `own_record_missing`.
-
-A Part image (`/3`, `/4`) has no record of its own, and the Part's 404 SHALL settle it as `part_missing`. Any other answer to these proving reads SHALL leave the effect unknown and verifiable. No outcome SHALL send anything, and a confirmed effect SHALL stay confirmed.
+A verification of an unknown effect with one known primary key SHALL confirm it if its own record reads back as sent, whatever happened to its Part or stock item. InvenTree's deleted-record 404 for its own record, or for a Part image's Part, SHALL settle it as "Reasons a deleted record settles with" says. Any other answer to these proving reads SHALL leave the effect unknown and verifiable. No outcome SHALL send anything, and a confirmed effect SHALL stay confirmed.
 
 #### Scenario: Stock item deleted
 
@@ -534,7 +549,7 @@ A Part image (`/3`, `/4`) has no record of its own, and the Part's 404 SHALL set
 
 - **GIVEN** an attachment, datasheet or parameter fill left unknown with its PK, which InvenTree stored after its Part was deleted and has since been changed
 - **WHEN** the operator verifies it
-- **THEN** it stays unknown with `verify_effect` offered, and settles only on a verification after that record is deleted too.
+- **THEN** it stays unknown with `verify_effect` offered, and settles when the operator keeps the record as it is, or on a verification after that record is deleted too.
 
 #### Scenario: Created Part already inspected as missing
 
@@ -627,3 +642,407 @@ In sign-in mode, starting or recovering a run SHALL require a check of the signe
 - **GIVEN** a run in progress, a check granted 5 minutes ago and an InvenTree that has stopped
 - **WHEN** the operator cancels the run
 - **THEN** the cancellation is recorded without a fresh check.
+
+### Requirement: Apply stock tags after create
+
+Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
+
+#### Scenario: Tags confirmed by read-back
+
+- **GIVEN** a confirmed, linked stock item and planned tags `NOS` and `nsn:5961-00-123-4567`
+- **WHEN** the tags step applies
+- **THEN** one update is sent, a read of the item with tags shows both, and the step is confirmed.
+
+#### Scenario: Tag already held in another case
+
+- **GIVEN** planned tags `NOS`, on a server that already holds the tag `nos`
+- **WHEN** the tags step applies and the read shows `nos`
+- **THEN** the step is confirmed, not settled as `tags_conflict`.
+
+#### Scenario: Tags update lost
+
+- **GIVEN** a tags update whose response is lost
+- **WHEN** the operator selects `verify_effect`
+- **THEN** a read showing both tags confirms it; a read showing no tags offers a resend of the tags update alone, confirmed by a further read; any other set settles as `tags_conflict` with no further write.
+
+### Requirement: Stock tags are read before each update
+
+Each update SHALL follow its own read of the item with tags, since an update replaces every tag the item holds. When that read shows tags other than the planned set, or any tag before the first update, the step SHALL settle as `tags_conflict` with nothing sent.
+
+#### Scenario: Tags added by someone else first
+
+- **GIVEN** a confirmed, linked stock item whose tags update has not been sent, and which someone tagged `spares` in InvenTree
+- **WHEN** the tags step applies
+- **THEN** no update is sent, the step settles as `tags_conflict`, and the item keeps `spares`.
+
+### Requirement: Effects on a deleted record under the fifth version
+
+Under `bench-effects-plan/5`, an effect on a deleted record SHALL settle, be withheld or stay confirmed as under `/4`. InvenTree's deleted-record 404 for a stock item SHALL settle an unknown tags update on it as `own_record_missing`. A tags update never sent SHALL be withheld for good, with no conflict.
+
+#### Scenario: Stock item deleted after its tags update was sent
+
+- **GIVEN** a tags update left unknown, whose stock item someone then deletes
+- **WHEN** the operator selects `verify_effect` or `resend_tags`
+- **THEN** the step settles as `own_record_missing`, nothing more is sent, and a later round of the same source is accepted.
+
+#### Scenario: Stock item deleted before its tags update
+
+- **GIVEN** a confirmed, linked stock item whose tags update has not been sent, and which someone deletes
+- **WHEN** the tags step applies
+- **THEN** no update is sent, no conflict is recorded, and the step offers no resume.
+
+#### Scenario: Stock item deleted after its tags were confirmed
+
+- **GIVEN** a confirmed tags step, whose stock item someone then deletes
+- **WHEN** the operator verifies it
+- **THEN** the step stays confirmed and is shown as written to a record since found deleted.
+
+#### Scenario: Stock create with details left unknown
+
+- **GIVEN** a stock create that carried a batch, packaging and price, left unknown with its PK, whose item someone deletes
+- **WHEN** the operator verifies it
+- **THEN** it settles as `own_record_missing`, and its link, tags and photos are never sent.
+
+### Requirement: Apply catalogue creates
+
+Category, parameter template, category-template link and manufacturer creates SHALL follow the effect certainty rules for record creates. An unknown catalogue create SHALL block every effect that depends on it, and SHALL never be adopted by searching for its name. A refused create SHALL name the field InvenTree refused and link to its draft, and what needs it SHALL be ruled out.
+
+#### Scenario: Category create lost
+
+- **GIVEN** a category create whose response is lost before a primary key is retained
+- **WHEN** the run continues
+- **THEN** the Parts in that category are not created, the category stays unknown, no search by name is offered, and the operator can give its ID or say nothing was made.
+
+#### Scenario: Template units refused
+
+- **GIVEN** a template draft whose units InvenTree rejects
+- **WHEN** it applies
+- **THEN** nothing is created, and the create is refused with its result naming `units` as the refused field
+- **AND** the Added view links to the draft, and the Parts using the template are never sent.
+
+#### Scenario: Created category deleted before its Part
+
+- **GIVEN** a run created a category, and someone deletes it in InvenTree before the Part's create
+- **WHEN** the run reads the category for the Part
+- **THEN** the Part and everything that needs it are ruled out and nothing is sent for them, and the category's create stays confirmed.
+
+### Requirement: Apply expected-state changes on existing Parts
+
+A change to an existing Part's parameter value, a new manufacturer part or supplier part on an existing Part, and a datasheet on an existing manufacturer part SHALL each re-read the state they expect immediately before the write. The write SHALL be sent only when the re-read matches; otherwise it is recorded as a conflict against that read, nothing is sent, no recovery is offered, and the run's other steps continue.
+
+#### Scenario: Parameter changed in InvenTree after approval
+
+- **GIVEN** an approved change of Tolerance from `5%` to `1%`, and InvenTree now reads `2%`
+- **WHEN** the step applies
+- **THEN** no update is sent, the step settles as `existing_value_changed` naming the read, and the Added view links to the Part in InvenTree.
+
+#### Scenario: Supplier part added since approval
+
+- **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and InvenTree now lists a Mouser supplier part for it
+- **WHEN** the step applies
+- **THEN** no create is sent and the step settles as a conflict naming the existing supplier part.
+
+#### Scenario: Datasheet whose manufacturer part was never made
+
+- **GIVEN** an approved new manufacturer part with pages of a data book and the whole book to attach, and InvenTree refuses the manufacturer part
+- **WHEN** the run applies
+- **THEN** neither file is sent, each result says the record it needs was never made, and the lot's stock is still added.
+
+#### Scenario: Supplier part InvenTree would no longer take
+
+- **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and since then Mouser is no longer a supplier in InvenTree, or the Part is no longer purchaseable
+- **WHEN** the step applies
+- **THEN** no create is sent, the step settles as a conflict naming which it was, and the lot's stock is still added.
+
+#### Scenario: Change InvenTree refuses
+
+- **GIVEN** an approved change of Tolerance to `1%`, on a Part someone locks just before the update is sent
+- **WHEN** InvenTree refuses the update
+- **THEN** the value stays as it was, no check is offered, and the lot's stock is still added.
+
+### Requirement: Apply generated provenance files
+
+Once a run is settled with nothing unknown, apply SHALL write a provenance file for each Part, manufacturer part, supplier part, stock item and company the run has a confirmed write on, unless the run was cancelled. The file SHALL say what the run's journal and its approved basis hold, including what was refused, not made or not sent. Its bytes SHALL be stored before they are first sent. A record deleted or kept as found SHALL get none.
+
+#### Scenario: Provenance for a new Part
+
+- **GIVEN** a settled run that made a Part, with one parameter refused
+- **WHEN** its files are written
+- **THEN** the Part gets one attachment named `provenance-<batch>-<digest>.json` that lists the written values with who gave each, and the parameter as refused.
+
+#### Scenario: Existing Part left as it was
+
+- **GIVEN** a run whose only write is stock on an existing Part
+- **WHEN** its files are written
+- **THEN** the stock item gets one and the Part gets none.
+
+#### Scenario: Resumed days later
+
+- **GIVEN** a settled run whose files were attached with one stock item not sent
+- **WHEN** the operator resumes it and the item is made
+- **THEN** the item gets a file that names its Part, the Part gets no second one, and the first files stay.
+
+### Requirement: Apply provenance files beside the run
+
+A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it.
+
+#### Scenario: Lost reply
+
+- **GIVEN** a settled run and a provenance upload whose reply was lost after InvenTree kept the file
+- **WHEN** the operator tries again
+- **THEN** the file is found on the record by its name, its download matches, and nothing is sent.
+
+#### Scenario: Restarted on a new version
+
+- **GIVEN** a provenance file proven not sent, and the app restarted on a newer version
+- **WHEN** the operator tries again
+- **THEN** the stored bytes are sent unchanged.
+
+#### Scenario: Next round approved while files are sent
+
+- **GIVEN** a complete round whose provenance files are being sent
+- **WHEN** the next round is approved
+- **THEN** it starts once the one file request that is out has ended, and the first round's other files are sent after it.
+
+#### Scenario: Deployment changed since
+
+- **GIVEN** a settled round with files not attached, on a deployment whose capability has since changed
+- **WHEN** the operator tries again
+- **THEN** nothing is sent, and no round's state changes.
+
+#### Scenario: Server upgraded past the supported version
+
+- **GIVEN** a settled round with files to send, and InvenTree upgraded to a version its capability doesn't support
+- **WHEN** the runner comes to the files
+- **THEN** nothing is sent, the files stay queued and the run says the version is why, and they are sent once the server runs a supported version.
+
+#### Scenario: Refused files hold nothing up
+
+- **GIVEN** a round whose every provenance upload InvenTree answered with a 403
+- **WHEN** another round of the same source is approved
+- **THEN** it is accepted, and the first round still reads as complete.
+
+### Requirement: Apply resendable requests
+
+A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link. It SHALL be resent only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. A link SHALL be resent at most once.
+
+#### Scenario: Create is never resendable
+
+- **GIVEN** a stock create whose response was lost
+- **WHEN** the operator opens the run
+- **THEN** no resend is offered, because a late commit of the first send would leave two items.
+
+### Requirement: Apply refused writes
+
+A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and the InvenTree version the plan is written for can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
+
+#### Scenario: Refused stock currency
+
+- **GIVEN** a run of two stock lines, the first priced in a currency InvenTree doesn't offer
+- **WHEN** it applies
+- **THEN** the first line is refused naming the field, the second is created, the run settles `settled_incomplete` and its source is free.
+
+#### Scenario: Refused upload
+
+- **GIVEN** a datasheet upload that InvenTree answers with a 400
+- **WHEN** the run is read
+- **THEN** the upload is unknown, isn't marked `rejected`, and takes the operator's answer as a lost one does.
+
+#### Scenario: Refused update
+
+- **GIVEN** a fill of an existing empty parameter whose value doesn't fit its template's units
+- **WHEN** InvenTree answers the update with a 400
+- **THEN** the fill is refused naming its field, the parameter stays empty, no check is offered, and the run goes on.
+
+#### Scenario: Update lost, then refused
+
+- **GIVEN** a tags update whose first reply was lost and whose resend InvenTree refuses
+- **WHEN** the run is read
+- **THEN** the update is unknown, since the first may have landed, and still offers another read or a resend.
+
+#### Scenario: Refused barcode link
+
+- **GIVEN** a barcode link InvenTree refuses, whose read-back finds the barcode on no item
+- **WHEN** the run is read
+- **THEN** the link is refused, no resend is offered, and its stock item stays confirmed.
+
+#### Scenario: Malformed refusal
+
+- **GIVEN** a Part create answered with a 400 whose body is an HTML page
+- **WHEN** the run is read
+- **THEN** the create is unknown and takes the operator's answer.
+
+### Requirement: Apply answers for a lost create
+
+An unknown create with no attributed record SHALL take one of two answers from the operator: the record's ID, or that nothing was made. An ID SHALL be attributed only when its read equals what was sent and no other effect on the target has that record. "Nothing was made" SHALL be refused until five minutes after the send, and then settle the create, never sent again. No answer SHALL send a write, and a 404 for a named ID SHALL settle nothing.
+
+#### Scenario: Record found
+
+- **GIVEN** a category create whose response was lost, and the category in InvenTree as it was sent
+- **WHEN** the operator gives its ID
+- **THEN** the create is confirmed with that record, and the Parts that need it can be resumed.
+
+#### Scenario: Wrong record named
+
+- **GIVEN** a lost Part create, and an ID of a Part with another description
+- **WHEN** the operator gives that ID
+- **THEN** nothing is attributed, the result names the field that differs, and both answers are offered again.
+
+#### Scenario: Record of another effect named
+
+- **GIVEN** a lost stock create, and an equal stock item that an earlier run created
+- **WHEN** the operator gives that item's ID
+- **THEN** it is refused, and nothing is attributed.
+
+#### Scenario: Nothing made, too soon
+
+- **GIVEN** a create whose response was lost two minutes ago
+- **WHEN** the operator says nothing was made
+- **THEN** it is refused, and the run says when the answer becomes available.
+
+#### Scenario: Nothing made
+
+- **GIVEN** a lost location create, more than five minutes after its send
+- **WHEN** the operator says nothing was made
+- **THEN** the create settles, its stock is ruled out, the run settles `settled_incomplete` and its source is free.
+
+### Requirement: Apply stock that contradicts an answer
+
+Before "nothing was made" settles a stock create, the run SHALL read the Part's newest stock. The answer SHALL be refused while an item there equals what was sent, belongs to no other effect, isn't proven older than the send, and isn't among those the operator ruled out. The result SHALL show each such item, to be named as the record or ruled out by its ID. A list read in part SHALL NOT block the answer. A failed read SHALL settle nothing.
+
+#### Scenario: Equal item in InvenTree
+
+- **GIVEN** a lost stock create, and an equal, unattributed item on the Part
+- **WHEN** the operator says nothing was made
+- **THEN** the create stays unknown, and the result shows the item's ID, quantity, location, batch and creation time as InvenTree gave it.
+
+#### Scenario: Equal item someone else added
+
+- **GIVEN** a contradicted answer that showed item 42
+- **WHEN** the operator says nothing was made and that 42 isn't it
+- **THEN** the create settles, and the recovery keeps the ruled-out ID.
+
+#### Scenario: Another equal item appears
+
+- **GIVEN** an operator who ruled out item 42, and an equal item 43 created since
+- **WHEN** the run reads the Part's stock for that answer
+- **THEN** the create stays unknown, and the result shows item 43.
+
+#### Scenario: Item held by an earlier read
+
+- **GIVEN** a lost stock create on an existing Part, and an equal item that the run's own preparation listed
+- **WHEN** the operator says nothing was made
+- **THEN** the item doesn't contradict the answer, and it can't be given as the record.
+
+#### Scenario: Part deleted since
+
+- **GIVEN** a lost stock create, whose Part someone has since deleted with its stock
+- **WHEN** the operator says nothing was made
+- **THEN** the Part's own deleted-record reply ends the read of its stock, and the create settles.
+
+### Requirement: Apply values InvenTree rewrites
+
+From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
+
+#### Scenario: Part with a default location
+
+- **GIVEN** a lot with no location, whose Part has a default location in InvenTree
+- **WHEN** its stock is created
+- **THEN** the create is confirmed by its own reply, and the result names the location InvenTree put the item in.
+
+#### Scenario: Lost item in the default location
+
+- **GIVEN** the same lot, whose create lost its reply
+- **WHEN** the operator says nothing was made
+- **THEN** the item in the Part's default location contradicts the answer, and can be named as the record.
+
+### Requirement: Apply keeping a changed record
+
+When the latest check of an unknown effect read a record of its kind, on its Part or stock item, that differs from what was sent, the run SHALL name each field that differs and offer to keep the record as it is. That answer SHALL name the record the operator was shown, settle the effect with it, and send nothing. It SHALL NOT be offered for a link or tags, which settle by their own reads, or for a stock item proven older than the send.
+
+#### Scenario: Lost create edited in InvenTree
+
+- **GIVEN** a lost Part create whose record someone has since renamed
+- **WHEN** the operator gives its ID, sees that the name differs and keeps it as it is
+- **THEN** the effect settles with that ID, what needs the Part is ruled out, and the run's source is free.
+
+#### Scenario: Known record edited
+
+- **GIVEN** a parameter fill left unknown with its PK, whose value someone has since changed
+- **WHEN** the operator verifies it and keeps it as it is
+- **THEN** the effect settles with that PK and nothing is sent.
+
+### Requirement: Apply what a settled create rules out
+
+A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, on every plan version and however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
+
+#### Scenario: Refused Part on the fourth version
+
+- **GIVEN** a `/4` run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
+- **WHEN** the run is read
+- **THEN** all three say the Part was never made, none offers a resume, and another Part's steps are applied.
+
+#### Scenario: Supplier part of a manufacturer part never added
+
+- **GIVEN** a new manufacturer part on existing Part RES-0144 that was refused, stopped by a conflict or answered as not made, and a new supplier part of it
+- **WHEN** the run is read
+- **THEN** the supplier part says its manufacturer part was never added, offers no resume, and the lot's stock is still added.
+
+#### Scenario: Supplier part of a manufacturer part the operator found
+
+- **GIVEN** a new manufacturer part whose reply was lost, and a new supplier part of it
+- **WHEN** the operator names the record InvenTree made, and it equals what was sent
+- **THEN** the supplier part can be resumed and is created on that record.
+
+### Requirement: Reasons a deleted record settles with
+
+InvenTree's deleted-record 404 for an effect's own record SHALL settle it:
+
+- a Part attachment, datasheet or stock attachment as `attachment_parent_missing`, and a parameter fill as `part_missing`, if its Part or stock item answers its deleted-record 404 too;
+- any other case, a create included, as `own_record_missing`.
+
+A Part image has no record of its own, and SHALL settle as `part_missing` on the Part's 404.
+
+#### Scenario: Attachment outlived by its Part
+
+- **GIVEN** a Part attachment left unknown with its PK, whose own record someone deletes while its Part remains
+- **WHEN** the operator verifies it
+- **THEN** it settles as `own_record_missing`.
+
+### Requirement: Apply stock notes as their own record
+
+Under `bench-effects-plan/5`, a stock line's notes SHALL be created as one titled note record on the stock item the run made, after that item is confirmed. The stock create itself SHALL carry no notes. The note SHALL show the approved text in InvenTree with its characters, lines and paragraphs kept, and SHALL be confirmed only when the reply, or a read of the note the operator names after a lost reply, shows a note on that item with the title and content that were sent.
+
+#### Scenario: Notes saved with the stock
+
+- **GIVEN** an approved stock line with the notes `Quantity is approximate.`, a blank line and `Leads < 5 mm & bent`
+- **WHEN** the run applies it
+- **THEN** the stock item is created without notes, one note on it shows those two paragraphs with the same characters, and Changes shows both as applied.
+
+#### Scenario: Line without notes
+
+- **GIVEN** an approved stock line with no notes
+- **WHEN** the run applies it
+- **THEN** no note request is sent.
+
+### Requirement: Refused and lost stock notes settle as other creates do
+
+A refused or lost stock note SHALL settle as other refused and lost creates do. It MUST NOT be sent again by itself, or be adopted by searching the item's notes. The stock item it belongs to SHALL keep its own result.
+
+#### Scenario: Reply to the note lost
+
+- **GIVEN** a note create whose reply is lost after InvenTree saved it
+- **WHEN** the operator answers that they found it, with the note's ID
+- **THEN** the note is read, matches what was sent and is confirmed, and InvenTree holds one note.
+
+#### Scenario: Note never arrived
+
+- **GIVEN** a note create that never reached InvenTree and got no reply
+- **WHEN** the operator answers that nothing was made
+- **THEN** the note settles as not made and is never sent again, and the stock item stays applied.
+
+#### Scenario: Note refused
+
+- **GIVEN** a note create that InvenTree answers with a 400 naming a field
+- **WHEN** the run continues
+- **THEN** the note settles as refused and names that field, and the stock item stays applied.

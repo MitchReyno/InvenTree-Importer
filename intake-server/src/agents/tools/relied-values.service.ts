@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import {
   VALUE_FIELD_WORDS,
   type CaptureSnapshotDto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { valuesInForce } from '#/processing/lot-values.service.ts'
 import { proposalKinds } from '#/processing/stable-identity.service.ts'
@@ -10,10 +10,7 @@ import { refuse } from './refusal.ts'
 import { factsCitedRefusal, valueRelianceRefusal, WITHOUT_VALUES } from './relied-values.ts'
 
 /** Refuses an output that names its lot's values where it may not, or cites them another way. */
-export async function refuseMisplacedValues(
-  client: PoolClient,
-  proposal: RetainedSessionProposalDto,
-) {
+export async function refuseMisplacedValues(client: PoolClient, proposal: StageProposalDto) {
   const misplaced = valueRelianceRefusal(proposal)
   if (misplaced) {
     throw misplaced
@@ -38,7 +35,7 @@ export async function refuseMisplacedValues(
 export async function requireCurrentValues(
   client: PoolClient,
   capture: CaptureSnapshotDto,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
 ) {
   const { values } = proposal.relies_on
   if (!values) {

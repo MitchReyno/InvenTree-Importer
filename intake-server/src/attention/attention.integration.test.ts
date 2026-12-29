@@ -118,6 +118,8 @@ describe('attention', () => {
             schema_version: 'bench-intake-question/2',
             subject_id: seeded.a.id,
             reason: 'The reel label is torn across the count.',
+            // The operator gave this lot's quantity, so only a conflict with it may ask.
+            conflict: 'The label may say 12.',
             fields: ['quantity'],
             steps: [
               {

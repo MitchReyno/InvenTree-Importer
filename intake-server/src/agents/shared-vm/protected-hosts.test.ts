@@ -102,7 +102,7 @@ describe('protected-hosts', () => {
       ),
       ['inventory.example.com'],
     )
-    assert.deepEqual(bridgeProtectedHosts({}, 'shared-vm-agent/1'), [])
+    assert.deepEqual(bridgeProtectedHosts({}, 'native-agent/3'), [])
     assert.deepEqual(bridgeProtectedHosts({}, 'synthetic-session/1'), [])
   })
 })

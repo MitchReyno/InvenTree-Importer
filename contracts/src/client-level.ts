@@ -4,9 +4,10 @@
  * A PR that changes what a write means moves it, so a tab left open across a deploy or a rollback
  * of the same live protocol can't send a write the server reads differently. Level 5 sends the value
  * each record edit was made from, which the server requires; level 6 sends a message to the session
- * it names alone, or to that session's Start fresh replacement.
+ * it names alone, or to that session's Start fresh replacement; level 7 starts Research and Images
+ * alone.
  */
-export const CLIENT_LEVEL = 6
+export const CLIENT_LEVEL = 7
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates

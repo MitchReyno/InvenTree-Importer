@@ -1,7 +1,6 @@
 import { assert, describe, test, vi } from 'vitest'
 import type { PoolClient } from 'pg'
-import type { ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
-import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { openingManifest } from './turn-opening.service.ts'
 
 vi.mock('#/processing/brief/brief-removal.service.ts', () => ({
@@ -11,13 +10,7 @@ vi.mock('#/processing/brief/brief-removal.service.ts', () => ({
 describe('turn-opening', () => {
   const client = {} as PoolClient
 
-  test('an input before /7 opens as it was sealed', async () => {
-    const manifest = { schema_version: 'bench-intake-input/6' } as SessionInputDto
-    assert.strictEqual(await openingManifest(client, manifest), manifest)
-    assert.strictEqual(vi.mocked(withoutRemovedMedia).mock.calls.length, 0)
-  })
-
-  test('a /7 opening drops removed evidence from its inline pages, and leaves the sealed input', async () => {
+  test('an opening drops removed evidence from its inline pages, and leaves the sealed input', async () => {
     const pages = [{ sha256: 'inline', entries: ['removed', 'kept'] }, { sha256: 'stored' }]
     const manifest = {
       schema_version: 'bench-intake-input/7',

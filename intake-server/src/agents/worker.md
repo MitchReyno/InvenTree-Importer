@@ -39,7 +39,7 @@ Start work explicitly from a batch's Processing controls. Keep worker and web su
 
 ## Shared VM session driver
 
-The `shared-vm-agent/4` profile seals the provider, authentication route and model in a `/7` input. The session coordinator owns the queue, slot and MCP capability.
+The `shared-vm-agent/4` profile seals the provider, authentication route and model in an input. The session coordinator owns the queue, slot and MCP capability.
 Its VM driver accepts a guest-initiated TLS 1.3 connection on loopback with a dedicated pairing CA and a verified peer identity.
 The one-turn guest container runs on its own VM Docker engine. The relay transports TLS bytes over Lima stdio. The paired guest mounts its session directory and pairing identity from the guest filesystem.
 The tool worker also mounts the selected credential and provider egress socket. The paired supervisor keeps the journal.

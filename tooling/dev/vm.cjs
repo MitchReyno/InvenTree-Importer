@@ -251,22 +251,26 @@ function signalExitCode(name) {
 }
 
 /**
- * While shutdown still has a VM to stop, holds the next Ctrl-C (or other stop signal) so the stop is
- * not skipped; the one after that quits at once, so a stop not yet started is skipped. Returns the release.
+ * While shutdown still has a VM to stop, or a live app's writer token to remove, holds the next
+ * Ctrl-C (or other stop signal) so that is not skipped; the one after that quits at once, so a
+ * stop not yet started is skipped. Returns the release.
  */
 function guardVmStop(
   plan,
   booted,
   {
+    liveApp = false,
     on = (name, handler) => process.on(name, handler),
     off = (name, handler) => process.off(name, handler),
     write = STANDARD_WRITE,
     exit = (code) => process.exit(code),
   } = {},
 ) {
-  if (!shouldStopVm(plan, booted)) {
+  const stopsVm = plan !== null && shouldStopVm(plan, booted)
+  if (!stopsVm && !liveApp) {
     return () => {}
   }
+  const stopping = stopsVm ? `the app and VM ${plan.name}` : 'the app'
   let held = false
 
   const hold = (signal) => {
@@ -277,9 +281,7 @@ function guardVmStop(
     held = true
     // A closed terminal (SIGHUP) or a process manager (SIGTERM) gets no Ctrl-C hint.
     if (signal === 'SIGINT') {
-      write.err(
-        `Stopping the app and VM ${plan.name} first; press Ctrl-C again to quit without waiting.\n`,
-      )
+      write.err(`Stopping ${stopping} first; press Ctrl-C again to quit without waiting.\n`)
     }
   }
 

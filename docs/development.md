@@ -80,7 +80,7 @@ It keeps working unless it sets a [retired name](#choosing-what-the-app-runs), w
 An empty value counts as unset. `.env` and `.env.*` variants are gitignored; only `.env.example` is excepted. Values are parsed as dotenv data using Node24's built-in parser, never sourced as shell code.
 No variable expansion is performed. File changes require restarting the command and do not trigger live reload.
 
-The env-file allowlist covers full-stack options `INTAKE_DEV_PORT`, `INTAKE_DEV_TAILSCALE`, `INTAKE_DEV_TAILSCALE_PORT`, `INTAKE_APP_STATE`, `INTAKE_DEV_STATE`, `INTAKE_DEV_ADMIN_URL`, `INTAKE_MEDIA_DECODER_IMAGE`, the [settings below](#choosing-what-the-app-runs), `INTAKE_CREDENTIAL_REF`, `INTAKE_TEST_CATALOGUE_CREATION`, the session-worker pairing directory and port (`INTAKE_VM_PAIR` and `INTAKE_VM_PORT`), the [agent VM launch settings](#running-the-agent-vm-with-the-app), the native executable overrides and provider API-key names documented below.
+The env-file allowlist covers full-stack options `INTAKE_DEV_PORT`, `INTAKE_DEV_TAILSCALE`, `INTAKE_DEV_TAILSCALE_PORT`, `INTAKE_APP_STATE`, `INTAKE_DEV_STATE`, `INTAKE_DEV_ADMIN_URL`, `INTAKE_MEDIA_DECODER_IMAGE`, the [settings below](#choosing-what-the-app-runs), `INTAKE_CREDENTIAL_REF`, the session-worker pairing directory and port (`INTAKE_VM_PAIR` and `INTAKE_VM_PORT`), the [agent VM launch settings](#running-the-agent-vm-with-the-app), the native executable overrides and provider API-key names documented below.
 
 Standalone `dev:intake` takes the server's own variable names instead (`INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY`), which `pnpm dev` refuses.
 Keep them in a separate file, such as `.env.intake-api`, and select it with `INTAKE_ENV_FILE`. `dev:intake` additionally accepts its explicit `INTAKE_ORIGIN`, `INTAKE_DATABASE_URL`, actor/target/context IDs, blob root, deployment ID, Processing channel secret and research URL lists.
@@ -96,13 +96,12 @@ Each setting below is independent, and its name says what it controls. Switches 
 | `INTAKE_USE_MOCK_INVENTREE`                      | unset                                  | `true` uses the built-in mock inventory even when the two settings below are set. Unset uses the mock only when neither is set; `false` requires one of them.                                                                                                                                                                                                                                                                                        |
 | `INTAKE_USE_LOCAL_INVENTREE`                     | `false`                                | `true` reads the [local development InvenTree](#local-development-inventree).                                                                                                                                                                                                                                                                                                                                                                        |
 | `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN` | unset                                  | Read an external InvenTree server with this API token.                                                                                                                                                                                                                                                                                                                                                                                               |
-| `INTAKE_INVENTREE_READ_ONLY`                     | `false` for the mock, `true` otherwise | `true` never writes, and no apply worker starts, so Apply cannot run. `false` with the local switch makes the [local development InvenTree writable](#writing-to-the-local-development-inventree). `false` with an external server is refused (`inventree_writes_need_designation`): see [Designating a writable InvenTree](../tooling/deployment/release.md#designating-a-writable-inventree).                                                      |
+| `INTAKE_INVENTREE_READ_ONLY`                     | `false` for the mock, `true` otherwise | `true` never writes, and no apply worker starts, so Apply cannot run. `false` with the local switch makes the [local development InvenTree writable](#writing-to-the-local-development-inventree). `false` with an external server needs the [live app](live-app.md) settings, and is refused without them (`inventree_writes_need_designation`).                                                                                                    |
 | `INTAKE_USE_MOCK_AI_AGENTS`                      | `true`                                 | `false` uses real Claude or Codex agents.                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `INTAKE_RUN_AGENTS_IN_VM`                        | `false`                                | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management.                                                                                                                                                                                                                                |
 | `INTAKE_VM_EVIDENCE_IMAGE`                       | `preview`                              | Set `original` to remove the coordinator's 12 MiB frame limit on an evidence reply; only the 20 MiB upload limit then bounds one. Every fetched image is still the bounded preview, so no reply reaches that frame. Restart the coordinator after changing.                                                                                                                                                                                          |
 | `INTAKE_VM_EVIDENCE_DELIVERY`                    | `file`                                 | `file` returns a temporary image path and citation metadata without inline image bytes to VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Sessions on the host are unaffected. |
 | `INTAKE_ACCESS_MODE`                             | `development-key`                      | How browsers get access. `inventree-login` asks the owner to [sign in with InvenTree](sign-in.md). It needs a real InvenTree, plus `INTAKE_SIGN_IN_CLIENT_ID` and `INTAKE_OWNER_USER_ID`. `INTAKE_SIGN_IN_ISSUER` defaults to `/o` on the InvenTree the app reads. The launcher passes its own addresses, so `INTAKE_PUBLIC_ORIGINS` is only for `dev:intake`.                                                                                       |
-| `INTAKE_TEST_CATALOGUE_CREATION`                 | unset                                  | `owned_test` lets Review offer and create catalogue drafts on a deployment that can't add them to InvenTree (`/4`), for tests and demos. Only the mock inventory takes it; with any other inventory, or any other value, the app refuses to start.                                                                                                                                                                                                   |
 
 The processing switches select one of the existing profiles, which the startup output names:
 
@@ -116,17 +115,24 @@ The processing switches select one of the existing profiles, which the startup o
 Every profile runs agent sessions and seals `/7` inputs. The app and worker refuse to start on any other profile with `unsupported_processing_profile`.
 `INTAKE_VM_AGENT_TOOLS` is refused as unused: remove it from your `.env`.
 
-With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
-A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+With the mock inventory, first setup provisions the namespace on `owned-fake-effects/5` (`bench-effects-plan/5`), and the mock answers as InvenTree 1.7.8: the API reads with the mock's reader token and the apply worker writes with its writer token. It starts with [a few records](../intake-server/tests/fixtures/README.md#the-records-pnpm-devs-mock-starts-with).
+
+The mock still refuses with a 501, once approved:
+
+- a drafted template whose units aren't ohm, V, A, W, F, H, Hz, m, s, MHz, mm, ns, pF, °C, °, %, ppm, ppm/K, V/µs, bit or cd;
+- a value in those units beyond a number, a unit and an SI prefix, such as `4k7`, `±5 %` or `3 to 5 V`.
+
+A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
 
-The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; and a switch set to anything other than true or false.
+The app refuses to start, before any setup, when settings conflict: the local switch with a URL, read-only `false` with an external server and incomplete live settings, or a switch that isn't true or false.
 Errors never include a value; invalid, retired and conflicting settings are also named.
 
 The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement.
 `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN` are refused too, as unused: remove them.
-The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
+For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
 
 ### External InvenTree server
 
@@ -139,7 +145,7 @@ Use the server origin, without an `/api/` suffix, and without credentials in the
 The reference defaults to `inventree_` plus the host name; set `INTAKE_CREDENTIAL_REF` to keep a namespace created under an earlier reference.
 Changing the token keeps the namespace. An explicit `INTAKE_APP_STATE` cannot be rebound to a different target or switched between the mock and a real server.
 
-An external server supports connection status, existing-record lookups, local Capture/media and Processing. It creates no executor deployment and starts no mock inventory or apply worker, so inventory preparation/approval cannot authorize a remote write.
+An external server supports connection status, existing-record lookups, local Capture/media and Processing. Unless it is a [live app](live-app.md), it gets no executor deployment or apply worker, so approval cannot authorize a remote write.
 The token is provided only to the API process; it is not saved in retained state, sent to Vite or workers, or returned in public responses.
 Real-server compatibility, authentication and permission qualification are distinct from synthetic test evidence.
 
@@ -190,11 +196,9 @@ To sign in to the app with `intake-owner`, follow [Set up Bench Intake](sign-in.
 
 ### Writing to the local development InvenTree
 
-**Not available yet.** The app writes to this stack only with `bench-effects-plan/5`, and designation still offers `/4`, which is for InvenTree 1.5. Until BI-043's task 8, a writable start is refused (`designation_version_unsupported`). Reading and signing in work.
-
 Set `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false` to let approvals add records to the instance.
 At startup, setup designates the local stack for the local app namespace, as `pnpm apply:designate` would: it checks the server version and that `intake-writer` is a separate user with the permissions approvals need, then records the deployment and publishes its gate under the namespace's `retained/gate`.
-It does this once; later starts reuse the designation. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
+It does this once; later starts reuse the designation. A namespace designated on an earlier plan version is refused (`designation_exists`) and never moved. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
 The server menu, Settings › InvenTree and Changes name "Local development InvenTree" as where approvals write, and Settings names the writer user.
 
 The writer token goes only into the runner's private configuration, `retained/runner.json` (mode 0600), which setup rewrites on each writable start and removes on a read-only one.
@@ -247,11 +251,11 @@ Configuration and anything the change can still read stay ([Database contents](.
 
 ### Clearing batches
 
-`pnpm dev:wipe-batches` prints the batches it would remove from the development database `pnpm dev` is using, and the configuration it would keep.
+`pnpm dev:wipe-batches` prints the batches it would remove from the `pnpm dev` database, and the configuration it would keep.
 `pnpm dev:wipe-batches --write --yes` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
 Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
 
-Stop `pnpm dev` first. A running app is refused. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
+Use it when a migration's refusal names it. Stop `pnpm dev` first. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
 
 A run without `--write --yes` leaves the database as it is. Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches. `pnpm inventree:dev reset` is the separate command that wipes the InvenTree instance.
 
@@ -298,8 +302,8 @@ A partial first setup without `app.json` fails closed; inspect its retained `ini
 
 ## Processing and native agents
 
-By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, then Research, Images and Inventory run per lot as they do for real agents.
-They perform no inference, image inspection or inventory research. The mock inventory supports local lookup, the location, supplier and category pickers, and supervised apply on its existing Part 29; it is not a connection to a real inventory server.
+By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead forms lots from the batch notes, Match searches for each, then Research and Images run per lot.
+They perform no inference, image inspection or inventory research. The mock inventory is not a connection to a real inventory server.
 
 To use real agents for new work:
 

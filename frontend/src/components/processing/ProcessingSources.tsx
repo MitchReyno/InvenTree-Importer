@@ -1,15 +1,15 @@
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
-import type { ProcessingProposalDto, WebPageSourceDto } from '@invimport/contracts'
+import type { StageProposalDto, WebPageSourceDto } from '@invimport/contracts'
 import { DebugDetails, SourceChip } from '#/components/ui'
 import { WebPageLink } from './WebPageLink'
 
 type SourceItem = { key: string; text: string; id: string; evidenceId?: string }
 
-type ProposalSource = Extract<ProcessingProposalDto, { sources: unknown }>['sources'][number]
+type ProposalSource = Extract<StageProposalDto, { sources: unknown }>['sources'][number]
 
 /** Each retained source as one line. */
-function sourceItems(proposal: ProcessingProposalDto): SourceItem[] {
+function sourceItems(proposal: StageProposalDto): SourceItem[] {
   const sources: readonly ProposalSource[] = proposal.sources
   return sources.flatMap((source): SourceItem[] => {
     if (source.kind === 'web_page') {
@@ -30,7 +30,7 @@ function sourceItems(proposal: ProcessingProposalDto): SourceItem[] {
 }
 
 /** The pages a proposal says the agent read; the app holds no copy of any of them. */
-function webPages(proposal: ProcessingProposalDto): WebPageSourceDto[] {
+function webPages(proposal: StageProposalDto): WebPageSourceDto[] {
   if (!('sources' in proposal)) {
     return []
   }
@@ -43,7 +43,7 @@ function webPages(proposal: ProcessingProposalDto): WebPageSourceDto[] {
  * They are internal IDs, so they show only in debug mode. Web pages the agent reports reading
  * are not evidence the app holds, so each shows as a "Web page" chip marked agent-reported.
  */
-export function ProcessingSources({ proposal }: { proposal: ProcessingProposalDto }) {
+export function ProcessingSources({ proposal }: { proposal: StageProposalDto }) {
   const pages = webPages(proposal)
   const items = sourceItems(proposal)
 

@@ -44,7 +44,6 @@ useSystemClock()
 describe('brief.service', () => {
   test('a Research brief seals the vocabulary; Examine and Images briefs have no such section', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       beforeExamine: async (fixture, batchId) => {
         await observe(fixture, batchId, CATALOGUE)
@@ -94,7 +93,7 @@ describe('brief.service', () => {
 
   describe('what a brief seals', () => {
     test('human facts are marked human, and asked questions keep to the subject and the stage’s fields', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId, leadAttempt } = batch
       const { lot: led, row: ledResearch } = await successorOf(batch, 'led 0603 red', 'research')
       const { lot: crystal, row: crystalResearch } = await successorOf(
@@ -193,7 +192,7 @@ describe('brief.service', () => {
     })
 
     test('a replacement seals its brief with the questions it supersedes as superseded', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       // Research asks an identity question, then fails.
@@ -257,7 +256,7 @@ describe('brief.service', () => {
     })
 
     test('a same-item mark flags its lot with that reason and is not a reading correction', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId, leadJob, leadAttempt } = batch
       // A later photo of the same reel joins the LED lot, so it has two observations.
       await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -303,7 +302,7 @@ describe('brief.service', () => {
     })
 
     test('a lot flagged many times lists its latest reasons and counts the rest; pages still read', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId, leadAttempt } = batch
       const led = await batch.lot('led 0603 red')
       const observation = led.evidence_observation_ids![0]
@@ -311,7 +310,7 @@ describe('brief.service', () => {
       await fixture.db.pool.query('UPDATE capture_lot SET reexamine=true WHERE id=$1', [led.id])
       await fixture.db.pool.query(
         `INSERT INTO capture_lot_reexamine(id,batch_id,lot_id,revision,event,observation_id)
-     SELECT gen_random_uuid(),$1,$2,$3,'observation_edited',$4 FROM generate_series(1,1100)`,
+       SELECT gen_random_uuid(),$1,$2,$3,'observation_edited',$4 FROM generate_series(1,1100)`,
         [batchId, led.id, revision, observation],
       )
       const sealed = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
@@ -330,8 +329,8 @@ describe('brief.service', () => {
   })
 
   describe('human facts, questions and corrections in a brief', () => {
-    test('under the switch the lead and its successors seal briefs with their stages’ sections', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+    test('the lead and its successors seal briefs with their stages’ sections', async (t) => {
+      const batch = await formedBatch(t)
       const { fixture, leadAttempt } = batch
       const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
       assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
@@ -415,7 +414,7 @@ describe('brief.service', () => {
     })
 
     test('a question its job has moved past reads as superseded in the brief', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId, leadAttempt } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       assert.strictEqual(
@@ -442,7 +441,7 @@ describe('brief.service', () => {
     })
 
     test('an operator’s exclusion is a human lot edit with its own id', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: crystal, row } = await successorOf(batch, '16 mhz crystal', 'research')
       const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
@@ -487,7 +486,7 @@ describe('brief.service', () => {
     })
 
     test('the batch and order notes from batch settings are human facts in the brief', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
@@ -530,7 +529,7 @@ describe('brief.service', () => {
     })
 
     test('a sealed brief keeps a group’s instruction after the ungroup; its current view leaves it out', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
       const { ungroup } = await groupedInstructions(batch.fixture, batch.batchId)
@@ -581,7 +580,7 @@ describe('brief.service', () => {
     })
 
     test('evidence and group notes keep what they are about, in the current view as read', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
@@ -643,7 +642,7 @@ describe('brief.service', () => {
     })
 
     test('a correction keeps the reading before and after; an earlier one shows only its current reading', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId, leadAttempt } = batch
       const led = await batch.lot('led 0603 red')
       const crystal = await batch.lot('16 mhz crystal')
@@ -716,7 +715,7 @@ describe('brief.service', () => {
     })
 
     test('the brief is the same for an unchanged batch, and its entries stay within their sections', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
       const manifest = stageInput((await sealedInput(batch.fixture, row.attempt_id)).manifest)
       const first: SessionBriefDto = await currentBrief(batch.fixture, batch.batchId, manifest)

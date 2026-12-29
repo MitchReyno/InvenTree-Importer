@@ -13,7 +13,7 @@ const MPN = 'LTST-C191KRKT'
 
 describe('match search.service', () => {
   test('a search keeps each found Part’s MPN and maker, from its own manufacturer Part', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     const maker = { mpn: MPN, manufacturer: 61, manufacturer_name: 'Lite-On' }

@@ -16,14 +16,8 @@ import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './m
 import { ProcessingError } from './model.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import { prepareSessionAttempt } from './sessions/session-attempts.service.ts'
-import {
-  batchInputVersion,
-  configuredInputVersion,
-  type SessionInputVersion,
-  stagePacks,
-} from './stage-policy.service.ts'
 import { decodeSessionInput } from './session-input.ts'
-import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
+import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { matchGate } from './match/gate.service.ts'
 import { readStageHolds, type StageHolds } from './field-questions.service.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
@@ -74,8 +68,8 @@ export function pinnedProposals(input: { manifest_bytes: Buffer; manifest_digest
 }
 
 /**
- * The Match outcome and mode the current attempt's `/7` lot input sealed, which a replacement
- * keeps, so Start fresh can't widen what the lot's stage may publish. None for other inputs.
+ * The Match outcome and mode the current attempt's lot input sealed, which a replacement
+ * keeps, so Start fresh can't widen what the lot's stage may publish. None for the lead's.
  */
 export function sealedMatch(input: { manifest_bytes: Buffer; manifest_digest: Buffer }) {
   const manifest = decodeSessionInput(input.manifest_bytes, input.manifest_digest)
@@ -181,7 +175,6 @@ export async function startFreshEligibility(
   for (const batchId of batchIds) {
     const batchJobs = replaceable.filter((job) => job.batch_id === batchId)
     const inputs = await batchInputs(client, config, batchId, batchJobs, context)
-    const inputVersion = await batchInputVersion(client, config, batchId)
 
     // Settings are read only when a job gets as far as sealing, as replacement reads them.
     const readSettings = async () => {
@@ -199,7 +192,6 @@ export async function startFreshEligibility(
         job,
         inputs,
         held,
-        inputVersion,
         readSettings,
         holds,
       )
@@ -209,22 +201,13 @@ export async function startFreshEligibility(
   return eligibility
 }
 
-/** A lot with no sealed input can restart only into a group the current configuration can claim. */
+/** Why a lot with no sealed input can't restart yet, if it can't. */
 export async function preclaimRestartRefusal(
   client: PoolClient,
-  config: ProcessingConfig,
   lotId: string,
   stage: MatchStage,
-  version: SessionInputVersion,
   holds?: StageHolds,
 ): Promise<StartFreshRefusal | undefined> {
-  if (
-    version !== 'bench-intake-input/7' ||
-    configuredInputVersion(config) !== version ||
-    !stagePacks[config.profileId as SessionProfileId]
-  ) {
-    return 'unsupported_processing_profile'
-  }
   const gate = await matchGate(client, lotId, stage, undefined, undefined, holds)
   if (!gate.allowed || !gate.outcome || !gate.binding) {
     return 'match_waiting'
@@ -242,7 +225,6 @@ async function jobEligibility(
   job: CurrentJob,
   inputs: BatchInputs,
   held: ReadonlySet<string>,
-  inputVersion: SessionInputVersion,
   readSettings: () => Promise<AgentSettingsDto | undefined>,
   holds: StageHolds,
 ): Promise<StartFreshEligibilityDto> {
@@ -262,12 +244,6 @@ async function jobEligibility(
   if (held.has(job.id)) {
     return refused('session_reap_pending')
   }
-  if (
-    job.stage === 'inventory' &&
-    !(await successorsCurrent(client, job.batch_id, job.subject_id!))
-  ) {
-    return refused('inventory_waiting')
-  }
   let pinned: readonly string[]
   let match: SealedMatchDto | undefined
   if (job.attempt_id === null || !job.manifest_bytes || !job.manifest_digest) {
@@ -279,14 +255,7 @@ async function jobEligibility(
     ) {
       return refused('session_not_replaceable')
     }
-    const reason = await preclaimRestartRefusal(
-      client,
-      config,
-      job.subject_id,
-      job.stage,
-      inputVersion,
-      holds,
-    )
+    const reason = await preclaimRestartRefusal(client, job.subject_id, job.stage, holds)
     if (reason) {
       return refused(reason)
     }
@@ -307,31 +276,15 @@ async function jobEligibility(
       job.subject_id ?? undefined,
     )
     const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
-    // Work sealed without a Match outcome goes through Match before a `/7` restart.
+    // Work sealed without a Match outcome goes through Match before it restarts.
     if (
       lotStage &&
-      (match?.outcome
-        ? !(
-            await matchGate(
-              client,
-              job.subject_id!,
-              job.stage as MatchStage,
-              match,
-              undefined,
-              holds,
-            )
-          ).allowed
-        : inputVersion === 'bench-intake-input/7')
+      (!match?.outcome ||
+        !(
+          await matchGate(client, job.subject_id!, job.stage as MatchStage, match, undefined, holds)
+        ).allowed)
     ) {
       return refused('match_waiting')
-    }
-    // After replacement's own checks and before any settings read: no saved setting lets a
-    // configuration that can't seal `/7` run a `/7` batch.
-    const incompatible =
-      inputVersion === 'bench-intake-input/7' &&
-      configuredInputVersion(config) !== 'bench-intake-input/7'
-    if (incompatible) {
-      return refused('unsupported_processing_profile')
     }
   }
   const settings = await readSettings()
@@ -352,7 +305,6 @@ async function jobEligibility(
         settings,
         lockSettings: false,
         pinnedProposalIds: pinned,
-        inputVersion,
         superseding: true,
         match,
       },

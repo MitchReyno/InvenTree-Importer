@@ -91,14 +91,12 @@ function lotMedia(
  */
 export function sessionPrincipal({
   stage = 'research',
-  input = 7,
   photos = [],
   capture = manualInputFixture(),
   lot = capture.lots[0],
   batchMedia = lotMedia(capture, lot, photos),
 }: {
   stage?: 'examine' | 'research' | 'images'
-  input?: 6 | 7
   photos?: readonly Evidence[]
   capture?: CaptureSnapshotDto
   lot?: CaptureSnapshotDto['lots'][number]
@@ -124,15 +122,12 @@ export function sessionPrincipal({
     entries: [],
   }
   const pages = briefPages(brief)
-  const value =
-    input === 6
-      ? base
-      : stageInputManifest(
-          base,
-          '9'.repeat(64),
-          sealBrief(brief, pages, pages.length),
-          stage === 'examine' ? undefined : sealedMatchFor(null, stage),
-        )
+  const value = stageInputManifest(
+    base,
+    '9'.repeat(64),
+    sealBrief(brief, pages, pages.length),
+    stage === 'examine' ? undefined : sealedMatchFor(null, stage),
+  )
   const stored = sealed(value)
   const jobId = randomUUID()
   return {

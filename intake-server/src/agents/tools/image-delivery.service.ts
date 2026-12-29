@@ -22,9 +22,6 @@ import {
   AGENT_IMAGE_LONG_EDGE,
   AGENT_IMAGE_MAX_BYTES,
   type SessionToolContext,
-  type DeliveredPages,
-  type DeliveredMedia,
-  type DeliveredPage,
   type SessionToolOutput,
 } from './session-tool-context.ts'
 import {
@@ -136,8 +133,6 @@ export async function fetchEvidenceImage(
         source: ProcessingMediaSourceDto
         preview: { id: string; page: number; width: number; height: number; digest: string }
         examine: boolean
-        /** A `/7` session cites a view only once its release is recorded, so it learns the view. */
-        stageInput: boolean
         region?: {
           x: number
           y: number
@@ -202,8 +197,7 @@ export async function fetchEvidenceImage(
         versionId: version!.version_id,
         preview: preview!,
         region: request.region,
-        examine: (principal.manifest.stage as string) === 'examine',
-        stageInput: principal.manifest.schema_version === 'bench-intake-input/7',
+        examine: principal.manifest.stage === 'examine',
       }
       const described = await evidenceDescription(client, principal.batchId, request.evidence_id)
       const note = described.rows[0]?.note?.trim()
@@ -304,18 +298,12 @@ export async function fetchEvidenceImage(
   if (!image || !view) {
     return { result: { ...authorized.result, pending_inbox: finished.pending } }
   }
-  // A `/7` citation needs the view's recorded release instead.
-  if (!plan.stageInput) {
-    recordMediaDelivery(context.deliveredMedia, plan.jobId, plan.versionId, {
-      attemptId: plan.attemptId,
-      page: preview.page,
-    })
-  }
   return {
     result: {
       ...authorized.result,
       pending_inbox: finished.pending,
-      ...(plan.stageInput && finished.viewSeq ? { view_seq: finished.viewSeq } : {}),
+      // A session cites a view only once its release is recorded, so it learns the view.
+      ...(finished.viewSeq ? { view_seq: finished.viewSeq } : {}),
       source: plan.source,
       delivered: {
         page: preview.page,
@@ -329,22 +317,6 @@ export async function fetchEvidenceImage(
     },
     images: [{ mediaType: image.mediaType, base64: image.bytes.toString('base64') }],
   }
-}
-
-/** Records a delivered version and page. */
-export function recordMediaDelivery(
-  media: DeliveredMedia,
-  job: string,
-  version: string,
-  delivered: DeliveredPage,
-) {
-  const versions = media.get(job) ?? new Map<string, DeliveredPages>()
-  const attempts = versions.get(version) ?? new Map<string, Set<number>>()
-  const pages = attempts.get(delivered.attemptId) ?? new Set<number>()
-  pages.add(delivered.page)
-  attempts.set(delivered.attemptId, pages)
-  versions.set(version, attempts)
-  media.set(job, versions)
 }
 
 /**

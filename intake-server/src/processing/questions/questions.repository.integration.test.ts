@@ -15,7 +15,7 @@ useSystemClock()
 
 describe('stored questions', () => {
   test('only an open question takes the blocking mark, once, and is listed while open', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot('led 0603 red')
     const lead = await running(fixture, batch.leadAttempt)

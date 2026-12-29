@@ -172,7 +172,7 @@ interface NewestStockRead {
  * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
  * unless a hundred others were too.
  */
-function newestAttachmentsPath(model: RecordFileModel, pk: string) {
+export function newestAttachmentsPath(model: RecordFileModel, pk: string) {
   if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
     throw new Error('list_operation_refused')
   }

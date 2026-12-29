@@ -41,7 +41,7 @@ useSystemClock()
 // Edits to observations in Capture and Review, and what they make stale.
 describe('what an edit makes stale', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -99,7 +99,7 @@ describe('what an edit makes stale', () => {
   })
 
   test('an operator moving a crop on its photo stales what relied on it, as a correction does', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -163,7 +163,7 @@ describe('what an edit makes stale', () => {
   })
 
   test('a count-only correction leaves the pinned identity current; Start fresh keeps a sealed mode', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -256,7 +256,7 @@ describe('what an edit makes stale', () => {
   })
 
   test('marking observations as the same item stales the facts that relied on them, not the identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -423,7 +423,7 @@ describe('what an edit makes stale', () => {
   })
 
   test('a /7 Examine output can’t rely on an observation in no lot, whose correction still reaches the lead', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const sample = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
@@ -493,7 +493,7 @@ describe('what an edit makes stale', () => {
   })
 
   test('a Review bulk edit of a lot’s quantity leaves the lead’s facts current, and its preview sets nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -564,7 +564,7 @@ describe('what an edit makes stale', () => {
 
   describe('what an edit does to a lot’s facts', () => {
     test('moving an observation out of the lot stales its facts and tells the lead', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const session = tools(batch)
       const lead = await running(batch.fixture, batch.leadAttempt)
       const led = await ledLot(batch)
@@ -593,7 +593,7 @@ describe('what an edit makes stale', () => {
     })
 
     test('an observation moved into the lot stales its facts, and the lead is told to publish facts', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const session = tools(batch)
       const lead = await running(batch.fixture, batch.leadAttempt)
       const led = await ledLot(batch)
@@ -621,7 +621,7 @@ describe('what an edit makes stale', () => {
     })
 
     test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const session = tools(batch)
       const lead = await running(fixture, batch.leadAttempt)

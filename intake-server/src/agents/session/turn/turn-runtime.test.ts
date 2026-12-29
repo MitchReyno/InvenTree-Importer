@@ -1,4 +1,4 @@
-import type { SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { assert, beforeEach, describe, test, vi } from 'vitest'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -28,7 +28,9 @@ describe('running a turn in its provider’s CLI', () => {
     sendGate: async (send: () => Promise<void>) => send(),
   } as unknown as SessionDriverContext
   const choose = (provider: 'claude' | 'codex') =>
-    ({ provider, authentication: 'api_key', model: 'any' }) as NonNullable<SessionInputDto['agent']>
+    ({ provider, authentication: 'api_key', model: 'any' }) as NonNullable<
+      ProcessingInputV7Dto['agent']
+    >
 
   beforeEach(() => {
     ran.calls = []

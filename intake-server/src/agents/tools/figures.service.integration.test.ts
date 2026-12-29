@@ -8,7 +8,9 @@ import {
   processingChanged,
   storedFigures,
 } from '#test/support/question-figures.ts'
-import { recordMediaDelivery } from '#/agents/tools/image-delivery.service.ts'
+import { nextSessionAttempt } from '#test/support/sessions.ts'
+import { transaction } from '#/db/database.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import {
   withFigureSession,
   refusal,
@@ -24,12 +26,11 @@ describe('the figures an ask may show', () => {
   function citing(lot: string, source: Record<string, string>) {
     return {
       proposal: {
-        schema_version: 'bench-intake-proposal/5',
+        schema_version: 'research/1',
         subject_id: lot,
-        summary: 'Quantity from the datasheet page',
+        summary: 'A resistor from the datasheet page',
         sources: [source],
-        quantity: { value: '20', status: 'estimated' },
-        relies_on: { fields: ['quantity'], sources: [source] },
+        relies_on: { fields: ['identity'], sources: [source] },
       },
     }
   }
@@ -170,19 +171,38 @@ describe('the figures an ask may show', () => {
 
   test('a page an earlier attempt of the job was given is not this conversation’s to show', async () => {
     await withFigureSession(async (setup) => {
-      const { tools, token, lot, pageTwoFigure, context } = setup
-      // Start fresh keeps the job and starts a new attempt; the old conversation saw page 2.
-      recordMediaDelivery(context.deliveredMedia, setup.session.job, setup.document.version, {
-        attemptId: randomUUID(),
-        page: 2,
-      })
+      const { fixture, capture, tools, lot, pageTwoFigure } = setup
+      // The job's next attempt is a new conversation; the old one saw page 2.
+      await fetched(setup, setup.document, 2)
+      await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
+        setup.session.attempt,
+      ])
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+        [setup.session.attempt],
+      )
+      const profile = { id: 'synthetic-session/1' } as const
+      const next = await nextSessionAttempt(
+        fixture,
+        capture,
+        setup.session,
+        capture.packetA,
+        2,
+        profile,
+      )
+      const token = await transaction(fixture.runner.pool, (client) =>
+        issueSessionCapability(client, next.attempt),
+      )
 
+      // Page 1 of the document is this attempt's own; page 2 is still only the earlier one's.
+      const current = { ...setup, token, session: { ...setup.session, attempt: next.attempt } }
+      await fetched(current, setup.document, 1)
       const unseen = refusal(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
       assert.strictEqual(unseen.error, 'source_not_delivered')
       assert.strictEqual(unseen.issues?.[0]?.path, '/figures/0/source/page')
 
       // This attempt fetching the page itself, in this turn or a resumed one, lets it show it.
-      await fetched(setup, setup.document, 2)
+      await fetched(current, setup.document, 2)
       accepted(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
     })
   })

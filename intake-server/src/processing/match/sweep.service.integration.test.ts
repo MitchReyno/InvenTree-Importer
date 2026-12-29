@@ -242,7 +242,7 @@ describe('the Match sweep', () => {
   })
 
   test('a request the session worker committed settles through the API sweep after a restart', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const before = await batch.successors(crystal.id)

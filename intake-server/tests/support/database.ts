@@ -734,14 +734,19 @@ export async function seedAuthority(
   return { actor, target, context }
 }
 
-/** Applies the reviewed migrations before `stop`, as a database deployed before it. */
+/**
+ * Applies the reviewed migrations before `stop` that the database doesn't have yet, as one
+ * deployed before it.
+ */
 export async function migrateBefore(pool: Pool, stop: string) {
   const directory = new URL('../../migrations/', import.meta.url)
   await pool.query(
     'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
   )
+  const applied = await pool.query<{ name: string }>('SELECT name FROM schema_migration')
+  const known = new Set(applied.rows.map((row) => row.name))
   const names = (await readdir(directory))
-    .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name) && name < stop)
+    .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name) && name < stop && !known.has(name))
     .sort()
   for (const name of names) {
     const sql = await readFile(new URL(name, directory), 'utf8')

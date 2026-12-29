@@ -196,16 +196,6 @@ export function selectCurrentJobs(client: PoolClient, jobIds: readonly string[])
   )
 }
 
-/** The input schema version of the session's processing attempt. */
-export function selectSessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
-  return client.query<{ version: string }>(
-    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' AS version
-     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
-     WHERE a.id=$1`,
-    [writer.sessionId],
-  )
-}
-
 // Arguments are SQL expressions supplied by this module. Query data remains parameterized.
 function failingSql(batch: string, pins: string, includeStale: string) {
   return `WITH RECURSIVE scoped(id) AS (
@@ -224,23 +214,20 @@ function failingSql(batch: string, pins: string, includeStale: string) {
      SELECT r.root, r.id FROM rests r
      LEFT JOIN public.processing_identity_basis b ON b.proposal_id=r.id
      LEFT JOIN public.processing_proposal p ON p.id=r.id
-     LEFT JOIN public.processing_attempt pa ON pa.id=p.attempt_id
-     LEFT JOIN public.processing_input pi ON pi.id=pa.input_id
      -- A stale row counts on the named proposal itself: further down, the stale write's own
-     -- cascade decides, as for earlier inputs. A broken basis counts at any depth.
+     -- cascade decides. A broken basis counts at any depth.
      WHERE (${includeStale} AND r.id=r.root
             AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=r.id))
-        -- Any /7 output resting on a note, relied on or cited anywhere in its value, that a
+        -- Any output resting on a note, relied on or cited anywhere in its value, that a
         -- later one replaced.
-        OR (convert_from(pi.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
-            AND EXISTS (
+        OR EXISTS (
               SELECT 1 FROM (
                 SELECT jsonb_array_elements(p.relies_on->'sources') AS src
                 UNION ALL
                 SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]')
               ) cited
               WHERE cited.src->>'kind'='note'
-                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")}))
+                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")})
         OR (b.proposal_id IS NOT NULL AND (
           -- A retired lot, its own or one it rests on, has no identity to start from.
           EXISTS (SELECT 1 FROM jsonb_object_keys(b.members) kept(lot)

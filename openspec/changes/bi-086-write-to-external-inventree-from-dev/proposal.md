@@ -11,8 +11,8 @@ Mitch chose this over a permanent installation on 2026-12-27. That installation 
 ## Change identity and linked items
 
 - Canonical change name: `bi-086-write-to-external-inventree-from-dev`.
-- [`bi-085-write-to-inventree-1-7`](../bi-085-write-to-inventree-1-7/proposal.md) makes writes work on InvenTree 1.7.x. Its decision WM-6 asked for this change.
-- [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/proposal.md) task 8 proves `bench-effects-plan/5`, which the first designation will hold.
+- [`bi-085-write-to-inventree-1-7`](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md) makes writes work on InvenTree 1.7.x. Its decision WM-6 asked for this change.
+- [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md) task 8 proves `bench-effects-plan/5`, which the first designation will hold.
 - [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md) built designation and the runner.
 - [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) built sign-in.
 

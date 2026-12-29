@@ -189,7 +189,7 @@ export function lockLotStageJob(
   client: PoolClient,
   batchId: string,
   subjectId: string,
-  stage: 'research' | 'images' | 'inventory',
+  stage: 'research' | 'images',
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -251,16 +251,6 @@ export function selectJobsWithSessionHistory(
     `SELECT j.id FROM public.processing_job j
       WHERE j.id=ANY($1::uuid[]) AND j.batch_id=$2 AND ${HAS_SESSION_HISTORY}`,
     [[...jobIds], batchId, configActorId, configTargetId, configTargetContextId],
-  )
-}
-
-export function selectFreshSuccessorStages(client: PoolClient, batchId: string, lotId: string) {
-  return client.query<{ stage: string }>(
-    `SELECT DISTINCT j.stage FROM public.processing_job j
-     JOIN public.processing_proposal p ON p.attempt_id=j.current_attempt_id
-     WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage IN ('research','images')
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)`,
-    [batchId, lotId],
   )
 }
 

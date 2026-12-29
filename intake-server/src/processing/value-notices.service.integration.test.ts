@@ -40,7 +40,7 @@ const COUNTED = {
 
 /** A batch whose lead counted its LED lot. */
 async function counted(t: TestContext, values: Record<string, unknown> = COUNTED) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const led = await ledLot(batch)
   const proposalId = await publishFacts(batch, led, values)
   const lotId = led.lot.id
@@ -178,7 +178,7 @@ describe('value notices for the facts Examine gave', () => {
   })
 
   test('a field question’s answer is told as an answer', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const published = await result(
@@ -470,7 +470,7 @@ describe('value notices at the other writers', () => {
 
 describe('value notices for the identity Examine gave', () => {
   test('an MPN the lead gives a lot the operator already identified is not placed, so not told', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
     assert.deepEqual(await toldValues(batch, batch.leadJob), [])
@@ -482,7 +482,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('the lead moving a lot to a Part the operator identified is told what it replaced', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -515,7 +515,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('confirming another MPN tells the lead, though the edit stales its identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: 'Vishay' })
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
@@ -525,7 +525,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('lots on one Part: only the lot the lead identified is told of', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     const crystal = await batch.lot('16 mhz crystal')
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: 'Vishay' })
@@ -539,7 +539,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('a maker already observed under a longer name isn’t told in its place', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await observeMaker(batch, randomUUID(), '63', 'Vishay Dale')
     await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Vishay' })
@@ -550,7 +550,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('another spelling of the lead’s part number replaces nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await publishIdentity(batch, led, { mpn: 'ltst-c191 krkt', manufacturer: 'Lite-On Inc' })
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
@@ -558,7 +558,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('confirming the identity Examine gave tells nobody', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')

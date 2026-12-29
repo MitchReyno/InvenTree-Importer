@@ -26,7 +26,7 @@ function read() {
     lot_briefs: [],
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
-      { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
+      { id: 'two', archived_batch: true, match_work: { queued: 1 } },
     ],
     removed: [{ id: 'file', removed_versions: [] }],
     origin: { confidence: 'high', stated_reason: 'Printed on the lid.' },
@@ -164,6 +164,18 @@ describe('read-level', () => {
     }
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
+  })
+
+  test('a round goes out whole to every level, so an older page refuses it rather than hide a step', () => {
+    const steps = ['create_category', 'parameter_change', 'manufacturer_datasheet', 'stock_note']
+    const value = {
+      effects: steps.map((kind) => ({ kind, existing_record: '81', refused_fields: ['name'] })),
+      catalogue: [{ kind: 'category', name: 'Memory' }],
+      catalogue_notes: [{ kind: 'similar_name', name: 'Memories' }],
+    }
+    for (const level of ['0', '9', '14']) {
+      assert.deepEqual(forReadLevel(at(level), value), value, level)
+    }
   })
 
   test('a list holding a value an older level doesn’t know goes out whole', () => {

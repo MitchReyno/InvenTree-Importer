@@ -1,24 +1,23 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert, expect, test, describe, type TestContext } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
+import { running } from '#test/support/stage-sessions.ts'
+import { stageJob, tools } from '#test/support/stage-outputs.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { leadSession, lotSession, seedPhoto } from '#test/support/sessions.ts'
-import { mediaEditor, photoBytes } from '#test/support/media-removal.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { resolveMediaInputs } from '#/media/inputs.service.ts'
-import { leadBatchView } from '#/capture/evidence-observations.service.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { requireUploadCapacity } from '#/media/batches.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { CaptureError } from '#/capture/model.ts'
@@ -101,13 +100,10 @@ describe('media-removal-processing', () => {
       )
     }
 
-    // Review, the lead's batch view and new inputs leave it out; frozen inputs keep it.
+    // Review and new inputs leave it out; frozen inputs keep it.
     const after = await formed.read()
     assert.strictEqual(after.evidence_observations, undefined)
     assert.ok(after.lots.every((lot) => !lot.evidence_observation_ids))
-    const view = await transaction(fixture.writer.pool, (client) => leadBatchView(client, batchId))
-    assert.deepEqual(view.observations, [])
-    assert.ok(view.lots.every((lot) => lot.observation_ids.length === 0))
     const inputs = await transaction(fixture.api.pool, (client) =>
       resolveMediaInputs(client, fixture.config, batchId, [led.id]),
     )
@@ -169,115 +165,104 @@ describe('media-removal-processing', () => {
     )
   })
 
-  test('each of the three joins stales a proposal, and publication refuses removed sources even after delivery', async (t) => {
+  async function observationCount(fixture: Fixture, versionId: string) {
+    return fixture.db.pool.query(
+      'SELECT 1 FROM capture_evidence_observation WHERE evidence_version_id=$1',
+      [versionId],
+    )
+  }
+
+  /**
+   * A batch whose LED lot rests on two photos, a reel and a box, with its Research session
+   * running and both photos' images released to it.
+   */
+  async function twoPhotoLot(t: TestContext) {
+    let photos: Awaited<ReturnType<typeof photoWithNote>>[] = []
     const fixture = await processingFixture()
     const root = await realpath(await mkdtemp(join(tmpdir(), 'removal-sources-')))
-    testCleanup(t).after(async () => {
-      await fixture.dispose()
-      await rm(root, { recursive: true, force: true })
-    })
-    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    const capture = await fixture.seedCapture()
-    const batchId = capture.batch.id
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const store = await BlobStore.initialize(
       join(root, 'blobs'),
       await readMediaStoreIdentity(fixture.db.pool),
     )
-    const content = await photoBytes(5)
-    const kept = await photoBytes(6)
-    await transaction(fixture.db.pool, async (client) => {
-      for (const bytes of [content.original, content.preview, kept.original, kept.preview]) {
-        await store.publish(client, bytes)
-      }
-    })
-    const photo = await seedPhoto(fixture, batchId, { width: 32, height: 24 }, 'Reel', 0, content)
-    const other = await seedPhoto(fixture, batchId, { width: 32, height: 24 }, 'Box', 0, kept)
-    const noteId = randomUUID()
-    const observationId = randomUUID()
-    await transaction(fixture.db.pool, async (client) => {
-      for (const evidence of [photo.evidence, other.evidence]) {
-        await client.query(
-          'INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id) VALUES($1,$2,$3,$4,true,1,$5)',
-          [randomUUID(), batchId, evidence, capture.packetA.id, fixture.identity.actor],
-        )
-      }
-      await client.query(
-        'INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id) VALUES($1,$2,$3,1,$4,$5)',
-        [noteId, batchId, photo.evidence, 'Reel label reads 0603', fixture.identity.actor],
-      )
-      await client.query(
-        `INSERT INTO capture_evidence_observation(id,batch_id,evidence_version_id,page,region,readings,origin,operator_edited,revision)
-       VALUES($1,$2,$3,1,$4,$5,'operator',true,1)`,
-        [
-          observationId,
-          batchId,
-          photo.version,
-          { kind: 'pixels', x: 0, y: 0, width: 8, height: 8, source_width: 32, source_height: 24 },
-          { markings: ['0603'] },
-        ],
-      )
-      await client.query(
-        "INSERT INTO capture_lot_evidence_observation(lot_id,evidence_observation_id,batch_id,status,revision) VALUES($1,$2,$3,'active',1)",
-        [capture.packetA.id, observationId, batchId],
-      )
-    })
-
-    const session = await lotSession(fixture, capture, capture.packetA)
-    const lead = await leadSession(fixture, capture)
-    const context = {
-      pool: fixture.runner.pool,
-      writerPool: fixture.writer.pool,
-      config: fixture.config,
+    const batch = await formedBatch(t, {
+      fixture,
       store,
-      statusIntervalMs: 0,
-      imageBudget: new Map<string, number>(),
-      deliveredMedia: new Map(),
-      cropCacheDir: join(root, 'crops'),
-    }
-    const tools = sessionTools(context)
-    const token = await transaction(fixture.runner.pool, (client) =>
-      issueSessionCapability(client, session.attempt),
-    )
-    const leadToken = await transaction(fixture.runner.pool, (client) =>
-      issueSessionCapability(client, lead.attempt),
-    )
-    for (const version of [photo, other]) {
-      const fetched = await tools.fetch_evidence(token, {
+      note: '16 MHz crystal',
+      beforeExamine: async (_fixture, batchId) => {
+        photos = [
+          await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red', store),
+          await photoWithNote(fixture, batchId, 'Box', 'LED 0603 red', store),
+        ]
+      },
+    })
+    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+    const [photo, other] = photos
+    const { lot: led, attemptId } = await stageJob(batch, 'led 0603 red', 'research')
+    const session = tools(batch)
+    const token = await running(fixture, attemptId)
+    for (const version of photos) {
+      const fetched = await session.fetch_evidence(token, {
         evidence_id: version.evidence,
         version_id: version.version,
       })
       assert.ok(fetched.result.ok, JSON.stringify(fetched.result))
+      const { view_seq } = fetched.result as { view_seq?: number }
+      await recordPhotoRelease(fixture.runner.pool, attemptId, String(view_seq))
     }
-    const mediaSource = {
-      kind: 'media_version' as const,
-      evidence_id: photo.evidence,
-      version_id: photo.version,
-      sha256: sha256Hex(content.original),
+    const sources = await fixture.db.pool.query<{
+      evidence_id: string
+      sha256: string
+      note: string
+    }>(
+      `SELECT v.evidence_id, encode(v.blob_digest,'hex') AS sha256, n.id AS note
+       FROM media_version v JOIN media_evidence_note n ON n.evidence_id=v.evidence_id
+       WHERE v.batch_id=$1`,
+      [batch.batchId],
+    )
+    const sourceOf = (version: { evidence: string; version: string }) => {
+      const row = sources.rows.find((item) => item.evidence_id === version.evidence)!
+      return {
+        media: {
+          kind: 'media_version' as const,
+          evidence_id: version.evidence,
+          version_id: version.version,
+          sha256: row.sha256,
+        },
+        note: {
+          kind: 'note' as const,
+          note_id: row.note,
+          text_sha256: sha256Hex('LED 0603 red'),
+        },
+      }
     }
-    const otherSource = {
-      kind: 'media_version' as const,
-      evidence_id: other.evidence,
-      version_id: other.version,
-      sha256: sha256Hex(kept.original),
-    }
-    const noteSource = {
-      kind: 'note' as const,
-      note_id: noteId,
-      text_sha256: sha256Hex('Reel label reads 0603'),
-    }
+    return { ...batch, root, store, led, photo, other, session, token, sourceOf }
+  }
+
+  test('each of the three joins stales a proposal, and publication refuses removed sources even after delivery', async (t) => {
+    const batch = await twoPhotoLot(t)
+    const { fixture, batchId, root, store, led, photo, other, session, token, sourceOf } = batch
+    const leadToken = await running(fixture, batch.leadAttempt)
+    const observation = (await batch.read()).evidence_observations!.find(
+      (item) => item.evidence_version_id === photo.version,
+    )!
+    const observationId = observation.id
+    const mediaSource = sourceOf(photo).media
+    const noteSource = sourceOf(photo).note
+    const otherSource = sourceOf(other).media
     const observationSource = {
       kind: 'evidence_observation' as const,
       evidence_observation_id: observationId,
-      revision: '1',
+      revision: observation.revision,
     }
     const propose = async (summary: string, cited: object[], reliesOn: object[] = cited) =>
-      tools.propose(token, {
+      session.propose(token, {
         proposal: {
-          schema_version: 'bench-intake-proposal/5',
-          subject_id: capture.packetA.id,
+          schema_version: 'research/1',
+          subject_id: led.id,
           summary,
           sources: cited,
-          relies_on: { fields: ['research'], sources: reliesOn },
+          relies_on: { fields: ['identity'], sources: reliesOn },
         },
       })
     const published: Record<string, string> = {}
@@ -287,9 +272,9 @@ describe('media-removal-processing', () => {
       ['observation', [otherSource], [observationSource]],
       ['unrelated', [otherSource], [otherSource]],
     ] as const) {
-      const result = await propose(name, [...cited], [...reliesOn])
-      assert.ok(result.result.ok, `${name}: ${JSON.stringify(result.result)}`)
-      published[name] = (result.result as { id: string }).id
+      const outcome = await propose(name, [...cited], [...reliesOn])
+      assert.ok(outcome.result.ok, `${name}: ${JSON.stringify(outcome.result)}`)
+      published[name] = (outcome.result as { id: string }).id
     }
     const downstream = await propose(
       'downstream',
@@ -298,6 +283,7 @@ describe('media-removal-processing', () => {
     )
     assert.ok(downstream.result.ok, JSON.stringify(downstream.result))
     published.downstream = (downstream.result as { id: string }).id
+    const observed = (await observationCount(fixture, photo.version)).rowCount
 
     const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
     await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
@@ -311,21 +297,35 @@ describe('media-removal-processing', () => {
     }
     assert.strictEqual(reasons.has(published.unrelated), false)
 
-    // Delivered before the delete, but publication still refuses every removed source.
-    for (const [name, cited, reliesOn] of [
-      ['version', [mediaSource], [mediaSource]],
-      ['note', [noteSource], [noteSource]],
-      ['observation', [otherSource], [observationSource]],
+    // Delivered before the delete, but publication still refuses every removed source, here from
+    // the lead, about a lot whose own photo stays.
+    const crystal = await batch.lot('16 mhz crystal')
+    for (const [name, cited] of [
+      ['version', mediaSource],
+      ['note', noteSource],
     ] as const) {
-      const result = await propose(`again ${name}`, [...cited], [...reliesOn])
+      const refused = await session.propose(leadToken, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: crystal.id,
+          summary: `again ${name}`,
+          sources: [cited],
+          relies_on: { fields: ['markings'], sources: [cited] },
+          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          candidates: [],
+        },
+      })
       assert.deepEqual(
-        [result.result.ok, !result.result.ok && result.result.error],
+        [refused.result.ok, !refused.result.ok && refused.result.error],
         [false, 'media_evidence_removed'],
         name,
       )
     }
+    // Research about the photo's own lot is refused too: the identity it works from went stale.
+    const onLot = await propose('again observation', [otherSource], [observationSource])
+    assert.deepEqual([onLot.result.ok, !onLot.result.ok && onLot.result.error], [false, 'stale'])
     // Agent reads refuse it as well: the lot's fetch, the lead's preview and an observation.
-    const fetched = await tools.fetch_evidence(token, {
+    const fetched = await session.fetch_evidence(token, {
       evidence_id: photo.evidence,
       version_id: photo.version,
     })
@@ -333,7 +333,7 @@ describe('media-removal-processing', () => {
       [fetched.result.ok, !fetched.result.ok && fetched.result.error, fetched.images],
       [false, 'media_evidence_removed', undefined],
     )
-    const leadFetch = await tools.fetch_evidence(leadToken, {
+    const leadFetch = await session.fetch_evidence(leadToken, {
       evidence_id: photo.evidence,
       version_id: photo.version,
     })
@@ -341,9 +341,9 @@ describe('media-removal-processing', () => {
       [leadFetch.result.ok, !leadFetch.result.ok && leadFetch.result.error],
       [false, 'media_evidence_removed'],
     )
-    const batch = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
-    const recorded = await tools.record_observation(leadToken, {
-      base_revision: batch.revision,
+    const current = await batch.read()
+    const recorded = await session.record_observation(leadToken, {
+      base_revision: current.revision,
       evidence_version_id: photo.version,
       region: {
         kind: 'pixels',
@@ -372,11 +372,8 @@ describe('media-removal-processing', () => {
         ((error: unknown) =>
           error instanceof CaptureError && error.code === 'media_evidence_removed')(value) === true,
     )
-    const linked = await fixture.db.pool.query(
-      'SELECT 1 FROM capture_evidence_observation WHERE evidence_version_id=$1',
-      [photo.version],
-    )
-    assert.strictEqual(linked.rowCount, 1, 'no observation was added on the removed photo')
+    const after = await observationCount(fixture, photo.version)
+    assert.strictEqual(after.rowCount, observed, 'no observation was added on the removed photo')
   })
 
   test('the Examine trigger skips a removed photo, and a restored one wakes it', async (t) => {
@@ -430,117 +427,35 @@ describe('media-removal-processing', () => {
     )
   })
 
-  test('a proposal citing a removed photo only in its catalogue goes stale, and Inventory waits', async (t) => {
-    const fixture = await processingFixture()
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'removal-catalogue-')))
-    testCleanup(t).after(async () => {
-      await fixture.dispose()
-      await rm(root, { recursive: true, force: true })
-    })
-    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    const capture = await fixture.seedCapture()
-    const batchId = capture.batch.id
-    const store = await BlobStore.initialize(
-      join(root, 'blobs'),
-      await readMediaStoreIdentity(fixture.db.pool),
-    )
-    const content = await photoBytes(7)
-    const kept = await photoBytes(8)
-    await transaction(fixture.db.pool, async (client) => {
-      for (const bytes of [content.original, content.preview, kept.original, kept.preview]) {
-        await store.publish(client, bytes)
-      }
-    })
-    const photo = await seedPhoto(fixture, batchId, { width: 32, height: 24 }, 'Reel', 0, content)
-    const other = await seedPhoto(fixture, batchId, { width: 32, height: 24 }, 'Box', 0, kept)
-    for (const evidence of [photo.evidence, other.evidence]) {
-      await fixture.db.pool.query(
-        'INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id) VALUES($1,$2,$3,$4,true,1,$5)',
-        [randomUUID(), batchId, evidence, capture.packetA.id, fixture.identity.actor],
-      )
-    }
-    const research = await lotSession(fixture, capture, capture.packetA)
-    const images = await lotSession(fixture, capture, capture.packetA, { stage: 'images' })
-    const tools = sessionTools({
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      store,
-      statusIntervalMs: 0,
-      imageBudget: new Map<string, number>(),
-      deliveredMedia: new Map(),
-    })
-    const source = (version: { evidence: string; version: string }, bytes: Buffer) => ({
-      kind: 'media_version' as const,
-      evidence_id: version.evidence,
-      version_id: version.version,
-      sha256: sha256Hex(bytes),
-    })
-    const photoSource = source(photo, content.original)
-    const otherSource = source(other, kept.original)
-    for (const session of [research, images]) {
-      const token = await transaction(fixture.runner.pool, (client) =>
-        issueSessionCapability(client, session.attempt),
-      )
-      for (const version of [photo, other]) {
-        const fetched = await tools.fetch_evidence(token, {
-          evidence_id: version.evidence,
-          version_id: version.version,
-        })
-        assert.ok(fetched.result.ok, JSON.stringify(fetched.result))
-      }
-      // Research cites the photo only for one parameter value; Images never cites it.
-      const catalogue =
-        session === research
-          ? {
-              catalogue: {
-                category: null,
-                parameters: [
-                  {
-                    name: 'Package',
-                    value: '0603',
-                    template: null,
-                    category_mapping: null,
-                    sources: [photoSource],
-                    confidence: 'high',
-                  },
-                ],
-                manufacturer: null,
-                supplier: null,
-                description: null,
-              },
-            }
-          : {}
-      const published = await tools.propose(token, {
+  test('a proposal citing a removed photo only in one value’s sources goes stale', async (t) => {
+    const { fixture, batchId, led, photo, other, session, token, sourceOf } = await twoPhotoLot(t)
+    const box = sourceOf(other).media
+    const publish = async (cited: object) => {
+      const published = await session.propose(token, {
         proposal: {
-          schema_version: 'bench-intake-proposal/5',
-          subject_id: capture.packetA.id,
-          summary: session === research ? 'Package from the reel' : 'Box photo',
-          sources: [otherSource],
-          relies_on: {
-            fields: [session === research ? 'research' : 'images'],
-            sources: [otherSource],
-          },
-          ...catalogue,
+          schema_version: 'research/1',
+          subject_id: led.id,
+          summary: 'Described from the photo.',
+          sources: [box],
+          relies_on: { fields: ['identity'], sources: [box] },
+          description: { text: 'Red LED, 0603.', sources: [cited], confidence: 'high' },
         },
       })
       assert.ok(published.result.ok, JSON.stringify(published.result))
+      return (published.result as { id: string }).id
     }
-    const current = () =>
-      transaction(fixture.api.pool, (client) =>
-        successorsCurrent(client, batchId, capture.packetA.id),
-      )
-    assert.strictEqual(await current(), true)
+    const fromReel = await publish(sourceOf(photo).media)
+    const fromBox = await publish(box)
 
     await mediaEditor(fixture.api.pool, fixture.config, batchId).applied({
       kind: 'remove',
       evidence_ids: [photo.evidence],
     })
 
-    const stale = await fixture.db.pool.query<{ job: string; reason: string }>(
-      `SELECT a.job_id AS job, s.reason FROM processing_proposal_stale s
-     JOIN processing_proposal p ON p.id=s.proposal_id JOIN processing_attempt a ON a.id=p.attempt_id`,
+    const stale = await fixture.db.pool.query<{ proposal_id: string; reason: string }>(
+      'SELECT proposal_id,reason FROM processing_proposal_stale WHERE proposal_id = ANY($1::uuid[])',
+      [[fromReel, fromBox]],
     )
-    assert.deepEqual(stale.rows, [{ job: research.job, reason: 'evidence_removed' }])
-    assert.strictEqual(await current(), false, 'Inventory waits for a current Research result')
+    assert.deepEqual(stale.rows, [{ proposal_id: fromReel, reason: 'evidence_removed' }])
   })
 })

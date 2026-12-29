@@ -82,7 +82,7 @@ async function assertWoken(batch: Batch, session: Session) {
 
 /** The lead, finished, that counted the LED lot at 500. */
 async function finishedLead(t: TestContext, options: Parameters<typeof formedBatch>[1] = {}) {
-  const batch = await formedBatch(t, { stageInputs: true, ...options })
+  const batch = await formedBatch(t, { ...options })
   const led = await ledLot(batch)
   await publishFacts(batch, led, { quantity: '500' })
   const session = { attemptId: batch.leadAttempt, jobId: batch.leadJob, wakes: batch.leadJob }

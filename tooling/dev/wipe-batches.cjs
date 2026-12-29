@@ -9,13 +9,8 @@ const { createRequire } = require('node:module')
 const { join, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { developmentEnvironment } = require('./environment.cjs')
-const {
-  resolveDevelopmentSettings,
-  targetEnvironment,
-  settingsRefusalLines,
-  withTargetSettingNames,
-  DevelopmentSettingsError,
-} = require('./settings.cjs')
+const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
+const { appStateRoot } = require('./app-state.cjs')
 const { claimSupervisorLock, inspectProcess } = require('./supervisor-lock.cjs')
 
 const repository = resolve(__dirname, '../..')
@@ -523,30 +518,6 @@ async function holdDevelopmentApp(root) {
     }
     throw error
   }
-}
-
-/** The app directory `pnpm dev` retains. Same resolution as `pnpm codex:login`. */
-async function appStateRoot(settings) {
-  const targetModule = await import(pathToFileURL(join(intake, 'src/dev/target.ts')).href)
-  const identity = await import(pathToFileURL(join(intake, 'src/dev/pg-identity.ts')).href)
-  const localInventree = await import(
-    pathToFileURL(join(intake, 'src/dev/local-inventree.ts')).href
-  )
-  const { targetSettings } = resolveDevelopmentSettings(settings, {
-    stateDirectory: identity.stateDirectory(settings),
-  })
-  const values = targetEnvironment(settings, targetSettings)
-  const target = withTargetSettingNames(() => targetModule.developmentTarget(values), settings)
-  withTargetSettingNames(() => targetModule.developmentCredential(values, target), settings)
-  if (values.INTAKE_APP_STATE) {
-    return targetModule.developmentStateRoot(values, target, { serverId: '' })
-  }
-  const serverId = await identity.serverIdentity(values)
-  const scope = { serverId }
-  if (target.kind === 'local-inventree') {
-    scope.instanceId = (await localInventree.readLocalInventree(values)).instanceId
-  }
-  return targetModule.developmentStateRoot(values, target, scope)
 }
 
 const APP_RECORD_MAX_BYTES = 32768

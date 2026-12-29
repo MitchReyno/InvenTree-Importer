@@ -54,7 +54,6 @@ describe('the plan prepared from proposed records', () => {
         categoryParameters: [{ pk: 311, category: 90, template: 201 }],
       })
       const batch = await formedBatch(t, {
-        stageInputs: true,
         identify: true,
         note: REEL,
         fixture: pipeline,

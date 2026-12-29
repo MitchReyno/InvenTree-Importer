@@ -94,12 +94,12 @@ export function lockLiveBatchesShared(client: PoolClient, batchIds: string[]) {
   return shareLiveBatches(client, batchIds)
 }
 
-/** Locks the scoped batch for update. */
+/** Locks the scoped batch exclusively. */
 export function lockScopedBatchForUpdate(client: PoolClient, scope: Scope, batchId: string) {
   return lockScopedBatch(client, scope, batchId)
 }
 
-/** Locks up to `limit` of the scope's live batches for update, in ID order. */
+/** Locks up to `limit` of the scope's live batches exclusively, in ID order. */
 export function lockLiveBatchesForUpdate(client: PoolClient, scope: Scope, limit: number) {
   return lockLiveScopedBatches(client, scope, limit)
 }

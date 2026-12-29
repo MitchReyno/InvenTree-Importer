@@ -27,7 +27,7 @@ const imagesStock = object({
 })
 
 /**
- * The mode a `/7` Research or Images session works in. Identify mode is Research's before Match
+ * The mode a Research or Images session works in. Identify mode is Research's before Match
  * has a key to search with; full and gaps follow a clean search or a decision.
  */
 export const StageMode = Type.Union([
@@ -93,7 +93,7 @@ export const MatchOutcome = Type.Union([
 ])
 
 /**
- * What a `/7` Research or Images input seals of Match: the outcome it was queued under, or null
+ * What a Research or Images input seals of Match: the outcome it was queued under, or null
  * when there is none, and the stage's mode. `research/1` and `images/1` pin both.
  */
 /**

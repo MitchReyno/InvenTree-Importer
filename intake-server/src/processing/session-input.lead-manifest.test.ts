@@ -62,28 +62,23 @@ describe('session lead input manifest', () => {
     return { manifest, sha256: sha256(Buffer.from(manifest)).toString('hex') }
   }
 
-  test("a synthetic lead's /6 input seals both web settings off and no subject", () => {
-    const capture = manualInputFixture()
-
-    const manifest = sessionLeadInputManifest(capture, batchMedia(capture.id), SYNTHETIC)
-
-    assert.strictEqual(manifest.schema_version, 'bench-intake-input/6')
-    assert.strictEqual(manifest.stage, 'examine')
-    assert.strictEqual(manifest.subject_id, null)
-    assert.strictEqual(manifest.agent, null)
-    assert.deepEqual(manifest.web, WEB_OFF)
-    const input = sealed(manifest)
-    assert.deepEqual<unknown>(decodeSessionInput(input.bytes, input.digest), manifest)
-  })
-
-  test("a synthetic lead's /7 input seals both web settings off and no Match state", () => {
+  test("a synthetic lead's input seals both web settings off, no subject and no Match state", () => {
     const capture = manualInputFixture()
     const base = sessionLeadInputManifest(capture, batchMedia(capture.id), SYNTHETIC)
     const brief = emptyBrief('examine', null, capture.revision)
 
     const manifest = stageInputManifest(base, digest('9'), brief, undefined)
 
-    assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
+    assert.deepInclude(manifest, {
+      schema_version: 'bench-intake-input/7',
+      session_route: 'local',
+      tool_profile_version: 'native-session-stage-tools/1',
+      stage_instructions_sha256: digest('9'),
+      stage: 'examine',
+      subject_id: null,
+      agent: null,
+      brief,
+    })
     assert.deepEqual(manifest.web, WEB_OFF)
     assert.strictEqual('match' in manifest, false)
     const input = sealed(manifest)

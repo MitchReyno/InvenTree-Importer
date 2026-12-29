@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  OWNED_FIFTH_EFFECTS_CAPABILITY,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
   STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
@@ -43,7 +44,7 @@ describe('state', () => {
         protectedOrigins: ['https://protected.invalid'],
         credential: FAKE_WRITER_TOKEN,
         attachmentCapability: MEDIA_CAPABILITY,
-        effectsCapability: OWNED_FOURTH_EFFECTS_CAPABILITY as string,
+        effectsCapability: OWNED_FIFTH_EFFECTS_CAPABILITY as string,
       },
       mediaBlobRoot: join(root, 'retained/blobs'),
     }
@@ -74,21 +75,69 @@ describe('state', () => {
     return JSON.stringify(state)
   }
 
+  /** A state for an external server, as first setup writes it. */
+  function externalState(root: string, target: Record<string, unknown>) {
+    return {
+      version: 2,
+      databaseName: DATABASE,
+      identity: { actor: IDS.actor, target: IDS.target, context: IDS.context },
+      apiUrl: runtime('api'),
+      processingUrl: runtime('processing'),
+      mediaUrl: runtime('media'),
+      schedulerUrl: runtime('scheduler'),
+      blobRoot: join(root, 'retained/blobs'),
+      channelSecret: 'c'.repeat(64),
+      target: {
+        kind: 'read-only',
+        origin: 'https://inventory.example.invalid',
+        credentialRef: 'synthetic',
+        ...target,
+      },
+    }
+  }
+
+  test('only a live app may hold a writer for an external server', async () => {
+    const root = '/state/live'
+    const writer = {
+      runnerUrl: runtime('runner'),
+      applyUrl: runtime('apply'),
+      deploymentId: IDS.deployment,
+      runnerConfigPath: join(root, 'retained/runner.json'),
+    }
+    const live = externalState(root, { live: true })
+    const parse = async (state: object): Promise<object> =>
+      parseDevState(root, JSON.stringify(state))
+    assert.deepEqual(await parse({ ...live, writer }), { ...live, writer })
+    assert.deepEqual(await parse(live), live)
+    await expect(parse({ ...externalState(root, {}), writer })).rejects.toThrow(
+      /^invalid_local_writer_state$/,
+    )
+    await expect(
+      parse({ ...live, writer: { ...writer, runnerConfigPath: '/elsewhere/runner.json' } }),
+    ).rejects.toThrow(/^invalid_local_writer_state$/)
+    for (const mark of [false, 'true', 1]) {
+      await expect(parse(externalState(root, { live: mark })), String(mark)).rejects.toThrow(
+        /^invalid_readonly_dev_target$/,
+      )
+    }
+  })
+
   test('a mock state on an earlier effects capability fails validation, not accepted', async () => {
     const root = await namespace()
     try {
-      const state = mockState(root)
-      await withRunner(state)
-      state.runnerConfig.profile.effectsCapability = STAGE_EFFECTS_CAPABILITY
-      await expect(parseDevState(root, JSON.stringify(state))).rejects.toThrow(
-        /^invalid_dev_profile$/,
-      )
+      for (const earlier of [STAGE_EFFECTS_CAPABILITY, OWNED_FOURTH_EFFECTS_CAPABILITY]) {
+        const state = mockState(root)
+        state.runnerConfig.profile.effectsCapability = earlier
+        await expect(parseDevState(root, await withRunner(state)), earlier).rejects.toThrow(
+          /^invalid_dev_profile$/,
+        )
+      }
     } finally {
       await rm(root, { recursive: true, force: true })
     }
   })
 
-  test("a mock namespace on effects plan 4 keeps the fake's writer token for the runner and its reader token for the web", async () => {
+  test("a mock namespace on effects plan 5 keeps the fake's writer token for the runner and its reader token for the web", async () => {
     const root = await namespace()
     try {
       const state = mockState(root)
@@ -99,7 +148,7 @@ describe('state', () => {
         assert.strictEqual(read.runnerConfig.profile.credential, FAKE_WRITER_TOKEN)
         assert.strictEqual(
           read.runnerConfig.profile.effectsCapability,
-          OWNED_FOURTH_EFFECTS_CAPABILITY,
+          OWNED_FIFTH_EFFECTS_CAPABILITY,
         )
       }
     } finally {
@@ -123,7 +172,7 @@ describe('state', () => {
     }
   })
 
-  test('a mock namespace on effects plan 4 names no verify-only runner and reads with the reader token only', async () => {
+  test('a mock namespace on effects plan 5 names no verify-only runner and reads with the reader token only', async () => {
     const root = await namespace()
     try {
       const state = mockState(root)

@@ -29,12 +29,12 @@ describe('send-gate-sequence', () => {
   const EVENTS: GateEvent[] = ['none', 'cancel', 'hold', 'locked']
 
   /**
-   * One turn of a `/7` Research session whose driver does what the shared-VM coordinator does:
+   * One turn of a Research session whose driver does what the shared-VM coordinator does:
    * records the VM child, then sends its command through the send gate. `beforeChild` lands
    * before the child is recorded, `beforeSend` between recording it and the send.
    */
   async function gatedTurn(t: TestContext, beforeChild: GateEvent, beforeSend: GateEvent) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot('led 0603 red')
     const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
@@ -136,7 +136,6 @@ describe('send-gate-sequence', () => {
   async function gatedLeadTurn(t: TestContext, beforeChild: GateEvent, beforeSend: GateEvent) {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     testCleanup(t).after(() => fixture.dispose())
-    fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
     await triggerExamine(fixture.writer.pool, fixture.config, {
@@ -211,7 +210,7 @@ describe('send-gate-sequence', () => {
   })
 
   test('a photo note edit that starts during the send waits until the frame has gone', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot('led 0603 red')
     const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
@@ -263,7 +262,6 @@ describe('send-gate-sequence', () => {
   test('a fresh Examine turn whose photo is removed before the send is put back and opens without it', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     testCleanup(t).after(() => fixture.dispose())
-    fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
@@ -319,7 +317,7 @@ describe('send-gate-sequence', () => {
   })
 
   test('a chat sent while a VM turn waits to send puts it back, and its next prompt counts it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const lot = await batch.lot('led 0603 red')
     const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
@@ -376,7 +374,6 @@ describe('send-gate-sequence', () => {
   test('a lead whose batch is archived before the send is put back unsent, holding no slot', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     testCleanup(t).after(() => fixture.dispose())
-    fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')

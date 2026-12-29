@@ -13,6 +13,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import {
   proposeLot,
+  recordLotEstimate,
   recordObservation,
   regroup,
   type LeadWriter,
@@ -153,11 +154,11 @@ describe('evidence-observations', () => {
           label: '10k resistors',
           observation_ids: [front.id, rear.id],
           part: { label: 'RC0603FR-0710KL' },
-          estimated_quantity: '500',
-          quantity_basis: 'label · same packet in two photos',
         }),
       )
       assert.ok(lot.ok)
+      const estimate = { value: '500', basis: 'label · same packet in two photos' }
+      await write((client) => recordLotEstimate(client, writer, lot.id!, estimate))
       const snapshot = await read()
       const formed = snapshot.lots.find((row) => row.id === lot.id)!
       assert.strictEqual(formed.origin, 'agent')
@@ -166,7 +167,7 @@ describe('evidence-observations', () => {
       assert.deepEqual(formed.quantity, { mode: 'inherit' })
       assert.deepEqual([...formed.evidence_observation_ids!].sort(), [front.id, rear.id].sort())
       assert.ok(formed.part_subject_id)
-      // Operator lots keep their legacy shape.
+      // Operator lots carry no origin.
       assert.strictEqual(snapshot.lots.find((row) => row.label === 'Packet A')!.origin, undefined)
       const media = await transaction(fixture.api.pool, (client) =>
         mediaSnapshot(client, fixture.config, batchId),
@@ -440,12 +441,10 @@ describe('evidence-observations', () => {
         })
       }
       const base = { base_revision: lot.revision }
-      const estimated = { estimated_quantity: '50', quantity_basis: 'Printed on the bag.' }
       const extend = () =>
         write((client) =>
           proposeLot(client, writer, {
             ...base,
-            ...estimated,
             lot_id: lot.id,
             observation_ids: [kept.id, gone.id],
           }),
@@ -457,7 +456,6 @@ describe('evidence-observations', () => {
         await write((client) =>
           proposeLot(client, writer, {
             ...base,
-            ...estimated,
             label: 'More transistors',
             observation_ids: [gone.id],
           }),
@@ -490,7 +488,6 @@ describe('evidence-observations', () => {
       await review('restore')
       assert.strictEqual((await extend()).ok, true)
       const restored = (await read()).lots.find((row) => row.id === lot.id)!
-      assert.strictEqual(restored.estimated_quantity, '50')
       assert.strictEqual(restored.evidence_observation_ids?.length, 2)
     })
   })
@@ -659,7 +656,6 @@ describe('evidence-observations', () => {
         config: fixture.config,
         statusIntervalMs: 60_000,
         imageBudget: new Map(),
-        deliveredMedia: new Map(),
       })
       const refused = (await handlers.record_observation(lotToken, args)).result
       assert.deepEqual([refused.ok, !refused.ok && refused.error], [false, 'tool_not_allowed'])
@@ -1454,11 +1450,11 @@ describe('evidence-observations', () => {
           base_revision: second.revision,
           label: '1N4148 diodes',
           observation_ids: [first.id, second.id],
-          estimated_quantity: '400',
-          quantity_basis: 'Two bags of 200.',
         }),
       )
       assert.ok(bag.ok)
+      const estimate = { value: '400', basis: 'Two bags of 200.' }
+      await write((client) => recordLotEstimate(client, writer, bag.id!, estimate))
       const lot = async () => (await read()).lots.find((item) => item.id === bag.id)!
       const quantity = async () => (await lot()).quantity
 

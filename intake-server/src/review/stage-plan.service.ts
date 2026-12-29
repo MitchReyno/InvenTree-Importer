@@ -64,7 +64,7 @@ export type MissingParameters =
   { state: 'known'; missing: { template: string; row: string | null }[] } | { state: 'unknown' }
 
 /**
- * What a `/7` lot's Match outcome and its pass 3 say the plan does with it: a new Part (a clear
+ * What a lot's Match outcome and its pass 3 say the plan does with it: a new Part (a clear
  * verdict or a New Part decision), or stock for an existing Part, with what pass 3 read of that
  * Part. Recorded with the lot's validation, so approval rebuilds the same plan.
  */
@@ -84,7 +84,7 @@ export interface StageFacts {
   changes?: ChangeFacts
 }
 
-/** The `/3` effects a preparation adds for its `/7` lots, or the issues that block them. */
+/** The `/3` effects a preparation adds for its lots, or the issues that block them. */
 export interface StageScope {
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
@@ -230,7 +230,7 @@ interface PlannedImage {
 }
 
 /**
- * The `/3` Part images, stock attachments and datasheet fills of a preparation's `/7` lots. An
+ * The `/3` Part images, stock attachments and datasheet fills of a preparation's lots. An
  * add-stock or fill lot needs a confirmed stock image, and a confirmed Part image only when its
  * Part has none and no other selected lot for that Part confirms one; a lot's stock attachments, its single selection included, stop at eight; each
  * target Part gets at most one image and one datasheet, so lots confirming different ones are
@@ -633,7 +633,7 @@ export async function stageScope(
     issues.push(
       ...changesUnavailable(
         material,
-        'This target can’t change what an existing Part already has: it needs the fifth effects version.',
+        'This target can’t change what an existing Part already has: it isn’t set up to write those changes.',
       ),
     )
   }

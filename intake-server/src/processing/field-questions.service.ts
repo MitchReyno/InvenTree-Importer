@@ -43,7 +43,7 @@ import { batchMatchIn } from './match/read.service.ts'
 import { batchInputProfile } from './stage-policy.service.ts'
 
 /**
- * Every asked field's question in a `/7` batch, worked out from the field model over this read's
+ * Every asked field's question in a batch, worked out from the field model over this read's
  * capture, Processing and Match, under the settings read once for the whole batch. Fill
  * confirmations and media kinds are left out: they change only Research's parameter fields, which
  * never ask.
@@ -104,7 +104,7 @@ function shownFigures(fields: readonly LotField[], states: ProposalFigureStates)
   }
 }
 
-/** Every asked field's question in the batch; none for a batch without `/7`'s pipeline. */
+/** Every asked field's question in the batch; none without its Match read. */
 export async function batchFieldQuestions(
   client: Pool | PoolClient,
   binding: CaptureBinding,
@@ -114,7 +114,7 @@ export async function batchFieldQuestions(
   /** Settings the caller already read in this transaction, so both reads use one row. */
   read?: AgentDecisionSettingsDto,
 ): Promise<FieldQuestionDto[]> {
-  if (processing.pipeline !== 'match' || !match) {
+  if (!match) {
     return []
   }
   const settings = read ?? (await readAgentSettings(client, binding))
@@ -129,7 +129,7 @@ export async function fieldQuestionsRead(
   capture: CaptureSnapshotDto,
 ): Promise<FieldQuestionsDto> {
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  const match = await matchFor(client, config, capture, processing)
+  const match = await batchMatchIn(client, capture)
   const read = {
     batch_id: capture.id,
     capture_revision: capture.revision,
@@ -184,7 +184,7 @@ async function lotQuestions(
 }
 
 /**
- * What the operator gave of one active `/7` lot and the fields it asks about, from a fresh read;
+ * What the operator gave of one active lot and the fields it asks about, from a fresh read;
  * nothing for another lot or batch.
  */
 export async function lotFieldState(
@@ -217,20 +217,18 @@ export async function lotFieldState(
   }
 }
 
-/** What a `/7` batch's field models are worked out from, with the settings; none for another. */
+/** What a batch's field models are worked out from, with the settings. */
 async function batchFields(
   client: PoolClient,
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
 ) {
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  const match = await matchFor(client, config, capture, processing)
-  return (
-    match && {
-      input: { capture, processing, match },
-      settings: await readAgentSettings(client, config),
-    }
-  )
+  const match = await batchMatchIn(client, capture)
+  return {
+    input: { capture, processing, match },
+    settings: await readAgentSettings(client, config),
+  }
 }
 
 /** Whether a lot's MPN or manufacturer holds its Research and Images. */
@@ -301,16 +299,6 @@ export async function identityHoldsStages(
   )
 }
 
-/** The batch's Match read, for a Processing read that does not already have one. */
-export function matchFor(
-  client: PoolClient,
-  config: ProcessingConfig,
-  capture: CaptureSnapshotDto,
-  processing: ProcessingSnapshotDto,
-) {
-  return processing.pipeline === 'match' ? batchMatchIn(client, config, capture) : undefined
-}
-
 /**
  * A batch's Processing read config: its binding and its sessions' profile; none for a batch no
  * session has worked on, which has no agent values. The read uses the runner channel's secret only
@@ -333,10 +321,10 @@ export interface PartAgentUse {
 }
 
 /**
- * Each `/7` lot's agent values with their outcomes, read as Records reads them: the batch's
+ * Each lot's agent values with their outcomes, read as Records reads them: the batch's
  * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
- * first, so a save waits for the transaction that plans with it. Values are empty for an earlier
- * batch and for one no session has worked on; `blocks` is read for every batch.
+ * first, so a save waits for the transaction that plans with it. Values are empty for a batch no
+ * session has worked on; `blocks` is read for every batch.
  */
 export async function lotAgentOutcomes(
   client: PoolClient,
@@ -363,10 +351,7 @@ export async function lotAgentOutcomes(
     return { outcomes, parts, blocks }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  const match = await matchFor(client, config, capture, processing)
-  if (!match) {
-    return { outcomes, parts, blocks }
-  }
+  const match = await batchMatchIn(client, capture)
   const settings = await readAgentSettings(client, binding, options.lock)
   const input = {
     capture,

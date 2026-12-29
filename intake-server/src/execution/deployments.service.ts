@@ -6,7 +6,7 @@ import * as repository from './deployments.repository.ts'
 import type { DeploymentRow } from './deployments.repository.ts'
 import type { Designation } from './designation.service.ts'
 import {
-  DESIGNATED_EFFECTS_BUILD,
+  FIFTH_EFFECTS_BUILD,
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
 } from './effects/effects-plan.ts'
@@ -30,7 +30,7 @@ export function insertDesignatedDeployment(client: PoolClient, designation: Desi
   return repository.insertDesignatedDeployment(client, designation, {
     epoch: randomUUID(),
     continuity: DESIGNATED_CONTINUITY,
-    build: DESIGNATED_EFFECTS_BUILD,
+    build: FIFTH_EFFECTS_BUILD,
   })
 }
 

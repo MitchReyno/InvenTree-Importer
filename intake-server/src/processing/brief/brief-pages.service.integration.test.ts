@@ -31,7 +31,7 @@ useSystemClock()
 
 describe('paging a brief within its bounds', () => {
   test('a large brief keeps the manifest under its cap, its opening within budget and its pages sealed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     await largeNotes(fixture, batchId)
@@ -43,7 +43,7 @@ describe('paging a brief within its bounds', () => {
     const attemptId = await requeueResearch(fixture, batchId, led.id)
     const sealed = await sealedInput(fixture, attemptId)
     const manifest = stageInput(sealed.manifest)
-    // Start pins the lot's stable identity, as stable-identity queueing does.
+    // Start pins the lot's stable identity, as Match's queueing does.
     const [identity] = await batch.identities(led.id)
     assert.deepEqual(manifest.pinned_proposal_ids, [identity.id])
     assert.ok(sealed.bytes.length <= MAX_PROCESSING_INPUT_BYTES)
@@ -101,7 +101,7 @@ describe('paging a brief within its bounds', () => {
   })
 
   test('an entry larger than a page has a page of its own', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     // The longest note capture allows, in four-byte characters: over 32 KiB as one entry.
@@ -126,7 +126,7 @@ describe('paging a brief within its bounds', () => {
 
   describe('keeping a current view', () => {
     test('a kept current view larger than the default JSON bound reads back', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
       const manifest = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)

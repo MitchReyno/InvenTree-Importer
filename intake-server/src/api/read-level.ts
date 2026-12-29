@@ -30,7 +30,6 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
   continuation: 1,
   match_work: 2,
-  match_batches: 2,
   parked: 2,
   resume_unavailable: 2,
   archived_batch: 2,
@@ -83,7 +82,9 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
 
 /**
  * The read level that added each later value of a field an item can't go without. An older build
- * refuses the whole list for one, so the item is taken out of it.
+ * refuses the whole list for one, so the item is taken out of it. Never a step of a round, or what
+ * says of one: a page that hid it could approve a write it never showed. `docs/development.md` says
+ * what a page from before a new kind does.
  */
 const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   group: { problem: 10 },

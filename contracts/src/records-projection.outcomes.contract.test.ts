@@ -307,23 +307,6 @@ test('a lot’s identity keeps the reason its Examine candidate gave, before and
   }
 })
 
-describe('an earlier batch', () => {
-  test('keeps its Accept for an estimate and has no outcomes', () => {
-    const { pipeline: _pipeline, ...read } = processing([examineJob()])
-    const snapshot = onPart({ lot: { estimated_quantity: '50' } })
-    const result = projectRecords({
-      capture: snapshot,
-      processing: read,
-      lotGroups: null,
-      settings: HOLDING,
-    })
-    const record = result.records.find((item) => item.key === `stock_item:${lot}`)!
-    assert.strictEqual(record.decision?.code, 'quantity_required')
-    assert.isUndefined(record.asked)
-    assert.notProperty(record.fields[0].origin, 'used')
-  })
-})
-
 describe('a /7 lot’s other values', () => {
   test('a Medium Research parameter is unconfirmed but never blocks: only fields that ask do', () => {
     const spec = {

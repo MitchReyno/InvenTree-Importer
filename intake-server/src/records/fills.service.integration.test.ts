@@ -79,7 +79,7 @@ describe('confirming fills', () => {
    * Frequency value for its category's template 205: Match asks, and the lot is still undecided.
    */
   async function askedReel(t: TestContext, note = REEL) {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
+    const batch = await formedBatch(t, { identify: true, note })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture, {
       parts: [{ pk: 3104, name: 'XTAL-0016', category: 84, image: 'part.png' }],

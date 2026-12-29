@@ -25,7 +25,6 @@ describe('image-tools', () => {
       store: batch.store,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
       imageOperations: operations,
     })
@@ -90,7 +89,7 @@ describe('image-tools', () => {
   }
 
   test('an image rendered while its photo was removed is not returned', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const source = await photo(batch)
     const real = childImageOperations()
     let release: () => void = () => {}
@@ -122,7 +121,7 @@ describe('image-tools', () => {
   })
 
   test('fakeImageOperations agrees with the real decoder child on the outcomes moved cases assert', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const imager = await running(batch.fixture, images.attemptId)

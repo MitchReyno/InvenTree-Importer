@@ -258,10 +258,10 @@ describe('ExistingPartChanges', () => {
     const waiting = confirmedTolerance('5%', {
       state: 'confirmed_unavailable',
       detail:
-        'Confirmed, but this deployment can’t change an existing Part yet: it needs the fifth effects version.',
+        'Confirmed, but this deployment can’t change an existing Part: it isn’t set up to write those changes.',
     })
     const { unmount } = render(section(partRecord([waiting], unapplied), readPart))
-    expect(screen.getByText(/needs the fifth effects version/)).toBeVisible()
+    expect(screen.getByText(/isn’t set up to write those changes/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Clear Tolerance' })).toBeEnabled()
     expect(screen.queryByLabelText('MPN')).toBeNull()
     unmount()

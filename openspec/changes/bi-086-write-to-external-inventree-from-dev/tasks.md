@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-086-write-to-external-inventree-from-dev` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-085-write-to-inventree-1-7`](../bi-085-write-to-inventree-1-7/proposal.md) and [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/proposal.md).
+- Related changes: [`bi-085-write-to-inventree-1-7`](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md) and [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the [`development-launcher`](specs/development-launcher/spec.md) and [`inventory-target-protection`](specs/inventory-target-protection/spec.md) deltas.
 - Reuse decision: extend the launcher, designation and the runner's setup. No new package.
 - Decisions EW-1 to EW-4 are settled in the proposal.
@@ -49,15 +49,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: EW-1. Nothing here may be pointed at a real server.
 
-- [ ] 1.1 RED: add the settings table, code check, change during startup, designation and each interruption of it, missing gate, live then read-only, start, source change and stop tests.
+- [x] 1.1 RED: add the settings table, code check, change during startup, designation and each interruption of it, missing gate, live then read-only, start, source change and stop tests.
 
-- [ ] 1.2 GREEN: resolve the settings, add the code check, give the live app its own state, and make the local writer code general.
+- [x] 1.2 GREEN: resolve the settings, add the code check, give the live app its own state, and make the local writer code general.
 
-- [ ] 1.3 GREEN: add `dev:designate` and the startup lines.
+- [x] 1.3 GREEN: add `dev:designate` and the startup lines.
 
-- [ ] 1.4 Check that the writer token reaches only setup, designation and the runner.
+- [x] 1.4 Check that the writer token reaches only setup, designation and the runner.
 
-- [ ] 1.5 Check every place that branches on the target kind or on writer state, including `agents:reap`, which runs setup too. `tooling/codex-login.cjs` and `tooling/dev/wipe-batches.cjs` work out the state directory themselves, so give all three one helper; otherwise a wipe with live settings would act on the read-only app.
+- [x] 1.5 Check every place that branches on the target kind or on writer state, including `agents:reap`, which runs setup too. `tooling/codex-login.cjs` and `tooling/dev/wipe-batches.cjs` work out the state directory themselves, so give all three one helper; otherwise a wipe with live settings would act on the read-only app.
 
 ## 2. Write the live app guide
 
@@ -77,11 +77,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: it must say plainly that the app's record of writes can be lost, and what to check before approving the same lots again.
 
-- [ ] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, and throwing an app instance away.
+- [x] 2.1 Write the guide: InvenTree users and sign-in, settings, designation, starting, stopping, a blocked runner after a crash, starting again before editing after a force-kill ([#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542)), and throwing an app instance away.
 
-- [ ] 2.2 Correct the guides that say an external server can't be written to.
+- [x] 2.2 Correct the guides that say an external server can't be written to.
 
-- [ ] 2.3 Add to the project instructions that app data stays disposable until Mitch says otherwise, so that the first real write doesn't start the rule for real batches.
+- [x] 2.3 Add to the project instructions that app data stays disposable until Mitch says otherwise, so that the first real write doesn't start the rule for real batches.
 
 ## 3. Make the first real write
 

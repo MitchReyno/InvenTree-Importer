@@ -11,7 +11,7 @@ import { categoryLookupServer } from './serve.service.ts'
 useSystemClock()
 
 async function researching(t: Parameters<typeof formedBatch>[0]) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   return { batch, fixture: batch.fixture, ...(await researchSession(batch)) }
 }
 

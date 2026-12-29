@@ -10,7 +10,7 @@ useSystemClock()
 
 describe('a fact’s label crop in session history', () => {
   test('a quantity read from a label observation opens its crop from session history', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

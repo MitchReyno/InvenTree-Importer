@@ -21,15 +21,14 @@ import {
 import type { SessionBriefPageDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { resolveSessionCapability } from './capability.service.ts'
-import { readBriefPage, retainBriefView, stagePrincipal } from './brief-read.service.ts'
+import { readBriefPage, retainBriefView } from './brief-read.service.ts'
 import { BRIEF_VIEWS_PER_ATTEMPT } from '#/processing/brief/brief-pages.service.ts'
 
 useSystemClock()
 
 describe('reading a sealed brief', () => {
-  test('read_batch gives a /7 lead its brief with full readings; earlier leads keep their view', async (t) => {
-    const stage = await formedBatch(t, { stageInputs: true })
-    const legacy = await formedBatch(t)
+  test('read_batch gives the lead its brief with full readings', async (t) => {
+    const stage = await formedBatch(t)
     await edit(stage.fixture, stage.batchId, { kind: 'add_part', label: 'Crystal Part' })
     await withClients(async (open) => {
       const lead = await open(stage.deps.toolUrl, await running(stage.fixture, stage.leadAttempt))
@@ -53,35 +52,11 @@ describe('reading a sealed brief', () => {
       const old = await call(lead, 'read_batch', { revision: sealed.brief.revision })
       assert.strictEqual(old.revision, sealed.brief.revision)
       assert.deepEqual(old.brief!.newer, { revision: read.revision })
-
-      const legacyLead = await open(
-        legacy.deps.toolUrl,
-        await running(legacy.fixture, legacy.leadAttempt),
-      )
-      const view = await call(legacyLead, 'read_batch', {})
-      assert.strictEqual(view.ok, true)
-      assert.strictEqual(view.brief, undefined)
-      assert.strictEqual(
-        view.batch!.revision,
-        (await snapshotOf(legacy.fixture, legacy.batchId)).revision,
-      )
-      // An earlier lead keeps its read_batch as it was: no arguments.
-      assert.strictEqual(await readBatchTakes(legacyLead, 'page_token'), false)
-      assert.strictEqual(
-        (await call(legacyLead, 'read_batch', { page_token: 'abc' })).error,
-        'validation_failed',
-      )
-      const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-      const legacyResearch = await open(
-        legacy.deps.toolUrl,
-        await running(legacy.fixture, row.attempt_id),
-      )
-      assert.strictEqual((await toolNames(legacyResearch)).includes('read_lot'), false)
     })
   })
 
   test('a current brief past the page bound is refused while earlier views still page', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
     const token = await running(fixture, row.attempt_id)
@@ -162,7 +137,7 @@ describe('reading a sealed brief', () => {
   })
 
   test('long group instructions are entries of their own, and all of them page', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
     // Eight instructions of 8,192 four-byte characters: together past one entry's 192 KiB.
@@ -197,7 +172,7 @@ describe('reading a sealed brief', () => {
 
   describe('paging a current brief', () => {
     test('an edit after queueing or between pages never mixes two briefs in one page sequence', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const led = await batch.lot('led 0603 red')
       await largeNotes(fixture, batchId)
@@ -277,7 +252,7 @@ describe('reading a sealed brief', () => {
     })
 
     test('retiring the groups behind an oversized brief lets it be read and sealed again', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       const groups: string[] = []
@@ -290,7 +265,7 @@ describe('reading a sealed brief', () => {
         )
         await fixture.db.pool.query(
           `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
-       VALUES(gen_random_uuid(),$1,$2,1,$3,$4)`,
+         VALUES(gen_random_uuid(),$1,$2,1,$3,$4)`,
           [batchId, group, '\u{1F4C4}'.repeat(8192), fixture.identity.actor],
         )
       }
@@ -304,7 +279,7 @@ describe('reading a sealed brief', () => {
         for (const group of groups) {
           await fixture.db.pool.query(
             `INSERT INTO media_group_history(id,batch_id,group_id,revision,label,retired,actor_id)
-         VALUES(gen_random_uuid(),$1,$2,1,'Retired',true,$3)`,
+           VALUES(gen_random_uuid(),$1,$2,1,'Retired',true,$3)`,
             [batchId, group, fixture.identity.actor],
           )
         }
@@ -321,7 +296,7 @@ describe('reading a sealed brief', () => {
     })
 
     test('a continued view dropped by a read at once is kept again with the page it served', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const led = await batch.lot('led 0603 red')
       await largeNotes(fixture, batchId)
@@ -335,7 +310,7 @@ describe('reading a sealed brief', () => {
         // full store's eviction would, before the continuation keeps what it read.
         const read = await transaction(fixture.runner.pool, async (client) => {
           const principal = (await resolveSessionCapability(client, token))!
-          return readBriefPage(client, fixture.config, stagePrincipal(principal), {
+          return readBriefPage(client, fixture.config, principal, {
             page_token: first.brief!.next_page_token!,
           })
         })
@@ -354,7 +329,7 @@ describe('reading a sealed brief', () => {
     })
 
     test('read_lot reads only its own lot, with tokens of its own attempt', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const { lot: led, row: ledRow } = await successorOf(batch, 'led 0603 red', 'research')
       const { lot: crystal, row: crystalRow } = await successorOf(batch, '16 mhz crystal', 'images')
@@ -395,7 +370,7 @@ describe('reading a sealed brief', () => {
     })
 
     test("reads at once keep the view bound and don't fail on each other", async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       await withClients(async (open) => {

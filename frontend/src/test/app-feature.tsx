@@ -323,7 +323,7 @@ export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
       running: 0,
       lots: read.lots.length,
       paused: false,
-      steps: { examine: idleStep, research: idleStep, images: idleStep, inventory: idleStep },
+      steps: { examine: idleStep, research: idleStep, images: idleStep },
     },
     review: {
       to_check: read.lots.length,

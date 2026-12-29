@@ -60,7 +60,7 @@ describe('the tools a stage session is offered', () => {
 
   for (const profileId of STAGE_ONLY_PROFILES) {
     test(`read_guide serves ${profileId}’s sealed sections, the same for every session of the profile`, async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true, profileId })
+      const batch = await formedBatch(t, { profileId })
       const { fixture, deps, leadAttempt } = batch
       const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
       const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
@@ -122,7 +122,7 @@ describe('the tools a stage session is offered', () => {
   }
 
   test('a stage session’s propose description writes out every source kind a proposal may rely on', async (t) => {
-    const { fixture, deps, leadAttempt } = await formedBatch(t, { stageInputs: true })
+    const { fixture, deps, leadAttempt } = await formedBatch(t)
     const token = await running(fixture, leadAttempt)
     await withClients(async (open) => {
       const { tools } = await (await open(deps.toolUrl, token)).listTools()
@@ -149,20 +149,8 @@ describe('the tools a stage session is offered', () => {
     })
   })
 
-  test('a /6 session is offered none of read_guide, read_vocabulary and flag', async (t) => {
-    const legacy = await formedBatch(t)
-    const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-    const token = await running(legacy.fixture, row.attempt_id)
-    await withClients(async (open) => {
-      const names = await toolNames(await open(legacy.deps.toolUrl, token))
-      assert.strictEqual(names.includes('read_guide'), false)
-      assert.strictEqual(names.includes('read_vocabulary'), false)
-      assert.notInclude(names, 'flag')
-    })
-  })
-
   test('read_vocabulary lists the batch’s catalogue records by kind and name, in pages', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, deps, batchId, leadAttempt } = batch
     const { ids, contextId } = await observe(fixture, batchId, CATALOGUE)
     const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
@@ -271,7 +259,7 @@ describe('the tools a stage session is offered', () => {
   }
 
   test('vocabulary tokens hold any search and only the offsets they were issued with', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, deps, batchId } = batch
     // The longest search, in four-byte characters, within the batch's 100 read observations.
     const search = '\u{1F50C}'.repeat(100)

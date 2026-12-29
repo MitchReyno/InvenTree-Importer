@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { WritesBlocked } from '#/lifecycle/write-gate'
+import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { captureCommandRefusal } from './command-refusal'
 
 describe('captureCommandRefusal', () => {
@@ -20,6 +20,27 @@ describe('captureCommandRefusal', () => {
     ]) {
       expect(captureCommandRefusal(error)).toMatchObject({ kind: 'refused' })
     }
+  })
+
+  it('reads any other 4xx as refused, with or without words of its own', () => {
+    for (const [code, message] of [
+      ['lot_already_approved', /already approved/],
+      ['location_proposal_stale', /proposed location changed/],
+      ['a_code_added_later', /did not accept this change/],
+    ] as const) {
+      const refusal = captureCommandRefusal(new IntakeRequestError(409, code))
+      expect(refusal, code).toEqual({ kind: 'refused', message: expect.stringMatching(message) })
+    }
+  })
+
+  it('reads a command this page couldn’t send as refused', () => {
+    expect(captureCommandRefusal(new WritesBlocked('no_database'))).toMatchObject({
+      kind: 'refused',
+    })
+  })
+
+  it('keeps the input when the database was restored after it was sent', () => {
+    expect(captureCommandRefusal(new HistoryChanged(200))).toEqual({ kind: 'unknown' })
   })
 
   it('reads another client’s save first as a conflict', () => {

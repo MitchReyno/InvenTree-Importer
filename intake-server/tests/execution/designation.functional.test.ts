@@ -47,14 +47,14 @@ describe('designation', () => {
   const READER_TOKEN = 'inv-synthetic0reader-20261211'
   const ADMIN_TOKEN = 'inv-synthetic0admin-20261211'
 
-  /** The writer's role map as the local 1.5.0 stack reports `intake-writer`'s (task 1). */
+  /** The writer's rulesets as recorded (`inventree-1.7.8/user_me_roles_writer.json`), and one it lacks. */
   const WRITER_ROLES = {
     admin: ['view'],
-    part_category: ['view', 'add', 'change', 'delete'],
-    part: ['view', 'add', 'change', 'delete'],
-    stock_location: ['view', 'add', 'change', 'delete'],
-    stock: ['view', 'add', 'change', 'delete'],
-    purchase_order: ['view', 'add', 'change', 'delete'],
+    part_category: ['view', 'add', 'change'],
+    part: ['view', 'add', 'change'],
+    stock_location: ['view', 'add', 'change'],
+    stock: ['view', 'add', 'change'],
+    purchase_order: ['view', 'add', 'change'],
     build: null,
   }
 
@@ -70,10 +70,10 @@ describe('designation', () => {
 
   /**
    * A scripted InvenTree identity server behind the transport's send seam. Shapes follow the pinned
-   * API schema (`InfoApi`, `MeUser`, `Role` in `docs/InvenTree API.yaml`) and the replies task 1
-   * recorded on the local 1.5.0 stack: an unknown token gets 401 "Invalid token." on every path
-   * (`inventree-1.5.0/sequence_invalid_token.json`), `GET /api/` names
-   * `apiVersion` 530, `GET /api/user/me/` the token's user and `GET /api/user/me/roles/` its
+   * API schema (`InfoApi`, `MeUser`, `Role` in `docs/InvenTree API.yaml`) and the recorded
+   * replies: an unknown token gets 401 "Invalid token." on every path
+   * (`inventree-1.5.0/sequence_invalid_token.json`), `GET /api/` names `apiVersion` 570
+   * (`inventree-1.7.8/api_root.json`), `GET /api/user/me/` the token's user and `GET /api/user/me/roles/` its
    * ruleset map. Any other request is a 404.
    */
   function identityServer(script: ScriptedServer = {}) {
@@ -96,8 +96,8 @@ describe('designation', () => {
       if (url.pathname === '/api/') {
         return json({
           server: 'InvenTree',
-          version: script.version ?? '1.5.0',
-          apiVersion: script.apiVersion ?? 530,
+          version: script.version ?? '1.7.8',
+          apiVersion: script.apiVersion ?? 570,
         })
       }
       if (url.pathname === '/api/user/me/') {
@@ -211,8 +211,8 @@ describe('designation', () => {
         {
           id: result.deploymentId,
           origin: LOCAL,
-          build: 'bench-effects/4',
-          capability: 'inventree-effects/1',
+          build: 'bench-effects/5',
+          capability: 'inventree-effects/2',
           context: fixture.identity.context,
         },
       )
@@ -235,7 +235,7 @@ describe('designation', () => {
             kind: 'local',
             label: 'Bench stock',
             writer: ['41', 'intake-writer'],
-            api: 530,
+            api: 570,
           },
         ],
       )
@@ -251,8 +251,8 @@ describe('designation', () => {
           contextId: fixture.identity.context,
           origin: LOCAL,
           continuity: deployment[0].continuity,
-          build: 'bench-effects/4',
-          capability: 'inventree-effects/1',
+          build: 'bench-effects/5',
+          capability: 'inventree-effects/2',
           targetClass: 'designated',
         }),
       )
@@ -277,8 +277,8 @@ describe('designation', () => {
         targetId: fixture.identity.target,
         contextId: fixture.identity.context,
         continuity: deployment[0].continuity,
-        build: 'bench-effects/4',
-        capability: 'inventree-effects/1',
+        build: 'bench-effects/5',
+        capability: 'inventree-effects/2',
       } as never)
 
       const stored = await fixture.db.pool.query(
@@ -354,7 +354,7 @@ describe('designation', () => {
 
   test('an unsupported server version is refused after the version read alone', async () => {
     const fixture = await designationFixture()
-    const server = identityServer({ apiVersion: 529 })
+    const server = identityServer({ version: '1.5.0', apiVersion: 530 })
     try {
       const error = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
 
@@ -439,6 +439,35 @@ describe('designation', () => {
       }
 
       assert.deepEqual(await fixture.created(), before)
+    } finally {
+      await fixture.close()
+    }
+  })
+
+  test('a target designated on the fourth effects version is refused before any request, and not moved', async () => {
+    const fixture = await designationFixture()
+    try {
+      await designate(fixture.db.pool, fixture.input(), identityServer().send)
+      // As a build before the fifth version recorded it; the row is otherwise immutable.
+      await transaction(fixture.db.pool, async (client) => {
+        await client.query('SET LOCAL session_replication_role = replica')
+        await client.query(
+          "UPDATE executor_deployment SET build='bench-effects/4', capability='inventree-effects/1'",
+        )
+      })
+      for (const activated of [true, false]) {
+        if (!activated) {
+          await rm(join(fixture.gateRoot, 'activation.json'))
+        }
+        const before = await fixture.created()
+        const server = identityServer()
+        const error = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
+        assert.strictEqual(error.code, 'designation_exists')
+        assert.deepEqual(server.calls, [])
+        assert.deepEqual(await fixture.created(), before)
+      }
+      const deployments = await fixture.db.pool.query('SELECT capability FROM executor_deployment')
+      assert.deepEqual(deployments.rows, [{ capability: 'inventree-effects/1' }])
     } finally {
       await fixture.close()
     }
@@ -808,7 +837,7 @@ describe('designation', () => {
         origin: EXTERNAL,
         protectedOrigins: ['http://127.0.0.1:4300'],
         credential: WRITER_TOKEN,
-        effectsCapability: 'inventree-effects/1',
+        effectsCapability: 'inventree-effects/2',
       }
 
       const bound = await bindDesignatedProfile(runner.pool, deploymentId, profile)
@@ -818,6 +847,7 @@ describe('designation', () => {
         { targetId: randomUUID() },
         { contextId: randomUUID() },
         { effectsCapability: 'owned-fake-effects/3' as const },
+        { effectsCapability: 'inventree-effects/1' as const },
       ]) {
         await expect(
           bindDesignatedProfile(runner.pool, deploymentId, { ...profile, ...mismatch }),
@@ -884,7 +914,7 @@ describe('designation', () => {
         CHECKS,
         'nothing but the two checks was sent',
       )
-      const upgraded = identityServer({ version: '1.7.8', apiVersion: 570 })
+      const upgraded = identityServer({ version: '1.8.0', apiVersion: 600 })
       await expect(
         requireDesignatedWriter(runner.pool, deploymentId, bound, upgraded.send),
       ).rejects.toThrow(/server_version_unsupported/)
@@ -982,8 +1012,8 @@ describe('designation', () => {
           }),
         )
       await expect(reserve(buildStageEffectsPlan(input))).rejects.toThrow(/unsupported_capability/)
-      // A `/4` plan passes the capability check and stops only at the missing source.
-      await expect(reserve(buildRealServerPlan(input, 'inventree-effects/1'))).rejects.toThrow(
+      // A `/5` plan passes the capability check and stops only at the missing source.
+      await expect(reserve(buildRealServerPlan(input, 'inventree-effects/2'))).rejects.toThrow(
         /original_source_authority_missing/,
       )
       const runs = await fixture.db.pool.query('SELECT count(*)::int AS count FROM executor_run')
@@ -1013,7 +1043,7 @@ describe('designation', () => {
           writes: 'local_inventree',
           label: 'Bench stock',
           writer: 'intake-writer',
-          stockDetails: false,
+          stockDetails: true,
         },
       )
       assert.deepEqual(
@@ -1022,7 +1052,7 @@ describe('designation', () => {
           writes: 'designated_server',
           label: 'Workshop InvenTree',
           writer: 'intake-writer',
-          stockDetails: false,
+          stockDetails: true,
         },
       )
       const none = { writes: 'none' as const, label: null, writer: null, stockDetails: false }

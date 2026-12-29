@@ -27,7 +27,6 @@ function attention(overrides: Partial<BatchAttentionDto> = {}): BatchAttentionDt
         examine: { ...none, questions: 1, jobs: 12, ready: 12 },
         research: { ...none, jobs: 12, ready: 7, running: 2 },
         images: { ...none, questions: 2, failed: 1, jobs: 12, ready: 9 },
-        inventory: none,
       },
     },
     review: { to_check: 8, changed_after_review: 1, needs_answer: 3, to_decide: 3, records: 46 },
@@ -52,7 +51,6 @@ const quiet: TabCountInput = {
         examine: { ...none, jobs: 12, ready: 12 },
         research: { ...none, failed: 2, jobs: 12, ready: 7 },
         images: none,
-        inventory: none,
       },
     },
     review: { to_check: 0, changed_after_review: 2, needs_answer: 0, to_decide: 0, records: 46 },
@@ -135,7 +133,6 @@ describe('stepStatus', () => {
           examine: { ...none, failed: 1, jobs: 3, ready: 2 },
           research: { ...none, failed: 1, jobs: 1 },
           images: none,
-          inventory: none,
         },
       },
     })

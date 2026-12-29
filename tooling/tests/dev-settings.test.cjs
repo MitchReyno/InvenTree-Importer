@@ -210,7 +210,7 @@ test('an explicit mock overrides the real-server settings and names them', () =>
   ])
 })
 
-test('the read-only switch applies to the mock and the local stack, and an external server needs designating', () => {
+test('the read-only switch applies to the mock and the local stack', () => {
   assert.equal(resolveDevelopmentSettings({ INTAKE_INVENTREE_READ_ONLY: 'true' }).readOnly, true)
   assert.equal(
     resolveDevelopmentSettings({
@@ -225,20 +225,149 @@ test('the read-only switch applies to the mock and the local stack, and an exter
   })
   assert.equal(writable.readOnly, false)
   assert.deepEqual(writable.targetSettings, { INTAKE_TARGET_PROFILE: 'local-inventree' })
-  for (const value of ['false', '0']) {
+})
+
+const LIVE = {
+  ...EXTERNAL,
+  INTAKE_INVENTREE_READ_ONLY: 'false',
+  INTAKE_INVENTREE_WRITE_ORIGIN: EXTERNAL.INTAKE_INVENTREE_URL,
+  INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+  INTAKE_ACCESS_MODE: 'inventree-login',
+  INTAKE_USE_MOCK_AI_AGENTS: 'false',
+}
+const REPOSITORY = { repository: '/work/repository' }
+
+test('complete live settings make an external server writable, and nothing less does', () => {
+  const live = resolveDevelopmentSettings(LIVE, REPOSITORY)
+  assert.equal(live.readOnly, false)
+  assert.deepEqual(live.live, { writerTokenFile: '/private/live/writer-token' })
+  assert.equal(live.targetSettings.INTAKE_TARGET_PROFILE, 'read-only')
+
+  const without = (name) => {
+    const { [name]: _dropped, ...rest } = LIVE
+    return rest
+  }
+  const cases = [
+    [without('INTAKE_INVENTREE_WRITE_ORIGIN'), ['INTAKE_INVENTREE_WRITE_ORIGIN']],
+    [
+      { ...LIVE, INTAKE_INVENTREE_URL: 'https://another.example.invalid' },
+      ['INTAKE_INVENTREE_WRITE_ORIGIN'],
+    ],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITE_ORIGIN: `${EXTERNAL.INTAKE_INVENTREE_URL}/` },
+      ['INTAKE_INVENTREE_WRITE_ORIGIN'],
+    ],
+    [without('INTAKE_INVENTREE_WRITER_TOKEN_FILE'), ['INTAKE_INVENTREE_WRITER_TOKEN_FILE']],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITER_TOKEN_FILE: 'writer-token' },
+      ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+    ],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/work/repository/.env.writer' },
+      ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+    ],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/../work/repository/token' },
+      ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+    ],
+    [without('INTAKE_ACCESS_MODE'), ['INTAKE_ACCESS_MODE']],
+    [without('INTAKE_USE_MOCK_AI_AGENTS'), ['INTAKE_USE_MOCK_AI_AGENTS']],
+    [
+      { ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: '0' },
+      [
+        'INTAKE_INVENTREE_WRITE_ORIGIN',
+        'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
+        'INTAKE_ACCESS_MODE',
+        'INTAKE_USE_MOCK_AI_AGENTS',
+      ],
+    ],
+  ]
+  for (const [settings, names] of cases) {
     assert.throws(
-      () => resolveDevelopmentSettings({ ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: value }),
+      () => resolveDevelopmentSettings(settings, REPOSITORY),
       (error) => {
-        const lines = settingsRefusalLines(error).join('\n')
-        return (
-          error.message === 'inventree_writes_need_designation' &&
-          /INTAKE_INVENTREE_READ_ONLY: .*pnpm apply:designate/.test(lines) &&
-          !lines.includes('synthetic-read-token') &&
-          !lines.includes('inventory.example.invalid')
+        assert.equal(error.message, 'inventree_writes_need_designation')
+        assert.deepEqual(
+          error.names.map(({ name }) => name),
+          [...names, 'INTAKE_INVENTREE_READ_ONLY'],
         )
+        const lines = settingsRefusalLines(error).join('\n')
+        assert.match(lines, /pnpm dev:designate/)
+        assert.doesNotMatch(lines, /synthetic-read-token|example\.invalid|\/private|\/work/)
+        return true
       },
+      JSON.stringify(names),
     )
   }
+})
+
+test('writing to an external server needs HTTPS, whatever else is set', () => {
+  const plain = 'http://inventory.example.invalid'
+  assert.throws(
+    () =>
+      resolveDevelopmentSettings(
+        { ...LIVE, INTAKE_INVENTREE_URL: plain, INTAKE_INVENTREE_WRITE_ORIGIN: plain },
+        REPOSITORY,
+      ),
+    (error) => error.names.some(({ name }) => name === 'INTAKE_INVENTREE_URL'),
+  )
+  for (const address of [
+    'https://inventory.example.invalid/',
+    'https://Inventory.example.invalid',
+    'https://inventory.example.invalid:443',
+  ]) {
+    const settings = {
+      ...LIVE,
+      INTAKE_INVENTREE_URL: address,
+      INTAKE_INVENTREE_WRITE_ORIGIN: address,
+    }
+    assert.throws(
+      () => resolveDevelopmentSettings(settings, REPOSITORY),
+      (error) => error.names[0].name === 'INTAKE_INVENTREE_URL',
+      address,
+    )
+  }
+  const loopback = 'http://127.0.0.1:8000'
+  assert.throws(
+    () =>
+      resolveDevelopmentSettings(
+        { ...LIVE, INTAKE_INVENTREE_URL: loopback, INTAKE_INVENTREE_WRITE_ORIGIN: loopback },
+        REPOSITORY,
+      ),
+    { message: 'inventree_writes_need_designation' },
+  )
+})
+
+test('live settings without the read-only switch still only read', () => {
+  const { INTAKE_INVENTREE_READ_ONLY: _dropped, ...rest } = LIVE
+  const resolved = resolveDevelopmentSettings(rest, REPOSITORY)
+  assert.equal(resolved.readOnly, true)
+  assert.equal(resolved.live, null)
+})
+
+test('the live settings mean nothing for the mock and are refused for the local stack', () => {
+  const live = {
+    INTAKE_INVENTREE_WRITE_ORIGIN: EXTERNAL.INTAKE_INVENTREE_URL,
+    INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+  }
+  assert.deepEqual(
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_INVENTREE: 'true', ...live }).ignored,
+    Object.keys(live),
+  )
+  assert.throws(() => resolveDevelopmentSettings({ INTAKE_USE_LOCAL_INVENTREE: 'true', ...live }), {
+    message: 'conflicting_development_target_settings',
+  })
+  assert.throws(() => resolveDevelopmentSettings(live), {
+    message: 'conflicting_development_target_settings',
+  })
+})
+
+test('the startup lines say that a live app writes and which commit it runs', () => {
+  const resolved = resolveDevelopmentSettings(LIVE, REPOSITORY)
+  const summary = startupSummary('read-only', resolved, { commit: 'a'.repeat(40) })
+  assert.match(summary, /^Inventory: external InvenTree \(LIVE: approvals add records to it\)\.$/m)
+  assert.match(summary, /^Code: commit aaaaaaaaaaaa, on main\.$/m)
+  assert.doesNotMatch(summary, /example\.invalid|writer-token/)
 })
 
 test('contradictory or incomplete inventory settings are refused', () => {
@@ -303,7 +432,7 @@ test('retired names are refused with their replacements, the unused ones as unus
   try {
     resolveDevelopmentSettings({
       INTAKE_TARGET_PROFILE: 'local-inventree',
-      INTAKE_PROCESSING_PROFILE: 'native-agent/2',
+      INTAKE_PROCESSING_PROFILE: 'native-agent/3',
       INTAKE_READ_ORIGIN: 'https://inventory.example.invalid',
       INTAKE_DEV_API_KEY: 'synthetic-secret',
       INTAKE_PERSONAL_MANAGEMENT: '1',
@@ -762,36 +891,6 @@ test('VM evidence delivery validates and defaults before launch', () => {
   assert.deepEqual(
     refusedNames({ INTAKE_VM_EVIDENCE_DELIVERY: 'typo' }, 'invalid_development_setting'),
     ['INTAKE_VM_EVIDENCE_DELIVERY'],
-  )
-})
-
-test('catalogue creation is admitted for a local run only with owned_test and the mock inventory', () => {
-  assert.equal(resolveDevelopmentSettings({}).catalogueCreation, false)
-  assert.equal(
-    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' }).catalogueCreation,
-    true,
-  )
-  assert.equal(
-    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: '' }).catalogueCreation,
-    false,
-  )
-  assert.deepEqual(
-    refusedNames({ INTAKE_TEST_CATALOGUE_CREATION: 'true' }, 'invalid_development_setting'),
-    ['INTAKE_TEST_CATALOGUE_CREATION'],
-  )
-  assert.deepEqual(
-    refusedNames(
-      { ...EXTERNAL, INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
-      'invalid_development_setting',
-    ),
-    ['INTAKE_TEST_CATALOGUE_CREATION'],
-  )
-  assert.deepEqual(
-    refusedNames(
-      { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
-      'invalid_development_setting',
-    ),
-    ['INTAKE_TEST_CATALOGUE_CREATION'],
   )
 })
 
