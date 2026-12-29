@@ -25,7 +25,7 @@ import {
   withTicks,
 } from '#/changes/model'
 import { draftIdOf, withCatalogueDetails } from '#/changes/catalogue-rows'
-import { MAX_SELECTED_LOTS } from '#/manual/types'
+import { MAX_SELECTED_LOTS, type ListRead } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { reviewHash } from '#/operator/review-model'
 import { draftHref } from '#/records/catalogue-drafts'
@@ -67,8 +67,7 @@ interface Props {
   preview: ManualPreviewDto | null
   pinnedPreparationId?: string
   busy: boolean
-  /** The workspace is still to be read since what the address names was opened. */
-  reading?: boolean
+  listRead?: ListRead
   choose: (preview: ManualPreviewDto) => void
   /** Prepares exactly these lots; the new preparation is then shown. */
   prepareLots: (lotIds: string[]) => void
@@ -87,7 +86,7 @@ export function ReadyToAdd({
   preview,
   pinnedPreparationId,
   busy,
-  reading = false,
+  listRead = 'landed',
   choose,
   prepareLots,
   approve,
@@ -184,13 +183,15 @@ export function ReadyToAdd({
   const shown = tree?.complete === true
   // An operator approves writes to a server the page can name, so approval waits for the answer.
   const destinationKnown = writesTo !== undefined
-  const approvable = !busy && current && matches && shown && destinationKnown && !batch.archived
+  // While the workspace waits, a read may still settle these, so the wait is the reason given.
+  const settled = waiting !== undefined || (current && shown && destinationKnown)
+  const approvable = !busy && matches && settled && !batch.archived
   // The lots the operator ticked, which approval waits to match the shown preparation.
   const lots = preview ? ticked.length : 0
 
   return (
     <Layout data-columns="two" data-view={treeShown ? 'tree' : 'type'}>
-      {pinnedPreparationId && !current && !reading && (
+      {pinnedPreparationId && !current && listRead === 'landed' && (
         <Banner tone="warn">
           This preparation can’t be approved here: it is stale, already approved or older than those
           shown, and no other has been put in its place. Choose a current one, or change the lots
@@ -260,7 +261,7 @@ export function ReadyToAdd({
             {untickedAll && <Small role="status">Tick at least one lot to add.</Small>}
             {(!matches || !current) &&
               ticked.length > 0 &&
-              (preview === null || !(busy || reading)) && (
+              (preview === null || !(busy || waiting)) && (
                 <CommandButton disabled={busy} onClick={() => prepareLots(ticked)}>
                   Show what will change
                 </CommandButton>
@@ -341,7 +342,7 @@ export function ReadyToAdd({
             </Controls>
           )}
         </HeadRow>
-        {!preview && pinnedPreparationId && reading ? (
+        {!preview && pinnedPreparationId && listRead === 'waiting' ? (
           <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
             {null}
           </ReadState>

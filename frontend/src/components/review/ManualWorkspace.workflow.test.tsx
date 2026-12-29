@@ -1621,6 +1621,8 @@ test('a new preparation and its round are not called unavailable before the list
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('results', runId))
   view.rerender(<ManualWorkspace {...props} stage="results" runId={runId} />)
   expect(screen.getByText('Loading')).toBeInTheDocument()
+  expect(screen.queryByText(/Nothing has been added to InvenTree/)).not.toBeInTheDocument()
+  expect(screen.queryByText('Pending changes')).not.toBeInTheDocument()
   expect(screen.queryByText(/That approval round is unavailable/)).not.toBeInTheDocument()
   await landRound()
   expect(await screen.findByRole('button', { name: 'Queue supervised apply' })).toBeEnabled()
@@ -1667,4 +1669,79 @@ test('Review opened over an older cached read waits for its own before naming an
   render(<ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />)
   await landNewer({ revision: '9007199254740994' })
   expect(await screen.findByText(/Saved capture changed in another client/)).toBeVisible()
+})
+
+test('a warning the list has earned stays when a later read fails', async () => {
+  const client = fakeClient('9007199254740994')
+  const cache = connectedCache()
+  render(
+    <ManualWorkspace
+      batch={batch}
+      client={client}
+      stage="results"
+      runId={runId}
+      navigate={vi.fn()}
+    />,
+    { cache },
+  )
+  expect(await screen.findByText(/That approval round is unavailable/)).toBeVisible()
+  expect(screen.getByText(/Saved capture changed in another client/)).toBeVisible()
+
+  vi.mocked(client.workspace).mockRejectedValueOnce(new Error('offline'))
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batchId) })
+  })
+  expect(await screen.findByText(/Status unavailable/)).toBeVisible()
+  expect(screen.getByText(/That approval round is unavailable/)).toBeVisible()
+  expect(screen.getByText(/Saved capture changed in another client/)).toBeVisible()
+  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+})
+
+test('an approved round is neither loading nor called unavailable when the read after it fails', async () => {
+  const client = fakeClient()
+  await prepareA(client)
+  const user = userEvent.setup()
+  const props = { batch, client, navigate: vi.fn() }
+  const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+    cache: connectedCache(),
+  })
+  const approve = await screen.findByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+  await waitFor(() => expect(approve).toBeEnabled())
+  vi.mocked(client.workspace).mockRejectedValueOnce(new Error('offline'))
+  await user.click(approve)
+  view.rerender(<ManualWorkspace {...props} stage="results" runId={runId} />)
+  expect(await screen.findByText(/Status unavailable/)).toBeVisible()
+  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+  expect(screen.queryByText(/That approval round is unavailable/)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Refresh retained state' }))
+  expect(await screen.findByRole('button', { name: 'Queue supervised apply' })).toBeEnabled()
+})
+
+test('Approve says it is updating even when the cached list is from before its preparation', async () => {
+  const client = fakeClient()
+  const cache = connectedCache()
+  const older = await client.workspace(batchId)
+  await prepareA(client)
+  const props = { batch, client, navigate: vi.fn() }
+  const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+    cache,
+  })
+  const name = 'Approve 1 lot and add to InvenTree'
+  const approve = await screen.findByRole('button', { name })
+  await waitFor(() => expect(approve).toBeEnabled())
+
+  // A cache write is not a read, so the page waits for its own again.
+  const land = holdNextRead(client)
+  act(() => {
+    cache.setQueryData(serverQueryKey(fixtureScope, 'manual', batchId), {
+      ...older,
+      lots: older.lots.map((lot) => ({ ...lot, reviewed: lot.lot_id === a })),
+    })
+    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batchId) })
+  })
+  await waitFor(() => expect(approve).toHaveAccessibleDescription('Updating…'))
+  await land()
+  await waitFor(() => expect(approve).toBeEnabled())
+  view.unmount()
 })
