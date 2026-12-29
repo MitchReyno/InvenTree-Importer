@@ -48,8 +48,18 @@ import {
   knownCompanies,
   knownPartBindings,
   knownRecordBindings,
+  plannedOperations,
   supportedPlan,
 } from './effects-plan.service.ts'
+import { planOrder, type OrderOutcome } from './purchase-order/order-planner.ts'
+import {
+  askedRound,
+  encodeOrderReading,
+  keepOrderReading,
+  sameRound,
+  type AskedRound,
+} from './purchase-order/order-preparation.service.ts'
+import { readOrder } from './purchase-order/order-reading.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
 import { planDrafts, type CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
@@ -85,7 +95,7 @@ import type { Pool, PoolClient } from 'pg'
 import {
   validate,
   type ManualEffectDto,
-  type ManualScopeDto,
+  type ManualPrepareScopeDto,
   type ManualIssueDto,
   type ManualPreviewDto,
   type ManualPreparationResultDto,
@@ -208,6 +218,8 @@ interface PreparationContext {
   matchStandings: ValidationStanding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
   madeBefore: (lotId: string) => MadeByLot
+  /** What the batch asks of a purchase order, or null for a batch with none. */
+  order: AskedRound | null
 }
 
 /** The observation a draft in this scope chose a record from. */
@@ -533,7 +545,7 @@ export async function prepareSelection(
   read: CaptureRead | undefined,
   batchId: string,
   key: string,
-  input: ManualScopeDto,
+  input: ManualPrepareScopeDto,
   attachmentRead: ManualAttachmentRead | undefined,
   match: MatchGateDeps = {},
 ): Promise<ManualPreparationResultDto> {
@@ -588,6 +600,15 @@ export async function prepareSelection(
           ...batchRecordTextIssues(selected.material, companies),
           ...draftedValueIssues(selected.material, parts, catalogue),
         ]
+        const order = await askedRound(client, claims, {
+          source: selected.capture.source,
+          snapshot: selected.capture.snapshot,
+          material: selected.material,
+          parts,
+          companies,
+          capability: binding.capability,
+        })
+        unusable.push(...(order?.issues ?? []))
         if (unusable.length) {
           return blockedPreparation(client, batchId, unusable)
         }
@@ -648,6 +669,7 @@ export async function prepareSelection(
             selected.material,
             claims,
           ),
+          order,
         }
         await appendEvent(client, selected.capture.streamId, 'manual_preparation_started', {
           batch_id: batchId,
@@ -719,6 +741,24 @@ export async function prepareSelection(
         : {}),
     }),
   )
+  const orderReading = retained.order
+    ? await readOrder(
+        pool,
+        match.orders,
+        { batchId, commandId: retained.commandId },
+        retained.order.request,
+        retained.capture.originalSourceKey,
+        deadline,
+      )
+    : null
+  if (retained.order && !orderReading) {
+    readIssues.push(
+      issue(
+        'inventory_read_unavailable',
+        'InvenTree couldn’t show this batch’s purchase order in full. No executable preparation was created; prepare again.',
+      ),
+    )
+  }
   const notes = readIssues.length
     ? []
     : await catalogueNotes(match.reader, retained.catalogue, deadline)
@@ -772,6 +812,7 @@ export async function prepareSelection(
             placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             drafts: planDrafts(retained),
             madeBefore: retained.madeBefore,
+            order: retained.order?.request,
           },
         )
       : EMPTY_STAGE_SCOPE
@@ -794,7 +835,16 @@ export async function prepareSelection(
         )
       }
     }
+    const order = await askedRound(client, claims, {
+      source: capture.source,
+      snapshot: capture.snapshot,
+      material,
+      parts: retained.parts,
+      companies: retained.companies,
+      capability: binding?.capability,
+    })
     const changed =
+      !sameRound(order, retained.order) ||
       !material.bytes.equals(retained.material.bytes) ||
       canonical(reviews) !== retained.reviewBytes.toString('utf8') ||
       canonical(binding) !== canonical(retained.binding)
@@ -808,29 +858,49 @@ export async function prepareSelection(
     }
     let plan: ExecutablePlan | null = null
     let basis: EncodedRecordBasis | null = null
-    if (!issues.length) {
+    let ordered: OrderOutcome | null = null
+    let orderBytes: Buffer | null = null
+    if (!issues.length && isEffectsBinding(binding)) {
+      const records = {
+        ...(await knownRecordBindings(client, capture.source, material, retained.parts, claims)),
+        catalogue: retained.catalogue,
+      }
+      if (order && orderReading) {
+        ordered = planOrder({
+          ...order,
+          reading: orderReading,
+          finishes: input.finishes_order,
+          operations: plannedOperations(binding.capability, material, retained.parts, records),
+          parts: retained.parts,
+          changes: stage.existingPartChanges,
+          companies: records.companies,
+        })
+        const kept = encodeOrderReading({
+          ...order,
+          reading: orderReading,
+          finishes: ordered.order?.finishes ?? false,
+        })
+        issues.push(...ordered.issues, ...('issue' in kept ? [kept.issue] : []))
+        orderBytes = 'bytes' in kept ? kept.bytes : null
+      }
+      if (!issues.length) {
+        plan = supportedPlan(
+          binding,
+          capture.sourceId,
+          capture.originalSourceKey,
+          material,
+          retained.parts,
+          retained.partTransfers,
+          records,
+          stage,
+          ordered ?? undefined,
+        )
+      }
+    } else if (!issues.length) {
+      plan = preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
+    }
+    if (plan) {
       requireReviews(material, reviews)
-      plan = isEffectsBinding(binding)
-        ? supportedPlan(
-            binding,
-            capture.sourceId,
-            capture.originalSourceKey,
-            material,
-            retained.parts,
-            retained.partTransfers,
-            {
-              ...(await knownRecordBindings(
-                client,
-                capture.source,
-                material,
-                retained.parts,
-                claims,
-              )),
-              catalogue: retained.catalogue,
-            },
-            stage,
-          )
-        : preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
       if (isEffectsPlan(plan)) {
         const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
         plan = named.plan
@@ -896,6 +966,7 @@ export async function prepareSelection(
               part_attachments: partAttachmentsPreview(plan, material.effects),
               ...(notes.length ? { catalogue_notes: notes } : {}),
               ...(fileCounts ? { record_file_counts: fileCounts } : {}),
+              ...(ordered?.preview ? { order_plan: ordered.preview } : {}),
             }
           : {}),
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),
@@ -922,6 +993,9 @@ export async function prepareSelection(
         )
         if (basis) {
           await insertPreparationBasis(client, preparationId, basis)
+        }
+        if (orderBytes) {
+          await keepOrderReading(client, retained.commandId, orderBytes)
         }
         if (plan.version !== 'bench-stock-plan/1') {
           await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)

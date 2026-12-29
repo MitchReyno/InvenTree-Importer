@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg'
 import { validate } from '@invimport/contracts'
-import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import {
   draftBindings,
@@ -15,6 +14,7 @@ import {
 } from '#test/support/catalogue-plan.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { id } from '#test/support/effects-run-plan.ts'
+import { listReadJournal } from '#test/support/list-read-journal.ts'
 import { SUPPLIER, suppliedSpec, supplierBinding } from '#test/support/new-supplier.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { type CompanyBinding, type PartBinding } from '#/execution/effects/effects-plan.ts'
@@ -37,49 +37,7 @@ const PRIOR = { runId: id(901), intentId: id(902), pk: '610' }
 const DEADLINE = 10_000
 
 type Row = Record<string, unknown>
-type Answer = { rows: Row[]; count?: number } | { reason: 'permission' | 'malformed' }
-
-/** A preparation's list read journal, its rows read back in the order they are asked for. */
-function journal() {
-  const intents: Row[] = []
-  const results: Row[] = []
-  const keep = (into: Row[]) => (values: readonly unknown[], text: string) => {
-    const [, columns] = /\((.*?)\) values/.exec(text)!
-    const names = columns!.split(', ').map((name) => name.replaceAll('"', ''))
-    const given = [...text.slice(text.indexOf('values')).matchAll(/\$\d+|default/g)]
-    let next = 0
-    into.push(
-      Object.fromEntries(
-        names.map((name, at) => [name, given[at]![0] === 'default' ? null : values[next++]]),
-      ),
-    )
-    return []
-  }
-  const rows = () =>
-    intents
-      .map((intent) => {
-        const read = results.find((result) => result.intent_id === intent.id)!
-        const { lot_id, sequence, intent_bytes, intent_digest } = intent
-        const { outcome, receipt_bytes, receipt_digest } = read
-        return [
-          lot_id,
-          sequence,
-          intent_bytes,
-          intent_digest,
-          outcome,
-          receipt_bytes,
-          receipt_digest,
-        ]
-      })
-      .sort((a, b) => `${a[0]}${a[1]}`.localeCompare(`${b[0]}${b[1]}`))
-  const { pool } = fakePool([
-    { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },
-    { match: 'insert into "manual_list_read_intent"', reply: keep(intents) },
-    { match: 'insert into "manual_list_read_result"', reply: keep(results) },
-    { match: 'from "manual_list_read_intent"', reply: rows },
-  ])
-  return { pool, intents, results }
-}
+type Answer = { rows: Row[]; count?: number } | { reason: 'status' | 'malformed' }
 
 /** InvenTree's lists, by kind; a kind not given is empty. Each read's operation is kept. */
 function inventory(lists: Partial<Record<MatchListOperation['kind'], Answer>> = {}) {
@@ -142,7 +100,7 @@ async function observed(
   planned = plannedOf(catalogue),
 ) {
   const reads = inventory(lists)
-  const retained = journal()
+  const retained = listReadJournal()
   const issues = await observeCatalogueClashes(
     retained.pool,
     reads.reader,
@@ -194,7 +152,7 @@ describe('catalogue-reads.service', () => {
         {
           list_child_categories: { rows: [named(5, 'Memory')] },
           search_parameter_templates: { rows: [named(6, 'GRADE')] },
-          list_companies: { rows: [{ ...maker, is_manufacturer }] },
+          list_companies: { rows: [{ ...maker, is_manufacturer, is_supplier: !is_manufacturer }] },
         },
         catalogueOf({}, ['memory', 'grade', 'acme']),
       )
@@ -252,7 +210,7 @@ describe('catalogue-reads.service', () => {
       await retained([{ ...binding, prior: PRIOR }])
       await expect(retained([])).rejects.toMatchObject({ message: 'retained_preparation_corrupt' })
 
-      const refused = { list_companies: { reason: 'permission' } } as const
+      const refused = { list_companies: { reason: 'status' } } as const
       const unread = await observed(refused, [], plannedOf([], [binding], [supplied]))
       assert.deepEqual(
         unread.issues.map(({ code, lot_id }) => [code, lot_id]),
@@ -279,7 +237,7 @@ describe('catalogue-reads.service', () => {
     useClock(t, manualClock().clock)
     const twice = [...others(99), named(1, 'Grade 0'), named(400, 'Late')]
     for (const [name, answer] of [
-      ['refused', { reason: 'permission' }],
+      ['refused', { reason: 'status' }],
       ['malformed', { reason: 'malformed' }],
       ['short', { rows: others(3), count: 4 }],
       ['repeated', { rows: twice }],
@@ -320,7 +278,7 @@ describe('catalogue-reads.service', () => {
   test('without a reader, or with no time left, nothing is proven', async (t) => {
     const { clock } = manualClock()
     useClock(t, clock)
-    const { pool } = journal()
+    const { pool } = listReadJournal()
     const unread = [['inventory_read_unavailable', DRAFTS.memory.draftId]]
     for (const [reader, deadline] of [
       [undefined, clock.now() + DEADLINE],
@@ -361,7 +319,7 @@ describe('catalogue-reads.service', () => {
     const catalogue = catalogueOf({}, ['memory', 'grade', 'acme'])
     const lists = {
       list_child_categories: { rows: [named(5, 'MEMORY')] },
-      list_companies: { reason: 'permission' as const },
+      list_companies: { reason: 'status' as const },
     }
     const { reader, asked } = inventory(lists)
     const notes = await catalogueNotes(reader, catalogue, clock.now() + DEADLINE)

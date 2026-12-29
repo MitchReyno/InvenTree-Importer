@@ -9,7 +9,8 @@ import {
   type ReadOperation,
 } from '#/inventory/transport.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { decimalText, matchReader, type MatchUnavailableReason } from '#/inventory/match-reads.ts'
+import { matchReader } from '#/inventory/match-reads.ts'
+import { decimalText, type MatchUnavailableReason } from '#/inventory/read-replies.ts'
 
 useSystemClock()
 

@@ -650,7 +650,9 @@ async function main() {
       '/api/v1/activity': { get: get('ManualActivity') },
       '/api/v1/batches/{id}/manual': { get: get('ManualWorkspace') },
       '/api/v1/batches/{id}/reviews': { post: post('ManualScope', 'ManualReviewResult') },
-      '/api/v1/batches/{id}/preparations': { post: post('ManualScope', 'ManualPreparationResult') },
+      '/api/v1/batches/{id}/preparations': {
+        post: post('ManualPrepareScope', 'ManualPreparationResult'),
+      },
       '/api/v1/preparations/{id}/approvals': { post: post('Approval', 'ManualAccepted') },
       '/api/v1/preparation-issue-pages/{id}': { get: get('PreparationIssuePage') },
       '/api/v1/preparations/{id}/tree': { get: get('PreparationTree') },

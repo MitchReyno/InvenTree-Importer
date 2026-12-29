@@ -621,7 +621,7 @@ export const clientOperations = new Map<string, ClientOperation>([
       "timeoutMs": 45000,
       "errorMode": "typed",
       "responseSchema": "ManualPreparationResult",
-      "requestSchema": "ManualScope"
+      "requestSchema": "ManualPrepareScope"
     }
   ],
   [

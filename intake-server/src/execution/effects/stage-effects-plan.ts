@@ -29,6 +29,12 @@ import {
   type PartBinding,
   type RealServerCapability,
 } from './effects-plan.ts'
+import {
+  orderEffects,
+  placeholderEffects,
+  receivedLots,
+  type PurchaseOrderPlan,
+} from './purchase-order-plan.ts'
 import { stageEffects, type GapsFill, type PartImageBinding } from './stage-effects-scope.ts'
 import { stockSteps } from './stock-steps.ts'
 
@@ -80,6 +86,8 @@ export interface StageEffectsPlanInput {
   manufacturerDatasheets?: ManufacturerDatasheet[]
   /** `/5` only: the basis of its provenance files. None was kept for a plan that leaves it out. */
   recordFiles?: EffectsPlan['recordFiles']
+  /** `/5` only, and only for a batch that asks for one. */
+  purchaseOrder?: PurchaseOrderPlan
 }
 
 /**
@@ -111,7 +119,8 @@ export function buildStageEffectsPlan(input: StageEffectsPlanInput) {
 
 /**
  * Builds `/4` or `/5` bytes from the same input, as the capability's version: the `/3` scope plus
- * the steps each stock line derives. A `/5` line also holds its details and tags.
+ * the steps each stock line derives. A `/5` line also holds its details and tags, and a `/5` plan its
+ * purchase order.
  */
 export function buildRealServerPlan(
   input: StageEffectsPlanInput,
@@ -124,6 +133,8 @@ export function buildRealServerPlan(
     existingPartChanges = [],
     manufacturerDatasheets = [],
     recordFiles = { basisDigest: sha256('').toString('hex') },
+    // Left out rather than null: a plan without an order says nothing of one.
+    purchaseOrder,
     ...fields
   } = input
   const partAttachments = input.partAttachments.map((transfer) =>
@@ -137,6 +148,7 @@ export function buildRealServerPlan(
   const plan: EffectsPlan = {
     ...fields,
     ...(fifth ? { catalogue, existingPartChanges, manufacturerDatasheets, recordFiles } : {}),
+    ...(purchaseOrder ? { purchaseOrder } : {}),
     partAttachments,
     version,
     build: EFFECTS_VERSIONS[version].build,
@@ -147,11 +159,13 @@ export function buildRealServerPlan(
       ...recordEffects(input.locations, input.companies),
       ...catalogueCreates(catalogue),
       ...input.parts.flatMap((part) => partEffects(part, catalogue, input.companies)),
+      ...(purchaseOrder ? placeholderEffects(purchaseOrder, input) : []),
       ...partTransferEffects(partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
       ...existingPartEffects(existingPartChanges, catalogue, input.companies),
       ...manufacturerDatasheetEffects(manufacturerDatasheets),
-      ...stockSteps(operations, input.attachments),
+      ...(purchaseOrder ? orderEffects(purchaseOrder, { ...input, operations }) : []),
+      ...stockSteps(operations, input.attachments, receivedLots(purchaseOrder)),
     ],
   }
   const bytes = Buffer.from(canonical(plan))

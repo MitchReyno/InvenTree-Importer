@@ -160,6 +160,11 @@ export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
     case 'create_template':
     case 'create_category_link':
     case 'create_location':
+    case 'create_order':
+    case 'order_note':
+    case 'create_order_line':
+    case 'issue_order':
+    case 'complete_order':
       return { sent: { ...Object.fromEntries(references(input)), ...plain } }
   }
 }

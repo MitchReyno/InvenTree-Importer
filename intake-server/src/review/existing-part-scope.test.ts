@@ -296,6 +296,16 @@ describe('existing-part-scope', () => {
         .message,
       'supplier part from Mouser with the SKU “SKU-9”',
     )
+    // On an order from that supplier the lot keeps its number, so which one it is must be said.
+    const orderedFrom = { supplier: { pk: '72' }, label: 'Mouser' }
+    const ordered = (company: string) => {
+      const companies = [supplier('SKU-1', { pk: company })]
+      const [change] = lots({ companies, found: [{ ...other, number: 'SKU-9' }] })
+      return scope([{ ...change!, orderedFrom }])
+    }
+    assert.deepEqual(ordered('72').codes, [['order_supplier_part_unclear', lot]])
+    assert.include(ordered('72').issues[0]!.message, '“SKU-1”, and its Part has “SKU-9”')
+    assert.deepEqual(ordered('73').codes, [['company_part_present', lot]])
     // Only a manufacturer part with a number can be chosen as InvenTree has it.
     const advice = (companies: CompanyChoice[], number: string | null) =>
       scope(lots({ companies, found: [{ ...other, number }] })).issues[0]!.message

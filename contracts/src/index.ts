@@ -26,6 +26,8 @@ import { captureSchemas } from './capture.ts'
 import { recordSchemas } from './records.ts'
 import { catalogueSchemas } from './catalogue.ts'
 import { manualSchemas } from './manual.ts'
+import { purchaseOrderSchemas } from './purchase-order.ts'
+export * from './purchase-order.ts'
 import { preparationTreeSchemas } from './preparation-tree.ts'
 export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
@@ -259,6 +261,7 @@ export const schemas = {
   ...attentionSchemas,
   ...effectsSchemas,
   ...manualSchemas,
+  ...purchaseOrderSchemas,
   ...preparationTreeSchemas,
   ...processingSchemas,
   ...operatorReviewSchemas,

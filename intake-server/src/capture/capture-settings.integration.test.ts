@@ -1,6 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import { observe } from '#test/support/batch-routes.ts'
+import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
+import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { validate, type CaptureSnapshotDto, type CaptureContextDto } from '@invimport/contracts'
@@ -427,6 +430,25 @@ describe('capture-settings', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  test('a batch keeps its purchase order settings, off or on, and no number too long', async (t) => {
+    const { accepted, fixture, batchId, refused } = await existingPartBatch(t)
+    const mouser = await observe(fixture, batchId, 'company', String(PART_144.supplier.pk))
+    const setting = orderSetting({ receiving: 'link', missing_sku: 'placeholder' })
+    const save = (enabled: boolean, number = 'SO-77') =>
+      orderedSettings(
+        mouser,
+        { ...setting, enabled },
+        { reference: { mode: 'manual', value: number } },
+      )
+    for (const enabled of [true, false, true]) {
+      await accepted(save(enabled))
+      const { settings_intent: kept } = (await fixture.http(`/batches/${batchId}`)).value
+      assert.deepEqual(kept.value.purchase_order, { ...setting, enabled })
+      assert.strictEqual(kept.value.order.reference.value, 'SO-77')
+    }
+    assert.strictEqual(await refused(save(true, 'S'.repeat(65))), 'order_number_too_long')
   })
 
   test('composite settings preserve scoped human notes and roll back foreign subjects', async () => {

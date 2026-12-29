@@ -6,7 +6,9 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun, LATER_RUN, newRecordsRun } from '#test/support/effects-run.ts'
 import { fakeExecutor, journalCreate, RUN, STOCK_PLAN } from '#test/support/fake-executor.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { ORDER_DRAFT, orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { orderStepKey } from './effects/purchase-order-plan.ts'
 import { claimsReader, saidNotMade, uploadClaimKey } from './claims.service.ts'
 
 useSystemClock()
@@ -143,5 +145,18 @@ describe('claims.service', () => {
     const { live } = (await claims.record(plan, DRAFTS.memory.draftId))!
     assert.deepInclude(live, { operationKey: keys.memory, outcome: 'waiting' })
     assert.isNull(await claims.record(plan, DRAFTS.acme.draftId))
+  })
+
+  test('every purchase order of a source is found, and none of its other records', async () => {
+    const { plan } = orderPlan(orderOf({ lots: [orderLot(1), orderLot(2)] }))
+    const { client } = await effectsRun(plan)
+    const orders = await claimsReader(client).orders(plan)
+    assert.deepEqual([...orders.keys()], [ORDER_DRAFT])
+    const operationKey = orderStepKey(ORDER_DRAFT, 'create_order')
+    assert.deepInclude(orders.get(ORDER_DRAFT)!.live, { operationKey, outcome: 'waiting' })
+
+    const catalogue = cataloguePlan(SMALL.memory).plan
+    const other = await effectsRun(catalogue)
+    assert.isEmpty(await claimsReader(other.client).orders(catalogue))
   })
 })

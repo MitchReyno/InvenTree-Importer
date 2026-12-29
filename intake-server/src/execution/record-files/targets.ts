@@ -65,6 +65,12 @@ const RECORDS: Readonly<
   stock_attachment: { model: 'stockitem', owner: 'its_stock_item' },
   create_company: { model: 'company', owner: 'itself' },
   create_manufacturer: { model: 'company', owner: 'itself' },
+  // An order's own steps are told in no file, since apply makes no order yet.
+  create_order: null,
+  order_note: null,
+  create_order_line: null,
+  issue_order: null,
+  complete_order: null,
   create_category: null,
   create_template: null,
   create_category_link: null,

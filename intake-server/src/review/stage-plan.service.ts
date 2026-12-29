@@ -51,6 +51,8 @@ import {
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
+import type { OrderRequest } from './purchase-order/order-facts.ts'
+import { orderedFrom } from './purchase-order/order-request.ts'
 import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 
 /**
@@ -213,6 +215,8 @@ export interface StageOptions {
   drafts?: readonly DraftBinding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
   madeBefore?: (lotId: string) => MadeByLot
+  /** What the batch asks of a purchase order. */
+  order?: OrderRequest
 }
 
 function changesUnavailable(material: Pick<ManualMaterial, 'partChanges'>, why: string) {
@@ -250,6 +254,7 @@ export async function stageScope(
     placesDatasheets = false,
     drafts = [],
     madeBefore = () => NOTHING_MADE,
+    order,
   }: StageOptions = {},
 ): Promise<StageScope> {
   const newParts = placesDatasheets ? newPartMakers(material, parts) : []
@@ -621,6 +626,7 @@ export async function stageScope(
               changes,
               facts: lots.get(lotId)?.changes,
               made: madeBefore(lotId),
+              ...(order ? { orderedFrom: orderedFrom(order, lotId) } : {}),
             },
           ]
         : []

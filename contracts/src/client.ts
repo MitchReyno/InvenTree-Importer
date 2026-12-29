@@ -2,6 +2,7 @@ import type {
   BatchCreate,
   CaptureEdit,
   CaptureObserve,
+  ManualPrepareScope,
   ManualScope,
   Approval,
   ManualRunCommand,
@@ -155,7 +156,7 @@ export function manualClient(baseUrl: string, csrfToken: string, transport: type
         }),
       ),
 
-    prepare: (id: string, input: ManualScope, key: string) =>
+    prepare: (id: string, input: ManualPrepareScope, key: string) =>
       manualPreparationResponse(
         client.POST('/api/v1/batches/{id}/preparations', {
           params: { path: { id } },

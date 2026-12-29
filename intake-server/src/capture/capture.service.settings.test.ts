@@ -4,6 +4,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
+import { orderSetting } from '#test/support/order-settings.ts'
 import { FIRST, SHELF, set, type Change, capture } from '#test/support/fake-capture.ts'
 
 useSystemClock()
@@ -83,6 +84,12 @@ describe('capture.service', () => {
         assert.strictEqual(await refusal(change), 'settings_intent_superseded')
       }
       assert.strictEqual(await refusal({ kind: 'settings', title: 'Drawer 6' }), 'accepted')
+    })
+
+    test('ask for no purchase order while nothing can make one', async () => {
+      const { refusal } = capture()
+      const intent = { ...captureIntentFromLegacy(undefined), purchase_order: orderSetting() }
+      assert.strictEqual(await refusal(settings({ intent })), 'purchase_order_unavailable')
     })
 
     test('hold every stock default', async () => {

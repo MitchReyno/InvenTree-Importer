@@ -550,7 +550,7 @@ A lot whose stock batch or packaging InvenTree would refuse as HTML SHALL be blo
 
 Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft that InvenTree would refuse as a duplicate of an existing record SHALL be blocked with `catalogue_record_exists`, offering that record. A list that is refused or not read in full SHALL NOT count as absence.
 
-An issue about a draft SHALL name a lot whose new Part is still to be made from it, or whose changes to an existing Part name it. It SHALL name a lot whose Part an earlier round made only when no other selected lot uses the draft.
+An issue about a draft SHALL name a lot whose new Part is still to be made from it, or whose changes to an existing Part name it. It SHALL name a lot whose Part an earlier round made only when no other selected lot uses the draft. An issue about text InvenTree would refuse SHALL instead name every selected lot that uses the draft.
 
 #### Scenario: Two-level category for a new Part
 

@@ -30,6 +30,12 @@ const OWN_RECORDS: Readonly<Record<EffectKind | 'create_stock', OwnRecord | null
   manufacturer_datasheet: { makes: 'Attachment' },
   stock_tags: { changes: 'StockItem' },
   stock_note: { makes: 'Note' },
+  // An order's own steps are settled by reading the order and its lines, not one record.
+  create_order: null,
+  order_note: null,
+  create_order_line: null,
+  issue_order: null,
+  complete_order: null,
   part_image: null,
   link_stock_barcode: null,
 }

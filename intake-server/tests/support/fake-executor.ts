@@ -276,7 +276,7 @@ export interface FakeExecutor {
   rowsWritten?: number
   /** The triggers of tables `tables` adds. */
   written?: (table: string, row: Row) => void
-  /** The stock items each of the preparation's list reads found (`listReceipt`, match-gate). */
+  /** The stock items each of the preparation's list reads found (`listReceipt`, read-journal). */
   heldStock?: readonly (readonly string[])[]
 }
 

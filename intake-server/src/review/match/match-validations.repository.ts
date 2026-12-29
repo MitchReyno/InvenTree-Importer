@@ -103,11 +103,11 @@ export function selectValidationManifest(client: PoolClient, batchId: string, co
   )
 }
 
-/** Whose list read a preparation journals: a lot's Match validation, or a catalogue draft's check. */
+/** Whose read a preparation journals: a lot's, a catalogue draft's, or the batch's order's. */
 export interface ListReadScope {
   batchId: string
   commandId: string
-  subjectKind: 'lot' | 'catalogue_draft'
+  subjectKind: 'lot' | 'catalogue_draft' | 'purchase_order'
   subjectId: string
 }
 

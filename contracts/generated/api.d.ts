@@ -5542,7 +5542,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ManualScope"];
+                    "application/json": components["schemas"]["ManualPrepareScope"];
                 };
             };
             responses: {
@@ -7304,6 +7304,7 @@ export interface components {
                 manual: string[];
                 auto: boolean;
             };
+            purchase_order?: components["schemas"]["CapturePurchaseOrder"];
         };
         CaptureSettingsIntentRecord: {
             value: components["schemas"]["CaptureSettingsIntent"];
@@ -10158,7 +10159,7 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "manufacturer_datasheet" | "link_stock_barcode" | "stock_tags" | "stock_note" | "stock_attachment";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "manufacturer_datasheet" | "create_order" | "order_note" | "create_order_line" | "issue_order" | "complete_order" | "link_stock_barcode" | "stock_tags" | "stock_note" | "stock_attachment";
         SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found" | "earlier_stock_found";
         SupportedEffectPreview: {
             operation_key: string;
@@ -10257,6 +10258,12 @@ export interface components {
             expected_batch_revision: string;
             selected_lot_ids: string[];
         };
+        ManualPrepareScope: {
+            /** Format: int64 */
+            expected_batch_revision: string;
+            selected_lot_ids: string[];
+            finishes_order?: boolean;
+        };
         ManualIssue: {
             code: string;
             message: string;
@@ -10270,6 +10277,11 @@ export interface components {
                     pk: string;
                     label: string;
                 };
+            };
+            existing_order?: {
+                /** Format: int64 */
+                pk: string;
+                label: string;
             };
         };
         ManualEffect: {
@@ -10338,6 +10350,7 @@ export interface components {
                 model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company";
                 count: string;
             }[];
+            order_plan?: components["schemas"]["ManualOrderPlan"];
             effects: components["schemas"]["ManualEffect"][];
         };
         ManualAttachment: {
@@ -10568,6 +10581,55 @@ export interface components {
                 state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             }[];
             truncated: boolean;
+        };
+        CapturePurchaseOrder: {
+            enabled: boolean;
+            draft_id: string;
+            receiving: "receive" | "link";
+            missing_sku: "link" | "ask" | "placeholder";
+        };
+        ManualOrderPlan: {
+            existing: null | {
+                /** Format: int64 */
+                pk: string;
+                label: string;
+            };
+            supplier_label: string;
+            number: null | string;
+            purchase_date: null | string;
+            description: string;
+            currency: null | string;
+            note: null | string;
+            receiving: "receive" | "link";
+            lots: {
+                lot_id: string;
+                added: "received" | "linked" | "off_order";
+                line: null | {
+                    state: "new" | "exists";
+                    supplier_part: {
+                        pk: null | string;
+                        number: string;
+                        placeholder: boolean;
+                    };
+                    packs: string;
+                    pack_size: string;
+                    price: null | {
+                        amount: string;
+                        currency: string;
+                    };
+                };
+                no_line_because?: "no_supplier_part" | "order_complete";
+            }[];
+            finishes: {
+                offered: boolean;
+                chosen: boolean;
+                outstanding: string[];
+            };
+            warnings: {
+                code: "order_no_number" | "order_dated_today" | "order_zero_price_dropped" | "order_uses_part_packaging" | "order_other_supplier" | "order_lot_without_line" | "order_closes_early" | "order_already_complete" | "order_line_left_over" | "order_found";
+                message: string;
+                lot_id: null | string;
+            }[];
         };
         PreparationNode: {
             key: string;
@@ -18979,6 +19041,7 @@ export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
+export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
 export type ManualStockDetails = components['schemas']['ManualStockDetails']
@@ -18996,6 +19059,8 @@ export type ManualRecoveryCommand = components['schemas']['ManualRecoveryCommand
 export type ManualRun = components['schemas']['ManualRun']
 export type ManualWorkspace = components['schemas']['ManualWorkspace']
 export type ManualActivity = components['schemas']['ManualActivity']
+export type CapturePurchaseOrder = components['schemas']['CapturePurchaseOrder']
+export type ManualOrderPlan = components['schemas']['ManualOrderPlan']
 export type PreparationNode = components['schemas']['PreparationNode']
 export type PreparationTree = components['schemas']['PreparationTree']
 export type ProcessingStageV2 = components['schemas']['ProcessingStageV2']

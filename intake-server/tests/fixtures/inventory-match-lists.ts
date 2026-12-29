@@ -289,6 +289,9 @@ export async function matchRows(
         ...('manufacturer_part' in row
           ? { manufacturer_part: row.manufacturer_part && Number(row.manufacturer_part) }
           : {}),
+        ...('pack_quantity' in row
+          ? { pack_quantity_native: Number(row.pack_quantity), packaging: row.packaging }
+          : {}),
         ...(company ? { supplier_detail: supplier } : {}),
         ...detail(row),
       }
