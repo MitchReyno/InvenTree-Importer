@@ -168,7 +168,7 @@ For a lot that will be received, preparation SHALL block when it has no location
 
 ### Requirement: An order InvenTree already has
 
-Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number over 64 characters SHALL block with `order_number_too_long`. An order with no number SHALL be planned without this check.
+Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number InvenTree refuses, over 64 characters or with an HTML tag, SHALL block with `order_number_unusable`. An order with no number SHALL be planned without this check.
 
 #### Scenario: Made by hand
 

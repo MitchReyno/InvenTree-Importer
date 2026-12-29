@@ -1,0 +1,35 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. An empty zip. The reply is whole.",
+  "name": "order_attachment_upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/attachment/",
+    "token": "writer",
+    "body": "<multipart: model_type=purchaseorder, model_id=27, comment=Order recording, attachment=order-recording.zip>"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 3,
+      "attachment": "/media/attachments/purchaseorder/27/order-recording.zip",
+      "thumbnail": null,
+      "filename": "order-recording.zip",
+      "link": null,
+      "comment": "Order recording",
+      "is_image": false,
+      "upload_date": "2026-12-29",
+      "upload_user": 3,
+      "user_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      },
+      "file_size": 22,
+      "model_type": "purchaseorder",
+      "model_id": 27,
+      "tags": []
+    }
+  }
+}

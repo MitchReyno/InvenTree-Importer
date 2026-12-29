@@ -1,0 +1,177 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. An HTML tag in the description, and in the supplier number; a number in use; a supplier number of 65 characters; a company that is no supplier; an unknown currency; a tag of 101 characters; the reader; and, last, while a responsible person is required.",
+  "name": "sequence_order_create_refused",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 10,
+          "description": "Tags <b>x</b> & \"quotes\" < 5",
+          "supplier_reference": "A&B <1>"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "description": [
+            "Remove HTML tags from this value"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 13,
+          "supplier_reference": "<b>1001</b>"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "supplier_reference": [
+            "Remove HTML tags from this value"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 10,
+          "reference": "PO-0001"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "reference": [
+            "Purchase Order with this Reference already exists."
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 10,
+          "supplier_reference": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "supplier_reference": [
+            "Ensure this field has no more than 64 characters."
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 12
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "supplier": [
+            "Invalid pk \"12\" - object does not exist."
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 10,
+          "order_currency": "XXX"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "order_currency": [
+            "\"XXX\" is not a valid choice."
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 10,
+          "tags": [
+            "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+          ]
+        }
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "error": "DataError",
+          "error_class": "<class 'django.db.utils.DataError'>",
+          "detail": "Error details can be found in the admin panel",
+          "path": "/api/order/po/",
+          "status_code": 500
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "reader",
+        "body": {
+          "supplier": 10
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 10
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "responsible": [
+            "Responsible user or group must be specified"
+          ]
+        }
+      }
+    }
+  ]
+}

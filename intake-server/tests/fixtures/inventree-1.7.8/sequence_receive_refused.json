@@ -1,0 +1,124 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. An unknown status; a batch code of 101 characters; no quantity; a location that is not there.",
+  "name": "sequence_receive_refused",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/19/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 41,
+              "quantity": 2,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
+              "location": 6,
+              "status": 12345
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "items": {
+            "0": {
+              "status": [
+                "\"12345\" is not a valid choice."
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/19/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 41,
+              "quantity": 2,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
+              "location": 6,
+              "batch_code": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "items": {
+            "0": {
+              "batch_code": [
+                "Ensure this field has no more than 100 characters."
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/19/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 41,
+              "quantity": 0,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
+              "location": 6
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "items": {
+            "0": {
+              "quantity": [
+                "Quantity must be greater than zero"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/19/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 41,
+              "quantity": 2,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
+              "location": 99999999
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "items": {
+            "0": {
+              "location": [
+                "Invalid pk \"99999999\" - object does not exist."
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

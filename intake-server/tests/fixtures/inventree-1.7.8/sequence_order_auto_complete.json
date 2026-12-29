@@ -1,0 +1,315 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. With automatic completion on: receive the first of two lines and read the order; receive the second and read it; complete it.",
+  "name": "sequence_order_auto_complete",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/25/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 45,
+              "quantity": 1,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000020",
+              "location": 6
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 43,
+            "part": 11,
+            "quantity": 1.0,
+            "serial": "",
+            "batch": "",
+            "location": 6,
+            "belongs_to": null,
+            "build": null,
+            "consumed_by": null,
+            "customer": null,
+            "delete_on_deplete": true,
+            "expiry_date": null,
+            "in_stock": true,
+            "is_building": false,
+            "link": "",
+            "owner": null,
+            "packaging": null,
+            "parent": null,
+            "purchase_order": 25,
+            "purchase_order_reference": "PO-0006",
+            "sales_order": null,
+            "sales_order_reference": null,
+            "status": 10,
+            "status_text": "OK",
+            "status_custom_key": 10,
+            "supplier_part": 15,
+            "SKU": "OR-1",
+            "MPN": null,
+            "barcode_hash": "e8f9a44082d926f5c124969503093f87",
+            "creation_date": "2026-12-29 12:28",
+            "stocktake_date": null,
+            "updated": "2026-12-29 12:28",
+            "purchase_price": null,
+            "purchase_price_currency": "USD",
+            "allocated": 0.0,
+            "expired": false,
+            "installed_items": 0,
+            "child_items": 0,
+            "stale": false,
+            "part_detail": {
+              "pk": 11,
+              "IPN": "",
+              "barcode_hash": "",
+              "category_default_location": null,
+              "default_location": null,
+              "default_expiry": 0,
+              "name": "Order recording part 1",
+              "revision": "",
+              "full_name": "Order recording part 1",
+              "description": "Order recording",
+              "image": null,
+              "thumbnail": "/static/img/blank_image.thumbnail.png",
+              "active": true,
+              "locked": false,
+              "assembly": false,
+              "component": true,
+              "minimum_stock": "0.000000",
+              "is_template": false,
+              "purchaseable": true,
+              "salable": false,
+              "testable": false,
+              "trackable": false,
+              "virtual": false,
+              "consumable": false,
+              "units": "",
+              "pricing_min": null,
+              "pricing_max": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/25/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 25,
+          "created_by": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "creation_date": "2026-12-29",
+          "issue_date": "2026-12-29",
+          "start_date": null,
+          "target_date": null,
+          "description": "",
+          "line_items": 2,
+          "completed_lines": 1,
+          "link": "",
+          "project_code": null,
+          "reference": "PO-0006",
+          "responsible": null,
+          "contact": null,
+          "address": null,
+          "status": 20,
+          "status_text": "Placed",
+          "status_custom_key": null,
+          "barcode_hash": "",
+          "overdue": false,
+          "address_detail": null,
+          "contact_detail": null,
+          "project_code_detail": null,
+          "project_code_label": null,
+          "responsible_detail": null,
+          "complete_date": null,
+          "supplier": 10,
+          "supplier_reference": "",
+          "supplier_name": "Order recording supplier",
+          "total_price": 0.0,
+          "order_currency": null,
+          "destination": null,
+          "receiving_company": null,
+          "delivery_address": null,
+          "delivery_address_detail": null,
+          "updated_at": "2026-12-29 12:28"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/25/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 46,
+              "quantity": 1,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000021",
+              "location": 6
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 44,
+            "part": 11,
+            "quantity": 1.0,
+            "serial": "",
+            "batch": "",
+            "location": 6,
+            "belongs_to": null,
+            "build": null,
+            "consumed_by": null,
+            "customer": null,
+            "delete_on_deplete": true,
+            "expiry_date": null,
+            "in_stock": true,
+            "is_building": false,
+            "link": "",
+            "owner": null,
+            "packaging": null,
+            "parent": null,
+            "purchase_order": 25,
+            "purchase_order_reference": "PO-0006",
+            "sales_order": null,
+            "sales_order_reference": null,
+            "status": 10,
+            "status_text": "OK",
+            "status_custom_key": 10,
+            "supplier_part": 15,
+            "SKU": "OR-1",
+            "MPN": null,
+            "barcode_hash": "e2e6ac607564f4875a6fc8c9ccdf96be",
+            "creation_date": "2026-12-29 12:28",
+            "stocktake_date": null,
+            "updated": "2026-12-29 12:28",
+            "purchase_price": null,
+            "purchase_price_currency": "USD",
+            "allocated": 0.0,
+            "expired": false,
+            "installed_items": 0,
+            "child_items": 0,
+            "stale": false,
+            "part_detail": {
+              "pk": 11,
+              "IPN": "",
+              "barcode_hash": "",
+              "category_default_location": null,
+              "default_location": null,
+              "default_expiry": 0,
+              "name": "Order recording part 1",
+              "revision": "",
+              "full_name": "Order recording part 1",
+              "description": "Order recording",
+              "image": null,
+              "thumbnail": "/static/img/blank_image.thumbnail.png",
+              "active": true,
+              "locked": false,
+              "assembly": false,
+              "component": true,
+              "minimum_stock": "0.000000",
+              "is_template": false,
+              "purchaseable": true,
+              "salable": false,
+              "testable": false,
+              "trackable": false,
+              "virtual": false,
+              "consumable": false,
+              "units": "",
+              "pricing_min": null,
+              "pricing_max": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/25/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 25,
+          "created_by": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "creation_date": "2026-12-29",
+          "issue_date": "2026-12-29",
+          "start_date": null,
+          "target_date": null,
+          "description": "",
+          "line_items": 2,
+          "completed_lines": 2,
+          "link": "",
+          "project_code": null,
+          "reference": "PO-0006",
+          "responsible": null,
+          "contact": null,
+          "address": null,
+          "status": 30,
+          "status_text": "Complete",
+          "status_custom_key": null,
+          "barcode_hash": "",
+          "overdue": false,
+          "address_detail": null,
+          "contact_detail": null,
+          "project_code_detail": null,
+          "project_code_label": null,
+          "responsible_detail": null,
+          "complete_date": "2026-12-29",
+          "supplier": 10,
+          "supplier_reference": "",
+          "supplier_name": "Order recording supplier",
+          "total_price": 0.0,
+          "order_currency": null,
+          "destination": null,
+          "receiving_company": null,
+          "delivery_address": null,
+          "delivery_address_detail": null,
+          "updated_at": "2026-12-29 12:28"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/25/complete/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Purchase Order is already Complete",
+          "transition": "complete_order",
+          "state": 30,
+          "blocking_reason": null
+        }
+      }
+    }
+  ]
+}

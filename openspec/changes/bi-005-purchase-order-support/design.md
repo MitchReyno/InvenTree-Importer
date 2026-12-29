@@ -4,7 +4,7 @@
 
 Read [proposal.md](proposal.md) first. The executor sends one journalled request at a time, never repeats a create it can't prove absent, and derives every step from an approved plan ([effect rules](../../../intake-server/src/execution/effects.md)). This change adds new steps to that plan and one new way of creating stock. It is complex: it touches eight capabilities and external writes, but no new process, store or dependency.
 
-InvenTree facts below were read from its source at tag 1.7.8 on 2026-12-29. Task 1 records them from a real server before any code relies on them.
+InvenTree facts below were read from its source at tag 1.7.8, then recorded from the local server on 2026-12-29 ([notes](notes.md#what-178-does)). Where one could not be recorded, the text says so.
 
 ## Goals and constraints
 
@@ -32,6 +32,8 @@ InvenTree gives the number. The app sends none, because the next number can't be
 - **Rejected: finding it by `supplier_reference`.** It isn't unique, and someone else's order can have the same one.
 - **Trade-off.** Each order adds one tag to InvenTree's list.
 
+InvenTree's own duplicate of an order doesn't copy its tag, so two orders share one only when someone adds it by hand.
+
 ### D3. What the order holds
 
 | InvenTree field      | From                                                                    |
@@ -43,9 +45,9 @@ InvenTree gives the number. The app sends none, because the next number can't be
 | `order_currency`     | The batch's default currency, if set                                    |
 | `tags`               | The tag of D2                                                           |
 
-Order notes become one note on the order, as a stock item's do, because 1.7 has no `notes` field on an order. InvenTree fixes `creation_date` once the order exists, so preparation says when an order will be dated the day it is made. Text is planned as InvenTree stores it, by the rule catalogue records follow.
+Order notes become one note on the order, as a stock item's do, because 1.7 has no `notes` field on an order. InvenTree fixes `creation_date` once the order exists, so preparation says when an order will be dated the day it is made. InvenTree refuses an HTML tag in the description or the order number. The app leaves one out of the title, and stops a number that has one with `order_number_unusable`.
 
-After the order is made, its supplier, number and date can no longer be changed in the app. Capture shows them as text with a link to the order. A number kept from before that is longer than InvenTree's 64 characters blocks preparation with `order_number_too_long`.
+After the order is made, its supplier, number and date can no longer be changed in the app. Capture shows them as text with a link to the order. A number kept from before that is longer than InvenTree's 64 characters blocks preparation with `order_number_unusable` too.
 
 ### D4. Lines
 
@@ -65,11 +67,13 @@ All of a round's lines are made before its first receive. Otherwise automatic co
 | A line of ours whose lot was since split or merged           | With anything received, `order_line_received` stops the lots that came from it. With nothing received, a warning names it                                                                             |
 | A line of ours whose lot was excluded, with nothing received | A warning names it                                                                                                                                                                                    |
 
-A deleted order has no lines. Any other order that can't be read blocks the round.
+The order is read before its lines. A deleted one answers 404 and has no lines, while asking for its lines answers 400. A cancelled one still takes a new line, so only that read stops the app adding one. Any other order that can't be read blocks the round.
+
+InvenTree keeps 5 decimals of a quantity and 6 of a price, and rounds the rest without saying so. The reply to a create shows the quantity as sent, so a line is compared by what a read shows. The currency of a line with no price is InvenTree's default, and isn't compared.
 
 The check for anything received covers every order the batch made, including a cancelled one since replaced. It also covers a lot added with no order, because the setting was turned off or the lot has another supplier.
 
-A 400 to a line isn't proof that nothing was stored: InvenTree saves the line and then the order, in two steps. So after a refusal or a lost reply the app reads the lines again. Found and equal to the plan, the line is confirmed. Found but different, because someone edited it, it settles as `order_line_differs` and rules out only its lot. Not found after a refusal, it was refused. Not found after a lost reply, it is unknown, and takes the operator's answer as other creates do.
+A 400 to a line isn't proof that nothing was stored: InvenTree saves the line and then the order, in two steps. No refusal recorded had stored one, but the source allows it. So after a refusal or a lost reply the app reads the lines again. Found and equal to the plan, the line is confirmed. Found but different, because someone edited it, it settles as `order_line_differs` and rules out only its lot. Not found after a refusal, it was refused. Not found after a lost reply, it is unknown, and takes the operator's answer as other creates do.
 
 **Rejected: updating a line that differs.** It is rare, and a `PATCH` without `auto_pricing` overwrites the price.
 
@@ -83,7 +87,7 @@ With **Receive**, a lot's stock is made by one receive of one line, in place of 
 4. **No owner:** read the line. If it shows nothing received, `resend_receive` is offered, once. InvenTree refuses a barcode already in use, and checks again once it has locked the line, so a late first receive can't be doubled. If it shows something received, scan again. Still no owner settles the receive as `order_line_received`.
 5. **Still nothing after the resend,** or a resend refused for another reason: the operator can answer "Not received" five minutes after the last send. It is accepted only when a new scan finds no owner and the line shows nothing received. A later round makes the same two reads before its own receive.
 
-A receive is all or nothing, so a 400 to its only send stored nothing. A 400 about the barcode is scanned rather than settled. InvenTree words it in two ways, from its two checks.
+A receive is all or nothing, so a 400 to its only send stored nothing. A 400 about the barcode is scanned rather than settled. InvenTree words it in two ways, from its two checks: `Barcode is already in use` under the item's `barcode`, and `Existing barcode found` under `non_field_errors` when two receives race.
 
 Five things differ from a stock create, and preparation deals with each:
 
@@ -218,7 +222,7 @@ Node has no zip writer. Task 7 compares a maintained package with a small store-
 
 The order's number, status and lines are never stored as facts. Pages show what the last read said, with its time. A settings save that turns the order off or starts a new one reads the order itself, and is refused when it can't. The migrations widen the checks on operation kinds, record identity kinds, conflicts, recovery kinds and record files. Rows written before it stay valid.
 
-**Authority.** The runner's writer sends every write. The web process gets only the new reads. Roles don't change: receiving needs `purchase_order.add`, which the writer has.
+**Authority.** The runner's writer sends every write. The web process gets only the new reads. Roles don't change. Orders, lines, receiving and completing need `purchase_order.add`, and an order's note and file need `purchase_order.change`. The access check already asks for both. This was read from the source, because the local writer holds every role.
 
 ## Verification strategy
 
@@ -253,9 +257,9 @@ Everything is built with the switch in Batch settings still disabled, and the se
 
 ## Risks and open decisions
 
-- **Not yet run on a server.** Everything about 1.7.8 here comes from reading its source. Task 1 checks it first, and D2 and D5 change if the tag or the barcode doesn't behave as read.
+- **Recorded on one server.** The local InvenTree has little data and no plugins. A plugin can refuse or change a request in ways the recordings don't show. The app then sees a refusal or a reply that doesn't match, as it does today.
 - **Two creates of the same order.** An order whose reply is lost and that isn't found by tag may still land. The operator's answer covers it, as for other creates.
 - **Someone edits the order in InvenTree while a round runs.** The app reads it before its lines and before completing. A change between a read and a write isn't prevented.
-- **An order the importer or a person already made** can't be added to. Owner: a follow-up brief, `receive-against-existing-orders`, captured when this plan merges.
+- **An order the importer or a person already made** can't be added to. Owner: a follow-up brief, `receive-against-existing-orders`, captured in task 8.
 - **Extra costs** aren't on the order. No owner; accepted unless Mitch wants them.
 - **Writing as the signed-in user** ([BI-084](../bi-084-write-as-signed-in-user/README.md)) will need these sends too. Whichever lands second adapts.

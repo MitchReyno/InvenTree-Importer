@@ -1,0 +1,118 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. The settings an order depends on, read as the reader and as the writer. The replies are trimmed.",
+  "name": "sequence_order_settings",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/",
+        "token": "reader"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "PURCHASEORDER_AUTO_COMPLETE",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "PURCHASEORDER_AUTO_COMPLETE",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/PURCHASEORDER_CONVERT_CURRENCY/",
+        "token": "reader"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "PURCHASEORDER_CONVERT_CURRENCY",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/PURCHASEORDER_CONVERT_CURRENCY/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "PURCHASEORDER_CONVERT_CURRENCY",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/PURCHASEORDER_REQUIRE_RESPONSIBLE/",
+        "token": "reader"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "PURCHASEORDER_REQUIRE_RESPONSIBLE",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/PURCHASEORDER_REQUIRE_RESPONSIBLE/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "PURCHASEORDER_REQUIRE_RESPONSIBLE",
+          "value": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/INVENTREE_DEFAULT_CURRENCY/",
+        "token": "reader"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "INVENTREE_DEFAULT_CURRENCY",
+          "value": "USD"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/settings/global/INVENTREE_DEFAULT_CURRENCY/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "key": "INVENTREE_DEFAULT_CURRENCY",
+          "value": "USD"
+        }
+      }
+    }
+  ]
+}
