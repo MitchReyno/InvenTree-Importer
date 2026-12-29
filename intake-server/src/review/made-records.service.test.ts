@@ -1,4 +1,4 @@
-import { captureSnapshot, testId } from '@invimport/contracts/testing'
+import { testId } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto, MadeRecord } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
@@ -28,11 +28,17 @@ async function newRecords(
   const [part] = plan.parts
   const [location] = plan.locations!
   const { name, description } = location!.spec
-  /** The batch that plan was made from, with the location it drafts called `named`. */
+  /**
+   * What is read of the batch that plan was made from, with the location it drafts called `named`.
+   * A whole snapshot would compile its contract, which costs this file more than any case.
+   */
   const batch = (named = name) =>
     ({
-      ...captureSnapshot(),
       source_id: plan.originalSourceKey,
+      target_context_id: reader.targetContextId,
+      defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+      observations: [],
+      catalogue_drafts: [],
       parts: [{ id: part!.subjectId, choice: { mode: 'create', spec: part!.spec } }],
       settings_intent: { value: {}, default_location_draft: location!.draftId },
       reference_drafts: [
