@@ -78,6 +78,22 @@ describe('useRetainedCommand', () => {
     expect(new Set(send.mock.calls.map(([, key]) => key)).size).toBe(1)
   })
 
+  it('an unconfirmed attempt is over once its retry is definitely refused', async () => {
+    const send = vi
+      .fn<(input: string, key: string) => Promise<string>>()
+      .mockRejectedValueOnce(new TypeError('network_failed'))
+      .mockRejectedValueOnce(new IntakeRequestError(409, 'batch_archived'))
+      .mockResolvedValueOnce('started')
+    const { result } = renderHook(() => useRetainedCommand(send))
+    await act(async () => void (await result.current.submit('start')))
+    await act(async () => void (await result.current.retry()))
+    expect(result.current.pending).toBe(false)
+    await act(async () => expect(await result.current.submit('again')).toBe('started'))
+    const [, refused, next] = send.mock.calls
+    expect(next[0]).toBe('again')
+    expect(next[1]).not.toBe(refused[1])
+  })
+
   it('a first attempt refused for access is over, as nothing was recorded', async () => {
     const send = vi.fn().mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
     const { result } = renderHook(() => useRetainedCommand(send))
