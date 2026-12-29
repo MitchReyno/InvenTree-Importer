@@ -21,6 +21,10 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import type { MatchGateDeps } from './match/match-gate.service.ts'
 import { recordsConfirmedFills } from './stage-plan.service.ts'
 import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.service.ts'
+import {
+  fieldQuestionMemory,
+  type FieldQuestionMemory,
+} from '#/processing/field-question-memory.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
 const safeCodes = new Set([
@@ -59,6 +63,8 @@ export function registerManual(
    * says `undefined`, so forgetting it doesn't compile.
    */
   requireFreshAccess: ((request: FastifyRequest) => Promise<void>) | undefined,
+  /** The field-question counts the inbox shares with the header. */
+  fieldQuestions: FieldQuestionMemory = fieldQuestionMemory(),
 ) {
   const freshAccess = (request: FastifyRequest) =>
     requireFreshAccess && (() => requireFreshAccess(request))
@@ -98,7 +104,7 @@ export function registerManual(
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/inbox',
       { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.InboxList } } },
-      (request) => inboxProjection(pool, config, request.query, processing),
+      (request) => inboxProjection(pool, config, request.query, processing, fieldQuestions),
     )
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/inbox/identities',

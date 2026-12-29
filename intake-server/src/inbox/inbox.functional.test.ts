@@ -194,6 +194,7 @@ describe('inbox', () => {
     const { formedBatch } = await import('#test/support/lot-pipeline.ts')
     const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     const { inboxProjection } = await import('#/inbox/projection.service.ts')
+    const { fieldQuestionMemory } = await import('#/processing/field-question-memory.ts')
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lot = await batch.lot('led 0603 red')
@@ -203,7 +204,13 @@ describe('inbox', () => {
     async function compare() {
       const destination = (await fixture.http(`/batches/${batchId}/processing`))
         .value as ProcessingSnapshotDto
-      const inbox = await inboxProjection(fixture.db.pool, fixture.config, {}, fixture.config)
+      const inbox = await inboxProjection(
+        fixture.db.pool,
+        fixture.config,
+        {},
+        fixture.config,
+        fieldQuestionMemory(),
+      )
       const workflow = inbox.batches[0].workflow
       assert.strictEqual(
         workflow.open_questions,

@@ -292,6 +292,22 @@ Whether a batch has a field question, and how many, SHALL be what the batch's ow
 - **WHEN** the operator answers it, or sets the value in Review
 - **THEN** the header no longer lists the batch.
 
+### Requirement: The Batches page counts every question
+
+The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery, or whose lots are all approved, SHALL say so rather than that it needs an answer.
+
+#### Scenario: Only a match question
+
+- **GIVEN** a batch with no agent at work, whose only open question is which match to use for a lot
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "1 need you".
+
+#### Scenario: A question left on a finished batch
+
+- **GIVEN** a batch whose every lot is approved and whose last round completed, with a field question left open
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "Complete".
+
 ### Requirement: Outside a batch the summary claims no idle state
 
 Outside a batch, the masthead summary SHALL name only active and waiting work across batches, and SHALL NOT say there are no failures or no agents working, because other batches' settled failures aren't in its read.

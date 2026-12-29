@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A adds the live app: `pnpm dev:designate`, the live settings, the code check and the runner for a designated external server. PR-B adds its [guide](../../../docs/live-app.md). The first real write and the archive remain.
+PR-A adds the live app: `pnpm dev:designate`, the live settings, the code check and the runner for a designated external server. PR-B adds its [guide](../../../../docs/live-app.md). No real server has been written to: Mitch closed the change with a first write to the local test InvenTree instead.
 
 ## Changes to the plan
 
@@ -49,3 +49,34 @@ Both reviewers found it clean. Three small findings are fixed after it: an uncom
 ## Open items
 
 - Introduced: [#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542), a live app keeps running with no source watcher when its launcher is force-killed. Low. The guide says to start the live app again after a crash.
+
+## First write (task 3, 2026-12-29)
+
+- **Decision.** Asked whether a real server was ready, Mitch chose the test InvenTree instead, and then agreed to close the change with the live app not yet used on a real server. This replaces EW-4.
+- **What ran.** One lot of 10 diodes, entered through the app's API with a made-up photo, then reviewed, approved and sent on the app's own pages. The server was the local InvenTree 1.7.8 with writing on.
+- **Result.** One stock item added, nothing uncertain or refused. Read back from InvenTree: the Part in its category with an image, its manufacturer part, 10 in the approved place, the packet photo, and provenance files on the Part and the stock item.
+- **What it doesn't show.** No agent took part, and the local stack isn't a live app. Designation and the live settings have only met a stand-in HTTPS server.
+- **Found, Pre-existing:** [#1550](https://github.com/MitchReyno/InvenTree-Importer/issues/1550), Changes' buttons are greyed out with no reason while the page is read, and [#1402](https://github.com/MitchReyno/InvenTree-Importer/issues/1402), its false warnings, were both met here. A separate change fixes them.
+
+## Final open items (at archive, 2026-12-29)
+
+This replaces "Open items" above.
+
+**Before a first write to a real server.** The [guide](../../../../docs/live-app.md) has the steps. Mitch says when, and each of these still holds:
+
+- the server has an HTTPS address, a supported InvenTree 1.7.x with sign-in set up, and a recent backup;
+- Mitch agrees once before the server is designated and again before the run;
+- the first run is one lot of one cheap Part, compared with InvenTree before anything larger.
+
+**Before regular use.** The design's list under that name has no owner yet. A change planned when Mitch says the app's data is no longer disposable owns it.
+
+**Open known issue, Introduced by this change:** Low, [#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542).
+
+**Open known issues, Pre-existing:** [#1550](https://github.com/MitchReyno/InvenTree-Importer/issues/1550) and [#1402](https://github.com/MitchReyno/InvenTree-Importer/issues/1402), both High and described above, and [#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607), a crash during a run can leave runs blocked for that app instance.
+
+## Sync and archive (2026-12-29)
+
+- "Target development profiles" now excepts a designated live app, so the new requirement no longer has to call itself the exception.
+- BI-011 also changes `development-launcher`. The overlap check finds no shared requirement.
+
+**Review of the archive,** on `0645ff64d` (Claude Opus 5.6): one blocking finding, Introduced. "Writes to a real server" still said every write to an external server is refused, which #1541 made untrue. It now covers only missing or wrong live settings. Two small points were fixed too: the design named task 3 as evidence for real writes, and the final list left out #1550 and #1402.

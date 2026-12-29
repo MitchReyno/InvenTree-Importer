@@ -36,7 +36,7 @@ test('ci runs the pinned count, deep ten times it, quick about a tenth but at le
   assert.strictEqual(scaled(1, 'quick'), 1)
 })
 
-test('the ci table keeps the counts the harnesses ran before profiles', () => {
+test('the ci table keeps the pinned counts of every harness', () => {
   assert.deepEqual(CI_COUNTS, {
     'intake/raw-output-property': 400,
     'intake/raw-output-property-fc': 400,
@@ -76,7 +76,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'frontend/credential-check': 200,
     'frontend/chatgpt-sign-in': 200,
     'frontend/media-upload': 160,
-    'frontend/retained-command': 8,
+    'frontend/retained-command': 10,
     'frontend/agents-page': 300,
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
@@ -89,19 +89,19 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
 })
 
 test('a pinned seed list is cut short in quick, kept in ci and extended in deep', () => {
-  const pinned = [11, 12, 13, 14, 15, 16, 17, 18]
+  const pinned = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
   assert.deepEqual(seedsFrom('frontend/retained-command', pinned, { TEST_PROFILE: 'ci' }), pinned)
   assert.deepEqual(
     seedsFrom('frontend/retained-command', pinned, { TEST_PROFILE: 'quick' }),
     [11, 12, 13, 14, 15],
   )
   const deep = seedsFrom('frontend/retained-command', pinned, { TEST_PROFILE: 'deep' })
-  assert.strictEqual(deep.length, 80)
-  assert.deepEqual(deep.slice(0, 8), pinned)
-  assert.strictEqual(new Set(deep).size, 80, 'deep seeds repeat')
+  assert.strictEqual(deep.length, 100)
+  assert.deepEqual(deep.slice(0, 10), pinned)
+  assert.strictEqual(new Set(deep).size, 100, 'deep seeds repeat')
   expect(() => seedsFrom('frontend/retained-command', [1, 2], { TEST_PROFILE: 'ci' })).toThrow(
     expect.objectContaining({
-      message: 'test_profile_pinned: frontend/retained-command lists 2 seeds, not 8',
+      message: 'test_profile_pinned: frontend/retained-command lists 2 seeds, not 10',
     }),
   )
 })

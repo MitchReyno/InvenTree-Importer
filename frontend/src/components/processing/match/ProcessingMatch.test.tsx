@@ -196,7 +196,7 @@ test.each([
     'renewed after a refusal',
     new IntakeRequestError(409, 'match_waiting'),
     false,
-    /^.?Match is still searching/,
+    /^.?Match can’t do that for this lot yet/,
   ],
 ])('a command’s key is %s', async (_case, failure, same, words) => {
   const { client } = await show({ lots: [] })

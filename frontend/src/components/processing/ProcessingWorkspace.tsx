@@ -1,5 +1,9 @@
-import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
-import { IntakeRequestError } from '@invimport/contracts/client'
+import {
+  classifyFailure,
+  failureMessage,
+  outcomeUnknown,
+  refusedForAccess,
+} from '#/operator/command-failure'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
@@ -19,6 +23,7 @@ import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
   AGENT_SETTINGS_STAGES,
   type AgentSettingsStage,
+  MAX_START_SUBJECTS,
   questionView,
   type BatchAttentionDto,
   type CaptureSnapshotDto,
@@ -89,7 +94,8 @@ import {
 import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
-import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
+import { processingCommandRefusal } from '#/processing/command-refusal'
+import { startFreshReason } from '#/processing/start-fresh'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
@@ -383,7 +389,9 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  const startSubmission = useRef<{ fingerprint: string; key: string } | null>(null)
+  const startSubmission = useRef<{ fingerprint: string; key: string; unanswered: boolean } | null>(
+    null,
+  )
   // Pins the first exact question/context read for this URL, during render so no frame shows it
   // as unavailable. Polling cannot substitute another; warm cache data cannot establish one.
   if (!questionId) {
@@ -453,11 +461,12 @@ export function ProcessingWorkspace({
   /**
    * `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words.
    * `fromDrawer` commands were sent from the open drawer, which then shows their refusal.
+   * `unanswered`: an earlier send under the same key got no answer.
    * `answering` commands leave a refused answer to its form, which keeps the draft and says why.
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false, answering = false } = {},
+    { startFresh = false, fromDrawer = false, answering = false, unanswered = false } = {},
   ) {
     if (!commandReadAvailable()) {
       throw new Error('processing_fresh_read_required')
@@ -472,14 +481,14 @@ export function ProcessingWorkspace({
     let commandFailed = false
     let refusedAnswer: ConfirmedAnswerRefusal | null = null
     let commandFailure: unknown = null
-    let refusedFresh: string | undefined
+    let refusedWhy: string | undefined
     try {
       await work()
     } catch (failure) {
       commandFailed = true
       commandFailure = failure
       refusedAnswer = answering ? confirmedAnswerRefusal(failure) : null
-      refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
+      refusedWhy = processingCommandRefusal(failure, { startFresh, unanswered })
       if (refusedForAccess(failure)) {
         // A read would wait for access, and nothing changed for one to show.
         refuse(failureMessage(classifyFailure(failure)))
@@ -487,7 +496,7 @@ export function ProcessingWorkspace({
         throw failure
       }
       if (!refusedAnswer) {
-        refuse(commandFailureMessage(failure, refusedFresh))
+        refuse(refusedWhy ?? NOT_CONFIRMED)
       }
     }
 
@@ -499,7 +508,7 @@ export function ProcessingWorkspace({
       } else if (!commandFailed) {
         showSavedUnread()
       } else {
-        refuse(unreadAfterFailureMessage(refusedAnswer, refusedFresh))
+        refuse(unreadAfterFailureMessage(refusedAnswer, refusedWhy))
       }
     } finally {
       setBusy(false)
@@ -603,13 +612,21 @@ export function ProcessingWorkspace({
     }
     const fingerprint = JSON.stringify(input)
     if (startSubmission.current?.fingerprint !== fingerprint) {
-      startSubmission.current = { fingerprint, key: crypto.randomUUID() }
+      startSubmission.current = { fingerprint, key: crypto.randomUUID(), unanswered: false }
     }
-    const key = startSubmission.current.key
-    void perform(async () => {
-      await client.start(batch.id, input, key)
-      startSubmission.current = null
-    }).catch(() => {})
+    const submission = startSubmission.current
+
+    const send = async () => {
+      try {
+        await client.start(batch.id, input, submission.key)
+        startSubmission.current = null
+      } catch (failure) {
+        submission.unanswered = outcomeUnknown(failure, submission.unanswered)
+        throw failure
+      }
+    }
+
+    void perform(send, { unanswered: submission.unanswered }).catch(() => {})
   }
 
   /**
@@ -1159,6 +1176,10 @@ export function ProcessingWorkspace({
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
   )
+  const tooMany =
+    selected.length > MAX_START_SUBJECTS
+      ? `Choose at most ${MAX_START_SUBJECTS} lots at a time.`
+      : undefined
   const queue = snapshot && (
     <details>
       <Summary>Queue work for selected saved subjects</Summary>
@@ -1166,24 +1187,23 @@ export function ProcessingWorkspace({
         disabled={batch.archived}
         aria-label="Select saved subjects for a new processing attempt"
       >
-        {[...batch.lots.filter((lot) => !retiredLotIds.has(lot.id)), ...batch.parts].map(
-          (subject) => (
-            <label key={subject.id}>
-              <input
-                type="checkbox"
-                checked={selected.includes(subject.id)}
-                onChange={() =>
-                  setSelected((previous) =>
-                    previous.includes(subject.id)
-                      ? previous.filter((id) => id !== subject.id)
-                      : [...previous, subject.id],
-                  )
-                }
-              />
-              {subject.label}
-            </label>
-          ),
-        )}
+        {/* Only a lot has work to start; the server never starts any for a Part. */}
+        {liveLots.map((subject) => (
+          <label key={subject.id}>
+            <input
+              type="checkbox"
+              checked={selected.includes(subject.id)}
+              onChange={() =>
+                setSelected((previous) =>
+                  previous.includes(subject.id)
+                    ? previous.filter((id) => id !== subject.id)
+                    : [...previous, subject.id],
+                )
+              }
+            />
+            {subject.label}
+          </label>
+        ))}
       </Selection>
       <QueueActions>
         <Button
@@ -1192,7 +1212,7 @@ export function ProcessingWorkspace({
             (runnerDisabled || !selected.length || snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
-          disabledReason={waitReason}
+          disabledReason={waitReason ?? tooMany}
           onClick={start}
         >
           Queue new processing attempts
@@ -1688,33 +1708,29 @@ const NO_SESSIONS: SessionListRead = () => Promise.reject(new Error('agent_sessi
 /** A command that wasn't confirmed, or was refused, and whose following read failed too. */
 function unreadAfterFailureMessage(
   refusedAnswer: ConfirmedAnswerRefusal | null,
-  refusedFresh: string | undefined,
+  refusedWhy: string | undefined,
 ) {
   if (refusedAnswer?.kind === 'stale') {
     // The form holds the send: this answer can't be sent again, even after a refresh.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
   }
+  if (refusedAnswer?.kind === 'retry' && refusedAnswer.beforeLookup) {
+    // Only the form knows whether an earlier send of this answer got no reply.
+    return 'Current status is unavailable. The answer form says what happened to your answer, which is kept.'
+  }
   if (refusedAnswer) {
     // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'
   }
-  if (refusedFresh) {
-    // Also confirmed: no new attempt started, so the reason still holds.
-    return `Start fresh was refused: ${refusedFresh} Current status is unavailable; refresh before trying again.`
+  if (refusedWhy) {
+    // Also confirmed, so the reason still holds.
+    return `${refusedWhy} Current status is unavailable; refresh before trying again.`
   }
   return 'Command not confirmed and current status is unavailable. Your input and original delivery identity are kept.'
 }
 
-/** What a refused or unconfirmed command says: a known refusal its reason, anything else caution. */
-function commandFailureMessage(failure: unknown, refusedFresh: string | undefined) {
-  if (refusedFresh) {
-    return `Start fresh was refused: ${refusedFresh}`
-  }
-  if (failure instanceof IntakeRequestError && failure.code === 'subject_retired') {
-    return 'A selected lot was split or merged. Choose its successor lots instead.'
-  }
-  return 'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
-}
+const NOT_CONFIRMED =
+  'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
 
 const Workspace = styled(PageStack).attrs({ as: 'section' })``
 
