@@ -7,12 +7,8 @@ import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { BATCH } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
-import {
-  fieldQuestionBatches,
-  fieldQuestionCount,
-  MAX_FIELD_QUESTION_CHECKS,
-  type HeaderBatch,
-} from './field-questions.service.ts'
+import type { MatchedBatch } from '#/processing/open-questions.service.ts'
+import { fieldQuestionBatches, MAX_FIELD_QUESTION_CHECKS } from './field-questions.service.ts'
 
 useSystemClock()
 
@@ -25,7 +21,7 @@ async function world(t: TestContext) {
   const fake = await fakeProcessingRead()
   const { config } = fake as { config: ProcessingConfig }
   const { snapshot: capture } = await captureInTransaction(fake.client, config, BATCH)
-  const quiet: HeaderBatch = { capture, match: await batchMatchIn(fake.client, capture) }
+  const quiet: MatchedBatch = { capture, match: await batchMatchIn(fake.client, capture) }
   const time = manualClock()
   useClock(t, time.clock)
   const memory = fieldQuestionMemory()
@@ -44,27 +40,8 @@ async function world(t: TestContext) {
       memory,
     )
 
-  const count = () => fieldQuestionCount(fake.client, config, quiet, memory)
-  return { ...fake, capture, count, find, memory, read, time }
+  return { find, memory, read, time }
 }
-
-describe('fieldQuestionCount', () => {
-  test('is worked out once for a stream head, and again once it is due', async (t) => {
-    const { capture, count, memory, queries, time } = await world(t)
-    const { sequence } = capture.cursor
-
-    assert.strictEqual(await count(), 0)
-    assert.deepEqual(memory.recall(capture.id, sequence), { count: 0, due: false })
-
-    memory.record(capture.id, sequence, 3)
-    const from = queries.length
-    assert.strictEqual(await count(), 3)
-    assert.lengthOf(queries.slice(from), 0)
-
-    time.advance(FIELD_QUESTION_COUNT_MS)
-    assert.strictEqual(await count(), 0)
-  })
-})
 
 describe('fieldQuestionBatches', () => {
   test('keeps the batches that ask, and no more than are wanted', async (t) => {

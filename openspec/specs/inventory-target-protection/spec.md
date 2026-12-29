@@ -222,7 +222,7 @@ The web API SHALL build its inventory transport only from server configuration a
 
 The development launcher SHALL default to the owned mock inventory and select the local or an external InvenTree only from explicit settings: `INTAKE_USE_LOCAL_INVENTREE=true` selects the local development InvenTree and `INTAKE_INVENTREE_URL` selects an external server. `INTAKE_USE_MOCK_INVENTREE=true` SHALL select the mock even when local or external settings are present. `INTAKE_INVENTREE_READ_ONLY` SHALL default to false for the mock and true otherwise.
 
-The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
+The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. Read-only targets, and external targets that are not a designated live app, MUST start no apply worker and receive no executor deployment from the launcher. Local and external targets start no fake inventory service.
 
 The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability; such a namespace fails setup's normal validation (`invalid_dev_profile`), and the developer starts with a fresh namespace.
 
@@ -268,11 +268,11 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 - **WHEN** `pnpm dev` starts
 - **THEN** the fake inventory serves reads, the API receives no executor deployment and no apply worker starts, so preparation cannot authorize an effect; the retained mock namespace is the same one the writable mock uses.
 
-#### Scenario: Writes to a real server
+#### Scenario: Writes to a real server without complete live app settings
 
-- **GIVEN** an external target and `INTAKE_INVENTREE_READ_ONLY=false`
+- **GIVEN** an external target, `INTAKE_INVENTREE_READ_ONLY=false`, and a live app setting that is missing or wrong
 - **WHEN** the launcher resolves the target
-- **THEN** it refuses with `inventree_writes_need_designation` before any setup, naming the designation command.
+- **THEN** it refuses with `inventree_writes_need_designation` before any setup, naming each such setting and the designation command.
 
 #### Scenario: Owned fake target label
 
@@ -524,3 +524,31 @@ The transport SHALL accept one read of a note by its ID, bounded like the other 
 - **GIVEN** any profile
 - **WHEN** a change to an existing note is attempted
 - **THEN** it is refused before transport.
+
+### Requirement: Launcher writes to an external server only as a live app
+
+The launcher SHALL treat an external target as read-only, starting no apply worker and passing no executor deployment, unless complete live app settings name that server and it has been designated. Only then SHALL it start the designated apply runner. The launcher MUST NOT designate an external server when it starts, including when a designated server's gate is missing.
+
+#### Scenario: Writes to a real server that isn't designated
+
+- **GIVEN** an external target with complete live app settings, and no designation
+- **WHEN** `pnpm dev` starts
+- **THEN** it refuses, naming the designation command, and sends the server nothing.
+
+#### Scenario: Writes to a designated real server
+
+- **GIVEN** the same target after designation
+- **WHEN** `pnpm dev` starts
+- **THEN** the apply runner starts with the writer token, which no other app process receives, Settings names the server as where approvals write, and the runner's saved configuration is removed when the app stops.
+
+#### Scenario: Designated server started read-only
+
+- **GIVEN** a designated external server and `INTAKE_INVENTREE_READ_ONLY` unset
+- **WHEN** `pnpm dev` starts
+- **THEN** no apply runner starts, the app uses its own read-only data, and no run can be approved, started or resumed for that server.
+
+#### Scenario: Gate missing
+
+- **GIVEN** a designated external server whose gate directory was deleted
+- **WHEN** `pnpm dev` starts with complete live app settings
+- **THEN** it refuses, makes no new gate, and sends the server nothing.

@@ -8,7 +8,7 @@ import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from './media-material.service.ts'
+import { batchMaterials, materializeWithMedia } from './media-material.service.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { ledLot, facts } from '#test/support/lead-facts.ts'
 
@@ -114,5 +114,24 @@ describe('preparation of a lot’s agent values', () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.isTrue(saved, 'the save never completed')
+  })
+
+  test('a batch’s shared materials are the ones each selection gets alone, in any order', async (t) => {
+    const { batch, led } = await ledFacts(t, '50', 'high')
+    const { fixture, batchId } = batch
+    const crystal = await batch.lot('16 mhz crystal')
+    const snapshot = await snapshotOf(fixture, batchId)
+    const selections = [[led.lot.id], [crystal.id], [led.lot.id, crystal.id]]
+    for (const mediaEnabled of [true, false, undefined]) {
+      const config = { ...fixture.config, mediaEnabled } as ManualConfig
+      await transaction(fixture.api.pool, async (client) => {
+        const shared = batchMaterials(client, config, snapshot)
+        // The second pass, reversed, sees anything the first left in the shared state.
+        for (const selection of [...selections, ...selections.toReversed()]) {
+          const alone = await materializeWithMedia(client, config, snapshot, selection, false)
+          assert.deepEqual(await shared(selection), alone, `${mediaEnabled}`)
+        }
+      })
+    }
   })
 })

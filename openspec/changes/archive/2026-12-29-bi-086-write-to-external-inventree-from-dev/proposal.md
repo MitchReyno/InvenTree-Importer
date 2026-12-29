@@ -11,10 +11,10 @@ Mitch chose this over a permanent installation on 2026-12-27. That installation 
 ## Change identity and linked items
 
 - Canonical change name: `bi-086-write-to-external-inventree-from-dev`.
-- [`bi-085-write-to-inventree-1-7`](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md) makes writes work on InvenTree 1.7.x. Its decision WM-6 asked for this change.
-- [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md) task 8 proves `bench-effects-plan/5`, which the first designation will hold.
-- [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md) built designation and the runner.
-- [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) built sign-in.
+- [`bi-085-write-to-inventree-1-7`](../2026-12-29-bi-085-write-to-inventree-1-7/proposal.md) makes writes work on InvenTree 1.7.x. Its decision WM-6 asked for this change.
+- [`bi-043-import-parity-with-cli`](../2026-12-29-bi-043-import-parity-with-cli/proposal.md) task 8 proves `bench-effects-plan/5`, which the first designation will hold.
+- [`bi-042-write-to-real-inventree`](../2026-12-23-bi-042-write-to-real-inventree/proposal.md) built designation and the runner.
+- [`bi-083-sign-in-with-inventree`](../2026-12-25-bi-083-sign-in-with-inventree/proposal.md) built sign-in.
 
 ## Current behavior and evidence
 
@@ -95,6 +95,6 @@ Mitch decided these on 2026-12-27.
 - **EW-1: Must the operator sign in with InvenTree?** Yes. Without it, anyone who can reach the app can approve real writes. It needs the real server to be on 1.7 with its sign-in provider turned on, which takes a superuser and a restart.
 - **EW-2: When does the app's data stop being disposable?** Later, when Mitch says the real server is about to be used regularly. Until then it can be thrown away, and nothing in this change starts that rule.
 - **EW-3: Should the app keep copies of its data?** No.
-- **EW-4: What is the first real write?** One lot of one cheap Part, after a backup of the InvenTree server itself, with Mitch checking it in InvenTree before anything larger. It happens only when Mitch says the server is ready.
+- **EW-4: What is the first real write?** One lot of one cheap Part, after a backup of the InvenTree server itself, with Mitch checking it in InvenTree before anything larger. It happens only when Mitch says the server is ready. On 2026-12-29 Mitch chose a write to the local test InvenTree to close this change, so the real one is still to come.
 
 Assumed: the real server has an HTTPS address. If it doesn't, that comes first.

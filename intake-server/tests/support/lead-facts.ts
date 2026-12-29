@@ -25,7 +25,11 @@ export async function ledLot(batch: Batch, label = 'led 0603 red') {
 
 export type Led = Awaited<ReturnType<typeof ledLot>>
 
-export function facts(led: Led, values: Record<string, unknown>, sources: object[] = []) {
+export function facts(
+  led: Led,
+  values: { quantity: object } & Record<string, unknown>,
+  sources: object[] = [],
+) {
   return {
     proposal: {
       schema_version: 'examine-facts/1',

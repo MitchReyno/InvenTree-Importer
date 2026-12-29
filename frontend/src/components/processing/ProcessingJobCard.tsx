@@ -47,7 +47,7 @@ function sessionReason(job: Job) {
 
 const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   media_not_ready:
-    'Relevant media is still being prepared. This retained input is no longer current.',
+    'A photo or document this work uses isn’t ready: it is still being prepared, or it couldn’t be read. This retained input is no longer current.',
   media_input_capacity:
     'Relevant media exceeds the supported input limit. Reduce the selected evidence scope before starting a new attempt.',
   worker_version_conflict:

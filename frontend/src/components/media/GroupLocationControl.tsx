@@ -87,7 +87,8 @@ export function GroupLocationControl({
       {state === 'failed' && draft && (
         <>
           <Small role="alert">
-            The group location was not confirmed. Retry the same change or discard it.
+            The group location isn’t confirmed as saved; the page’s message says why. Retry the same
+            change or discard it.
           </Small>
           <Button type="button" disabled={disabled} onClick={() => void save(draft)}>
             Retry group location

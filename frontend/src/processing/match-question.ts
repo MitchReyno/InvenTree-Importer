@@ -1,7 +1,8 @@
 import {
-  accessRefusal,
+  definiteRefusal,
   classifyFailure,
   failureMessage,
+  outcomeUnknown,
   refusedForAccess,
 } from '#/operator/command-failure'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -72,10 +73,10 @@ export function matchStanding(
   return current.revision === pinned.revision ? 'open' : 'closed'
 }
 
-/** The server read the answer and refused it: the question moved on, or the answer was invalid. */
+/** Why the server refused a match answer, or null when its outcome is unknown. */
 export function matchAnswerRefusal(failure: unknown) {
   if (!(failure instanceof IntakeRequestError)) {
-    return accessRefusal(failure)
+    return definiteRefusal(failure)
   }
   if (failure.status === 409 && failure.code === 'stale_question') {
     return { kind: 'stale' as const }
@@ -84,14 +85,15 @@ export function matchAnswerRefusal(failure: unknown) {
   if (failure.status === 409 && failure.code === 'match_waiting') {
     return {
       kind: 'retry' as const,
-      message: 'Match is searching again for this lot. Send your answer once it finishes.',
+      message:
+        'Match has to search this lot again before it can take an answer. Send yours once a search finishes.',
     }
   }
   if (failure.status === 422 && failure.code === 'invalid_match_answer') {
     return { kind: 'invalid' as const }
   }
 
-  return accessRefusal(failure)
+  return definiteRefusal(failure)
 }
 
 /** The option the batch answer picks for each question: add stock to its first, exact Part. */
@@ -147,22 +149,28 @@ export function answerWords(question: MatchQuestionDto, answer: MatchAnswerRecor
   }
 }
 
-/** Match commands' own refusals in words; anything else leaves the outcome unknown. */
-export function matchCommandFailure(failure: unknown) {
+/**
+ * What a failed Match command says: why it was refused, or that its outcome is unknown.
+ * `unanswered`: an earlier send under the same key got no answer.
+ */
+export function matchCommandFailure(failure: unknown, unanswered = false) {
   if (refusedForAccess(failure)) {
     return failureMessage(classifyFailure(failure))
   }
   if (failure instanceof IntakeRequestError) {
     switch (failure.code) {
       case 'match_waiting':
-        return 'Match is still searching or waiting for your answer for this lot.'
+        return 'Match can’t do that for this lot yet: it is still searching, waiting for your answer, or couldn’t search InvenTree.'
       case 'match_not_searchable':
-        return 'Match has nothing to search InvenTree with for a lot yet.'
+        return 'There was nothing Match could search: a lot has nothing to search with yet, or waits for your answer.'
       case 'stale_question':
-        return 'A newer search replaced these questions. Check them again before answering.'
+        return 'A question was answered or replaced since this page read it, so nothing was saved. Check them again before answering.'
       case 'batch_archived':
         return 'The batch is archived. Resume it to change its matches.'
     }
+  }
+  if (!outcomeUnknown(failure, unanswered)) {
+    return failureMessage(classifyFailure(failure))
   }
 
   return 'Not confirmed: the server didn’t answer. Check the lots before trying again.'
