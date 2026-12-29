@@ -17,10 +17,20 @@ PR-A records what each proposal rests on, in `processing_proposal_link`. Nothing
 
 ### Impact check and adversarial pass before round 1
 
-- **Every insert of a proposal** (`git grep` for `INTO processing_proposal(` and `addProposal(`): one in the app, `handlers.service.ts`. Three test inserts stay raw, because their values are older or invalid shapes and no staleness query reads them: `job-rows.ts`, `agents/schema.integration.test.ts` and `records/fills.service.integration.test.ts`. `research-datasheet.ts` moved to the shared insert.
+- **Every insert of a proposal** (`git grep` for `INTO processing_proposal(` and `addProposal(`): one in the app, `handlers.service.ts`. Three test inserts stay raw, because their values name no source, or are older shapes only migration tests use: `job-rows.ts`, `agents/schema.integration.test.ts` and `records/fills.service.integration.test.ts`. `research-datasheet.ts` moved to the shared insert.
 - **Order:** the proposal and its links are written by one call on the caller's transaction, so neither can be kept without the other. The links go in before the stale and match rows, as nothing reads them.
 - **A citation repeated** in one output, or named both as relied on and cited, gives one row for each relation. The unique key would otherwise refuse the publish.
 - **An empty list of links** can't happen: the contract requires at least one relied-on source, and none of those is a web page.
-- **Statement size:** an insert has five parameters a row, and PostgreSQL takes 65,535. The tool server takes 1 MiB a call, and the shortest source is about 145 bytes, so at most about 7,200 rows and 36,000 parameters.
+- **Statement size:** an insert has at most five parameters a row, and PostgreSQL takes 65,535. The contract caps relied-on sources at 200 and markings at 100. The shortest cited source is about 145 bytes and the tool server takes 1 MiB a call, so at most about 7,500 rows and 38,000 parameters.
 - **Wipe:** the plan `pnpm dev:wipe-batches` makes for a migrated database includes the table, with no conflict.
 - **Migration number:** #1565 also adds an `0112`. The later of the two to merge takes the next number.
+
+### Round 1, at `2291430d`
+
+One reviewer, and no blocking defect in the code. All four findings are fixed:
+
+- The migration checked for proposals without a lock, so one being published at that moment was let through without links. It now waits for that publish and then refuses. A test holds a publish open and saw the migration pass before the lock was added.
+- Two reasons in the notes above were wrong: why three test inserts stay raw, and the smallest source.
+- The check of the contract found ids by a list of names. It now finds them by the id's format.
+
+**Impact check of the fixes.** `CREATE TABLE … REFERENCES` already took the same lock later in the migration, so nothing new is blocked, only earlier. The lock can't stop an app that is still running afterwards from publishing without links, so the PR says to stop the app first even when the database holds no proposal. No other migration or test reads the changed text.

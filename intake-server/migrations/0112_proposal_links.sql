@@ -3,6 +3,9 @@
 -- processing/provenance.ts).
 -- Nothing is backfilled: a proposal published earlier would read as resting on nothing, so a
 -- database holding one refuses the migration until it is wiped (docs/development.md).
+-- Waits for a proposal being published, so the check below sees it.
+LOCK TABLE processing_proposal IN SHARE ROW EXCLUSIVE MODE;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM processing_proposal) THEN

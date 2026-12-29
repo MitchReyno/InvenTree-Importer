@@ -1,4 +1,5 @@
 import {
+  Id,
   StageProposal,
   validate,
   type ResearchIdentityV1Dto,
@@ -35,17 +36,25 @@ function written(value: unknown, key = ''): unknown[] {
   return Object.entries(value).flatMap(([name, item]) => written(item, name))
 }
 
-/** The fields that name a row a proposal can rest on. */
-const ROW_IDS = [
-  'evidence_observation_id',
-  'inbox_item_id',
-  'lot_id',
-  'note_id',
-  'observation_id',
-  'proposal_id',
-  'source_version_id',
-  'version_id',
-]
+/** Ids that name no source: the output's own lot, a file's owner and InvenTree's context. */
+const OTHER_IDS = ['subject_id', 'evidence_id', 'target_context_id']
+
+/** The fields under a schema that hold an id a source could have, found by the id's format. */
+function idFields(schema: Record<string, any>): string[] {
+  const inside = [...(schema.anyOf ?? []), ...(schema.items ? [schema.items] : [])]
+  const isId = (field: Record<string, any>): boolean =>
+    field.pattern === Id.pattern ||
+    [...(field.anyOf ?? []), ...(field.items ? [field.items] : [])].some(isId)
+  return [
+    ...inside.flatMap((option: object) => idFields(option)),
+    ...Object.entries<Record<string, any>>(schema.properties ?? {}).flatMap(([name, field]) => [
+      ...(isId(field) && !OTHER_IDS.includes(name) ? [name] : []),
+      ...idFields(field),
+    ]),
+  ]
+}
+
+const ROW_IDS = [...new Set(idFields(StageProposal))]
 
 /** Every place an output's contract can name such a row, as `candidates[].sources[]`. */
 function placesInContract(schema: Record<string, any>, at = ''): string[] {
