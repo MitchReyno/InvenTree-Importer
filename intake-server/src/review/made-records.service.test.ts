@@ -50,7 +50,7 @@ async function newRecords(
 }
 
 async function applyAll() {
-  const run = await newRecords({ photographed: false })
+  const run = await newRecords({ makes: 'records', photographed: false })
   const before = await run.read()
   await run.apply()
   return { ...run, before }

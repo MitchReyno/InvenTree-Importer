@@ -74,6 +74,23 @@ test('a contract using a resource-relative keyword is left out and shares nothin
   assert.deepEqual(rewritten.schemas, {})
 })
 
+test('every keyword that a reference could change the meaning of leaves its contract out', () => {
+  const keywords = ['$ref', '$id', '$defs', '$anchor', '$dynamicRef', '$dynamicAnchor']
+  keywords.push('$recursiveRef', '$recursiveAnchor', '$vocabulary', 'definitions')
+  keywords.push('unevaluatedProperties', 'unevaluatedItems')
+  const nested = (keyword: string) => ({
+    type: 'object',
+    properties: { a: { type: 'object', [keyword]: {} } },
+  })
+  const rewritten = sharedValidationSchemas({
+    ...Object.fromEntries(keywords.map((keyword) => [keyword, nested(keyword)])),
+    // Only the whole keyword counts, and only as a key.
+    Near: nested('xdefinitions'),
+    Value: { type: 'string', enum: keywords },
+  })
+  assert.deepEqual(Object.keys(rewritten.schemas), ['Near', 'Value'])
+})
+
 test('rewritten schemas still compile under strict mode where a fragment relies on its context', () => {
   // An `allOf` member may require a property that a sibling member defines, and an untyped
   // fragment may rely on its parent's type. Only these fragments repeat; their parents differ.
@@ -312,14 +329,23 @@ test('a symbol getter leaves its contract out, while symbol data is ignored', ()
 })
 
 test('a boxed primitive leaves its contract out, since JSON writes it as the primitive', () => {
-  // No own keys and an ordinary prototype, yet `JSON.stringify` writes `false`, not `{}`.
-  const boxed: unknown = Object.setPrototypeOf(new Boolean(false), Object.prototype)
+  // No own keys and an ordinary prototype, yet `JSON.stringify` reads the boxed value, not `{}`.
+  const boxed = [false, 0, '', 0n].map((value) =>
+    Object.setPrototypeOf(Object(value), Object.prototype),
+  )
+  // A tag of its own hides what kind of box it is.
+  const tagged = Object.assign(Object.setPrototypeOf(new Number(1), Object.prototype), {
+    [Symbol.toStringTag]: 'Object',
+  })
   const repeated = (example: unknown) => {
     const fragment = { type: 'object', description: 'b'.repeat(240), examples: [example] }
     return { type: 'object', properties: { a: fragment, b: fragment } }
   }
 
-  const rewritten = sharedValidationSchemas({ Boxed: repeated(boxed), Empty: repeated({}) })
+  const contracts = Object.fromEntries(
+    [...boxed, tagged].map((value, index) => [`Boxed${index}`, repeated(value)]),
+  )
+  const rewritten = sharedValidationSchemas({ ...contracts, Empty: repeated({}) })
 
   assert.deepEqual(Object.keys(rewritten.schemas), ['Empty'])
 })
