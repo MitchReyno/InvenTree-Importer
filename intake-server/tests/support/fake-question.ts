@@ -74,7 +74,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     schema_version: 'bench-intake-question/2',
     subject_id: about,
     reason: 'The label is torn.',
-    fields: about === PART ? ['quantity', 'markings'] : ['quantity'],
+    fields: ['quantity', 'markings'],
     // `question-checks.ts` refuses a number step about anything but a lot
     steps: about === PART ? [{ ...COUNT, answer: { kind: 'text' } }, WHERE] : [COUNT, WHERE],
   }

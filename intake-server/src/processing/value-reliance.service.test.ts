@@ -16,13 +16,16 @@ const [OUTPUT, BUILT_ON_IT] = [testId('b', 2), testId('b', 3)]
 const ANSWERED = {
   answered: ['quantity'],
   answer: {
-    kind: 'answer',
-    question_id: testId('5', 1),
-    answer_id: testId('5', 2),
-    steps: [
-      { step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } },
-      { step_id: 'packing', value: { kind: 'choice', option_id: 'reel', label: 'Reel' } },
-    ],
+    fields: ['quantity', 'markings'],
+    change: {
+      kind: 'answer',
+      question_id: testId('5', 1),
+      answer_id: testId('5', 2),
+      steps: [
+        { step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } },
+        { step_id: 'packing', value: { kind: 'choice', option_id: 'reel', label: 'Reel' } },
+      ],
+    },
   },
 } satisfies Partial<ValueWrite>
 

@@ -65,7 +65,7 @@ export function relianceNotice(
 ): { reason: string; changes: RevisionChangeDto[] } | undefined {
   const named = broken.filter((item) => item.lineage === lineage)
   const answered = broken.some((item) => write.answered?.includes(item.now.field))
-  const answer = write.answer && answered && lineage !== write.asker ? [write.answer] : []
+  const answer = write.answer && answered && lineage !== write.asker ? [write.answer.change] : []
   if (!named.length) {
     return { reason: RELIED_OUTPUT_STALE, changes: answer }
   }
@@ -123,14 +123,16 @@ export async function staleBrokenReliance(client: PoolClient, write: ValueWrite)
       continue
     }
     const stale = await staleChanges(client, relied.get(lineage)!, reason)
+    const sent = write.answer && notice.changes.includes(write.answer.change)
+    const fields = [...new Set(['quantity' as const, ...(sent ? write.answer!.fields : [])])]
     await notifyRevisionOnce(
       client,
       lineage,
       `${key}:${lineage}`,
-      { fields: ['quantity'], reason: notice.reason, changes: [...notice.changes, ...stale] },
+      { fields, reason: notice.reason, changes: [...notice.changes, ...stale] },
       context,
     )
-    if (write.answer && notice.changes.includes(write.answer)) {
+    if (sent) {
       answered.push(lineage)
     }
   }

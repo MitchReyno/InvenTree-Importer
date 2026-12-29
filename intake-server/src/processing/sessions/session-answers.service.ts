@@ -13,7 +13,7 @@ import {
 import { appendEvent } from '#/db/authority.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { fieldsSuperseded } from '#/processing/currentness.service.ts'
-import { changedLots } from '#/processing/value-notices.ts'
+import { changedLots, type ValueWrite } from '#/processing/value-notices.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail, sealed } from '#/processing/model.ts'
@@ -214,7 +214,7 @@ export async function answerSessionQuestion(
   })
   await updateQuestionState(client, 'answered', questionId)
 
-  const tellValues = (answer?: RevisionChangeDto) =>
+  const tellValues = (answer?: ValueWrite['answer']) =>
     valueNotices(client, config, {
       capture: after.snapshot,
       lotIds: changedLots(before.snapshot, after.snapshot),
@@ -225,7 +225,9 @@ export async function answerSessionQuestion(
     })
 
   // Each session is sent the answer once, though several calls below can reach it.
-  const told = new Set(await tellValues(answerChange(plan.inboxPayload)))
+  const told = new Set(
+    await tellValues({ change: answerChange(plan.inboxPayload), fields: ask.fields }),
+  )
   await appendSessionInbox(
     client,
     {

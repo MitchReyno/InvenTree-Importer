@@ -96,16 +96,18 @@ describe('session-answers.service', () => {
         kinds: setup
           .told(RELYING)
           .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind)),
+        about: setup.told(RELYING)[0]?.fields,
         first: (setup.told(RELYING)[0]?.changes as RevisionChangeDto[] | undefined)?.[0],
         asker: setup.told(ASKER).length,
       }
     }
 
-    test('is told every step beside its new value, once', async () => {
+    test('is told every step and field asked about beside its new value, once', async () => {
       const { first, ...rest } = await toldOf(COUNTED)
 
       assert.deepInclude(first, { kind: 'answer', steps: [COUNTED, PLACED] })
       assert.deepEqual(rest, {
+        about: ['quantity', 'markings'],
         staled: [RELIED_ON],
         kinds: [['answer', 'value', 'proposal']],
         asker: 1,
@@ -116,7 +118,12 @@ describe('session-answers.service', () => {
       const { first, ...rest } = await toldOf(SAME)
 
       assert.deepInclude(first, { kind: 'answer', steps: [SAME, PLACED] })
-      assert.deepEqual(rest, { staled: [], kinds: [['answer']], asker: 1 })
+      assert.deepEqual(rest, {
+        about: ['quantity', 'markings'],
+        staled: [],
+        kinds: [['answer']],
+        asker: 1,
+      })
     })
 
     test('is told nothing more when it is the one that asked', async () => {
@@ -133,7 +140,9 @@ describe('session-answers.service', () => {
 
     await setup.answer([COUNTED, PLACED])
 
-    assert.deepEqual(setup.superseded, [{ subject: LOT, fields: ['quantity'], countsFacts: false }])
+    assert.deepEqual(setup.superseded, [
+      { subject: LOT, fields: ['quantity', 'markings'], countsFacts: false },
+    ])
     assert.deepEqual(setup.staled, [RELIED_ON])
     assert.lengthOf(setup.told(ASKER), 1, 'only its answer')
   })
