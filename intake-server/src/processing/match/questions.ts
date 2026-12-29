@@ -65,7 +65,14 @@ function missingText(candidate: MatchPartCandidateDto) {
   if (parameters) {
     named.push(parameters === 1 ? '1 key parameter' : `${parameters} key parameters`)
   }
-  return named.length ? `InvenTree is missing ${named.join(', ')}.` : ''
+  const lacks = named.length ? [`InvenTree is missing ${named.join(', ')}.`] : []
+  const unlisted =
+    candidate.company_parts_apply === false
+      ? [
+          "InvenTree doesn't mark it purchaseable, so its manufacturer and supplier Parts weren't checked.",
+        ]
+      : []
+  return [...lacks, ...unlisted].join(' ')
 }
 
 function partName(candidate: MatchPartCandidateDto) {

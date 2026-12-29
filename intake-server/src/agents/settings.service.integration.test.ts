@@ -14,10 +14,9 @@ import {
 } from './settings.service.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import {
-  type Fixture,
   bothProviders,
   queueLotAttempt,
-  sealedInput,
+  inputManifest,
 } from '#test/support/agent-settings-batch.ts'
 import { withEfforts, withoutEfforts } from '#test/support/agent-effort.ts'
 import {
@@ -27,6 +26,7 @@ import {
   currentRevision,
   saveInstructions,
 } from '#test/support/step-instructions.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
 
 useSystemClock()
 
@@ -424,7 +424,7 @@ describe('saving and reading agent settings', () => {
           undefined,
           'shared-vm-agent/4',
         )
-        assert.deepEqual((await sealedInput(fixture, attempt.inputId)).web, web)
+        assert.deepEqual((await inputManifest(fixture, attempt.inputId)).web, web)
       }
     } finally {
       await fixture.dispose()

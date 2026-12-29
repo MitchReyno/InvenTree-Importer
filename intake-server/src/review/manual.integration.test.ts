@@ -7,6 +7,7 @@ import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from './runner/runner.service.ts'
+import { approval } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -24,15 +25,6 @@ describe('manual', () => {
     assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
     assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
     return prepared.value.preparation as ManualPreviewDto
-  }
-  function approval(preview: ManualPreviewDto) {
-    return {
-      preparation_id: preview.id,
-      expected_plan_sha256: preview.plan_sha256,
-      expected_review_fingerprint: preview.review_fingerprint,
-      selected_lot_ids: preview.selected_lot_ids,
-      expected_target_revision: preview.target_revision,
-    }
   }
 
   test('replaying a preparation command refuses another command’s valid prepared response', async () => {

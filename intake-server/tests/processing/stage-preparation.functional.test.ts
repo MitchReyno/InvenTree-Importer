@@ -2,20 +2,15 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import type { ManualPreviewDto, ManualRunDto, PreparationTreeDto } from '@invimport/contracts'
 import { executeManualDispatch } from '#/review/runner/runner.service.ts'
-import {
-  decided,
-  plan,
-  prepared,
-  res0144,
-  stageFixture,
-  type StageFixture,
-} from '#test/support/stage-preparation.ts'
+import { decided, plan, res0144, stageFixture } from '#test/support/stage-preparation.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
+import { prepared } from '#test/support/batch-routes.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 describe('stage-preparation', () => {
-  type Fixture = StageFixture
+  type Fixture = ManualFixture
 
   async function approveAndRun(fixture: Fixture, preview: ManualPreviewDto) {
     const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {

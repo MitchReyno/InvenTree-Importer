@@ -9,19 +9,15 @@ import { toldNow, valueItems } from '#test/support/relied-values.ts'
 import { batchReaders, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import {
   DIODE_3104,
-  REEL,
-  snapshot,
-  matchOf,
   revisionOf,
-  edit,
   pipelineFixture,
   readyToPrepare,
-  preparedLots,
   publishBatchCode,
-  approve,
   leadlessLot,
   records,
 } from '#test/support/records-proposed.ts'
+import { snapshotOf, matchOf, edit, approve, prepared } from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -60,7 +56,9 @@ describe('the plan prepared from proposed records', () => {
         store: manual.store,
       })
       const { fixture, batchId } = batch
-      const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+      const reel = (await snapshotOf(fixture, batchId)).lots.find(
+        (item) => item.origin === 'agent',
+      )!
       const research = (await batch.successors(reel.id)).find((job) => job.stage === 'research')!
       await runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal)
       assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
@@ -124,7 +122,7 @@ describe('the plan prepared from proposed records', () => {
       })
       /** The prepared plan's fills, and whether any of it names Research's value. */
       const planned = async () => {
-        const preview = await preparedLots(fixture, batchId, [reel.id])
+        const preview = await prepared(fixture, batchId, [reel.id])
         const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
           'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
           [preview.id],
@@ -153,7 +151,7 @@ describe('the plan prepared from proposed records', () => {
     testCleanup(t).after(() => manual.dispose())
     const description = '10k resistor, 0603, 1%'
     // A draft Part two lots share takes no value until the operator confirms it.
-    const shared = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id !== lotId)!
+    const shared = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id !== lotId)!
     await edit(fixture, batchId, {
       kind: 'lot_exclusion',
       lot_id: shared.id,
@@ -171,7 +169,7 @@ describe('the plan prepared from proposed records', () => {
       ?.fields.find((field) => field.name === 'description')
     assert.ok(shown?.origin.kind === 'step', JSON.stringify(shown))
     assert.deepEqual([shown.value, shown.origin.used], [description, 'accepted'])
-    const preview = await preparedLots(fixture, batchId, [lotId])
+    const preview = await prepared(fixture, batchId, [lotId])
     const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
       'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
       [preview.id],

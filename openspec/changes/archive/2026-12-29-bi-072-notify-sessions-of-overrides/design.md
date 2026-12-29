@@ -11,7 +11,7 @@ Every decision below that rests on one of Mitch's decisions names it (NS-1 to NS
 ## Goals and constraints
 
 - Two audiences, in order, as the brief agreed: the session that gave the value, then the sessions that used it.
-- A notice is advice. It never changes Capture, never replaces the operator's value and never releases a lot from its group. (A reading or region correction still releases the lot, through the identity, until [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) replaces that; D6.)
+- A notice is advice. It never changes Capture, never replaces the operator's value and never releases a lot from its group. (A reading or region correction still releases the lot, through the identity, until [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) replaces that; D6.)
 - A told session can answer back: a question that blocks approval, a suggestion, or a flagged problem that blocks approval until resolved (D12).
 - A running session gets notices through today's paths: steering while its turn runs, and `read_inbox` (D11). No new delivery path.
 - Nothing new records who was told. The inbox item and its idempotency key are the record, as for every notice today.
@@ -113,7 +113,7 @@ A new entry kind has two exhaustive readers that change with it: evidence remova
 - **The stale write follows the same rule.** `observationCorrected` passes whether the reading or region changed. When neither did, `selectProposalsOnObservations` leaves out proposals with an identity basis and Research's amendments (`research-identity/1`), for all three of its clauses. Neither can rely on `quantity` (D13), so a count says nothing about them. A stale amendment would also hold the lot (D13), and the lead, told that its identity stands, would not publish the new one that clears it. Every other proposal resting on the observation goes stale as today: facts, Images crops, and a `research/1`, one whose match note gave a search key included, since a stale note holds nothing (D13).
 - **The lead is told what to do.** For a count or same-item correction, the lead's reason says that it "doesn't change what its lot is; publish the lot's facts again". It says nothing about whether the identity is current, which an earlier correction may have staled, replacing "look at its lot again".
 - **Lot sessions hear of a count correction only when it staled their work.** Today `observationCorrected` tells the lead, every proposal's session and every session holding the observation's lot, all with fields `['markings', 'identity']` (`processing/currentness.service.ts:734-813`), so a count edit would wake every lot session at once. For a correction with no reading or region change, it now tells lot sessions only when one of their proposals went stale, with fields `['quantity']` and the reason "The operator corrected an observation's count (or same-item mark) that this lot's work relied on; revise what relied on it." Lot sessions with nothing stale are not told: the facts' republish reaches them through D3 if a value changes. The lead is told as above. A reading or region correction keeps today's recipients, fields and reasons.
-- **A reading or region change releases the lot, as today.** The identity goes stale, and Research and Images work that has run on the lot is released and queued again (`onLeadIdentity`, `releaseSuccessor`). This is interim: Mitch's intent is that the running session is told and decides its own redo, which [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) owns, with the unchanged-republish case (NS-7).
+- **A reading or region change releases the lot, as today.** The identity goes stale, and Research and Images work that has run on the lot is released and queued again (`onLeadIdentity`, `releaseSuccessor`). This is interim: Mitch's intent is that the running session is told and decides its own redo, which [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) owns, with the unchanged-republish case (NS-7).
 
 The lead's next identity publish still cites observations at their revision, and `requireCurrentReliance` refuses one cited at an older revision. That is left as it is: it makes the lead read again, which is cheap and safe.
 
@@ -188,7 +188,7 @@ Rejected: a periodic sweep over all live sessions. It costs a model build for ev
 Examine's and Research's pack and guide rows for `shared-vm-agent/4` are replaced in place by a migration, as BI-070 and BI-071 did, and the pinned digests in `stage-policy.service.ts` move with them:
 
 - **Examine** (migration 0103; its guide rows needed no change): an `override` means the operator's value stands; do not publish the field again unless new evidence conflicts; check related lots and other fields that rested on your value.
-- **Research** (migration 0110, for `shared-vm-agent/4` and `native-agent/3`; its guide rows needed no change): read the lot's `values` entry, and with none leave out what rests on it; name in `relies_on.values` each value you used with its `ref`; a `value` item means your outputs that used it are stale, so publish them again from the new value.
+- **Research** (migrations 0110 and 0112, for `shared-vm-agent/4` and `native-agent/3`; its guide rows needed no change): read the lot's `values` entry, again before writing one of its facts, and with none leave out what rests on it; name in `relies_on.values` each value you used with its `ref`; a `value` item means your outputs that used it are stale, so publish them again from the new value.
 - **Both, and Images:** how to respond to a notice (D12): `ask` with `blocks_approval` when the operator must decide before approving the lot, `flag` with `suggestion` for another change worth making, `flag` with `problem` for something the change breaks elsewhere in the lot, and `flag` with `withdraw` once a problem no longer holds. Images' pack gains only this paragraph, since an Images session gets the release notices of D6 and may need to flag a crop that no longer fits.
 
 ### D11. Delivery reuses steering (NS-8)
@@ -303,7 +303,7 @@ Answering add stock, or fill what's missing, links the lot to an InvenTree Part.
 
 ## Reuse by BI-068
 
-[`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/README.md) needs to deliver new work to a running or finished session and know it arrived (its findings 3 to 5). From this change it can take:
+[`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/README.md) needs to deliver new work to a running or finished session and know it arrived (its findings 3 to 5). From this change it can take:
 
 - **Addressing.** A notice about a lot goes on the lot's job lineage and follows the lot between groups (existing).
 - **Sending once.** The "append only when the key is absent" helper (D2), which never conflicts with an earlier payload.
@@ -354,8 +354,9 @@ Core flows touched:
 ## Risks and open decisions
 
 - **Decided: NS-1 to NS-8** ([notes.md](notes.md#decisions)), on 2026-12-21.
-- **Unverified: steered notices at the end of a turn** (D11). Whether the Claude CLI shows the model a stdin message accepted after the turn's last tool result. Settled by the live check; task 13 fixes it if it is lost.
-- **Unverified: models act on steered notices promptly.** Left unverified by the archived `bi-006-simplify-intake-entry` design; the live check's (a) settles it for override notices.
+- **Settled: steered notices at the end of a turn** (D11). The live check showed the Claude CLI gives the model a message taken after the turn's last tool result, as a further step before the turn ends. Task 13 changes nothing.
+- **Settled: models act on steered notices promptly.** The live check's (a) showed an override acted on in the turn it arrived in.
+- **Risk: a value used and not named.** A Research output that uses a lot value without naming it is not told of a change and doesn't go stale. Seen once in the live check. The pack asks Research to read the lot again first and to name what it uses; the server can't tell from the text.
 - **Risk: a reference held by a stale record.** A facts value in force reads the latest facts (D1), so if the lead never republishes a facts record a count correction made stale, Research outputs keep relying on its value. BI-071 does not use that value, Review shows it as not used, and preparation plans only used values, so nothing is imported from it; the lead is told to republish (D6).
 - **Deferred limit: an override exposed by staleness is told late** (D8). When staleness from a command that is not a D8 writer (evidence removal) stales the selected agent MPN or manufacturer and a lower-precedence agent value that differs from the operator's comes into force, its originator is told at the lot's next writer call or at preparation, not at once. Reached when Research's catalogue choice goes stale that way after the operator's Match decision; rare, and always told before approval. Staleness from a writer's own stale rows is told in that write. Telling it at once would need the override half in those entry points; left out to keep one rule.
 - **Limit: `via` describes the write that tells.** It is `answer` only in the write that answered. If that write couldn't tell the session (its work was cancelled), a later one says `edit`.
@@ -364,9 +365,9 @@ Core flows touched:
 - **Risk: agents forget `values`.** A Research proposal naming `quantity` is refused without one (D4); one using packaging without naming it is not caught. The live check counts how often Research names values.
 - **Risk: a blocking question ends with a release.** A lot session's blocking question closes unanswered when a reading or region correction releases its lot (D12), so it stops blocking; the lead's blocking question about that lot stays open, since release ends only the lot job's attempts. The released work is redone, and the new session may ask again. Flags are on the lot's lineage and survive the release. This lasts until `revalidate-stale-lots-in-session` replaces release.
 - **Risk: agents over-flag.** A session could flag problems freely and hold approval. Bounded by 8 open flags of each kind per lot, the dedupe, and the operator's resolve; the live check counts flags raised.
-- **Interim: a reading or region correction still releases the lot** (NS-3). Owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/).
+- **Interim: a reading or region correction still releases the lot** (NS-3). Owned by [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/).
 - **Deferred limit: an unchanged identity republish still releases the lot** (NS-7). Owned by the same change.
-- **Deferred limit: Research is not told when the operator edits its Part values** (NS-5 option B). A follow-up, recorded in notes.md's open items.
+- **Deferred limit: Research is not told when the operator edits its Part values** (NS-5 option B). A follow-up, [#1570](https://github.com/MitchReyno/InvenTree-Importer/issues/1570).
 - **Accepted limit: a search key can outlive a correction of its evidence** (D13, NS-9). It ends when the identity revision or Capture binding changes.
 - **Accepted limit: a wrong name can't be withdrawn** (D15, NS-10). It can cause one extra match question until the identity revision or Capture binding changes.
 - **Known gap: a stale amendment can hold a lot with nothing to release it.** Filed as #1282; the routes are in notes.md, "Implementation (Match hold)". This change doesn't fix them.

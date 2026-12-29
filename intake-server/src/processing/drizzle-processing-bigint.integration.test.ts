@@ -1,9 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
+
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import type { processingFixture } from '#test/support/processing.ts'
+
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { processingOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -11,14 +12,6 @@ describe('drizzle-processing-bigint', () => {
   const ABOVE_SAFE_INTEGER = '9007199254740993'
   const NEXT_ATTEMPT = '9007199254740994'
   const PRIOR_SEQUENCE = '9007199254740992'
-
-  type Fixture = Awaited<ReturnType<typeof processingFixture>>
-
-  async function read(fixture: Fixture, batchId: string): Promise<ProcessingSnapshotDto> {
-    const response = await fixture.http(`/batches/${batchId}/processing`)
-    assert.strictEqual(response.status, 200)
-    return response.value
-  }
 
   test('a session start keeps the capture revision and attempt number above the safe integer range', async (t) => {
     const batch = await formedBatch(t)
@@ -44,7 +37,9 @@ describe('drizzle-processing-bigint', () => {
     })
 
     assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-    const current = (await read(fixture, batchId)).jobs.find((job) => job.id === first.job_id)
+    const current = (await processingOf(fixture, batchId)).jobs.find(
+      (job) => job.id === first.job_id,
+    )
     assert.ok(current)
     assert.notStrictEqual(current.attempt_id, first.attempt_id)
     assert.strictEqual(current.attempt_number, NEXT_ATTEMPT)
@@ -79,7 +74,7 @@ describe('drizzle-processing-bigint', () => {
     assert.strictEqual(stored.rows[0].first, ABOVE_SAFE_INTEGER)
     assert.strictEqual(stored.rows[0].held, stored.rows[0].last)
     assert.ok(BigInt(stored.rows[0].last) > BigInt(ABOVE_SAFE_INTEGER))
-    const job = (await read(fixture, batch.batchId)).jobs.find(
+    const job = (await processingOf(fixture, batch.batchId)).jobs.find(
       (item) => item.id === research.job_id,
     )
     assert.ok(job)

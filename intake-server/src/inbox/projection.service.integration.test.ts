@@ -2,13 +2,13 @@ import { assert, describe, test } from 'vitest'
 import type { BatchMatchDto } from '@invimport/contracts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { ledLot } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { matchFixture, operatorLots, readMatch } from '#test/support/match-lots.ts'
+import { matchFixture, operatorLots } from '#test/support/match-lots.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { edit } from '#test/support/stage-outputs.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import { inboxProjection } from './projection.service.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
+import { matchOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -59,7 +59,7 @@ describe('projection.service', () => {
       batchId,
     ])
     assert.strictEqual(jobs.rowCount, 0)
-    const { questions } = await readMatch(fixture, batchId)
+    const { questions } = await matchOf(fixture, batchId)
     const open = questions.filter(({ state }) => state === 'open')
     assert.isNotEmpty(open)
     assert.strictEqual(await countOf(fixture, batchId), open.length)

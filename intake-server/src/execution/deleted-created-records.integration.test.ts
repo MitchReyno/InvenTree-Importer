@@ -14,13 +14,13 @@ import {
   laterRun,
   offer,
   partEffectsFixture,
-  stateOf,
   UNPROVING_OWN_READS,
   verify,
   writes,
   type PartEffects,
   type PartEffectsVersion,
 } from '#test/support/part-effects.ts'
+import { stateOf } from '#test/support/fourth-effects-runs.ts'
 
 useSystemClock()
 

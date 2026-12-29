@@ -4,12 +4,11 @@ import type {
   BriefEntryDto,
   ProcessingInputV7Dto,
 } from '@invimport/contracts'
-import { processingFixture } from './processing.ts'
+
 import { singleProvider } from './agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
+import type { Fixture } from './lot-pipeline.ts'
 
 export const RESEARCH_A = 'Open the manufacturer’s own datasheet before any distributor page.'
 
@@ -48,24 +47,6 @@ export async function saveInstructions(
     fixture.config,
     withInstructions(await currentRevision(fixture), stageInstructions, sessionConcurrency),
   )
-}
-
-export async function inputOf(fixture: Fixture, attemptId: string) {
-  const rows = await fixture.db.pool.query<{
-    id: string
-    manifest_bytes: Buffer
-    manifest_digest: Buffer
-  }>(
-    `SELECT i.id,i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-    [attemptId],
-  )
-  const row = rows.rows[0]
-  return {
-    id: row.id,
-    digest: row.manifest_digest.toString('hex'),
-    manifest: decodeSessionInput(row.manifest_bytes, row.manifest_digest),
-  }
 }
 
 export function guidanceOf(entries: readonly BriefEntryDto[]) {

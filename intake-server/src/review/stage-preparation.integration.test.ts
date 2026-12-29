@@ -25,20 +25,14 @@ import {
   decided,
   draftLots,
   lotPhoto,
-  MAKER,
-  matchOf,
   mediaCommand,
   plan,
-  prepare,
-  prepared,
   processing,
   res0144,
   selectDatasheet,
   selectImages,
   settle,
-  snapshot,
   stageFixture,
-  type StageFixture,
 } from '#test/support/stage-preparation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { markFetched } from '#test/support/fetched-media.ts'
@@ -51,11 +45,14 @@ import {
   seedOriginal,
   seedPages,
 } from '#test/support/stage-images.ts'
+import { snapshotOf, matchOf, prepare, prepared } from '#test/support/batch-routes.ts'
+import { MAKER } from '#test/support/known-parts.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 describe('stage-preparation', () => {
-  type Fixture = StageFixture
+  type Fixture = ManualFixture
 
   test('an add-stock lot needs a stock photo, and a Part photo only when its Part has none', async (t) => {
     const fixture = await stageFixture(t, res0144())
@@ -148,7 +145,7 @@ describe('stage-preparation', () => {
     const [a] = lots
     await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
     for (const template of templates) {
-      const latest = await snapshot(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
       const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
         change: {
@@ -180,7 +177,7 @@ describe('stage-preparation', () => {
     for (const lotId of lots) {
       await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
       for (const template of templates) {
-        const latest = await snapshot(fixture, batchId)
+        const latest = await snapshotOf(fixture, batchId)
         const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
           expected_revision: latest.revision,
           change: {
@@ -197,7 +194,7 @@ describe('stage-preparation', () => {
       }
     }
     const scope = {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: lots,
     }
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
@@ -326,7 +323,7 @@ describe('stage-preparation', () => {
     await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
     const confirm = async (value: string | null, base: string | null) => {
       const response = await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: (await snapshot(fixture, batchId)).revision,
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
         change: {
           kind: 'confirm_fill',
           lot_id: lotId,
@@ -380,7 +377,7 @@ describe('stage-preparation', () => {
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
     const [a] = lots
     await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
-    const latest = await snapshot(fixture, batchId)
+    const latest = await snapshotOf(fixture, batchId)
     for (const value of [' ', '4\t7']) {
       const refused = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
@@ -502,7 +499,7 @@ describe('stage-preparation', () => {
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
     const [a] = lots
     await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
-    const latest = await snapshot(fixture, batchId)
+    const latest = await snapshotOf(fixture, batchId)
     const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: latest.revision,
       change: {
@@ -548,7 +545,7 @@ describe('stage-preparation', () => {
 
   async function reviewLots(fixture: Fixture, batchId: string, lotIds: string[]) {
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: lotIds,
     })
     assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
@@ -594,7 +591,7 @@ describe('stage-preparation', () => {
       'reviewed',
     ])
     const scope = {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: [a],
     }
     const unreviewed = await fixture.http(`/batches/${batchId}/preparations`, scope)
@@ -612,7 +609,7 @@ describe('stage-preparation', () => {
 
     // A confirmed fill value is bound the same way: changing it needs A reviewed again.
     const confirm = async (value: string, base: string | null) => {
-      const latest = await snapshot(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
       const result = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
         change: {
@@ -945,7 +942,7 @@ describe('stage-preparation', () => {
       [],
       Buffer.alloc(12 * 1024 * 1024, 9),
     )
-    const current = await snapshot(fixture, batchId)
+    const current = await snapshotOf(fixture, batchId)
     const defaults = current.defaults.location as Extract<
       CaptureSnapshotDto['defaults']['location'],
       { mode: 'set' }

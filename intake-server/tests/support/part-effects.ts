@@ -11,6 +11,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fifthEffectsFixture, fourthEffectsFixture } from './fourth-effects.ts'
 import { stageEffectsFixture } from './stage-effects.ts'
+import { stateOf } from './fourth-effects-runs.ts'
 
 /** The existing Part whose effects are left unknown before someone deletes it. */
 export const PART = '144'
@@ -156,10 +157,6 @@ export async function partEffect(
     key: partTransferKey(transfer),
     uncertain: wrongFile,
   }
-}
-
-export async function stateOf(f: PartEffects, runId: string, key: string) {
-  return (await f.states(runId)).find((state) => state.operationKey === key)!
 }
 
 export async function offer(f: PartEffects, runId: string, key: string) {

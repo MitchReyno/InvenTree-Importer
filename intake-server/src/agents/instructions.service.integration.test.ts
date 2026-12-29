@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { receiptAttempts, inputOf } from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
@@ -7,16 +7,15 @@ import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from './tools/i
 import { deliverMissingInstructions } from './instructions.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import {
-  sealedInput,
   stageInput,
   inlineEntries,
   ofKind,
-  snapshotOf,
   successorOf,
   groupedInstructions,
   historyInstructions,
   pendingInstructions,
 } from '#test/support/stage-briefs.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -69,7 +68,7 @@ describe('a retired group’s instruction', () => {
     receipt.attempt_ids = await receiptAttempts(fixture, receipt)
     // The new group inherits exactly one unread copy on the lot's lineage.
     assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
-    const replaced = stageInput((await sealedInput(fixture, receipt.attempt_ids[0])).manifest)
+    const replaced = stageInput((await inputOf(fixture, receipt.attempt_ids[0])).manifest)
     assert.deepEqual(
       ofKind(inlineEntries(replaced), 'instruction').map((entry) => entry.text),
       ['Count every reel'],

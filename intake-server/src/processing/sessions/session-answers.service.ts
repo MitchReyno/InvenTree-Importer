@@ -219,6 +219,7 @@ export async function answerSessionQuestion(
       asker: job.id,
     })
 
+  // TODO(#1580): a session that named the quantity isn't sent the answer's other steps.
   await tellValues()
   await appendSessionInbox(
     client,

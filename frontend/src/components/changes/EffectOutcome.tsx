@@ -20,9 +20,10 @@ import {
 import type { LostRecord } from '#/changes/lost-records'
 import { PROMISES } from '#/changes/promises'
 import { stopsAgain } from '#/changes/round-words'
+import { CommandButton } from './CommandButton'
 import { FixLink, type Fix } from './FixLink'
 import { NEVER_AGAIN, goneEnding, neverSentLead, sentAgain } from '#/changes/way-on'
-import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
+import { EventTime, Link, Paragraph, Small } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
@@ -407,9 +408,9 @@ export function EffectOutcome({
       )}
       {/* A conflict is never offered again. */}
       {!planned && effect.recovery_action && !effect.conflict && (
-        <Button disabled={busy} onClick={recover}>
+        <CommandButton disabled={busy} onClick={recover}>
           {ACTIONS[effect.recovery_action]}: {title}
-        </Button>
+        </CommandButton>
       )}
       {effect.effect_answers && answer && (
         <EffectAnswers

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import { validate, type SessionHistoryDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
@@ -28,6 +28,7 @@ import {
   type SessionToolOutput,
 } from '#/agents/tools/session-tool-context.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { connect } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -546,16 +547,6 @@ describe('session-photo-views', () => {
       assert.strictEqual((await photoViews(fixture, session.attempt)).length, 0)
     })
   })
-
-  async function connect(url: string, token: string) {
-    const client = new Client({ name: 'photo-views-test', version: '1' })
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
-      }),
-    )
-    return client
-  }
 
   test('through the MCP endpoint, an unknown commit returns the uncertain-outcome result and no image', async () => {
     await withPhotoSession(async ({ fixture, session, token, context, args }) => {

@@ -1,11 +1,12 @@
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { ledLot } from '#test/support/field-figures.ts'
+
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import { matchSearch } from './search.service.ts'
 import { decodeRequest } from './state.service.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -43,6 +44,24 @@ describe('match search.service', () => {
       },
       { part_pk: '416', makers: [], complete: true },
     ])
+
+    // InvenTree refuses to list company parts of a Part it doesn't mark purchaseable.
+    await fake.setPurchaseable('416', false)
+    const unbuyable = await search(request)
+    assert.strictEqual(unbuyable.searched, 'remote')
+    const offered = unbuyable.candidates.flatMap((item) => (item.kind === 'part' ? [item] : []))
+    assert.sameDeepMembers(
+      offered.map((item) => [item.part.pk, item.company_parts_apply]),
+      [
+        ['415', undefined],
+        ['416', false],
+      ],
+    )
+    assert.isFalse(
+      offered
+        .find((item) => item.part.pk === '416')!
+        .missing.some((item) => item.kind === 'manufacturer_part'),
+    )
 
     // A Part the operator chose is read for itself, whatever the lot's keys find.
     const chosen = await search({ ...request, reason: 'operator_choice', chosen_part_pk: '415' })

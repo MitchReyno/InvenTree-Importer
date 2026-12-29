@@ -1,7 +1,8 @@
+import { edit as editIn } from '#test/support/batch-routes.ts'
 import { failOnWarnings } from '#test/support/logs.ts'
 import { assert, describe, test } from 'vitest'
 import type { Pool, PoolClient } from 'pg'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { appendEvent } from '#/db/authority.ts'
 import { database, transaction } from '#/db/database.ts'
 import {
@@ -33,14 +34,8 @@ describe('match drift scan', () => {
     return { batch, lotIds: lots.map((lot) => lot.id).sort() }
   }
 
-  async function edit(batch: Batch, change: unknown) {
-    const current = await batch.read()
-    const response = await batch.fixture.http(`/batches/${batch.batchId}/edits`, {
-      expected_revision: current.revision,
-      change,
-    })
-    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-    return response.value as CaptureSnapshotDto
+  function edit(batch: Batch, change: Record<string, unknown>) {
+    return editIn(batch.fixture, batch.batchId, change)
   }
 
   /** Moves lots to a new Part with one SQL write, as a Review move would, and no event. */

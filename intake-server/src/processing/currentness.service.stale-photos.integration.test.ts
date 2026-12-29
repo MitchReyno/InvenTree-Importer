@@ -7,7 +7,7 @@ import {
   type Fixture,
   settleClear,
 } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -18,13 +18,12 @@ import { queueSessionResume, runSessionTurn } from '#/agents/session/session-run
 import {
   changeStales,
   citations,
-  inputOf,
   result,
-  snapshotOf,
   stageJob,
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

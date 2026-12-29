@@ -7,18 +7,17 @@ import { answerQuestion } from '#/processing/questions/answers.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import {
-  type Fixture,
   type Capture,
   type Session,
-  call,
-  captureRevision,
+  callOnce,
   withSessions,
   numberStep,
   placeStep,
   stepped,
-  snapshot,
 } from '#test/support/session-questions.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
+import { captureRevision, processingOf } from '#test/support/batch-routes.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
 
 useSystemClock()
 
@@ -64,7 +63,7 @@ describe('answering a stepped question', () => {
     steps?: unknown[],
   ) {
     const { fixture, capture, url, a } = context
-    const asked = await call(url, a.token, 'ask', stepped(capture.packetA.id, steps))
+    const asked = await callOnce(url, a.token, 'ask', stepped(capture.packetA.id, steps))
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     const revision = await captureRevision(fixture, capture.batch.id)
     return {
@@ -94,7 +93,7 @@ describe('answering a stepped question', () => {
         note_id: note.id,
         text_sha256: createHash('sha256').update(note.text, 'utf8').digest('hex'),
       }
-      const proposed = await call(url, a.token, 'propose', {
+      const proposed = await callOnce(url, a.token, 'propose', {
         proposal: {
           schema_version: 'research/1',
           subject_id: capture.packetA.id,
@@ -138,7 +137,7 @@ describe('answering a stepped question', () => {
           'Are both packets the same Part? — Yes, same Part\nWhere does it go? — Drawer R4',
         ),
       )
-      const question = (await snapshot(fixture, capture.batch.id)).jobs
+      const question = (await processingOf(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
       assert.strictEqual(question.state, 'answered')
@@ -152,7 +151,7 @@ describe('answering a stepped question', () => {
         ['answer_received'],
       )
       // One inbox item with each step's value, the option's ID and label and the number's basis.
-      const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
       const answers = read.items!.filter((item) => item.kind === 'answer')
       assert.strictEqual(answers.length, 1)
       assert.deepEqual(answers[0].payload, {
@@ -214,7 +213,7 @@ describe('answering a stepped question', () => {
         mode: 'inherit',
       })
       assert.deepEqual(await answerRows(fixture, a.job), { answers: '0', inbox: '0' })
-      const question = (await snapshot(fixture, capture.batch.id)).jobs
+      const question = (await processingOf(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
       assert.strictEqual(question.state, 'open')
@@ -249,7 +248,7 @@ describe('answering a stepped question', () => {
         ],
         ['invalid_answer', 't4'],
       )
-      const stillOpen = (await snapshot(fixture, capture.batch.id)).jobs
+      const stillOpen = (await processingOf(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === long.questionId)!
       assert.strictEqual(stillOpen.state, 'open')
@@ -390,7 +389,7 @@ describe('answering a stepped question', () => {
           'How many are left? — Still sealed in the reel',
         ),
       )
-      const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
       const answer = read.items!.find((item) => item.kind === 'answer')!
       assert.deepEqual(answer.payload.steps, [
         { step_id: 'left', value: { kind: 'text', text: 'Still sealed\r\n  in\u0085the\vreel' } },
@@ -452,7 +451,7 @@ describe('answering a stepped question', () => {
       const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a }, [
         placeStep,
       ])
-      const asked = (await snapshot(fixture, capture.batch.id)).jobs
+      const asked = (await processingOf(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
       assert.strictEqual(asked.state, 'open')
@@ -472,7 +471,7 @@ describe('answering a stepped question', () => {
           'Where does it go? — Drawer R4',
         ),
       )
-      const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
       const answer = read.items!.find((item) => item.kind === 'answer')!
       assert.deepEqual(answer.payload.steps, [
         { step_id: 'place', value: { kind: 'choice', option_id: 'drawer_r4', label: 'Drawer R4' } },
@@ -496,11 +495,11 @@ describe('answering a stepped question', () => {
           `Where does it go? — ${words}`,
         ),
       )
-      const question = (await snapshot(fixture, capture.batch.id)).jobs
+      const question = (await processingOf(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
       assert.strictEqual(question.state, 'answered')
-      const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
       const answers = read.items!.filter((item) => item.kind === 'answer')
       assert.strictEqual(answers.length, 1)
       assert.deepEqual(answers[0].payload.steps, [

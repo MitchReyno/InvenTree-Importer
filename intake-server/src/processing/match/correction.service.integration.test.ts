@@ -1,9 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
+import { assert, test, describe } from 'vitest'
+
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
@@ -11,49 +9,33 @@ import { transaction } from '#/db/database.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { catalogue, ledLot, type Batch, type Led } from '#test/support/field-figures.ts'
-import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { catalogue } from '#test/support/field-figures.ts'
+import { ledLot, type Led } from '#test/support/lead-facts.ts'
+import { formedBatch, settleMatch, type Batch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { result, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import {
-  REEL,
-  snapshot,
-  matchOf,
   revisionOf,
   records,
-  edit,
   pipelineFixture,
   readyToPrepare,
-  prepareLots,
-  preparedLots,
-  approve,
   publishBatchCode,
 } from '#test/support/records-proposed.ts'
+import {
+  snapshotOf,
+  matchOf,
+  edit,
+  approve,
+  prepare,
+  prepared,
+} from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
+import { fakeReader } from '#test/support/identify-lots.ts'
 
 useSystemClock()
 
 describe('the operator correcting an identity in Records', () => {
   const UNKNOWN = 'Reel TK-0000'
-
-  async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords = {}) {
-    const fake = await inventoryFake(fixture.db.pool)
-    testCleanup(t).after(() => fake.close())
-    await fake.seedMatch(records)
-    const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
-    const transport = inventoryTransport({
-      kind: 'protected-read-only',
-      origin: fake.origin,
-      ...binding,
-      protectedOrigins: [fake.origin],
-      credential: 'fake-only',
-    })
-    return matchReader({
-      matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
-      read: (operation) => transport.read(binding, operation),
-      targetContextId: fixture.config.targetContextId,
-    })
-  }
 
   /** The Capture binding Match recorded for a lot, and whether Capture's now differs from it. */
   async function matchBinding(fixture: Fixture, lotId: string) {
@@ -146,7 +128,7 @@ describe('the operator correcting an identity in Records', () => {
       store: manual.store,
     })
     const { fixture, batchId } = batch
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -197,7 +179,7 @@ describe('the operator correcting an identity in Records', () => {
       store: manual.store,
     })
     const { fixture, batchId } = batch
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -229,7 +211,7 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(corrected.state, 'clear')
 
     // Then removes the draft's manufacturer, the correction's last confirmed identifier.
-    const draft = (await snapshot(fixture, batchId)).lots.find(
+    const draft = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.id === reel.id,
     )!.part_subject_id!
     await edit(fixture, batchId, {
@@ -252,7 +234,7 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(reverted.target, undefined)
     // Review and approval can't use the corrected outcome: preparation waits for the new search.
     await readyToPrepare(fixture, manual, batchId, reel.id)
-    const blocked = await prepareLots(fixture, batchId, [reel.id])
+    const blocked = await prepare(fixture, batchId, [reel.id])
     assert.strictEqual(blocked.status, 'blocked', JSON.stringify(blocked))
     assert.deepEqual(
       (blocked as { issues: { code: string }[] }).issues.map((issue) => issue.code),
@@ -310,7 +292,7 @@ describe('the operator correcting an identity in Records', () => {
     })
     const { fixture, batchId } = batch
     const reader = manual.matchReader
-    const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+    const lots = (await snapshotOf(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
     const reel = lots.find((lot) => lot.label.includes('tk-1n4148'))!
     const other = lots.find((lot) => lot.id !== reel.id)!
 
@@ -357,7 +339,7 @@ describe('the operator correcting an identity in Records', () => {
         tags: [],
       },
     })
-    const shared = (await snapshot(fixture, batchId)).lots.filter((lot) =>
+    const shared = (await snapshotOf(fixture, batchId)).lots.filter((lot) =>
       [reel.id, other.id].includes(lot.id),
     )
     assert.strictEqual(new Set(shared.map((lot) => lot.part_subject_id)).size, 1)
@@ -444,7 +426,7 @@ describe('the operator correcting an identity in Records', () => {
     })
     // The corrected lot is prepared again through the real routes, with the photos it needs.
     await readyToPrepare(fixture, manual, batchId, reel.id)
-    const preview = await preparedLots(fixture, batchId, [reel.id])
+    const preview = await prepared(fixture, batchId, [reel.id])
     assert.deepEqual(
       preview.effects.map((effect) => [effect.lot_id, effect.part_id]),
       [[reel.id, '3104']],
@@ -475,7 +457,7 @@ describe('the operator correcting an identity in Records', () => {
     const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -513,7 +495,7 @@ describe('the operator correcting an identity in Records', () => {
     const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -578,7 +560,7 @@ describe('the operator correcting an identity in Records', () => {
     })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
-    const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+    const lots = (await snapshotOf(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
     const reel = lots.find((lot) => lot.label.includes('tk-1n4148'))!
     const other = lots.find((lot) => lot.id !== reel.id)!
     const researchAttempt = async () => {
@@ -636,7 +618,7 @@ describe('the operator correcting an identity in Records', () => {
         tags: [],
       },
     })
-    const draft = (await snapshot(fixture, batchId)).lots.find(
+    const draft = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.id === reel.id,
     )!.part_subject_id!
     assert.ok(draft)
@@ -839,7 +821,7 @@ describe('the operator correcting an identity in Records', () => {
       note: '',
       part_subject_id: null,
     })
-    const added = (await snapshot(fixture, batchId)).lots.find((lot) => lot.label === 'Red LEDs')!
+    const added = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.label === 'Red LEDs')!
     /** Moves the observation to a lot, and gives what an identity of the operator's lot rests on. */
     const moveTo = async (lotId: string) => {
       await edit(fixture, batchId, {
@@ -847,7 +829,7 @@ describe('the operator correcting an identity in Records', () => {
         observation_id: observation,
         lot_id: lotId,
       })
-      const after = await snapshot(fixture, batchId)
+      const after = await snapshotOf(fixture, batchId)
       const lot = after.lots.find((item) => item.id === added.id)!
       const moved = after.evidence_observations!.find((item) => item.id === observation)!
       return {
@@ -880,7 +862,7 @@ describe('the operator correcting an identity in Records', () => {
         tags: [],
       },
     })
-    const subject = (await snapshot(fixture, batchId)).lots.find(
+    const subject = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.id === added.id,
     )!.part_subject_id
     await edit(fixture, batchId, {
