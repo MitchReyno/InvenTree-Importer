@@ -152,7 +152,7 @@ An order SHALL be issued after the round's lines and before its first receive, o
 
 ### Requirement: Apply the order's state at the time
 
-Before the round's first order step the executor SHALL read the order. It SHALL stop the order's steps when the order has another supplier or is on hold, cancelled or deleted, or when it is complete and the plan has a line to add or receive. Before the first receive it SHALL read InvenTree's settings again. It SHALL stop when automatic completion is on and either was off at preparation while the round leaves the order open, or a line of the round was refused. It SHALL also stop when InvenTree would now convert a price.
+Before the round's first order step the executor SHALL read the order. It SHALL stop the order's steps when it has another supplier, is on hold, cancelled or deleted, or is complete with a line planned. Before the first receive it SHALL read InvenTree's settings again. It SHALL stop when automatic completion is on and either was off at preparation while the round leaves the order open, or a line of the round was refused. It SHALL also stop when InvenTree would now convert a price.
 
 #### Scenario: Cancelled since approval
 
