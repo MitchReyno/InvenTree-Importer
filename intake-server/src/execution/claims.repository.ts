@@ -71,7 +71,7 @@ export function selectLotClaims(
 export function selectPartClaims(
   client: Pool | PoolClient,
   source: ClaimSource,
-  subjectId: string,
+  subjectIds: readonly string[],
 ): Promise<PartClaimRow[]> {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -81,7 +81,7 @@ export function selectPartClaims(
         and(
           eq(partIdentities.targetId, source.targetId),
           eq(partIdentities.originalKey, source.originalSourceKey),
-          eq(partIdentities.partSubjectId, subjectId),
+          inArray(partIdentities.partSubjectId, [...subjectIds]),
         ),
       ),
   )
@@ -90,7 +90,7 @@ export function selectPartClaims(
 export function selectRecordClaims(
   client: Pool | PoolClient,
   source: ClaimSource,
-  draftId: string,
+  draftIds: readonly string[],
 ): Promise<RecordClaimRow[]> {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -100,7 +100,7 @@ export function selectRecordClaims(
         and(
           eq(recordIdentities.targetId, source.targetId),
           eq(recordIdentities.originalKey, source.originalSourceKey),
-          eq(recordIdentities.draftId, draftId),
+          inArray(recordIdentities.draftId, [...draftIds]),
         ),
       ),
   )

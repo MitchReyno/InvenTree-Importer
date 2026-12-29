@@ -43,6 +43,7 @@ import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
 import { TemplateEditor } from './TemplateEditor'
 import { RecordFields } from './RecordFields'
+import { RecordRoundNote } from './RecordRoundNote'
 import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
@@ -241,6 +242,7 @@ export function RecordDetail({
         </Title>
         <RecordStatePill state={record.state}>{STATE_LABELS[record.state]}</RecordStatePill>
       </Head>
+      <RecordRoundNote batchId={batch.id} round={record.made_by} />
       {target && <Small>{scopeText(batch, target)}</Small>}
       {record.lot_ids.length > 0 && record.type !== 'location' && (
         <Small>
@@ -405,7 +407,7 @@ export function RecordDetail({
         />
       )}
       {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
-      {/* TODO(#1503): a Part an earlier round made still reads as new, and can be edited here. */}
+      {/* TODO(#1503): a Part an earlier round made can still be edited here. */}
       {target?.kind === 'part' && spec && (
         <PartEditor
           batch={batch}

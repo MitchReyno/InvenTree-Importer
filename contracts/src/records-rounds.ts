@@ -16,7 +16,9 @@ export interface PartRound {
 /** What a lot's rounds did with it, and with what they planned for existing Parts. */
 export interface LotPartRounds {
   lot_id: string
-  /** The round that has the lot, while no other may add it. */
+  /** Whether a round has the lot, so nothing said of it now changes what is imported. */
+  approved: boolean
+  /** That round, while no other may add the lot; null when it isn't one of a batch's rounds. */
   claimed_by: LotRoundDto | null
   steps: readonly PartRound[]
 }

@@ -15,12 +15,15 @@ import {
 import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
+import { readsExecutorRuns } from '#/capture/reads.service.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
+import { batchMadeRecords } from '#/review/made-records.service.ts'
 import { batchLotRounds, type LotRounds } from '#/review/round-outcomes.service.ts'
 import {
   datasheetVersions,
@@ -159,7 +162,7 @@ export async function recordsIn(
   // A lot's values are used by the settings as they are now.
   const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
   const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
-  const rounds = match ? await batchLotRounds(client, binding, batchId, snapshot.lots) : []
+  const { rounds, made } = await roundsIn(client, binding, snapshot)
   const stageEffects = (await options.stageEffects?.(client)) ?? false
   const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
   const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
@@ -167,6 +170,7 @@ export async function recordsIn(
   const records = projectRecords({
     capture: snapshot,
     processing,
+    withoutAgents: !processingConfig,
     lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
     // Which cited versions are photos; without media every version counts as a document.
     ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
@@ -194,6 +198,7 @@ export async function recordsIn(
       choice,
     })),
     lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
+    madeRecords: made,
     existingPartChanges,
     stageEffects,
     catalogueCreation,
@@ -202,6 +207,20 @@ export async function recordsIn(
   })
 
   return { records, processing, match, settings, media }
+}
+
+/** What the batch's rounds did, told whether or not Processing can be read. */
+async function roundsIn(client: PoolClient, binding: CaptureBinding, snapshot: CaptureSnapshotDto) {
+  // A Capture-only deployment has no rounds, and its role can't read their tables.
+  if (!(await readsExecutorRuns(client))) {
+    return { rounds: [], made: [] }
+  }
+  // Both read each run once.
+  const claims = claimsReader(client)
+  return {
+    rounds: await batchLotRounds(client, binding, snapshot.id, snapshot.lots, claims),
+    made: await batchMadeRecords(client, binding, snapshot, claims),
+  }
 }
 
 type Media = Awaited<ReturnType<typeof mediaOf>>

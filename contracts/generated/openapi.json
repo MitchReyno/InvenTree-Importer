@@ -18776,6 +18776,67 @@
           "mapped": {
             "$ref": "#/components/schemas/RecordMapped"
           },
+          "made_by": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "round_number",
+              "run_id",
+              "outcome"
+            ],
+            "properties": {
+              "round_number": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "run_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "const": "made",
+                    "type": "string"
+                  },
+                  {
+                    "const": "gone",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kept",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unknown",
+                    "type": "string"
+                  }
+                ]
+              },
+              "pk": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "changed_since": {
+                "const": true,
+                "type": "boolean"
+              },
+              "made_as": {
+                "minLength": 1,
+                "maxLength": 512,
+                "type": "string"
+              }
+            }
+          },
           "asked": {
             "minItems": 1,
             "maxItems": 6,

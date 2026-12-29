@@ -25,17 +25,17 @@ import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
-type Reader = Pick<ManualConfig, 'actorId' | 'targetContextId'>
+export type Reader = Pick<ManualConfig, 'actorId' | 'targetContextId'>
 type StepKind = NonNullable<LotRoundDto['ruled_out_by']>['kind']
 
-interface Round {
+export interface Round {
   ref: RoundRefDto
   number: bigint
   approvedAt: Date
 }
 
 /** The import rounds of these runs, each run named only when the reader may open it. */
-async function roundsOf(client: PoolClient, reader: Reader, runIds: readonly string[]) {
+export async function roundsOf(client: PoolClient, reader: Reader, runIds: readonly string[]) {
   const ids = [...new Set(runIds)]
   const rows = ids.length ? await selectRoundNumbers(client, ids) : []
   const readable = await readableRunIds(client, reader, ids)
@@ -74,7 +74,9 @@ function stepFacts(plan: EffectsPlan, states: readonly SupportedState[], state: 
 }
 
 function lotRound({ plan, states, state, live, outcome }: Claim, round: Round): LotRoundDto {
-  const facts = state && isEffectsPlan(plan) ? stepFacts(plan, states, state) : { outcome }
+  const found = state && isEffectsPlan(plan) ? stepFacts(plan, states, state) : { outcome }
+  // InvenTree deletes a Part's stock with it.
+  const facts = state?.parentDeleted ? { ...found, outcome: 'gone' as const } : found
   const item = state?.remotePks.length === 1 ? { stock_item: state.remotePks[0] } : {}
   return { ...round.ref, ...facts, live, ...item }
 }
@@ -107,6 +109,8 @@ export interface PlannedStep {
 
 export interface LotRounds {
   lot_id: string
+  /** Whether a round has the lot, whoever may open that round. */
+  approved: boolean
   /** The round that has the lot, while no other may add it. */
   claimed_by: LotRoundDto | null
   steps: PlannedStep[]
@@ -148,8 +152,9 @@ export async function batchLotRounds(
   config: Reader & Pick<ManualConfig, 'targetId'>,
   batchId: string,
   lots: readonly { id: string; contribution_key: string }[],
+  reader: ClaimsReader = claimsReader(client),
 ): Promise<LotRounds[]> {
-  const chains = await claimsReader(client).lots(
+  const chains = await reader.lots(
     config.targetId,
     lots.map((lot) => lot.contribution_key),
   )
@@ -206,6 +211,7 @@ export async function batchLotRounds(
     const round = chain.live && rounds.get(chain.live.runId)
     return {
       lot_id: lot.id,
+      approved: Boolean(chain.live),
       claimed_by: chain.live && round ? lotRound(chain.live, round) : null,
       steps: stepsOf(lot.id, chain),
     }
