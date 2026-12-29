@@ -835,6 +835,12 @@ Made each field required in the contract, regenerated the clients and followed t
 
 - **Before round 3.** Listed every shared fixture, support and proof file that names the snapshot type or a contribution key. Each one that builds a snapshot now starts from the shared constants or a fixture that does; the rest build other shapes or database rows. Ran the 6 proof and 70 intake unit files that use them.
 
+- **Round 3** (Opus 5.6, `c9d850bd3`): nothing found.
+
+- **Before round 4.** Merged `main`'s shared test helpers (#1560). Six test files conflicted; each takes its helper names and keeps this change's required fields. Compared test titles on both sides and searched the added lines for hand-built snapshots. Ran the 39 integration files around the overlap.
+
+- **Round 4** (Opus 5.6, `fed9dc6b0`): nothing blocking. Some tests still put `!` or `?.` on `stock`, `context` and `evidence_observation_ids`, which changes nothing; left for the next change to those files.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
