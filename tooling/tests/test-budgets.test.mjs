@@ -922,27 +922,61 @@ test('a group that became quick keeps its files in a new reference', () => {
     'c test:unit': 2,
   }
   const quickNew = { ...group('a', 0.05)[0], file: 'a/src/new.test.ts' }
-  const run = {
-    files: [...group('a', 0.05), quickNew, ...group('b', 1)],
+  const run = (seconds) => ({
+    files: [...group('a', seconds), quickNew, ...group('b', 1)],
     elapsed: { 'c test:unit': 2 },
+  })
+  // The last is under the reference's own precision.
+  for (const [seconds, kept] of [
+    [0.05, 0.05],
+    [0.0004, 0.001],
+  ]) {
+    const next = nextReference('a', [run(seconds)], GROUPED_BUDGETS.runSpeed, reference)
+    assert.deepEqual(next['a unit'], referenceAt(kept, group('a', 1), 'a unit')['a unit'])
   }
-  const next = nextReference('a', [run], GROUPED_BUDGETS.runSpeed, reference)
-  assert.deepEqual(next['a unit'], referenceAt(0.05, group('a', 1), 'a unit')['a unit'])
 })
 
 test('each frontend project is timed, and named when its command failed or left no report', (t) => {
-  const paths = writeInputs(t, { 'whole.json': { testResults: [] } })
+  const paths = writeInputs(t, {
+    'unit.json': vitestReport([['frontend/src/a.test.ts', 1]]),
+    'scripts.json': vitestReport([['frontend/scripts/b.test.ts', 1]]),
+    'projects.json': [
+      { file: join(ROOT, 'frontend/src/a.test.ts'), projectName: 'unit' },
+      { file: join(ROOT, 'frontend/scripts/b.test.ts'), projectName: 'scripts' },
+    ],
+  })
   const outcomes = {
-    unit: { status: 0, reportFile: paths['whole.json'] },
+    unit: { status: 0, reportFile: paths['unit.json'] },
     // A worker that crashed may still leave a report, without the files it never reached.
-    scripts: { status: 1, reportFile: paths['whole.json'] },
+    scripts: { status: 1, reportFile: paths['scripts.json'] },
     policy: { status: 0, reportFile: '/nonexistent/report.json' },
   }
+  const directory = dirname(paths['unit.json'])
   const planned = Object.keys(outcomes).map((project) => [project])
-  const { elapsed, failed, reports } = timeProjects(planned, ([project]) => outcomes[project])
-  assert.deepEqual(Object.keys(elapsed), ['frontend unit', 'frontend scripts', 'frontend policy'])
-  assert.deepEqual(failed, ['frontend scripts', 'frontend policy'])
-  assert.equal(reports.length, 2)
+  const failed = ['frontend scripts', 'frontend policy']
+  assert.deepEqual(
+    timeProjects(directory, planned, ([project]) => outcomes[project]),
+    failed,
+  )
+
+  const speed = join(directory, 'speed.json')
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [
+      join(ROOT, 'tooling/test-budgets/timings.cjs'),
+      speed,
+      ...['--artifact', 'test-speed-frontend'],
+      ...['--vitest', `frontend=${join(directory, 'vitest.json')}`],
+      ...['--vitest-projects', `frontend=${paths['projects.json']}`],
+      ...['--elapsed-file', join(directory, 'elapsed.json')],
+    ],
+    { encoding: 'utf8' },
+  )
+  assert.equal(status, 0, stderr)
+  const written = JSON.parse(readFileSync(speed, 'utf8'))
+  assert.deepEqual(Object.keys(written.elapsed), ['frontend unit', ...failed])
+  assert.deepEqual(written.failedRuns, failed)
+  assert.equal(written.files.length, 2)
 })
 
 test('renaming moved files in the reference lets it be refreshed', () => {

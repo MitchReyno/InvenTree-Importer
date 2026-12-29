@@ -25,7 +25,8 @@ const MINIMUM_SECONDS = 0.1
 const inRepository = (file) => existsSync(join(__dirname, '../..', file))
 
 function median(values) {
-  return Number(percentile(values, 0.5).toFixed(3))
+  // Never 0, which no run can be compared with.
+  return Math.max(0.001, Number(percentile(values, 0.5).toFixed(3)))
 }
 
 /**
@@ -104,8 +105,7 @@ function nextReference(packageName, runs, runSpeed, reference, exists = inReposi
         .map(([file, seconds]) => [file, median(seconds)])
         .concat(unfinished)
         .filter(
-          ([file, seconds]) =>
-            seconds >= MINIMUM_SECONDS || (seconds > 0 && reference[group][file] !== undefined),
+          ([file, seconds]) => seconds >= MINIMUM_SECONDS || reference[group][file] !== undefined,
         )
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     )

@@ -161,8 +161,11 @@ function parseCli(argv) {
   }
 }
 
-/** Runs each planned set of projects in turn; returns each one's time, those that failed and the reports. */
-function timeProjects(planned, start) {
+/**
+ * Runs each planned set of projects in turn, writes their merged report and their times for
+ * `timings.cjs`, and returns the names of those that failed.
+ */
+function timeProjects(outputDirectory, planned, start) {
   const elapsed = {}
   const failed = []
   const reports = []
@@ -185,7 +188,12 @@ function timeProjects(planned, start) {
       failed.push(name)
     }
   }
-  return { elapsed, failed, reports }
+  writeFileSync(join(outputDirectory, 'vitest.json'), JSON.stringify(mergeReports(reports)))
+  writeFileSync(
+    join(outputDirectory, 'elapsed.json'),
+    `${JSON.stringify({ elapsed, failed }, null, 2)}\n`,
+  )
+  return failed
 }
 
 function main(outputDirectory, collectionList, coverage, kinds = null, runs = RUNS) {
@@ -204,7 +212,7 @@ function main(outputDirectory, collectionList, coverage, kinds = null, runs = RU
   }
   mkdirSync(outputDirectory, { recursive: true })
   const vitest = join(FRONTEND, 'node_modules/.bin/vitest')
-  const { elapsed, failed, reports } = timeProjects(planned, (projects) => {
+  const failed = timeProjects(outputDirectory, planned, (projects) => {
     const reportFile = join(outputDirectory, `vitest-${projects.join('-')}.json`)
     const measured = isMeasured(coverage, kinds, projects)
     const env = measured
@@ -217,11 +225,6 @@ function main(outputDirectory, collectionList, coverage, kinds = null, runs = RU
     })
     return { status, reportFile }
   })
-  writeFileSync(join(outputDirectory, 'vitest.json'), JSON.stringify(mergeReports(reports)))
-  writeFileSync(
-    join(outputDirectory, 'elapsed.json'),
-    `${JSON.stringify({ elapsed, failed }, null, 2)}\n`,
-  )
   if (failed.length > 0) {
     process.exitCode = 1
   }
