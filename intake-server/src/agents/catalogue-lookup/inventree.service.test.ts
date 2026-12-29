@@ -13,11 +13,15 @@ const company = (pk: number, name: string, manufacturer = true): MatchCompany =>
 /** Match's company reads over `answers`, by the text searched for. */
 function companies(answers: Record<string, { rows: MatchCompany[]; count?: number } | null>) {
   const asked: string[] = []
-  const list = async ({ search }: { search: string }) => {
+  const list = async ({ search, limit }: { search: string; limit: number }) => {
     asked.push(search)
     const answer = answers[search]
     return answer
-      ? { kind: 'found', count: answer.count ?? answer.rows.length, rows: answer.rows }
+      ? {
+          kind: 'found',
+          count: answer.count ?? answer.rows.length,
+          rows: answer.rows.slice(0, limit),
+        }
       : { kind: 'unavailable', reason: 'transport' }
   }
   const match = { list } as unknown as LookupReaders['match']

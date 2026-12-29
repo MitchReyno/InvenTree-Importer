@@ -17,6 +17,8 @@ const held = vi.hoisted(() => ({
   settled: {} as unknown,
   /** Runs while the tool waits, outside its transactions. */
   meanwhile: () => {},
+  /** Runs after each read of the batch, as another session's commit can. */
+  afterRead: () => {},
 }))
 vi.mock('./session-envelope.service.ts', async (original) => ({
   ...(await original<object>()),
@@ -40,7 +42,11 @@ vi.mock('./session-envelope.service.ts', async (original) => ({
 }))
 vi.mock('#/capture/capture.service.ts', async (original) => ({
   ...(await original<object>()),
-  observationsInTransaction: async () => held.observations,
+  observationsInTransaction: async () => {
+    const read = [...held.observations]
+    held.afterRead()
+    return read
+  },
 }))
 vi.mock('#/agents/catalogue-lookup/ask.service.ts', () => ({
   requestLookup: async (_client: unknown, _config: unknown, _principal: unknown, ask: unknown) => {
@@ -99,6 +105,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       limited: false,
       settled: lookup({}),
       meanwhile: () => {},
+      afterRead: () => {},
     })
   })
 
@@ -208,6 +215,18 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       { pk: '8', name: 'Rockwell' },
     ]
     assert.deepEqual(inventree, { state: 'searched', kind: 'company', results, total: 2 })
+  })
+
+  test('both lists show the same records, whatever another session saves meanwhile', async () => {
+    const match = { pk: '2', name: 'Memory', path: 'ICs/Memory 2', structural: false }
+    held.settled = lookup({ matches: [match], total: 1 })
+    held.meanwhile = () => {
+      held.afterRead = () => held.observations.push(observed(2, '2'))
+    }
+    const { vocabulary, inventree } = await read({ kind: 'category', search: 'memory' })
+    const [found] = (inventree as { results: { reference?: object }[] }).results
+    assert.strictEqual(vocabulary?.total, 0)
+    assert.notProperty(found, 'reference')
   })
 
   test('one read from InvenTree is given with the reference saved for it', async () => {

@@ -1,7 +1,7 @@
-import type { PoolClient } from 'pg'
 import {
   CATALOGUE_LOOKUP_KINDS,
   type BriefVocabularyEntryDto,
+  type CaptureObservationDto,
   type CatalogueLookupDto,
   type CatalogueLookupKindDto,
   type SessionReadVocabularyArgsDto,
@@ -15,11 +15,10 @@ import {
 } from '#/agents/catalogue-lookup/ask.service.ts'
 import type { FoundCategory, FoundCompany } from '#/agents/catalogue-lookup/lookup-model.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
-import type { SessionPrincipal } from './capability.service.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
 import type { SessionToolContext, SessionToolOutput } from './session-tool-context.ts'
-import { readVocabulary } from './stage-reads.service.ts'
+import { vocabularyPage } from './stage-reads.service.ts'
 
 const isLookupKind = (kind: string | undefined): kind is CatalogueLookupKindDto =>
   (CATALOGUE_LOOKUP_KINDS as readonly (string | undefined)[]).includes(kind)
@@ -56,15 +55,13 @@ function inventreeRecord({ kind, pk, ...more }: SessionReadVocabularyArgsDto) {
 }
 
 /** The batch's records of a kind Research can cite, oldest read first, so the last of one ID is its latest. */
-async function heldRecords(
-  client: PoolClient,
-  context: SessionToolContext,
-  principal: SessionPrincipal,
+function heldRecords(
+  observations: readonly CaptureObservationDto[],
+  targetContextId: string,
   kind: CatalogueLookupKindDto,
 ) {
-  const observations = await observationsInTransaction(client, context.config, principal.batchId)
   const entries = new Map(
-    catalogueVocabulary(observations, context.config.targetContextId).map((entry) => [
+    catalogueVocabulary(observations, targetContextId).map((entry) => [
       entry.reference.observation_id,
       entry,
     ]),
@@ -154,6 +151,7 @@ export async function readVocabularyTool(
   token: string,
   args: unknown,
 ): Promise<SessionToolOutput> {
+  const { config } = context
   let input: SessionReadVocabularyArgsDto = {}
   let lookupId: string | null = null
   let limited = false
@@ -162,15 +160,16 @@ export async function readVocabularyTool(
     if (principal.manifest.stage !== 'research') {
       refuse('tool_not_allowed', 'Only Research sessions look up the catalogue vocabulary.')
     }
+    const observations = await observationsInTransaction(client, config, principal.batchId)
     const record = inventreeRecord(input)
     if (record) {
-      const held = await heldRecords(client, context, principal, record.model)
+      const held = heldRecords(observations, config.targetContextId, record.model)
       const entry = held.findLast(({ reference }) => reference.pk === record.pk)
       if (entry) {
         return ok(client, principal, oneEntry(entry))
       }
       lookupId =
-        (await requestLookup(client, context.config, principal, record)) ??
+        (await requestLookup(client, config, principal, record)) ??
         refuse(
           'capacity_reached',
           'This session has made all its InvenTree lookups. Choose a record the batch has, or propose a new one and say InvenTree was not checked.',
@@ -179,11 +178,11 @@ export async function readVocabularyTool(
     }
     const search = inventreeSearch(input)
     if (search) {
-      lookupId = await requestLookup(client, context.config, principal, search)
+      lookupId = await requestLookup(client, config, principal, search)
       limited = lookupId === null
     }
     return ok(client, principal, {
-      ...(await readVocabulary(client, context.config, principal.batchId, input)),
+      ...vocabularyPage(observations, config.targetContextId, input),
       ...(limited
         ? { inventree: { state: 'not_searched' as const, reason: 'limit_reached' as const } }
         : {}),
@@ -197,16 +196,18 @@ export async function readVocabularyTool(
   return withSession(context, token, { capture: false }, async (client, principal) => {
     // Requested only for a kind a lookup covers.
     const model = input.kind as CatalogueLookupKindDto
-    const held = await heldRecords(client, context, principal, model)
+    // Read again, and once: the batch may have gained records while InvenTree was searched, and the
+    // answer's two lists must show the same ones.
+    const observations = await observationsInTransaction(client, config, principal.batchId)
+    const held = heldRecords(observations, config.targetContextId, model)
     if (input.pk !== undefined) {
       const entry = held.find(({ reference }) => reference.observation_id === lookup.observationId)
       return entry
         ? ok(client, principal, oneEntry(entry))
         : refuse(REFUSALS[lookup.state].code, REFUSALS[lookup.state].says({ model, pk: input.pk }))
     }
-    // Read again: the batch may have gained records while InvenTree was searched.
     return ok(client, principal, {
-      ...(await readVocabulary(client, context.config, principal.batchId, input)),
+      ...vocabularyPage(observations, config.targetContextId, input),
       inventree: searched(model, lookup, held),
     })
   })
