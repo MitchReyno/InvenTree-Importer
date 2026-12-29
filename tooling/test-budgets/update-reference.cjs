@@ -6,9 +6,9 @@
 // Usage: node tooling/test-budgets/update-reference.cjs <package> <speed.json>...
 //
 // Each report is a job's `test-speed-*` artifact, from a job whose tests passed. Give several, slow
-// and fast, of every job that runs the package's speed groups. A run's times are divided by its speed under the present
-// reference, so the new one is at about the same scale: a group that changed no longer sets
-// the limits of the others.
+// and fast, of every job that runs the package's speed groups. A run's times are divided by its
+// speed under the present reference, so the new one is at about the same scale: a group that
+// changed no longer sets the limits of the others.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')

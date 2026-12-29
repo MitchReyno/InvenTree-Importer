@@ -92,7 +92,7 @@ function groupSpeeds(groups, { files, elapsed = {}, failedRuns = [] }, reference
 }
 
 /**
- * How much slower this run is than the reference, per package: its slowest-changing group.
+ * How much slower one job is than the reference, per package: the lowest of the groups it ran.
  *
  * A slow runner slows every group; a change that slows some leaves the others where they were, so
  * the lowest of those bounds how far the slowed one can loosen its own limits. The groups come from
