@@ -141,7 +141,7 @@ describe('LotFields', () => {
     ).toBeVisible()
     const stale = screen.getByRole('group', { name: 'Facts' })
     expect(within(stale).getByText('Stale')).toBeVisible()
-    expect(stale).toHaveTextContent('Evidence it cited left the lot.')
+    expect(stale).toHaveTextContent('Evidence it cited was deleted or left the lot.')
     expect(within(stale).getByText('Worn off.')).toBeVisible()
   })
 

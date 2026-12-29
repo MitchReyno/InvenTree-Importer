@@ -15648,7 +15648,7 @@ export interface components {
             from: string;
             /** Format: int64 */
             to: string;
-            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
         } | {
             /** @constant */
             kind: "override";
@@ -15860,7 +15860,7 @@ export interface components {
                 total: number;
                 next_page_token?: string;
             };
-            categories?: components["schemas"]["CategoryLookup"];
+            inventree?: components["schemas"]["CatalogueLookup"];
         } | {
             /** @constant */
             ok: false;
@@ -16686,6 +16686,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
         };
         SealedBrief: {
@@ -17128,6 +17139,17 @@ export interface components {
                     /** @constant */
                     kind: "match";
                     match: components["schemas"]["MatchLot"];
+                } | {
+                    /** @constant */
+                    kind: "dropped_amendment";
+                    /** @constant */
+                    use: "context_only";
+                    lot_id: string;
+                    proposal_id: string;
+                    stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                    proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                    withheld: "evidence_deleted" | "evidence_unchecked" | null;
                 })[];
             }[];
         };
@@ -17559,6 +17581,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
         };
         SessionBriefPage: {
@@ -17998,6 +18031,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
             next_page_token: string | null;
             newer: {
@@ -18024,18 +18068,17 @@ export interface components {
             search?: string;
             page_token?: string;
             /** Format: int64 */
-            category?: string;
+            pk?: string;
         };
-        CategoryLookup: {
+        CatalogueLookup: {
             /** @constant */
             state: "searched";
+            /** @constant */
+            kind: "category";
             results: {
                 /** Format: int64 */
                 pk: string;
                 name: string;
-                path: string;
-                /** @constant */
-                parent_only?: true;
                 reference?: {
                     observation_id: string;
                     target_context_id: string;
@@ -18043,6 +18086,29 @@ export interface components {
                     /** Format: int64 */
                     pk: string;
                 };
+                path: string;
+                /** @constant */
+                parent_only?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "company";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                /** @constant */
+                not_manufacturer?: true;
             }[];
             total: number;
         } | {
@@ -19241,7 +19307,7 @@ export type SessionReadLotArgs = components['schemas']['SessionReadLotArgs']
 export type SessionReadBriefBatchArgs = components['schemas']['SessionReadBriefBatchArgs']
 export type SessionReadGuideArgs = components['schemas']['SessionReadGuideArgs']
 export type SessionReadVocabularyArgs = components['schemas']['SessionReadVocabularyArgs']
-export type CategoryLookup = components['schemas']['CategoryLookup']
+export type CatalogueLookup = components['schemas']['CatalogueLookup']
 export type ProcessingInputV7 = components['schemas']['ProcessingInputV7']
 export type StageMode = components['schemas']['StageMode']
 export type MatchOutcome = components['schemas']['MatchOutcome']

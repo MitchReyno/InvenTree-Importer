@@ -1,6 +1,7 @@
 import type {
   CaptureSnapshotDto,
   MatchBindingDto,
+  MatchIdentityDto,
   MatchOutcomeDto,
   SealedMatchDto,
 } from '@invimport/contracts'
@@ -10,7 +11,7 @@ import { sealedMatchFor } from '#/processing/match-outcome.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { EXAMINED, fakeLotWork } from '#test/support/fake-lot-work.ts'
-import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
+import { partCandidate, storedMatch, UNBOUND } from '#test/support/match-results.ts'
 import { decisionModes, IDENTIFY_MODES, outcomeRecord } from './outcome.ts'
 import { reconcileOutcomeStages } from './queue.service.ts'
 
@@ -40,8 +41,30 @@ async function world({
   sealed = sealedMatchFor(FIRST, 'research', UNBOUND),
   turns = '1',
   attempt = 'running',
-}: { sealed?: SealedMatchDto; turns?: string; attempt?: string } = {}) {
-  const fake = fakeLotWork({ pins: [IDENTITY], sealed, turns, own: [OWN] })
+  pins = [IDENTITY],
+  stale = [],
+}: {
+  sealed?: SealedMatchDto
+  turns?: string
+  attempt?: string
+  pins?: string[]
+  /** The proposals no longer current. */
+  stale?: string[]
+} = {}) {
+  const fake = fakeLotWork({
+    pins,
+    sealed,
+    turns,
+    own: [OWN],
+    routes: [
+      // `selectFailingProposals`
+      {
+        match: /\$1::uuid.*\$2::uuid\[\]/s,
+        reply: ([, ids]) =>
+          (ids as string[]).filter((id) => stale.includes(id)).map((id) => ({ root: id, id })),
+      },
+    ],
+  })
   fake.find('processing_attempt', { id: GROUP.attempt })[0]!.state = attempt
   const client = await fake.pool.connect()
   /** What each stage the new outcome wants still needs, for an identity with `amendments`. */
@@ -49,12 +72,20 @@ async function world({
     next: MatchOutcomeDto,
     { amendments = [] as string[], base = IDENTITY, kept = false } = {},
   ) => {
+    const identity: MatchIdentityDto = {
+      kind: 'examine',
+      proposal_id: base,
+      ...(amendments.length ? { amendments } : {}),
+    }
+    // Match stores the lot's identity before it settles the lot's stages.
+    const { identity_bytes } = storedMatch(LOT, identity)
+    Object.assign(fake.find('processing_match', { lot_id: LOT })[0]!, { identity_bytes })
     const { existing, fresh } = await reconcileOutcomeStages(
       client,
       { id: BATCH, revision: '7' } as CaptureSnapshotDto,
       LOT,
       next,
-      { kind: 'examine', proposal_id: base, ...(amendments.length ? { amendments } : {}) },
+      identity,
       kept,
     )
     return { existing, fresh }
@@ -186,6 +217,25 @@ describe('queue.service', () => {
 
       assert.deepEqual((await settle(FIRST, { kept: true })).existing, [])
       assert.deepEqual(modes(), [])
+    })
+
+    test('a finished lot starts again once a stale amendment it began with has left', async () => {
+      for (const [stale, amendments, existing] of [
+        [[OTHERS], [], ['research']],
+        [[OTHERS], [OTHERS], []],
+        [[], [], []],
+      ] as const) {
+        const { finished, job, modes, settle } = await world({
+          pins: [IDENTITY, OTHERS],
+          stale: [...stale],
+        })
+        finished.add(LOT)
+        job(JOB)!.state = 'ready'
+
+        const settled = await settle(FIRST, { amendments: [...amendments], kept: true })
+        assert.deepEqual(settled.existing, [...existing])
+        assert.deepEqual(modes(), [])
+      }
     })
 
     test('a turn whose lot has finished already is told nothing', async () => {

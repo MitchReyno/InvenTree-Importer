@@ -7,6 +7,7 @@ import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scala
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
 import { CaptureQuantity } from './capture.ts'
 import {
+  AmendedIdentityField,
   LotValueField,
   ProcessingFields,
   ProcessingStageV2,
@@ -59,7 +60,7 @@ import {
   BriefSections,
   BriefStage,
   BriefVocabularyEntry,
-  CategoryLookup,
+  CatalogueLookup,
   GUIDE_SECTION_NAME,
   SessionBrief,
   SessionBriefPage,
@@ -625,14 +626,7 @@ export const RevisionChange = Type.Union([
     lot_id: Id,
     from: Revision,
     to: Revision,
-    fields: Type.Array(
-      Type.Union(
-        (['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution'] as const).map(
-          (field) => Type.Literal(field),
-        ),
-      ),
-      { maxItems: 5, uniqueItems: true },
-    ),
+    fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
   }),
   OverrideChange,
   ValueChange,
@@ -903,8 +897,8 @@ export const SessionToolResult = Type.Union([
         next_page_token: Type.Optional(BriefPageToken),
       }),
     ),
-    /** read_vocabulary: what a category search found in InvenTree. */
-    categories: Type.Optional(CategoryLookup),
+    /** read_vocabulary: what the search found in InvenTree. */
+    inventree: Type.Optional(CatalogueLookup),
   }),
   object({
     ok: Type.Literal(false),

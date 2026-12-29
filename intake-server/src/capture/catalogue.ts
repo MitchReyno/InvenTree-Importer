@@ -32,7 +32,7 @@ export interface CatalogueReader {
   record(model: CatalogueModelDto, pk: string): Promise<CatalogueRecordLookup>
 }
 
-interface CatalogueTarget {
+export interface CatalogueTarget {
   /** `timeoutMs` bounds the whole request, including waiting for response headers. */
   list: (operation: ListOperation, timeoutMs: number) => Promise<Response>
   read: (operation: ReadOperation) => Promise<Response>

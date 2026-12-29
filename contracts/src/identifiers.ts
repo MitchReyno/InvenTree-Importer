@@ -35,13 +35,17 @@ const COMPANY_SUFFIXES = new Set([
   'group',
 ])
 
-/** A company name's case-folded words, without trailing legal or trade suffixes. */
-export function companyWords(name: string) {
-  const words = name
+/** A company name's case-folded words. */
+const nameWords = (name: string) =>
+  name
     .normalize('NFKC')
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
+
+/** A company name's case-folded words, without trailing legal or trade suffixes. */
+export function companyWords(name: string) {
+  const words = nameWords(name)
   while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) {
     words.pop()
   }
@@ -65,6 +69,20 @@ export function companiesAgree(left: string, right: string) {
   }
   const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
   return shorter.length >= 3 && longer.startsWith(shorter)
+}
+
+/**
+ * Two names for one company: the same words, but for endings such as "Corporation" that one leaves
+ * out. Stricter than `companiesAgree`, for which "National Semiconductor" agrees with "National
+ * Instruments".
+ */
+export function sameCompanyName(left: string, right: string) {
+  const [shorter, longer] = [nameWords(left), nameWords(right)].sort((a, b) => a.length - b.length)
+  return (
+    shorter.length > 0 &&
+    shorter.every((word, index) => word === longer[index]) &&
+    longer.slice(shorter.length).every((word) => COMPANY_SUFFIXES.has(word))
+  )
 }
 
 /**

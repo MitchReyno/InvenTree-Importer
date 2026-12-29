@@ -241,12 +241,13 @@ export function fakeMatchBatch() {
       },
       // `selectOpenQuestionRequest`
       {
-        match: 'SELECT q.binding, s.request_bytes FROM public.processing_match_question q',
+        match: 'SELECT q.binding, q.generation::text AS generation, s.request_bytes',
         reply: ([id]) =>
           claim
             .find('processing_match_question', { id, state: 'open' })
             .map(({ binding, lot_id, generation }) => ({
               binding,
+              generation: String(generation),
               request_bytes: searchAt(lot_id, generation)?.request_bytes,
             })),
       },

@@ -23,7 +23,7 @@ import {
   type FoundDatasheet,
   type LargeVersions,
 } from './datasheet-advice.ts'
-import { companiesAgree, partNumber } from './identifiers.ts'
+import { partNumber, sameCompanyName } from './identifiers.ts'
 import {
   citedEntry,
   recordSources,
@@ -45,7 +45,6 @@ import type {
 type Proposal = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
 type Part = CaptureSnapshotDto['parts'][number]
 type Lot = CaptureSnapshotDto['lots'][number]
-type Observation = CaptureSnapshotDto['observations'][number]
 type Reference = InventoryPartSpecDto['category']
 type CompanyReference = NonNullable<InventoryPartSpecDto['manufacturer']>['company']
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
@@ -273,27 +272,6 @@ export function mergedOf(lot: MatchLotDto | undefined) {
   }
 }
 
-/** The observed manufacturer a merged maker names, by Match's company rule. */
-function observedManufacturer(
-  observations: readonly Observation[],
-  name: string,
-): CompanyReference | null {
-  const found = observations.find(
-    (item) =>
-      item.model === 'company' &&
-      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true &&
-      companiesAgree(item.label, name),
-  )
-  return found
-    ? {
-        observation_id: found.id,
-        target_context_id: found.target_context_id,
-        model: 'company',
-        pk: found.pk,
-      }
-    : null
-}
-
 export interface PartInput {
   /** Whether each evidence version is a photo or a document. */
   media: MediaKinds
@@ -310,19 +288,54 @@ export interface PartInput {
   leftOut?: (candidate: Candidate) => boolean
 }
 
+/** Every current typed output of a kind about the subjects, the Part's before its lots'. */
+function currentOutputs<T>(input: PartInput, schema: string) {
+  return input.subjects
+    .flatMap((subject) => input.proposals.get(subject) ?? [])
+    .filter(
+      ({ current, proposal }) =>
+        current && (proposal.value as { schema_version: string }).schema_version === schema,
+    )
+    .map(({ proposal }) => ({ id: proposal.id, value: proposal.value as T }))
+}
+
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
 export function currentOutput<T>(input: PartInput, schema: string) {
-  for (const subject of input.subjects) {
-    const found = (input.proposals.get(subject) ?? []).find(
-      (entry) =>
-        entry.current &&
-        (entry.proposal.value as { schema_version: string }).schema_version === schema,
-    )
-    if (found) {
-      return { id: found.proposal.id, value: found.proposal.value as T }
-    }
+  // TODO(#1609): outputs that disagree are hidden, and one lot's are in no meaningful order.
+  return currentOutputs<T>(input, schema).at(0)
+}
+
+/**
+ * The one observed manufacturer Match's makers name, or null for the operator to choose: when any
+ * catalogue proposal gives a maker, usable or not, and when the lots' makers aren't all that one.
+ */
+function makerFromMatch(input: PartInput): CompanyReference | null {
+  const given = currentOutputs<ResearchV1Dto>(input, 'research/1').some(
+    ({ value }) => value.manufacturer,
+  )
+  const names = input.matchLots.flatMap((lot) => mergedOf(lot).manufacturer?.value ?? [])
+  // Two makers can each be like a shorter name, so the makers have to agree with each other too.
+  const agree = names.every((name) => names.every((other) => sameCompanyName(name, other)))
+  if (given || !agree) {
+    return null
   }
-  return undefined
+  const manufacturers = input.capture.observations.filter(
+    (item) =>
+      item.model === 'company' &&
+      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true,
+  )
+  const named = names.map((name) =>
+    manufacturers.filter(({ label }) => sameCompanyName(label, name)),
+  )
+  const [found] = named.flat()
+  return found && named.every((some) => some.length && some.every(({ pk }) => pk === found.pk))
+    ? {
+        observation_id: found.id,
+        target_context_id: found.target_context_id,
+        model: 'company',
+        pk: found.pk,
+      }
+    : null
 }
 
 export interface Candidate {
@@ -780,9 +793,8 @@ function mpnCandidate(
     merged.mpn && mergedMpn
       ? {
           value: merged.mpn.value,
-          company: merged.manufacturer
-            ? observedManufacturer(input.capture.observations, merged.manufacturer.value)
-            : null,
+          // Another lot's maker never goes with this lot's MPN.
+          company: merged.manufacturer ? makerFromMatch(input) : null,
           step: mergedMpn.step,
           proposal_id: mergedMpn.proposal_id,
           via: 'match' as const,
