@@ -171,10 +171,10 @@ export async function onLeadIdentity(
     )
   }
   // An operator's correction stands over Examine's republished identity while the draft keeps
-  // the identifiers they confirmed.
+  // the identifiers they confirmed, or the lot is on an existing Part.
   const lot = snapshot.lots.find((item) => item.id === lotId)
   const row = await lockMatch(client, lotId)
-  if (lot && row && correctionStands(snapshot, lot, row)) {
+  if (lot && row && (await correctionStands(client, snapshot, lot, row))) {
     const corrected = await correctedIdentity(client, snapshot, lot, row)
     await requestSearch(client, {
       batchId: snapshot.id,
