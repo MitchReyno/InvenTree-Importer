@@ -20,6 +20,7 @@ import {
   H,
   history as sessionHistory,
   historyBrief,
+  researchBriefEntries,
   status,
 } from './test/session-history'
 
@@ -62,8 +63,20 @@ const withheld: Dropped = {
   withheld: 'evidence_deleted',
 }
 
-/** A server whose lot has a Research session that started from a brief with both. */
+/** A Research brief with both in its Match section, which comes before the identity. */
+function briefWithDropped() {
+  const entries = researchBriefEntries()
+  const identityAt = entries.findIndex((entry) => entry.kind === 'identity')
+  const read = historyBrief(entries.toSpliced(identityAt, 0, given, withheld))
+  const sections = read.brief.sections.map((section) =>
+    section.name === 'match' ? { ...section, count: 2 } : section,
+  )
+  return { ...read, brief: { ...read.brief, sections } }
+}
+
+/** A server whose lot has a Research session that started from that brief. */
 function researchedServer() {
+  const brief = briefWithDropped()
   const server = appServer()
   server.batch = captureSnapshot({
     id: H.batch,
@@ -88,11 +101,11 @@ function researchedServer() {
     }),
   )
   server.on('GET /api/v1/batches/{id}/processing/{jobId}/history', () =>
-    sessionHistory([status(1, 5, 'Reading the brief')], { briefs: [briefRef()] }),
+    sessionHistory([status(1, 5, 'Reading the brief')], {
+      briefs: [{ ...briefRef(), sections: brief.brief.sections }],
+    }),
   )
-  server.on('GET /api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', () =>
-    historyBrief([given, withheld]),
-  )
+  server.on('GET /api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', () => brief)
   const settings = agentSettings('7', {
     provider: 'claude',
     authentication: 'subscription',

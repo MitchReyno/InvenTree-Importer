@@ -63,14 +63,14 @@ test('an amendment the identity lost shows what it said, or which fields it gave
 })
 
 test('an amendment of only match notes shows its summary, under a lot the brief may not list', () => {
-  const { subject_id, summary, sources, relies_on, resolution } = dropped.proposal!
+  const { summary, sources, relies_on, resolution } = dropped.proposal!
   const notes: Dropped = {
     ...dropped,
     lot_id: H.otherLot,
     fields: ['match_notes'],
     proposal: {
       schema_version: 'research-identity/1',
-      subject_id,
+      subject_id: H.otherLot,
       summary,
       sources,
       relies_on,

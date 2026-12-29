@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers the drop, its notices and the brief entry. The archive (PR-Z) remains.
+PR-A ([#1587](https://github.com/MitchReyno/InvenTree-Importer/pull/1587)) delivered the drop, its notices and the brief entry. PR-Z syncs the specs and archives the change.
 
 ## Changes to the plan
 
@@ -63,7 +63,15 @@ None.
 
 - **Round 16 (`a967ed385`):** nothing meets the bar; three others, all Introduced and fixed. A Research brief also looked up the drops the lead was told of for other lots, before leaving them out. A test gave an amendment that cites no observation the reason of one that left the lot. Processing said evidence "left the lot" when it was deleted; the shared wording in `examine-fields.ts` now covers both, as the server's does. A feature test now opens a session's brief with one amendment given and one withheld.
 
+- **Round 17 (`9113933e6`):** nothing meets the bar; two others, both Introduced, in test fixtures only and fixed in PR-Z. The feature test's brief counted no entry in its Match section though it held two, and a match-notes test put an amendment under a lot its proposal didn't name.
+
+- **Merge with #1611, #1614 and #1617:** no interaction. The patch was unchanged by `git range-diff`.
+
+- **PR-Z:** the requirement to tell each session of a drop now says what the design already did, that no drop is told when a new identity replaces the old one first.
+
 ## Open items
+
+All are in merged behaviour, none was introduced by this change, and each issue owns its fix.
 
 - [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.
 - [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605) (Low, Pre-existing): Check again is refused while a stale amendment waits for the sweep beside another's question.

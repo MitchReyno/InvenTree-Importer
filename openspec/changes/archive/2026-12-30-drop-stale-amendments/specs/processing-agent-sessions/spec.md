@@ -4,7 +4,7 @@
 
 ### Requirement: Sessions that may propose the next identity are told of a dropped amendment
 
-When a stale amendment no longer counts towards a lot's identity, the lot's Research session and the batch's Examine lead SHALL each be told once, naming the amendment, the fields it gave and why it went stale. The item SHALL NOT wake the lead by itself; the lead gets it in its next turn.
+When a stale amendment no longer counts towards a lot's identity, the lot's Research session and the batch's Examine lead SHALL each be told once, naming the amendment, the fields it gave and why it went stale. The item SHALL NOT wake the lead by itself; the lead gets it in its next turn. When Examine publishes a new identity, or the operator corrects the lot, before Match has dropped the amendment, the new identity replaces it and no drop is told.
 
 #### Scenario: The operator answers a question an amendment relied on
 
