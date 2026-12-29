@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { definiteRefusal } from '#/operator/command-failure'
 import type {
   AnswerEffectDto,
   QuestionStepAnswerDto,
@@ -71,22 +72,27 @@ const MOVED_ON: Record<string, number> = {
   question_not_found: 404,
 }
 
-export type ConfirmedAnswerRefusal = { kind: 'invalid'; stepId?: string } | { kind: 'stale' }
+export type ConfirmedAnswerRefusal =
+  | { kind: 'invalid'; stepId?: string }
+  | { kind: 'stale' }
+  | NonNullable<ReturnType<typeof definiteRefusal>>
 
 /**
  * Why the server refused a session answer, or null when the outcome is unknown and only the exact
- * answer may be sent again. The server gives each of these after looking for an earlier send of
- * the same answer, so nothing was saved.
+ * answer may be sent again. The server says an answer is invalid or moved on after looking for an
+ * earlier send of it, so nothing was saved; `beforeLookup` marks a refusal that came before.
  */
 export function confirmedAnswerRefusal(failure: unknown): ConfirmedAnswerRefusal | null {
-  if (!(failure instanceof IntakeRequestError)) {
-    return null
-  }
-  if (failure.status === 422 && failure.code === 'invalid_answer') {
-    return { kind: 'invalid', stepId: failure.stepId }
+  if (failure instanceof IntakeRequestError) {
+    if (failure.status === 422 && failure.code === 'invalid_answer') {
+      return { kind: 'invalid', stepId: failure.stepId }
+    }
+    if (MOVED_ON[failure.code] === failure.status) {
+      return { kind: 'stale' }
+    }
   }
 
-  return MOVED_ON[failure.code] === failure.status ? { kind: 'stale' } : null
+  return definiteRefusal(failure)
 }
 
 /** What an answer changed, as the history says it: "Lot quantity set to 380 (estimated) · note added". */

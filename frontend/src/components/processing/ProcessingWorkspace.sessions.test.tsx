@@ -410,6 +410,43 @@ test.each([
   },
 )
 
+test('an answer refused for another reason says why, keeps the draft and can be sent again', async () => {
+  const user = userEvent.setup()
+  const { client } = mountSessionDrawer(steppedResearchSnapshot())
+  client.answer.mockRejectedValueOnce(new IntakeRequestError(409, 'batch_archived'))
+  const { form } = await sendSteppedAnswer(user)
+
+  expect(await within(form).findByText('Resume this batch before changing it.')).toBeVisible()
+  expect(within(form).getByText('Bent leads')).toBeVisible()
+  expect(within(form).queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(screen.queryByText(/not confirmed/)).toBeNull()
+  await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
+  await waitFor(() => expect(client.answer).toHaveBeenCalledTimes(2))
+  const [first, second] = client.answer.mock.calls
+  expect(second[3]).not.toBe(first[3])
+})
+
+test('a resent answer refused before the server looked for it stays unconfirmed, a failed refresh included', async () => {
+  const user = userEvent.setup()
+  const { client } = mountSessionDrawer(steppedResearchSnapshot())
+  client.answer
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockImplementationOnce(() => {
+      client.read.mockRejectedValue(new Error('read failed'))
+      return Promise.reject(new IntakeRequestError(400, 'invalid_request'))
+    })
+  const { drawer, form } = await sendSteppedAnswer(user)
+  await user.click(await within(form).findByRole('button', { name: 'Try again' }))
+
+  expect(
+    await within(drawer).findByText(/^Current status is unavailable. The answer form says/),
+  ).toBeVisible()
+  expect(within(form).getByText(/the server didn’t answer/)).toBeVisible()
+  expect(screen.queryByText(/wasn’t accepted/)).toBeNull()
+  const [first, second] = client.answer.mock.calls
+  expect(second).toEqual(first)
+})
+
 test('a moved-on refusal whose refresh then fails doesn’t offer to send the answer again', async () => {
   const user = userEvent.setup()
   const { client } = mountSessionDrawer(steppedResearchSnapshot())
