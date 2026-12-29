@@ -18,8 +18,6 @@ export const [ASKER, RELYING] = [testId('2', 1), testId('2', 2)]
 export const ATTEMPT = testId('a', 1)
 const [COMMAND, INPUT, MESSAGE] = [testId('4', 1), testId('3', 1), testId('6', 1)]
 export const RELIED_ON = testId('7', 9)
-/** A third session, whose crops cite that work, and those crops. */
-export const [CITING, CROPS] = [testId('2', 3), testId('7', 10)]
 const AT = '2026-01-01 00:00:00+00'
 const AGENT = {
   provider: 'claude',
@@ -63,8 +61,6 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     named: null as string | null,
     /** Whether it relies on the quantity by its fields too. */
     byField: true,
-    /** Whether the third session has published its crops. */
-    cited: false,
   }
   const manifest = asker
     ? lotInput(asker)
@@ -179,6 +175,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       }),
       // `selectJsonTextBytes`
       { match: 'octet_length($1::jsonb::text)', reply: () => [{ bytes: state.bytes }] },
+      // `selectLatestLotFacts`: the lead has counted no lot; the operator did
+      { match: 'SELECT DISTINCT ON (v.subject_id)', reply: () => [] },
       // `selectLeadInput`: the lead's own, where it is the lead that asked
       {
         match: "WHERE j.batch_id=$1 AND j.stage='examine'",
@@ -223,19 +221,11 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           return []
         },
       },
-      {
-        // `selectProposalsCitingProposals`
-        match: 'unnest($2::uuid[]) AS stale(id)',
-        reply: ([, ids]) =>
-          state.cited && (ids as string[]).includes(RELIED_ON) && !staled.includes(CROPS)
-            ? [{ id: CROPS, lineage: CITING, fields: ['images'] }]
-            : [],
-      },
+      { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
       { match: "'pinned_proposal_ids') ?| $2::text[]", reply: () => [] },
       {
         match: "'schema_version' AS kind",
-        reply: ([ids]) =>
-          (ids as string[]).map((id) => ({ id, kind: id === CROPS ? 'images/1' : 'research/1' })),
+        reply: () => [{ id: RELIED_ON, kind: 'research/1' }],
       },
       {
         match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
