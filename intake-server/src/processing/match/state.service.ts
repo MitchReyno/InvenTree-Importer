@@ -60,6 +60,8 @@ export interface MatchRequest {
   generation: string
   identity: MatchIdentityDto
   keys: MatchKeyDto[]
+  /** The identity's own keys, beside an identity with match notes, whose keys `keys` adds. */
+  core_keys?: MatchKeyDto[]
   reason: MatchRequestReason
   chosen_part_pk?: string
 }
@@ -170,6 +172,7 @@ export async function requestSearch(
     generation,
     identity: input.identity,
     keys: [...input.keys],
+    ...(input.identity.notes?.length ? { core_keys: [...coreKeys] } : {}),
     reason: input.reason,
     ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
@@ -187,7 +190,8 @@ export async function requestSearch(
 
 /**
  * The operator's identifiers alone, as this revision of their identity was searched before
- * Research's amendments and notes joined it. Capture no longer has them once a decision puts the
+ * Research's amendments and notes joined it: a revision that kept earlier notes was never searched
+ * without them, so its request says which keys were its own. Capture no longer has them once a decision puts the
  * lot on an existing Part.
  */
 export async function operatorKeysOf(
@@ -200,7 +204,11 @@ export async function operatorKeysOf(
   }
   const { kind, revision } = identity
   const rows = await selectRequestOf(client, lotId, { kind, revision })
-  return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).keys : []
+  if (!rows.rows[0]) {
+    return []
+  }
+  const request = decodeRequest(rows.rows[0].request_bytes)
+  return request.core_keys ?? request.keys
 }
 
 /** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */

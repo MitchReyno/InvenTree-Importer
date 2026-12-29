@@ -10,7 +10,7 @@ import {
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
-import { lockMatch, requestSearch } from './match/state.service.ts'
+import { decodeIdentity, lockMatch, readMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
@@ -353,7 +353,10 @@ export async function stableIdentityOf(client: PoolClient, batchId: string, lotI
   return rows.rows.map((row) => row.id)
 }
 
-/** The lot's stable identity, when it is current and its value is these bytes. */
+/**
+ * The lot's stable identity, when its value is these bytes and it is current, as are the
+ * amendments merged into it: publishing it again is what drops one that went stale.
+ */
 export async function identicalIdentity(
   client: PoolClient,
   batchId: string,
@@ -368,7 +371,9 @@ export async function identicalIdentity(
   if (!stored?.value_bytes.equals(valueBytes)) {
     return undefined
   }
-  return (await pinnedIdentityCurrent(client, [stable])) ? stable : undefined
+  const row = await readMatch(client, lotId)
+  const amendments = (row && decodeIdentity(row).amendments) ?? []
+  return (await pinnedIdentityCurrent(client, [stable, ...amendments])) ? stable : undefined
 }
 
 /**

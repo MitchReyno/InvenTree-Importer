@@ -6,7 +6,11 @@ import { transaction } from '#/db/database.ts'
 import { triggerExamine } from './examine-trigger.service.ts'
 import { onLeadIdentity } from './stable-identity.service.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
+import { lotGroupOf } from './lot-groups.service.ts'
+import { leaveGroup } from './lot-work.service.ts'
 import { decodeSessionInput } from './session-input.ts'
+import { replaceSession } from './sessions/session-replacement.service.ts'
+import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { staleReason } from '#test/support/relied-values.ts'
 import { researchOutput, result, tools } from '#test/support/stage-outputs.ts'
@@ -161,6 +165,40 @@ describe('a stable identity and its successors', () => {
       assert.deepEqual(batch.pinned(row), [next], row.stage)
     }
   })
+
+  for (const state of ['failed', 'cancelled'] as const) {
+    test(`Start fresh on a ${state} stage takes the identity that replaced its own and says the same`, async (t) => {
+      const { batch, lotId, naming } = await named(t)
+      const { fixture, batchId } = batch
+      const prior = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+      // As a failed group's settlement, or the operator's cancel, ends the lot's work.
+      await transaction(fixture.db.pool, async (client) => {
+        const group = await lotGroupOf(client, prior.attempt_id)
+        assert.ok(group)
+        await leaveGroup(client, group, prior.job_id, state, state)
+      })
+      const next = await republish(batch, lotId, naming('74HC00', 'high'))
+      await settleClear(fixture)
+
+      const eligible = await transaction(fixture.api.pool, async (client) => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        return startFreshEligibility(client, fixture.config, [prior.job_id])
+      })
+      assert.deepEqual(eligible.get(prior.job_id), { allowed: true })
+      const rows = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [prior.job_id],
+      )
+      await replaceSession(fixture.api.pool, fixture.config, batchId, prior.job_id, 'fresh', {
+        expected_capture_revision: (await batch.read()).revision,
+        expected_revision: rows.rows[0].revision,
+        attempt_id: prior.attempt_id,
+      })
+      const fresh = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+      assert.notStrictEqual(fresh.attempt_id, prior.attempt_id)
+      assert.deepEqual(batch.pinned(fresh), [next])
+    })
+  }
 
   test('a new NSN alone keeps the revision, and Match decides the lot again', async (t) => {
     const { batch, lotId, nsn, before } = await named(t)

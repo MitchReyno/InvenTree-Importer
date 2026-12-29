@@ -657,6 +657,28 @@ describe('identity work beside stale outputs', () => {
     assert.strictEqual(onResearch.error, 'validation_failed', JSON.stringify(onResearch))
   })
 
+  test('Examine’s identity published again as it was drops a stale amendment, and only then', async (t) => {
+    const lot = await researched(t)
+    const again = async () => {
+      const [identity] = (await lot.batch.identities(lot.lotId)).slice(-1)
+      const stored = await lot.fixture.db.pool.query<{ value: object }>(
+        "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+        [identity.id],
+      )
+      const lead = await running(lot.fixture, lot.batch.leadAttempt)
+      const published = await result(lot.session.propose(lead, { proposal: stored.rows[0].value }))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      return { unchanged: published.unchanged, same: published.id === identity.id }
+    }
+    assert.deepEqual(await again(), { unchanged: true, same: true })
+    assert.strictEqual(await lot.gate('images'), 'allowed')
+
+    await staleAmendment(lot)
+    assert.strictEqual(await lot.gate('images'), 'held')
+    assert.deepEqual(await again(), { unchanged: undefined, same: false })
+    assert.strictEqual(await lot.identityCurrent(), true)
+  })
+
   test('a stale amendment still holds the lot, and Check again doesn’t release it', async (t) => {
     const lot = await researched(t)
     await staleAmendment(lot)

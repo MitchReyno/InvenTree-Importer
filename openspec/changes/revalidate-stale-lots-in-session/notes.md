@@ -609,9 +609,16 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-29T21:30+11:00, departures.** The merge stays synchronous: `requestSearch` reads the proposals and `identityContent` is a pure function. `propose`'s description explains `unchanged`, since a tool result has no text of its own (design D2). The equal-identity flow is tested in `stable-identity.service.integration.test.ts`, where the lead publishes, not in the settle tests. The 64-field, reordered-alias and SKU-as-alias cases are unit tests of `identityContent`. The operator's MPN and SKU corrections were already integration tests that expect the revision to advance.
 
-- **2026-12-29T21:30+11:00, consequences.** A stage the operator cancelled, or that failed, stays so when an equal identity keeps the outcome, since Match keeps such a stage's state with a kept outcome. A finished stage, or one stopped by its stale identity, starts again. An open match question is still asked afresh after an equal identity, because `questionPinned` compares the identity itself.
+- **2026-12-29T21:30+11:00, consequences.** A stage the operator cancelled, or that failed, stays so when an equal identity keeps the outcome, since Match keeps such a stage's state with a kept outcome; Start fresh restarts it. A finished stage, or one stopped by its stale identity, starts again. An open match question is still asked afresh after an equal identity, because `questionPinned` compares the identity itself.
 
 - **2026-12-29T21:30+11:00, impact check.** Four existing tests republished a current identity word for word, which now stores nothing; those now change its summary, or its maker where the test needs a new revision. Removing the publish check, or capping the content at 64 fields, fails the test written for it.
+
+- **2026-12-29T23:40+11:00, review round 1** (Opus 5.6 subagent on `3fecdcdaa`): two blocking findings, both introduced here and both fixed.
+  - An operator identity that kept the lot's notes was never searched without them, so Match lost which identifiers were the operator's, and Research's next note dropped their MPN from the search. A request with notes now also seals the identity's own keys (`core_keys`).
+  - Start fresh on a failed or cancelled stage waited for an identity that had already been replaced by one saying the same. It now takes the lot's current identity when the attempt works under the same revision.
+  - Also fixed: an identical identity is stored when a merged amendment is stale, since that drops it. A seeded sequence test of search requests (`state.service.sequence.test.ts`) checks the revision, the notes and the operator's identifiers; the wider sequence test stays in task 7.
+
+- **2026-12-29T23:45+11:00, impact check for round 2.** Every reader of a request's bytes goes through `decodeRequest`, and only `operatorKeysOf` looks one up by identity. `restartIdentity` has four callers: the two with a sealed input pass its revision, and the two for a stage no session claimed pin the current identity already. Each fix, taken out, fails its test.
 
 ## Open items
 
