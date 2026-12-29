@@ -6,6 +6,10 @@
  * each record edit was made from, which the server requires; level 6 sends a message to the session
  * it names alone, or to that session's Start fresh replacement; level 7 starts Research and Images
  * alone.
+ *
+ * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
+ * writes accept and answer. A new level needs an entry there, and the test beside this file fails
+ * when that contract changes without one.
  */
 export const CLIENT_LEVEL = 7
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'

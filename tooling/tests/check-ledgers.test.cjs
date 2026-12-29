@@ -1,0 +1,107 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { dirname, join, resolve } = require('node:path')
+const test = require('node:test')
+
+const { FROZEN, LEDGERS, checkLedgers } = require('../ci/check-ledgers.cjs')
+
+const LEDGER = 'fixtures/levels.json'
+const REQUEST = 'fixtures/request.json'
+const CORPUS = 'fixtures/corpus'
+const OLD = `${CORPUS}/old.json`
+const PATHS = { ledgers: [LEDGER], frozen: [REQUEST, CORPUS] }
+const FIRST = { level: 7, digest: 'a' }
+const SECOND = { level: 8, digest: 'b' }
+
+function write(root, files) {
+  for (const [path, value] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), typeof value === 'string' ? value : JSON.stringify(value))
+  }
+}
+
+/** A repository whose one commit holds two ledger entries and two frozen files. */
+function repository(t, files = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'check-ledgers-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+  write(root, { [LEDGER]: [FIRST, SECOND], [REQUEST]: '{}\n', [OLD]: '{}\n', ...files })
+  git('init', '--quiet', '--initial-branch=main')
+  git('config', 'user.email', 'fixture@example.invalid')
+  git('config', 'user.name', 'fixture')
+  git('add', '--all')
+  git('commit', '--quiet', '--message', 'base')
+  return root
+}
+
+const problems = (root, paths = PATHS) => checkLedgers(root, 'HEAD', paths)
+
+test('an unchanged tree, an appended entry and an added file pass', (t) => {
+  const root = repository(t)
+  assert.deepEqual(problems(root), [])
+  write(root, {
+    [LEDGER]: JSON.stringify([FIRST, SECOND, { level: 9, digest: 'c' }], null, 2),
+    [`${CORPUS}/new.json`]: '{}\n',
+  })
+  assert.deepEqual(problems(root), [])
+})
+
+test('a ledger or a frozen file the base does not have yet passes', (t) => {
+  const root = repository(t)
+  write(root, { 'fixtures/new-ledger.json': [FIRST], 'fixtures/new-frozen.json': '{}\n' })
+  const paths = { ledgers: ['fixtures/new-ledger.json'], frozen: ['fixtures/new-frozen.json'] }
+  assert.deepEqual(problems(root, paths), [])
+})
+
+for (const [change, entries, entry] of [
+  ['edited', [FIRST, { ...SECOND, digest: 'c' }], 2],
+  ['removed', [FIRST], 2],
+  ['removed from the start', [SECOND], 1],
+  ['pushed down', [{ level: 6, digest: 'z' }, FIRST, SECOND], 1],
+  ['given another field', [{ ...FIRST, note: 'x' }, SECOND], 1],
+]) {
+  test(`a ledger entry ${change} is refused`, (t) => {
+    const root = repository(t)
+    write(root, { [LEDGER]: entries })
+    const found = problems(root)
+    assert.equal(found.length, 1)
+    assert.match(found[0], new RegExp(`${LEDGER}: entry ${entry}, .*append yours after them`))
+  })
+}
+
+test('a missing or unreadable ledger is refused', (t) => {
+  const root = repository(t)
+  write(root, { [LEDGER]: '[' })
+  assert.match(problems(root)[0], /is not a JSON array/)
+  write(root, { [LEDGER]: {} })
+  assert.match(problems(root)[0], /is not a JSON array/)
+  rmSync(join(root, LEDGER))
+  assert.match(problems(root)[0], /is missing/)
+})
+
+test('a frozen file edited in place or removed is refused', (t) => {
+  const root = repository(t)
+  write(root, { [REQUEST]: '{ }\n', [OLD]: '{"a":1}\n' })
+  assert.deepEqual(
+    problems(root).map((problem) => problem.split(' ')[0]),
+    [REQUEST, OLD],
+  )
+  rmSync(join(root, REQUEST))
+  rmSync(join(root, OLD))
+  write(root, { [`${CORPUS}/renamed.json`]: '{}\n' })
+  assert.deepEqual(
+    problems(root).map((problem) => problem.split(' ')[0]),
+    [REQUEST, OLD],
+  )
+})
+
+test('every path the check is configured with exists', () => {
+  const root = resolve(__dirname, '../..')
+  for (const path of [...LEDGERS, ...FROZEN]) {
+    assert.ok(existsSync(join(root, path)), path)
+  }
+})

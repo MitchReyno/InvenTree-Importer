@@ -1,8 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import {
+  contractAjv,
   HISTORY_HEADER,
   type AgentSessionListDto,
   type SessionHistoryDto,
@@ -49,6 +51,12 @@ describe('session-tools', () => {
       pending_inbox: number
       items?: { id: string; seq: string; kind: string }[]
     }
+  }
+
+  /** A validator of a frozen inbox schema, as the oldest tab a receipt is replayed to has it. */
+  function frozenInboxValidator(name: 'inbox-replay-request' | 'inbox-receipt-response') {
+    const file = new URL(`../../../contracts/tests/fixtures/${name}.json`, import.meta.url)
+    return contractAjv().compile(JSON.parse(readFileSync(file, 'utf8')) as object)
   }
 
   async function counts(fixture: Fixture, attemptId: string, jobId: string) {
@@ -591,10 +599,16 @@ describe('session-tools', () => {
         { [HISTORY_HEADER]: undefined },
         { ...clientLevel, [HISTORY_HEADER]: undefined },
       ]
-      for (const oldLevel of withoutHistoryLevels) {
+      const oldTabSends = frozenInboxValidator('inbox-replay-request')
+      const oldTabReads = frozenInboxValidator('inbox-receipt-response')
+      assert.isTrue(oldTabSends(chat), JSON.stringify(oldTabSends.errors))
+      for (const oldLevel of [...withoutHistoryLevels, ...outdatedLevels]) {
         const replayed = await fixture.http(chatPath, chat, undefined, oldLevel)
         assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
         assert.deepEqual(replayed.value, sent.value)
+        assert.isTrue(oldTabReads(replayed.value), JSON.stringify(oldTabReads.errors))
+      }
+      for (const oldLevel of withoutHistoryLevels) {
         const freshOld = await fixture.http(
           chatPath,
           { idempotency_key: randomUUID(), text: 'Sent without history header.' },
