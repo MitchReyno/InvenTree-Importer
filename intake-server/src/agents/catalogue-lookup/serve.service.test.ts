@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import type { CatalogueSearchDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { deferred } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -78,17 +79,26 @@ function table(t: TestContext, pending: Pending[]) {
   return { pool, settled, outcome, state, events: () => logs.records.map(({ event }) => event) }
 }
 
+const searchAnswer = (
+  query: string,
+  more: Partial<CatalogueSearchDto> = {},
+): CatalogueSearchDto => ({
+  model: 'category',
+  target_context_id: testId('9', 3),
+  query,
+  results: [memory],
+  coverage: { loaded: 1, total: 4, truncated: true },
+  exact_id: { status: 'not_requested' },
+  ...more,
+})
+
 const catalogue = (more: Partial<CatalogueReader> = {}): LookupReaders => ({
   match: {} as LookupReaders['match'],
   catalogue: {
-    search: async (_model: string, query: string) => ({
-      query,
-      results: [memory],
-      coverage: { loaded: 1, total: 4, truncated: true },
-    }),
+    search: async (_model, query) => searchAnswer(query),
     record: async () => ({ status: 'found', record: memory }),
     ...more,
-  } as unknown as CatalogueReader,
+  },
 })
 
 const [FIRST, SECOND, THIRD] = [1, 2, 3].map((n) => testId('c', n))
@@ -183,9 +193,10 @@ describe('answering sessions’ catalogue lookups', () => {
     const answers = [deferred<void>(), deferred<void>(), deferred<void>()]
     let started = 0
     const reader = catalogue({
-      search: async () => {
+      search: async (_model, query) => {
         await answers[started++]!.promise
-        return { results: [], coverage: { loaded: 0, total: 0, truncated: false } } as never
+        const coverage = { loaded: 0, total: 0, truncated: false }
+        return searchAnswer(query, { results: [], coverage })
       },
     })
     const server = catalogueLookupServer(held.pool, config, reader)

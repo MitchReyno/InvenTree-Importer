@@ -41,7 +41,11 @@ export function lookupReaders(target: LookupTarget): LookupReaders {
     ownMissing(operation, await target.read(operation))
 
   return {
-    catalogue: catalogueReader({ list, read, targetContextId }),
+    catalogue: {
+      // A numeric search also reads that ID, whose answer no lookup uses, so its 404 can't matter.
+      search: catalogueReader({ list, read: target.read, targetContextId }).search,
+      record: catalogueReader({ list, read, targetContextId }).record,
+    },
     match: matchReader({ matchList, read, targetContextId }),
   }
 }
