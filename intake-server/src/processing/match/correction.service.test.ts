@@ -18,17 +18,18 @@ const SHOP = { observation_id: 'shop', pk: '8' }
 const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
 const operator: MatchIdentityDto = { kind: 'operator', revision: '3' }
 
-/** A lot Examine made, on a draft Part with these identifiers. */
-function captured(
-  spec: object,
-  { mode = 'create', lot = {} }: { mode?: string; lot?: object } = {},
-) {
+/** A lot Examine made, on a draft Part with these identifiers or, given none, an existing Part. */
+function captured(spec: object | null, { lot = {} }: { lot?: object } = {}) {
+  const choice = spec
+    ? { mode: 'create', spec: { name: 'Op-amp', ...spec } }
+    : { mode: 'set', value: { observation_id: 'existing', pk: '144' } }
   const snapshot = {
     lots: [{ id: LOT, origin: 'agent', part_subject_id: 'part', ...lot }],
-    parts: [{ id: 'part', choice: { mode, spec: { name: 'Op-amp', ...spec } } }],
+    parts: [{ id: 'part', choice }],
     observations: [
       { id: 'maker', label: 'Texas Instruments' },
       { id: 'shop', label: 'Mouser' },
+      { id: 'existing', label: 'LM358' },
     ],
     catalogue_drafts: [{ draft_id: 'draft', kind: 'manufacturer', value: { name: 'New Maker' } }],
   } as unknown as CaptureSnapshotDto
@@ -110,7 +111,7 @@ describe('correction.service', () => {
   })
 
   test('on an existing Part a correction stands on what it was searched with', async () => {
-    const at = captured({}, { mode: 'set' })
+    const at = captured(null)
     const row = matchRow(operator)
 
     assert.isTrue(await correctionStands(client(row, [key]), ...at, row))
@@ -142,7 +143,7 @@ describe('correction.service', () => {
     // The identity names no SKU, so confirming one says something new.
     assert.isFalse(await confirms({ supplier: { sku: 'S1', company: SHOP } }))
     assert.isFalse(await confirms(ti, [key], matchRow(operator)))
-    const [snapshot, lot] = captured(ti, { mode: 'set' })
+    const [snapshot, lot] = captured(null)
     assert.isFalse(await confirmsMergedIdentity(client(matchRow(examine), [key]), snapshot, lot))
     assert.isFalse(await confirmsMergedIdentity(client(undefined, []), ...captured(ti)))
   })
