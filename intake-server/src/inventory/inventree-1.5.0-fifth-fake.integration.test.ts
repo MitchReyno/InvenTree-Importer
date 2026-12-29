@@ -55,7 +55,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
   const BRIEF_PART_FIELDS = ['pk', 'name', 'IPN', 'description', 'image', 'active']
   const PARAMETER_FIELDS = ['pk', 'template', 'model_type', 'model_id', 'data', 'template_detail']
   const MANUFACTURER_PART_FIELDS = ['pk', 'part', 'MPN', 'manufacturer']
-  const SUPPLIER_PART_FIELDS = ['pk', 'part', 'SKU', 'supplier', 'manufacturer_part']
+  const SUPPLIER_PART_FIELDS = [
+    ...['pk', 'part', 'SKU', 'supplier', 'manufacturer_part'],
+    ...['pack_quantity_native', 'packaging'],
+  ]
   const LISTED_ATTACHMENT_FIELDS = [
     'pk',
     'model_type',
@@ -2204,8 +2207,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const listed = async (query: string) =>
       ((await send('GET', `${query}&limit=100&offset=0`)).body as { results: Json[] }).results
 
-    // `part_read.json`: a Part read by PK also says whether it is locked and purchaseable.
-    const detail = { locked: false, purchaseable: true }
+    // `part_read.json`: a Part read by PK also says whether it is locked, purchaseable and virtual.
+    const detail = { locked: false, purchaseable: true, virtual: false }
     const part = await create(
       '/api/part/?tags=true',
       {
@@ -2264,6 +2267,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual(await send('PATCH', parameter.path, { data: '1%' }), filled)
     assert.deepEqual(await send('GET', parameter.path), filled)
 
+    // `supplier_part_create.json`: every reply also gives its pack.
+    const unpacked = { pack_quantity_native: 1, packaging: null }
     const maker = await create(
       '/api/company/part/manufacturer/',
       { part: String(part.pk), manufacturer: '4003', MPN: 'REPLAYED-M' },
@@ -2279,13 +2284,25 @@ describe('inventree-1.5.0-fifth-fake', () => {
         manufacturer_part: String(maker.pk),
       },
       SUPPLIER_PART_FIELDS,
-      { part: part.pk, supplier: 4004, SKU: 'REPLAYED-S', manufacturer_part: maker.pk },
+      {
+        part: part.pk,
+        supplier: 4004,
+        SKU: 'REPLAYED-S',
+        manufacturer_part: maker.pk,
+        ...unpacked,
+      },
     )
     await create(
       '/api/company/part/',
       { part: String(part.pk), supplier: '4004', SKU: 'REPLAYED-ALONE' },
       SUPPLIER_PART_FIELDS,
-      { part: part.pk, supplier: 4004, SKU: 'REPLAYED-ALONE', manufacturer_part: null },
+      {
+        part: part.pk,
+        supplier: 4004,
+        SKU: 'REPLAYED-ALONE',
+        manufacturer_part: null,
+        ...unpacked,
+      },
     )
     // `location_create.json`, in a location of the recorded name.
     const locations = '/api/stock/location/'

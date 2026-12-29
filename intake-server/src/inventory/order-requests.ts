@@ -1,21 +1,34 @@
 import {
+  ORDER_NUMBER_MAX_CHARACTERS,
   STOCK_BATCH_MAX_CHARACTERS,
   STOCK_CONDITION_STATUS,
   STOCK_PACKAGING_MAX_CHARACTERS,
   priceFits,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+import { sha256 } from '#/digest.ts'
 import { ORDER_NOTE_TITLE } from './note-html.ts'
 import { readsAsHtml, storedText } from './stored-text.ts'
 
 // The fixed requests a purchase order takes: what the app may read, and the only bodies it may
 // send. Anything else is refused before a request is made.
 
-/** The tag that finds the app's own order again. */
+/** The tag that finds the app's own order again, from the batch's source and its order's draft. */
+export function orderTag(originalSourceKey: string, draftId: string) {
+  return `bench-order-${sha256(canonical([originalSourceKey, draftId]))
+    .toString('hex')
+    .slice(0, 24)}`
+}
+
+/** The key a lot's line has, from the barcode its stock gets. */
+export function orderLineKey(barcode: string) {
+  return `bench-line-${sha256(barcode).toString('hex').slice(0, 32)}`
+}
+
 const ORDER_TAG = /^bench-order-[0-9a-f]{24}$/
 /** A line's `reference`, the same in every round of its lot. */
 const LINE_KEY = /^bench-line-[0-9a-f]{32}$/
 
-export const ORDER_NUMBER_MAX_CHARACTERS = 64
 export const ORDER_DESCRIPTION_MAX_CHARACTERS = 250
 /** InvenTree's `decimal(15, 5)`, which rounds a finer quantity (`sequence_order_line_refused`). */
 const QUANTITY = /^(0|[1-9][0-9]{0,9})(\.[0-9]{1,5})?$/
@@ -131,14 +144,19 @@ const keptText =
     storedText(value) === value &&
     !readsAsHtml(value)
 
-const quantity: Check = (value) => matches(QUANTITY)(value) && Number(value) > 0
+/** A number a line can hold as given, in packs. */
+export const isLineQuantity: Check = (value) => matches(QUANTITY)(value) && Number(value) > 0
 
-const price: Check = (value) => matches(PRICE)(value) && priceFits(value as string)
+/** A price a line can hold as given, for each pack. */
+export const isLinePrice: Check = (value) => matches(PRICE)(value) && priceFits(value as string)
 
-const currency = matches(/^[A-Z]{3}$/)
+export const isOrderNumber = keptText(ORDER_NUMBER_MAX_CHARACTERS)
+export const isOrderDescription = keptText(ORDER_DESCRIPTION_MAX_CHARACTERS)
+
+export const isCurrency = matches(/^[A-Z]{3}$/)
 
 /** InvenTree's dates have no year 0. */
-function realDay(value: unknown) {
+export function realDay(value: unknown) {
   if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false
   }
@@ -172,13 +190,13 @@ function isOrder(body: unknown, { isPk }: ReadChecks) {
   return shaped(body, {
     required: {
       supplier: isPk,
-      description: keptText(ORDER_DESCRIPTION_MAX_CHARACTERS),
+      description: isOrderDescription,
       tags: (tags) => Array.isArray(tags) && tags.length === 1 && matches(ORDER_TAG)(tags[0]),
     },
     optional: {
-      supplier_reference: keptText(ORDER_NUMBER_MAX_CHARACTERS),
+      supplier_reference: isOrderNumber,
       creation_date: realDay,
-      order_currency: currency,
+      order_currency: isCurrency,
     },
   })
 }
@@ -191,12 +209,12 @@ function isLine(body: unknown, { isPk }: ReadChecks) {
       required: {
         order: isPk,
         part: isPk,
-        quantity,
+        quantity: isLineQuantity,
         reference: matches(LINE_KEY),
         merge_items: (value) => value === false,
         auto_pricing: (value) => value === false,
       },
-      optional: { purchase_price: price, purchase_price_currency: currency },
+      optional: { purchase_price: isLinePrice, purchase_price_currency: isCurrency },
     }) &&
     // InvenTree would give a price sent alone its own default currency.
     Object.hasOwn(priced, 'purchase_price') === Object.hasOwn(priced, 'purchase_price_currency')
@@ -239,7 +257,12 @@ export function requireReceive(
   isOwnKey: (value: unknown) => boolean,
 ) {
   const item: Shape = {
-    required: { line_item: checks.isPk, quantity, location: checks.isPk, barcode: isOwnKey },
+    required: {
+      line_item: checks.isPk,
+      quantity: isLineQuantity,
+      location: checks.isPk,
+      barcode: isOwnKey,
+    },
     optional: {
       status: (value) => STATUSES.has(value),
       batch_code: keptText(STOCK_BATCH_MAX_CHARACTERS),

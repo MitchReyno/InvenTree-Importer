@@ -4,7 +4,7 @@
 
 ### Requirement: Purchase order in the plan
 
-When the batch asks for an order, the frozen plan SHALL name it, new or made by an earlier round, with every value it will send, each lot's line or the reason it has none, whether lots are received or linked, and whether the round finishes the order. A lot whose supplier isn't the order's SHALL be left off it and named. A batch that asks for none SHALL prepare the same plan as before.
+When the batch asks for an order, the frozen plan SHALL name it, new or made by an earlier round, with every value it will send, each lot's line or the reason it has none, whether lots are received or linked, and whether the round finishes the order. A lot that neither follows the batch's supplier nor names the same one SHALL be left off it and named, one whose supplier is unknown among them. A batch that asks for none SHALL prepare the same plan as before.
 
 #### Scenario: First round
 
@@ -23,6 +23,12 @@ When the batch asks for an order, the frozen plan SHALL name it, new or made by 
 - **GIVEN** a batch with the setting off
 - **WHEN** it is prepared
 - **THEN** the plan's bytes hold nothing about an order
+
+#### Scenario: Merged from two suppliers
+
+- **GIVEN** a lot merged from two suppliers' lots, whose supplier is unknown
+- **WHEN** it is prepared
+- **THEN** it is left off the order, and the preparation says how to put it on
 
 ### Requirement: An order needs a supplier
 
@@ -74,7 +80,7 @@ When a lot has a number, its Part has no supplier part with the order's supplier
 
 ### Requirement: Where a lot's supplier part number comes from
 
-A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence, else the one Research gives for the order's supplier. A number read with no supplier SHALL count as the order's supplier's, whether read as a supplier's, house or distributor number, and one known to be another supplier's SHALL NOT count. Of several from one source, the only one its Part has or will have there SHALL be used. Otherwise several SHALL count as unclear, never as none.
+A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence. One that Research found SHALL NOT count, since nothing says whose it is. A number read with no supplier SHALL count as the order's supplier's, whether read as a supplier's, house or distributor number, and one known to be another supplier's SHALL NOT count. Of several from one source, the only one its Part has or will have there SHALL be used. Otherwise several SHALL count as unclear, never as none.
 
 #### Scenario: Read but not confirmed
 
@@ -168,7 +174,7 @@ For a lot that will be received, preparation SHALL block when it has no location
 
 ### Requirement: An order InvenTree already has
 
-Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number InvenTree refuses, over 64 characters or read as HTML, SHALL block with `order_number_unusable`. An order with no number SHALL be planned without this check.
+Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled, lost or returned has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number InvenTree refuses, over 64 characters or read as HTML, SHALL block with `order_number_unusable`. An order with no number SHALL be planned without this check.
 
 #### Scenario: Made by hand
 
@@ -190,7 +196,7 @@ Before planning a new order with a number, preparation SHALL read the supplier's
 
 ### Requirement: An order that can't take the round
 
-Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without a line or receive, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
+Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled, lost, returned or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without a line or receive, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
 
 #### Scenario: Complete already
 

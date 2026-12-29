@@ -201,6 +201,16 @@
       "test": "intake-server/src/access/access.integration.test.ts"
     },
     {
+      "file": "intake-server/src/review/purchase-order/order-settings.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/read-journal.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/review/record-files.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/review/runner/record-files-pass.service.integration.test.ts"

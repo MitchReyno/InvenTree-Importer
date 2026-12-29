@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg'
 import { validate } from '@invimport/contracts'
-import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import {
   draftBindings,
@@ -10,6 +9,7 @@ import {
 } from '#test/support/catalogue-plan.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { id } from '#test/support/effects-run-plan.ts'
+import { listReadJournal } from '#test/support/list-read-journal.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import { sha256 } from '#/digest.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
@@ -31,48 +31,6 @@ const DEADLINE = 10_000
 
 type Row = Record<string, unknown>
 type Answer = { rows: Row[]; count?: number } | { reason: 'permission' | 'malformed' }
-
-/** A preparation's list read journal, its rows read back in the order they are asked for. */
-function journal() {
-  const intents: Row[] = []
-  const results: Row[] = []
-  const keep = (into: Row[]) => (values: readonly unknown[], text: string) => {
-    const [, columns] = /\((.*?)\) values/.exec(text)!
-    const names = columns!.split(', ').map((name) => name.replaceAll('"', ''))
-    const given = [...text.slice(text.indexOf('values')).matchAll(/\$\d+|default/g)]
-    let next = 0
-    into.push(
-      Object.fromEntries(
-        names.map((name, at) => [name, given[at]![0] === 'default' ? null : values[next++]]),
-      ),
-    )
-    return []
-  }
-  const rows = () =>
-    intents
-      .map((intent) => {
-        const read = results.find((result) => result.intent_id === intent.id)!
-        const { lot_id, sequence, intent_bytes, intent_digest } = intent
-        const { outcome, receipt_bytes, receipt_digest } = read
-        return [
-          lot_id,
-          sequence,
-          intent_bytes,
-          intent_digest,
-          outcome,
-          receipt_bytes,
-          receipt_digest,
-        ]
-      })
-      .sort((a, b) => `${a[0]}${a[1]}`.localeCompare(`${b[0]}${b[1]}`))
-  const { pool } = fakePool([
-    { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },
-    { match: 'insert into "manual_list_read_intent"', reply: keep(intents) },
-    { match: 'insert into "manual_list_read_result"', reply: keep(results) },
-    { match: 'from "manual_list_read_intent"', reply: rows },
-  ])
-  return { pool, intents, results }
-}
 
 /** InvenTree's lists, by kind; a kind not given is empty. Each read's operation is kept. */
 function inventory(lists: Partial<Record<MatchListOperation['kind'], Answer>> = {}) {
@@ -106,7 +64,7 @@ async function observed(
   catalogue: CatalogueBinding[],
   reads = inventory(lists),
 ) {
-  const retained = journal()
+  const retained = listReadJournal()
   const issues = await observeCatalogueClashes(
     retained.pool,
     reads.reader,
@@ -218,7 +176,7 @@ describe('catalogue-reads.service', () => {
   test('without a reader, or with no time left, nothing is proven', async (t) => {
     const { clock } = manualClock()
     useClock(t, clock)
-    const { pool } = journal()
+    const { pool } = listReadJournal()
     const unread = [['inventory_read_unavailable', DRAFTS.memory.draftId]]
     for (const [reader, deadline] of [
       [undefined, clock.now() + DEADLINE],

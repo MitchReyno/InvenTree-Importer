@@ -79,8 +79,8 @@ export const partIdentities = pgTable(
   ],
 )
 
-/** What a source's draft was created as; the last four are catalogue drafts. */
-export type RecordIdentityKind = 'location' | 'company' | CatalogueDraftKind
+/** What a source's draft was created as; `CatalogueDraftKind` has the catalogue drafts. */
+export type RecordIdentityKind = 'location' | 'company' | 'purchase_order' | CatalogueDraftKind
 
 export const recordIdentities = pgTable(
   'executor_record_identity',

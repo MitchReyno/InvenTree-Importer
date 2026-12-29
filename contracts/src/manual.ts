@@ -19,6 +19,7 @@ import {
   SupportedEffectPreview,
   SupportedEffectResult,
 } from './effects.ts'
+import { ManualOrderPlan, OrderRef } from './purchase-order.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -30,6 +31,11 @@ const MAX_SELECTED_LOTS = 10
 const selected = Type.Array(Id, { minItems: 1, maxItems: MAX_SELECTED_LOTS, uniqueItems: true })
 const cursor = object({ stream_id: Id, sequence: CursorSequence })
 export const ManualScope = object({ expected_batch_revision: Revision, selected_lot_ids: selected })
+export const ManualPrepareScope = object({
+  ...ManualScope.properties,
+  /** This finishes the order, as ticked. Left out, the server decides as the page first shows it. */
+  finishes_order: Type.Optional(Type.Boolean()),
+})
 const catalogueRecord = object({ pk: PositivePk, label: text })
 export const ManualIssue = object({
   code: Type.String({ pattern: '^[a-z_]{1,64}$' }),
@@ -44,6 +50,8 @@ export const ManualIssue = object({
       existing: Type.Union([Type.Null(), catalogueRecord]),
     }),
   ),
+  /** The InvenTree order the issue is about. */
+  existing_order: Type.Optional(OrderRef),
 })
 /**
  * What a `/5` stock item is added with besides Part, quantity and location. A detail the lot
@@ -231,6 +239,7 @@ export const ManualPreview = object({
       { minItems: 1, maxItems: 5 },
     ),
   ),
+  order_plan: Type.Optional(ManualOrderPlan),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
 const issueGroup = object({
@@ -398,6 +407,7 @@ export const ManualActivity = object({
 })
 export const manualSchemas = {
   ManualScope,
+  ManualPrepareScope,
   ManualIssue,
   ManualEffect,
   ManualStockDetails,
@@ -417,6 +427,7 @@ export const manualSchemas = {
   ManualActivity,
 }
 export type ManualScopeDto = Static<typeof ManualScope>
+export type ManualPrepareScopeDto = Static<typeof ManualPrepareScope>
 export type ManualRunCommandDto = Static<typeof ManualRunCommand>
 export type ManualRecoveryCommandDto = Static<typeof ManualRecoveryCommand>
 export type EffectAnswerDto = Static<typeof EffectAnswer>

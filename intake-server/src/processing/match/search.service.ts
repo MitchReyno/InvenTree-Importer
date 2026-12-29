@@ -21,13 +21,13 @@ import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import { proveCompleteList, type ListScope } from '#/inventory/complete-list.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { PART_ATTACHMENT_MODEL, PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
+import type { MatchRecordResult } from '#/inventory/read-replies.ts'
 import type {
   MatchCategory,
   MatchManufacturerPart,
   MatchPart,
   MatchPartDetail,
   MatchReader,
-  MatchRecordResult,
 } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { identityProposals } from './identity.service.ts'

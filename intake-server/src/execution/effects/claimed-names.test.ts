@@ -4,6 +4,7 @@ import type { RecordClaimRow } from '#/execution/claims.repository.ts'
 import { cataloguePlan, DRAFTS } from '#test/support/catalogue-plan.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { ORDER_DRAFT, orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { claimNameChanged, type NamedRecord } from './claimed-names.ts'
 
 const { plan } = newRecordsPlan({ version: 5 })
@@ -54,6 +55,12 @@ describe('claimed-names', () => {
       is({ ...resistanceLink, spec: { ...resistanceLink.spec, template: { pk: '11' } } } as never),
     )
     assert.isTrue(is({ ...acme, spec: { name: 'Acme Ltd' } } as never))
+  })
+
+  test('an order is found again by its tag, so nothing of it counts as another', () => {
+    const { plan: ordered } = orderPlan(orderOf({ lots: [orderLot(1), orderLot(2)] }))
+    const spec = { supplier: { pk: '9' }, number: 'SO-9', date: null }
+    assert.isFalse(changed(ORDER_DRAFT, { kind: 'purchase_order', spec }, ordered))
   })
 
   test('only rounds the operator answered for hold the name, and every one of them does', () => {

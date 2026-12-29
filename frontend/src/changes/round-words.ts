@@ -65,6 +65,12 @@ export const KINDS: KindTable = {
   stock_tags: { unmade: 'its tags weren’t set', place: 'Records' },
   stock_note: { unmade: 'its notes weren’t added', place: 'Records' },
   stock_attachment: { unmade: 'its photo wasn’t attached', place: null },
+  // The order is asked for in the batch's settings, which Capture holds.
+  create_order: { unmade: 'its purchase order wasn’t made', place: 'Capture' },
+  order_note: { unmade: 'the order’s notes weren’t added', place: 'Capture' },
+  create_order_line: { unmade: 'its order line wasn’t added', place: 'Records' },
+  issue_order: { unmade: 'its purchase order wasn’t placed', place: null },
+  complete_order: { unmade: 'its purchase order wasn’t completed', place: null },
 }
 
 /** A step of a kind, and why it made nothing. */

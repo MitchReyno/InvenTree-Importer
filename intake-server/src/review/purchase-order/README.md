@@ -1,0 +1,30 @@
+# Purchase orders in preparation
+
+**Purpose** — Say how a batch's purchase order is read, planned, checked again at approval, and kept as it was made.
+
+**Include** — Who decides what, what is kept and what makes it stale.
+
+**Exclude** — The plan's steps are in [effects](../../execution/effects.md), and why each rule was chosen is in the change's design.
+
+## One order for a batch
+
+The settings hold a `draft_id`. Every round with it adds to one order, found through the claim on its create step (`claimsReader.orders`), never by its number. Turning the setting off keeps the ID, and an order that ended needs a new one.
+
+Nothing sends an order yet: `executeRun` refuses a plan that has one, and the app doesn't pass Capture the hook that lets a batch ask for one.
+
+## Preparation
+
+1. `askedRound` runs in the first transaction. It gives what the batch asks for (`order-request.ts`), which lots are on the order (those that follow the batch's supplier or name it), and the part numbers each has.
+2. `readOrder` reads InvenTree outside the locks: the settings, the order and its lines, the Parts and their supplier parts, and orders with the same number. Any read that fails stops the preparation.
+3. The last transaction works `askedRound` out again. A difference makes the preparation stale.
+4. `planOrder` is a pure function of the request, the reading and the plan's own lines. It gives the plan, what the page shows, or the issues that stop it. It runs only when nothing else stops the round.
+
+## What is kept
+
+`manual_order_reading` holds the request, the numbers, the reading and whether this round finishes the order, with a digest. Approval works out the request and numbers again and refuses as stale if they differ, then plans from the kept reading. A lot added to the batch since changes only warnings, with one exception. If it shares a selected lot's new Part, that Part's number no longer says which lot it is, so the preparation is stale.
+
+A preparation that looked at no order has no row.
+
+## Settings of an order already made
+
+From the approval of a round that makes the order, its supplier, number and date can't change, and it can't be left, until InvenTree shows that it was cancelled, lost, returned or deleted. An order InvenTree refused holds nothing. One with no known ID can't be left, because nothing can say what became of it.

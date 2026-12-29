@@ -35,6 +35,8 @@ import { registerCategoryLookups } from './agents/category-lookup/serve.service.
 import { registerMatchSweep } from './processing/match/sweep.service.ts'
 import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
+import { orderReader } from './inventory/order-reads.ts'
+import type { OrderRead } from './inventory/order-requests.ts'
 import { registerProcessing } from './processing/routes.ts'
 import { BlobStore } from './media/blobs/blob-store.service.ts'
 import { registerMediaRoutes } from './media/routes.ts'
@@ -149,6 +151,8 @@ function bindReadOnlyTarget(
       transport.list(binding, operation, timeoutMs),
     matchList: (operation: MatchListOperation, timeoutMs: number) =>
       transport.matchList(binding, operation, timeoutMs),
+    readOrders: (operation: OrderRead, timeoutMs: number) =>
+      transport.readOrders(binding, operation, timeoutMs),
     probe: (signal: AbortSignal) => transport.probe(binding, signal),
     serverVersion: (signal: AbortSignal) => transport.serverVersion(binding, signal),
     attachments: {
@@ -367,7 +371,7 @@ async function main(configure: typeof processingConfig) {
         read,
         targetReads?.attachments,
         processing,
-        { reader },
+        { reader, orders: targetReads && orderReader(targetReads) },
         signIn?.gate.requireFreshAccess,
         fieldQuestions,
       )
