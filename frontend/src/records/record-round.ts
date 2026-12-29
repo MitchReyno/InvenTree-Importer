@@ -13,7 +13,7 @@ export function recordRoundText(made: RecordRoundDto) {
   ].join(', ')
   const named = as && ` as ${as}`
   const next = made.changed_since
-    ? 'It has been changed here since, so preparing stops until you change it back.'
+    ? 'This batch no longer matches it, so a round that needs it can’t be prepared until it does.'
     : 'Later rounds use it as it is, so change it there, not here.'
   switch (made.outcome) {
     case 'made':

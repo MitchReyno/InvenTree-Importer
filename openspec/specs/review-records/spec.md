@@ -24,7 +24,7 @@ Images and attachments are chosen as evidence in Capture, not listed in Records;
 
 Each type SHALL show counts of new, existing and to-decide records. Each record SHALL show its New, Update, Exists or Choose state, existing against proposed values, a source chip per value, and the lots that use it.
 
-A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that InvenTree has deleted since, SHALL stay New and say so. One changed in the batch after its round made it SHALL say so, with the name it was made with, since preparing refuses it until it is changed back.
+A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that InvenTree has deleted since, SHALL stay New and say so. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match.
 
 #### Scenario: New company with a likely match
 
@@ -42,7 +42,7 @@ A new record that an import round made SHALL show Exists and count as existing, 
 
 - **GIVEN** a new category “Memory” that round 1 made
 - **WHEN** the operator renames its draft to “RAM”
-- **THEN** its record says round 1 made it as “Memory”, and that preparing stops until it is changed back.
+- **THEN** its record says round 1 made it as “Memory”, and that a round needing it can’t be prepared until the batch matches it.
 
 #### Scenario: Stock item shows its details
 

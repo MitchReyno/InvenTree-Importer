@@ -10,10 +10,10 @@ describe('recordRoundText', () => {
     )
   })
 
-  it('says one changed here since stops preparing, by the name it was made with', () => {
+  it('says when the batch no longer matches it, by the name it was made with', () => {
     const changed = { ...round, outcome: 'made', pk: '47', changed_since: true } as const
     expect(recordRoundText({ ...changed, made_as: 'Memory' })).toBe(
-      'Round 2 made this in InvenTree as “Memory”, number 47. It has been changed here since, so preparing stops until you change it back.',
+      'Round 2 made this in InvenTree as “Memory”, number 47. This batch no longer matches it, so a round that needs it can’t be prepared until it does.',
     )
     expect(recordRoundWarns(changed)).toBe(true)
     expect(recordRoundWarns({ ...round, outcome: 'made' })).toBe(false)

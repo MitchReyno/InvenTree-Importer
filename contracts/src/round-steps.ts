@@ -74,7 +74,7 @@ export const RecordRound = object({
   outcome: recordOutcome,
   /** Its number in InvenTree, unless the round doesn't know it. */
   pk: Type.Optional(PositivePk),
-  /** The batch no longer has it as that round was approved to make it, so no later round uses it. */
+  /** The batch no longer has it as that round was approved to make it, so a round that needs it is refused. */
   changed_since: Type.Optional(Type.Literal(true)),
   /** The name it was made with, when the batch has another now. */
   made_as: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
