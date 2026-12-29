@@ -831,7 +831,7 @@ test('a file that failed tells no speed, whichever runner reports it', () => {
   )
 })
 
-test('a file that skipped every case tells no speed, and keeps no place in a new reference', () => {
+test('a file that skipped every case tells no speed, and keeps its reference time', () => {
   const files = timedFiles('a', 5, 1).map((file) => ({ ...file, kind: 'unit' }))
   const [skipped, ...rest] = files
   const given = [{ ...skipped, seconds: 0 }, ...rest]
@@ -842,8 +842,16 @@ test('a file that skipped every case tells no speed, and keeps no place in a new
   assert.equal(speedOf(given), undefined)
 
   const runSpeed = { minimumFiles: 4, groups: { a: ['a unit'] } }
-  const runs = [{ files }, { files: given }]
-  assert.deepEqual(nextReference('a', runs, runSpeed, reference), reference)
+  const refresh = (...runs) => nextReference('a', runs, runSpeed, reference, () => true)
+  assert.deepEqual(refresh({ files }, { files: given }), reference)
+  // It was reported, so the runs lack nothing, and it keeps the time it had.
+  assert.deepEqual(refresh({ files: given }), reference)
+  assert.throws(() => refresh({ files: rest }), /no run has 1 reference files of a unit/)
+  // One that moved to another group leaves this one.
+  assert.deepEqual(
+    refresh({ files: [{ ...skipped, kind: 'policy' }, ...rest] }),
+    referenceAt(1, rest, 'a unit'),
+  )
 })
 
 test('a new reference takes in one group that changed, slower or quicker, and keeps the others', () => {

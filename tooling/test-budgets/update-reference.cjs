@@ -56,6 +56,9 @@ function nextReference(packageName, runs, runSpeed, reference, exists = inReposi
     throw new Error(`${packageName} has no speed groups in budgets.json`)
   }
   const measured = runs.map((run) => timesAtReferenceSpeed(run, packageName, runSpeed, reference))
+  const reportedGroup = new Map(
+    runs.flatMap((run) => run.files.map((file) => [file.file, speedGroup(file)])),
+  )
   const next = { ...reference }
   for (const group of groups) {
     if (typeof reference[group] === 'number') {
@@ -74,15 +77,22 @@ function nextReference(packageName, runs, runSpeed, reference, exists = inReposi
       .filter((row) => row.group === group)) {
       times.set(file, [...(times.get(file) ?? []), seconds])
     }
-    const missing = Object.keys(reference[group]).filter((file) => !times.has(file) && exists(file))
+    const missing = Object.keys(reference[group]).filter(
+      (file) => !reportedGroup.has(file) && exists(file),
+    )
     if (missing.length > 0) {
       throw new Error(
         `no run has ${missing.length} reference files of ${group}, such as ${missing[0]}; give the reports of every job that runs ${packageName}'s groups`,
       )
     }
+    // A file that every run skipped or failed keeps the time it had.
+    const unfinished = Object.entries(reference[group]).filter(
+      ([file]) => reportedGroup.get(file) === group && !times.has(file),
+    )
     next[group] = Object.fromEntries(
       [...times]
         .map(([file, seconds]) => [file, median(seconds)])
+        .concat(unfinished)
         .filter(([, seconds]) => seconds >= MINIMUM_SECONDS)
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     )

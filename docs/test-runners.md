@@ -71,7 +71,7 @@ When they have all finished, passed or not, the **Test speed** job runs `tooling
 Then it fails if an enforced budget was exceeded, or if a selected job left no timings. It is not a required check.
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
-  Neither includes imports or setup before the first case; a Vitest file's includes its `beforeEach` and `afterEach` hooks. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
+  Neither includes imports or setup before the first case; a Vitest file's includes its `beforeEach` and `afterEach` hooks. Vitest reports no start time for a case that skips itself while it runs, so that case cannot start or end its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each frontend project whole, in a run of its own.
   CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
   They all fail Test speed over their gates, except the scripts project, which reports only.
