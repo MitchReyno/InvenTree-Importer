@@ -31,6 +31,7 @@ import { transaction } from '#/db/database.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import { grantManual } from '#/review/grants.ts'
 import { processingActivity } from './read.service.ts'
 import { RESULT_PROJECTION_BYTES } from './model.ts'
 import { batchResultBytes } from './reads.service.ts'
@@ -235,6 +236,14 @@ describe('field questions', () => {
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const [shown] = await questionsOf(batch, led.lot.id)
     assert.strictEqual(shown.field, 'quantity')
+    // Records reads which round has the lot, as every deployment's API role may.
+    await grantManual(fixture.db.pool, fixture.api.name, 'api')
+    const recordAsks = async () => {
+      const { api, config } = fixture
+      const { records } = await recordsReader(api.pool, config, config, true)(batchId)
+      return records.find((record) => record.key === `stock_item:${led.lot.id}`)!.asked
+    }
+    assert.deepEqual(await recordAsks(), [{ field: 'quantity', line: 'question' }])
 
     const { actorId, targetId, targetContextId } = fixture.config
     await approveContribution(fixture.db.pool, targetId, led.lot.id, {
@@ -243,6 +252,7 @@ describe('field questions', () => {
     })
 
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+    assert.isUndefined(await recordAsks())
     assert.deepEqual(await openCounts(batch, led.lot.id), before)
     const { revision } = await snapshotOf(fixture, batchId)
     const late = await fixture.http(`/batches/${batchId}/field-answers`, {

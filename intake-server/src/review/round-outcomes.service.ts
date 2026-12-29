@@ -107,6 +107,8 @@ export interface PlannedStep {
 
 export interface LotRounds {
   lot_id: string
+  /** Whether a round has the lot, whoever may open that round. */
+  approved: boolean
   /** The round that has the lot, while no other may add it. */
   claimed_by: LotRoundDto | null
   steps: PlannedStep[]
@@ -206,6 +208,7 @@ export async function batchLotRounds(
     const round = chain.live && rounds.get(chain.live.runId)
     return {
       lot_id: lot.id,
+      approved: Boolean(chain.live),
       claimed_by: chain.live && round ? lotRound(chain.live, round) : null,
       steps: stepsOf(lot.id, chain),
     }

@@ -1141,6 +1141,8 @@ export function projectRecords({
     }
   }
 
+  const approvedLots = new Set(lotRounds.flatMap((lot) => (lot.approved ? [lot.lot_id] : [])))
+
   const field = (name: string, value: string | null, origin: Origin): Field => ({
     name,
     value: value === null ? null : value.slice(0, 512),
@@ -1841,7 +1843,7 @@ export function projectRecords({
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
     // One decision per record: a lot needs its Part before its quantity matters. An
     // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
-    const decision = !hasPart
+    const undecided = !hasPart
       ? { code: 'part_choice_required' as const, detail: 'Choose the Part for this lot.' }
       : (agentIssues(lotAgentUse(outcomes)).at(0) ??
         (estimated && !estimateOutcome
@@ -1852,6 +1854,9 @@ export function projectRecords({
           : quantity === null
             ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
             : null))
+    // An approved lot asks for nothing: no answer changes what its round imports.
+    const approved = approvedLots.has(lot.id)
+    const decision = approved ? null : undecided
 
     // An accepted value already fills its field, where the lot has none of its own.
     const leftOut = (value: { field: string }) =>
@@ -1878,7 +1883,7 @@ export function projectRecords({
       proposedValues,
       (value) => value.field === 'quantity' || filled.some((item) => item.name === value.field),
     )
-    const asked = askedLines(outcomes)
+    const asked = approved ? undefined : askedLines(outcomes)
     const identity = lotIdentity(outcomes)
     records.push({
       key: `stock_item:${lot.id}`,
