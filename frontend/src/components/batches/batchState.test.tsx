@@ -59,6 +59,30 @@ describe('BatchState', () => {
   })
 })
 
+describe('BatchState with a question left open', () => {
+  it('says how the round went once every lot is approved, or when it needs recovery', () => {
+    const asking = { ...approved, open_questions: 1 }
+    const { rerender } = render(<BatchState workflow={asking} />)
+
+    const says = (workflow: InboxWorkflowDto, text: string) => {
+      rerender(<BatchState workflow={workflow} />)
+      expect(screen.getByText(text)).toBeInTheDocument()
+      expect(screen.queryByText('1 need you') !== null).toBe(text === '1 need you')
+    }
+
+    says(asking, 'Approved')
+    says({ ...asking, latest_round: round('settled_complete') }, 'Complete')
+    says({ ...asking, latest_round: round('running') }, 'Working in InvenTree')
+    says({ ...asking, latest_round: round('recovery_required') }, 'Needs recovery')
+
+    const partly = { ...asking, approved: 1 }
+    says({ ...partly, latest_round: round('settled_incomplete') }, 'Needs recovery')
+    says({ ...partly, latest_round: round('settled_complete') }, '1 need you')
+    says({ ...partly, latest_round: round('running') }, '1 need you')
+    says({ ...asking, approved: 0, ready: 1 }, '1 need you')
+  })
+})
+
 describe('BatchThumbnail', () => {
   it('says whether a batch has no photos yet or its preview failed', async () => {
     const { BatchThumbnail } = await import('./BatchThumbnail')
