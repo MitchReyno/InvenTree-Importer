@@ -53,15 +53,26 @@ function identityOn(version: string, change: object = {}) {
 
 /** The lot on a Part InvenTree has, where the operator's correction keeps what it searched. */
 function onExistingPart(snapshot: CaptureSnapshotDto): CaptureSnapshotDto {
-  const part = testId('9', 1)
-  const choice = { mode: 'set', value: { observation_id: testId('9', 2), pk: '144' } }
-  return {
-    ...snapshot,
-    lots: snapshot.lots.map((lot) =>
-      lot.id === LOT ? { ...lot, origin: 'agent', part_subject_id: part } : lot,
-    ),
-    parts: [{ id: part, choice }],
-  } as unknown as CaptureSnapshotDto
+  const part: CaptureSnapshotDto['parts'][number] = {
+    id: testId('9', 1),
+    label: 'Resistor',
+    revision: '1',
+    choice: {
+      mode: 'set',
+      value: {
+        observation_id: testId('9', 2),
+        pk: '144',
+        model: 'part',
+        target_context_id: snapshot.target_context_id,
+      },
+    },
+  }
+  const lots = snapshot.lots.map((lot) =>
+    lot.id === LOT ? { ...lot, origin: 'agent' as const, part_subject_id: part.id } : lot,
+  )
+  const on = { ...snapshot, lots, parts: [part] }
+  validate('CaptureSnapshot', on)
+  return on
 }
 
 /**
