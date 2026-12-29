@@ -70,6 +70,17 @@ import {
   storeStockDetails,
 } from './inventree-1.5.0-stock-details.ts'
 import { createNote, noteDetail } from './inventree-1.7.8-notes.ts'
+import {
+  createOrder,
+  createOrderLine,
+  lineDetail,
+  lineList,
+  orderAction,
+  orderDetail,
+  orderList,
+  settingDetail,
+} from './inventree-1.7.8-orders.ts'
+import { receiveOrder } from './inventree-1.7.8-receive.ts'
 import { FIFTH_ATTACHMENT_FILE, FIFTH_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
 import { matchList } from './inventory-match-lists.ts'
 
@@ -174,7 +185,14 @@ function updates(path: string, from: string, answer: Handler, more: Partial<Fron
   return { ...row, from, answer, ...more }
 }
 
+/** A `POST` that acts on one order. */
+function acts(action: string, from: string, answer: Handler) {
+  const path = new RegExp(`^/api/order/po/${PK}/${action}/$`)
+  return { method: 'POST', path, media: 'json', from, answer } as const
+}
+
 const TRANSPORT = 'src/inventory/transport.ts'
+const ORDERS = 'src/inventory/order-requests.ts'
 const EFFECTS = 'src/execution/effects/effects-body.service.ts'
 const WIRE = 'src/execution/company-wire.ts'
 
@@ -185,9 +203,14 @@ const STOCK_LIST = { include_variants: is('false'), part_detail: is('true'), ord
 const NEWEST_STOCK = { part: id, include_variants: is('false'), ordering: is('-creation_date') }
 const NEWEST_LAST = { ordering: is('upload_date') }
 /** A record's files, newest first: `AttachmentList` orders and filters by these (common/api.py:754-807). */
-const newestFiles = ['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company'].map(
-  (name) => paged({ model_type: is(name), model_id: model, ordering: is('-upload_date') }),
-)
+const newestFiles = [
+  'part',
+  'manufacturerpart',
+  'supplierpart',
+  'stockitem',
+  'company',
+  'purchaseorder',
+].map((name) => paged({ model_type: is(name), model_id: model, ordering: is('-upload_date') }))
 
 /**
  * Every request the `/5` behaviour answers. A request that no row describes in full gets 501
@@ -298,6 +321,32 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   creates('barcode(?:/link|/unlink)?', 'barcode_*.json'),
 
   lists(
+    'order/po',
+    [paged({ tag_name: text }), paged({ supplier: id, search: text })],
+    `sequence_order_lookup.json, ${ORDERS}`,
+    orderList,
+  ),
+  reads('order/po', `sequence_order_create.json, ${ORDERS}`, orderDetail),
+  creates('order/po', `sequence_order_create*.json, ${ORDERS}`, createOrder),
+  acts('issue', 'sequence_order_issue.json', orderAction('issue')),
+  acts('complete', 'sequence_order_complete.json', orderAction('complete')),
+  acts('receive', `sequence_receive*.json, ${ORDERS}`, receiveOrder),
+  lists(
+    'order/po-line',
+    [paged({ order: id })],
+    `sequence_order_line_create.json, ${ORDERS}`,
+    lineList,
+  ),
+  reads('order/po-line', `sequence_receive.json, ${TRANSPORT} readSupported`, lineDetail),
+  creates('order/po-line', `sequence_order_line_*.json, ${ORDERS}`, createOrderLine),
+  {
+    method: 'GET',
+    path: /^\/api\/settings\/global\/[A-Z_]+\/$/,
+    from: 'sequence_order_settings.json',
+    answer: settingDetail,
+  },
+
+  lists(
     'attachment',
     [
       paged({ model_type: is('part'), model_id: model, ...NEWEST_LAST }),
@@ -326,6 +375,12 @@ export const LOST_REPLIES: Record<string, string[]> = {
   stock_tags_lost: ['stock_tags'],
   stock_tags_deferred: ['stock_tags'],
   stock_note_lost: ['stock_note'],
+  order_create_lost: ['order_create'],
+  order_line_create_lost: ['order_line_create'],
+  order_issue_lost: ['order_issue'],
+  order_receive_lost: ['order_receive'],
+  order_complete_lost: ['order_complete'],
+  order_note_lost: ['order_note'],
   // The effects fake's own.
   part_drop_response: ['part_create'],
   part_image_drop: ['part_image'],
@@ -347,6 +402,9 @@ const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => u
   category_link_malformed: { stored: 'category_link', reply: pkAlone },
   maker_malformed: { stored: 'manufacturer_create', reply: pkAlone },
   stock_note_malformed: { stored: 'stock_note', reply: pkAlone },
+  order_malformed: { stored: 'order_create', reply: pkAlone },
+  order_line_malformed: { stored: 'order_line_create', reply: pkAlone },
+  order_note_malformed: { stored: 'order_note', reply: pkAlone },
   parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
   manufacturer_malformed: { stored: 'manufacturer_part_create', reply: pkAlone },
   supplier_malformed: { stored: 'supplier_part_create', reply: pkAlone },

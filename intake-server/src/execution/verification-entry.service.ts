@@ -35,6 +35,7 @@ const VERIFICATION_READS: ReadonlySet<string> = new Set([
   'probe',
   'read',
   'readAttachment',
+  'readOrders',
   'readPartAttachmentFile',
   'readPartAttachmentMetadata',
   'readPartImageFile',

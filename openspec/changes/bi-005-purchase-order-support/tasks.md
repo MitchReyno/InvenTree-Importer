@@ -76,7 +76,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The transport can send and read each order request, and the fake answers as 1.7.8 does.
 
-- Scope and approach: `intake-server/src/inventory/`, `execution/effects/effects-capability.ts` and the test fake. Fixed paths and bodies, as the other sends. `RECORD_FILE_MODELS` and the note send also take an order. Each fake behaviour cites the recording or InvenTree source it follows.
+- Scope and approach: `intake-server/src/inventory/`, `execution/effects/effects-capability.ts` and the test fake. Fixed paths and bodies, as the other sends. The read of a record's newest files and the note send also take an order. The provenance file on an order comes in task 5, with the database check it needs. Each fake behaviour cites the recording or InvenTree source it follows.
 
 - Prerequisites: 1.
 
@@ -88,13 +88,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: The fake must not be kinder than the server.
 
-- [ ] 2.1 RED: add failing tests for each new read and send, and for every shape that must be refused.
+- [x] 2.1 RED: add failing tests for each new read and send, and for every shape that must be refused.
 
-- [ ] 2.2 GREEN: add the reads, the sends and the `purchase_order` capability gate.
+- [x] 2.2 GREEN: add the reads, the sends and the `purchase_order` capability gate.
 
-- [ ] 2.3 Extend the fake with orders, lines, receiving and the settings, from task 1's recordings.
+- [x] 2.3 Extend the fake with orders, lines, receiving and the settings, from task 1's recordings.
 
-- [ ] 2.4 Verify the scenarios and that no manifest digest of `/5` changed.
+- [x] 2.4 Verify the scenarios and that no manifest digest of `/5` changed.
 
 ## 3. Supplier parts an order can use
 
@@ -170,7 +170,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A second order, line or item is the worst outcome. The sequence test exists to rule it out.
 
-- [ ] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted.
+- [ ] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted. A receive whose key is taken is refused in both of InvenTree's wordings.
 
 - [ ] 5.2 GREEN: apply the order, its note, lines, issue and completion.
 
