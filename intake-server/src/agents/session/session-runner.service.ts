@@ -713,6 +713,7 @@ export async function runSessionTurn(
         groupDelivery.accept(seq)
         return
       }
+      // TODO(#1593): this also acknowledges an earlier item whose steer was refused.
       if (seq > accepted) {
         accepted = seq
       }
