@@ -54,6 +54,8 @@ None.
 
 - **Merge with #1606 (answer notices):** no interaction. An amendment's evidence never includes a quantity, and an answer's notices are separate items from a drop's.
 
+- **Round 14 (`49f7f8677`):** nothing meets the bar; two others. Fixed (Introduced, a test only): the queue test for finished work kept an identity in Match that its case didn't have, so it couldn't fail. Declined: `finishedIn` doesn't ask whether a departed pin rests on a moved Match outcome. Publishing refuses an amendment that rests on the lot's `research/1` or `images/1` (`restsOnLotOutput`), so none can, and asking it of a replaced identity could repeat finished work.
+
 ## Open items
 
 - [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.

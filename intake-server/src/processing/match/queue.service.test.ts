@@ -1,6 +1,7 @@
 import type {
   CaptureSnapshotDto,
   MatchBindingDto,
+  MatchIdentityDto,
   MatchOutcomeDto,
   SealedMatchDto,
 } from '@invimport/contracts'
@@ -10,7 +11,7 @@ import { sealedMatchFor } from '#/processing/match-outcome.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { EXAMINED, fakeLotWork } from '#test/support/fake-lot-work.ts'
-import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
+import { partCandidate, storedMatch, UNBOUND } from '#test/support/match-results.ts'
 import { decisionModes, IDENTIFY_MODES, outcomeRecord } from './outcome.ts'
 import { reconcileOutcomeStages } from './queue.service.ts'
 
@@ -71,12 +72,20 @@ async function world({
     next: MatchOutcomeDto,
     { amendments = [] as string[], base = IDENTITY, kept = false } = {},
   ) => {
+    const identity: MatchIdentityDto = {
+      kind: 'examine',
+      proposal_id: base,
+      ...(amendments.length ? { amendments } : {}),
+    }
+    // Match stores the lot's identity before it settles the lot's stages.
+    const { identity_bytes } = storedMatch(LOT, identity)
+    Object.assign(fake.find('processing_match', { lot_id: LOT })[0]!, { identity_bytes })
     const { existing, fresh } = await reconcileOutcomeStages(
       client,
       { id: BATCH, revision: '7' } as CaptureSnapshotDto,
       LOT,
       next,
-      { kind: 'examine', proposal_id: base, ...(amendments.length ? { amendments } : {}) },
+      identity,
       kept,
     )
     return { existing, fresh }
@@ -216,7 +225,7 @@ describe('queue.service', () => {
         [[OTHERS], [OTHERS], []],
         [[], [], []],
       ] as const) {
-        const { finished, job, settle } = await world({
+        const { finished, job, modes, settle } = await world({
           pins: [IDENTITY, OTHERS],
           stale: [...stale],
         })
@@ -225,6 +234,7 @@ describe('queue.service', () => {
 
         const settled = await settle(FIRST, { amendments: [...amendments], kept: true })
         assert.deepEqual(settled.existing, [...existing])
+        assert.deepEqual(modes(), [])
       }
     })
 
