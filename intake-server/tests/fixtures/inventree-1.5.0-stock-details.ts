@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
+import { currentLinks } from './inventree-1.7.8-order-links.ts'
 import {
   plainText,
   recorded,
@@ -33,10 +34,20 @@ const STATUS_LABELS = new Map(
 const RECORDED_STATUSES = new Set([10, 50, 55, 75])
 const DEFAULT_STATUS = 10
 
+/** Whether the server names this status code. */
+export function statusNamed(value: unknown) {
+  return STATUS_LABELS.has(value as number)
+}
+
 /** `currency_exchange.json` names these; `AUD` and `USD` were accepted, and `XAU`, absent, not. */
 const OFFERED_CURRENCIES = new Set(
   Object.keys(recorded('currency_exchange').exchange_rates as object),
 )
+
+export function currencyOffered(currency: string) {
+  return OFFERED_CURRENCIES.has(currency)
+}
+
 /** `sequence_stock_price_without_currency.json`: a price sent alone is in the base currency. */
 const DEFAULT_CURRENCY = String(recorded('currency_exchange').base_currency)
 
@@ -105,7 +116,7 @@ function priceFields(body: Json): FieldResult {
   if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
     return { unmodelled: 'stock_purchase_price_currency' }
   }
-  if (!OFFERED_CURRENCIES.has(currency)) {
+  if (!currencyOffered(currency)) {
     // `stock_create_currency_unsupported.json`.
     return { refused: { purchase_price_currency: [`"${currency}" is not a valid choice.`] } }
   }
@@ -206,7 +217,10 @@ export async function storedStockDetails(client: Client, item: string) {
     [item],
   )
   const row = result.rows[0] as { fields: Json; edited: boolean } | undefined
-  return { details: row?.fields ?? {}, edited: row?.edited ?? false }
+  return {
+    details: await currentLinks(client, row?.fields ?? {}),
+    edited: row?.edited ?? false,
+  }
 }
 
 /**

@@ -31,7 +31,7 @@ The transport SHALL accept only named semantic reads. A read by primary key SHAL
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
 - the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
-- one purchase order by primary key, the orders with one of the app's own order tags, one supplier's orders by a search, and one order's lines, each list bounded like the other list reads;
+- one purchase order or one order line by primary key, the orders with one of the app's own order tags, one supplier's orders by a search, and one order's lines, each list bounded like the other list reads;
 - one of the four global settings `PURCHASEORDER_AUTO_COMPLETE`, `PURCHASEORDER_CONVERT_CURRENCY`, `PURCHASEORDER_REQUIRE_RESPONSIBLE` and `INVENTREE_DEFAULT_CURRENCY`;
 - the barcode scan of one run's own `bi1:` attribution key. That scan is a `POST /api/barcode/` with only that key in its body. It is classed as a read because it changes no inventory record, though the server may keep a scan-history row.
 

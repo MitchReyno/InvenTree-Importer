@@ -58,10 +58,13 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 ## Departures
 
 - Task 1 ran on the existing local InvenTree, as Mitch chose, and not on a throwaway one. Its settings and record counts matched the start afterwards. Its internal record IDs have moved on.
+- Task 2 leaves `RECORD_FILE_MODELS` alone. Adding an order there would let a provenance file be planned that the database refuses.
+- The transport can also read one order line by its primary key. The step that confirms any created record reads it back that way. The spec now says so.
 
 ## Open items
 
-- Task 2 can start.
+- **An order with over 100 lines.** The app takes a list as complete only when one page holds it all. An order kept open over many rounds could pass that. Task 4 decides how a lot's line is then found, for instance by searching for its key, or stops the lot.
+- **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
 
 ## Review rounds
 
@@ -84,3 +87,13 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 **Own pass before round 2.** Read every changed statement against the new files. Checked by script that no order number is held by two orders across them, and that the refused texts are those `storedText` or `readsAsHtml` catches.
 
 **Round 2 (`9619546c5`, Claude Opus 5.6).** Nothing blocks, and every round 1 finding is resolved. Three minor points on wording, fixed in the text: the page's duplicate form has no date, only half of what an edited line must name is recorded, and two facts were missing from the source-only list.
+
+**PR-B, own pass before round 1.** Tried to get each send to do something the spec forbids, and to find where the fake is kinder than the server.
+
+- The transport could read a line by its key, and neither the spec nor the fake knew that read. Both now do.
+- A received item's serial number is empty text, and a created item's is null. The replay caught the fake giving null to both.
+- The fake starts with automatic completion on, as InvenTree does. A test that forgets the setting sees the order close.
+- Two refusals at once, two lines in one receipt and an entity without its semicolon were never recorded, so each gets a 501.
+- The `/5` manifests are compared field by field in `effects-capability.test.ts`, which didn't change, so their digests are the same.
+- Stock notes and order notes share one table. The delete of an item's notes now names its model, so an order with the same key keeps its own.
+- The test of the gating table left out four of the fifth version's kinds, this one among them. It now checks every kind.

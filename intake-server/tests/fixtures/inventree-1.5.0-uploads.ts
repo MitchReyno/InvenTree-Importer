@@ -37,7 +37,7 @@ const REFUSED_ATTACHMENT_MODELS = new Set(['partcategory', 'stocklocation'])
 
 /** An attachment's file, on any record `/5` attaches one to. */
 export const FIFTH_ATTACHMENT_FILE =
-  /^\/media\/attachments\/(part|stockitem|manufacturerpart|supplierpart|company)\/([1-9][0-9]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
+  /^\/media\/attachments\/(part|stockitem|manufacturerpart|supplierpart|company|purchaseorder)\/([1-9][0-9]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
 
 /** A Part image, under the name `partImage` gives it. */
 export const FIFTH_IMAGE_FILE = /^\/media\/part_images\/[a-z0-9-]+\.(png|jpg)$/
@@ -114,12 +114,13 @@ async function attachmentTargetHeld(client: Client, modelType: string, pk: strin
   const list = {
     manufacturerpart: 'fake_listed_manufacturer_part',
     supplierpart: 'fake_listed_supplier_part',
+    purchaseorder: 'fake_order',
   }[modelType]
   if (!list) {
     return false
   }
   const held = await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])
-  return Boolean(held.rowCount) || companyPartDeleted(client, pk)
+  return Boolean(held.rowCount) || (list !== 'fake_order' && (await companyPartDeleted(client, pk)))
 }
 
 /**
