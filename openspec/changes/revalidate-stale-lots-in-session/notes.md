@@ -593,9 +593,11 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-29T18:20+11:00, review round 1** (Opus 5.6 subagent on `92eef71a1`): two blocking findings, both fixed here. The answer payload had no place for the two identity revisions design D8 promises, and a retained kept output did not say which revision it was kept under. Of six others, all fixed: the decision notice's questions and flags became change kinds, since `reason` is cut without an error; D14 now follows Match's sweep, which also covers the claim's basis repair; the drop's decision notice follows D5; documents that disagreed; the schema walk fails on a keyword it can't follow; and a patch value's missing type is checked live in task 12.
 
-- **2026-12-29T18:20+11:00, #1282's PR changed shape.** Its drop runs in Match's sweep (`requestDriftedSearches`), not in the transaction that staled the amendment. Checked against the hold rule: a `stale` hold at `g` is answered at the drop's later generation, and a drop no currentness call saw sends its own `search` hold.
+- **2026-12-29T18:20+11:00, #1282's PR changed shape.** Its drop runs in Match's sweep (`requestDriftedSearches`), not in the transaction that staled the amendment. Checked against the hold rule: a `stale` hold at `g` is answered at the drop's later generation, and a drop no currentness call saw sends its own `search` hold when it moves the revision.
 
 - **2026-12-29T18:20+11:00, impact check for round 2.** The added fields are optional and unwritten. The two new kinds reach only `changeWords`, which now words them.
+
+- **2026-12-29T19:00+11:00, review round 2** (same reviewer, on `4b0f3cea4`): nothing blocking. Four wording points in the plan, all fixed: which item answers a hold when the dropped amendment had added nothing, a cause the store check does not see and why that is safe, the basis repair's hold, and the lists that omitted the new shapes. #1282's PR should check that `claimPinnedIdentity`'s request to publish again does not contradict its drop notice.
 
 ## Open items
 
