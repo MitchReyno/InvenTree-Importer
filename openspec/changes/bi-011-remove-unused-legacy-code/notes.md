@@ -882,6 +882,8 @@ Each field the two kinds write, and what writes it now:
 
 - **Round 2** (`61f474d99`): nothing blocking. One correction to the PR body's list of what had not run.
 
+- **CI on `0234e4853`** failed one functional test. The shared manual fixture now sets its location with a real settings save, so its batch has a settings intent, and the test expected none after a refused save. It now compares the intent before and after. Searched every test that uses the fixture for the same assumption and found no other.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
