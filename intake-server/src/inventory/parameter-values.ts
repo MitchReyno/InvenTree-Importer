@@ -139,14 +139,15 @@ function capital(character: string) {
 function quantity(units: string, value: string) {
   const [, digits, written] =
     /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(.*?)\s*$/i.exec(value) ?? []
-  return digits === undefined ? null : { digits, number: Number(digits), unit: written || units }
+  return digits === undefined ? null : { number: Number(digits), unit: written || units }
 }
 
 /**
  * Whether a template that takes each value once counts two as the same
  * (`Parameter.validate_uniqueness`, common/models.py in InvenTree 1.7.8). It ignores case, but for
- * a template with units it compares the converted numbers, where `m` and `M` differ. Values written
- * in different units aren't compared here.
+ * a template with units it compares the converted numbers, where `m` and `M` differ, and takes two as
+ * one within a billionth (`numeric_range`, InvenTree/conversion.py). Values written in different
+ * units aren't compared here.
  */
 export function sameUniqueValue(
   { units }: Pick<TemplateValues, 'units'>,
@@ -159,7 +160,12 @@ export function sameUniqueValue(
   if (units !== null) {
     const [a, b] = [quantity(units, one), quantity(units, other)]
 
-    return a !== null && b !== null && a.number === b.number && a.unit === b.unit
+    return (
+      a !== null &&
+      b !== null &&
+      a.unit === b.unit &&
+      Math.abs(a.number - b.number) <= Math.abs(b.number) * 1e-9
+    )
   }
 
   const folded = (value: string) => [...value].map(capital).join('')
@@ -168,23 +174,14 @@ export function sameUniqueValue(
 }
 
 /**
- * What a number's search looks for: the digits every plain way to write it holds, so `1.0 V` finds
- * `1`. One written with an exponent looks through every value.
- */
-function numberSearch(digits: string) {
-  const plain = String(Math.abs(Number(digits)))
-  return /e/i.test(digits + plain) ? '' : plain.replace(/^0(?=\.)/, '')
-}
-
-/**
  * Text that finds every value `sameUniqueValue` counts as this one, or '' when none is safe to
  * send. InvenTree splits a search at spaces and commas, reads quotes, and wants each piece
- * somewhere in the value (`search_smart_split`, rest_framework/filters.py).
+ * somewhere in the value (`search_smart_split`, rest_framework/filters.py). No text is in every way to
+ * write one number, so for a template with units that is every value it has.
  */
 export function valueSearch({ units }: Pick<TemplateValues, 'units'>, value: string) {
-  const written = units === null ? null : quantity(units, value)
-  if (written) {
-    return numberSearch(written.digits)
+  if (units !== null) {
+    return ''
   }
   const plain = value.replace(/["'\\,\s]+/g, ' ').trim()
   return [...plain].slice(0, LIST_SEARCH_MAX_CHARACTERS).join('').trim()

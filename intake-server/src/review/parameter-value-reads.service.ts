@@ -158,14 +158,15 @@ async function valueFinding(
   return takenFinding(reader, template, values, value, deadline)
 }
 
-function findingText(finding: Finding, label: string, value: string) {
+function findingText(finding: Finding, { label, values }: ReadTemplate, value: string) {
   const name = `the parameter “${shortened(label, 40)}”`
   const quoted = `“${shortened(value, 40)}”`
   if (finding === 'unknown') {
     return `InvenTree couldn’t be checked for ${quoted} in ${name}. No executable preparation was created; prepare again.`
   }
   if (finding === 'too_many') {
-    return `${quoted} matches too many values of ${name} to check that it is unused. Preparing again won’t help: write a longer value, or let the parameter repeat values in InvenTree.`
+    const change = values.units === null ? 'write a longer value, or ' : ''
+    return `${quoted} can’t be checked against the many values of ${name}. Preparing again won’t help: ${change}let the parameter repeat values in InvenTree.`
   }
   if (finding.kind === 'not_listed') {
     return `InvenTree would refuse ${quoted}: it isn’t in use in the selection list of ${name}. Change the value.`
@@ -196,7 +197,7 @@ function repeatedValues(
               'catalogue_value_refused',
               findingText(
                 { kind: 'taken', holder: `the new Part “${shortened(twin.name, 40)}”` },
-                read.label,
+                read,
                 value,
               ),
               lotId,
@@ -248,7 +249,7 @@ export async function observeParameterValues(
       }
       const code =
         typeof finding === 'string' ? 'inventory_read_unavailable' : 'catalogue_value_refused'
-      const text = findingText(finding, read.label, value)
+      const text = findingText(finding, read, value)
       found.push(...lotIds.map((lotId) => issue(code, text, lotId)))
     }
     return found

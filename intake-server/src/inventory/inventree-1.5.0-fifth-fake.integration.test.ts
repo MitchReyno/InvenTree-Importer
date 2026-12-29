@@ -786,10 +786,12 @@ describe('inventree-1.5.0-fifth-fake', () => {
       parts: [
         { pk: 3188, name: 'Has them' },
         { pk: 3189, name: 'Wants them' },
+        { pk: 3196, name: 'Has a sharp s' },
       ],
       parameters: [
         { pk: 3193, template: 3186, data: 'AB-1', ...row },
         { pk: 3194, template: 3187, data: '1 kΩ', ...row },
+        { pk: 3195, template: 3186, data: 'Straße', model_type: 'part', model_id: 3196 },
       ],
     })
     const page = 'limit=100&offset=0'
@@ -810,7 +812,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
       assert.deepEqual(await add('3185', value), choice, value)
     }
     assert.deepEqual(await add('3186', 'ab-1'), taken)
+    assert.deepEqual(await add('3186', 'STRAßE'), taken)
     assert.deepEqual(await add('3187', '1000'), taken)
+    assert.deepEqual(await add('3187', '1000.0000001'), taken, 'within a billionth')
     assert.deepEqual(
       await pks(`/api/part/?parameter_3187=1000&ordering=name`),
       await pks(`/api/part/?parameter_3186=AB-1&ordering=name`),
@@ -819,7 +823,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual(await pks(`/api/parameter/?template=3186&search=ab&ordering=data`), [3193])
     for (const [template, value] of [
       ['3185', 'Commercial'],
-      ['3186', 'AB-2'],
+      ['3186', 'STRASSE'],
       ['3187', '1001'],
     ] as const) {
       assert.strictEqual((await add(template, value)).status, 201, value)

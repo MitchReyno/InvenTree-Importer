@@ -234,11 +234,25 @@ describe('the lists a new Part’s values are checked against', () => {
   })
 
   test('another record’s number is found however its decimals are written', async (t) => {
-    const { issues, asked } = await observed(t, { units: 'V', unique: 'all' }, '1.0', {
-      search_template_values: { rows: [held('1', 'company.company')] },
+    const rules = { units: 'V', unique: 'all' } as const
+    for (const stored of ['0.5', '5e-1 V']) {
+      const rows = [held(stored, 'company.company')]
+      const { issues, asked } = await observed(t, rules, '0.50', {
+        search_template_values: { rows },
+      })
+      assert.include(issues[0]!.message, 'another record has it')
+      assert.notProperty(asked.at(-1), 'search', 'no text is in both')
+    }
+    const { issues } = await observed(t, rules, '1', {
+      search_template_values: (operation) => ({
+        rows: Array.from({ length: 100 }, (_, at) => ({
+          ...held(`${(operation as { offset: number }).offset + at + 2}`),
+          pk: String(5000 + (operation as { offset: number }).offset + at),
+        })),
+        count: 900,
+      }),
     })
-    assert.include(issues[0]!.message, 'another record has it')
-    assert.deepInclude(asked.at(-1), { kind: 'search_template_values', search: '1' })
+    assert.include(issues[0]!.message, 'won’t help: let the parameter repeat values in InvenTree')
   })
 
   test('a row answered twice hides another, so the list wasn’t read', async (t) => {

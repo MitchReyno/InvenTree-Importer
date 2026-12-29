@@ -101,18 +101,20 @@ const valuesOf = async (client: Client, template: string) =>
 
 /**
  * Whether another record has a value its template takes once (`Parameter.validate_uniqueness`,
- * common/models.py in 1.7.8): the same number when the template has units, else the same text in
- * any case.
+ * common/models.py in 1.7.8): a number in the same `numeric_range` when the template has units, else
+ * the same text in any case, by the database's own capitals (`iexact`).
  */
 async function taken(client: Client, template: TemplateRow, value: string, own?: string) {
   const number = template.units === '' ? null : numeric(template, value)
   const held = template.unique_rule === 0 ? [] : await valuesOf(client, template.pk)
+  const alike = await client.query<{ data: string }>(
+    'SELECT data FROM unnest($1::text[]) AS held (data) WHERE upper(data) = upper($2)',
+    [held.map(({ data }) => data), value],
+  )
+  const sameText = new Set(alike.rows.map(({ data }) => data))
   return held.some(({ pk, model_type: model, data }) => {
     const other = numeric(template, data)
-    const same =
-      number === null
-        ? data.toUpperCase() === value.toUpperCase()
-        : other !== null && nearly(other, number)
+    const same = number === null ? sameText.has(data) : other !== null && nearly(other, number)
     return pk !== own && (template.unique_rule === 2 || model === 'part') && same
   })
 }

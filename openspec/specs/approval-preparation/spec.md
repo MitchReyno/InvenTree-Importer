@@ -704,7 +704,7 @@ A new Part's value SHALL also block its lots with `catalogue_value_refused` when
 
 Repeated values SHALL be compared as InvenTree compares them: text in any case, a value of a template with units as a number, and a checkbox's word with the `True` or `False` InvenTree stored for the other. A template that takes each value once among Parts SHALL ignore other records.
 
-A list that is refused or not read in full SHALL block with `inventory_read_unavailable`, saying to prepare again. When more values match than preparation reads, the issue SHALL instead say what to change, because preparing again would find the same. These reads SHALL be kept with the preparation, and reopening it SHALL refuse it when one it kept is altered or unanswered, or a later one is there without it.
+A list that is refused or not read in full SHALL block with `inventory_read_unavailable`, saying to prepare again. When there are more values to compare than preparation reads, the issue SHALL instead say what to change, because preparing again would find the same. These reads SHALL be kept with the preparation, and reopening it SHALL refuse it when one it kept is altered or unanswered, or a later one is there without it.
 
 #### Scenario: Value outside a selection list
 
