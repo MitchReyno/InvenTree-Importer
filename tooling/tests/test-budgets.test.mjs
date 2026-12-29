@@ -664,7 +664,10 @@ test('a package is judged by its reference files alone, whatever else it runs', 
   assert.equal(factor([...files.slice(6), ...quick]), undefined)
   const notices = (given) => evaluate(given, {}, SCALED_BUDGETS, [], reference).notices
   assert.deepEqual(notices(files), [])
-  assert.match(notices(files.slice(6))[0], /^frontend: too few of its files are in reference\.json/)
+  assert.match(
+    notices(files.slice(6))[0],
+    /^frontend: too few files that finished are in reference\.json/,
+  )
 })
 
 const GROUPED_BUDGETS = {
@@ -822,6 +825,21 @@ test('a file that failed tells no speed, whichever runner reports it', () => {
     readJunit(junit, 'test-kit').map((file) => file.failed),
     [undefined, true],
   )
+})
+
+test('a file that skipped every case tells no speed, and keeps no place in a new reference', () => {
+  const files = timedFiles('a', 5, 1).map((file) => ({ ...file, kind: 'unit' }))
+  const [skipped, ...rest] = files
+  const given = [{ ...skipped, seconds: 0 }, ...rest]
+  const reference = referenceAt(1, files, 'a unit')
+  const speedOf = (own) => evaluate(own, {}, GROUPED_BUDGETS, [], reference).runSpeed.a
+  // Without it, the group is one file short of being measured.
+  assert.equal(speedOf(files), 1)
+  assert.equal(speedOf(given), undefined)
+
+  const runSpeed = { minimumFiles: 4, groups: { a: ['a unit'] } }
+  const runs = [{ files }, { files: given }]
+  assert.deepEqual(nextReference('a', runs, runSpeed, reference), reference)
 })
 
 test('a new reference takes in one group that changed, slower or quicker, and keeps the others', () => {

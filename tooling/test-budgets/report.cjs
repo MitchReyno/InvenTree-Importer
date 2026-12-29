@@ -159,7 +159,7 @@ function evaluate(files, elapsed, budgets, allow, reference, missing = []) {
     )
     if (hasBudget && runSpeed[packageName] === undefined) {
       notices.push(
-        `${packageName}: too few of its files are in reference.json to tell this run's speed, so its file budgets are not scaled`,
+        `${packageName}: too few files that finished are in reference.json to tell this run's speed, so its file budgets are not scaled`,
       )
     }
   }
