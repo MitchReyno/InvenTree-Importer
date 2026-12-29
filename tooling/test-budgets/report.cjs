@@ -60,9 +60,9 @@ function finished(file) {
   return !file.failed && file.seconds > 0
 }
 
-/** Whether every run of a job finished: it left every report and failed no file. */
-function everyRunFinished({ files, missing = [] }) {
-  return missing.length === 0 && !files.some((file) => file.failed)
+/** Whether every run of a job finished: it left every report and file, and failed none. */
+function everyRunFinished({ files, missing = [], unreported = [] }) {
+  return missing.length + unreported.length === 0 && !files.some((file) => file.failed)
 }
 
 /**
@@ -74,7 +74,7 @@ function everyRunFinished({ files, missing = [] }) {
  * quick tests.
  *
  * Only finished work tells a speed: a file must have passed, and a whole run counts only in a job
- * that left every report and failed no file.
+ * that left every report and file, and failed none.
  */
 function groupSpeeds(groups, timings, reference, minimumFiles) {
   const speeds = {}
@@ -147,15 +147,15 @@ function elapsedLimit(gate, budgets, runSpeed) {
 }
 
 /**
- * Evaluates files and gates against budgets; returns rows, violations and summaries. `missing`
- * names the reports the job did not leave.
+ * Evaluates files and gates against budgets; returns rows, violations and summaries. `absent`
+ * holds the job's `missing` reports and `unreported` files, when it has any.
  */
-function evaluate(files, elapsed, budgets, allow, reference, missing = []) {
+function evaluate(files, elapsed, budgets, allow, reference, absent = {}) {
   const violations = []
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
   const { factors: runSpeed, groups: speedGroups } = runSpeedFactors(
-    { files, elapsed, missing },
+    { files, elapsed, ...absent },
     budgets.runSpeed,
     reference,
   )
@@ -381,14 +381,14 @@ function run(argv) {
       absent.push(`${job}: no timings could be read; see that job for why`)
       continue
     }
-    const { files, elapsed, missing } = own
+    const { files, elapsed, missing, unreported } = own
     absent.push(...missing.map((name) => `${job}: no report for \`${name}\``))
     // Each job had a runner of its own, so its speed is told from its own files alone.
     jobs.push({
       job,
       files,
       elapsed,
-      result: evaluate(files, elapsed, budgets, allow, reference, missing),
+      result: evaluate(files, elapsed, budgets, allow, reference, { missing, unreported }),
     })
   }
   const violations = jobs.flatMap(({ result }) => result.violations)

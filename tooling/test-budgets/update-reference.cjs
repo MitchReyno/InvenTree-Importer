@@ -7,7 +7,8 @@
 //
 // Each report is a job's `test-speed-*` artifact, from a job whose timed tests all passed. Give several, slow and fast, of every job that
 // runs the package's speed groups. A run's times are divided by its speed under the present
-// reference, so the new one keeps the budgets as strict as they are.
+// reference, so the new one is at the same scale: a group that changed no longer sets
+// the limits of the others.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
@@ -60,7 +61,7 @@ function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
   }
 }
 
-/** The reference with the package's groups measured again from each run's `{ files, elapsed, missing }`. */
+/** The reference with the package's groups measured again from each run's timings. */
 function nextReference(packageName, runs, runSpeed, reference, exists = inRepository) {
   const groups = runSpeed.groups[packageName]
   if (groups === undefined) {

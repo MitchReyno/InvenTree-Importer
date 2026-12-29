@@ -723,9 +723,9 @@ test('a package is as slow as its slowest-changing group, so one slowed group lo
     'c test:unit': 2.5,
   })
   // So is a whole run in a job that lacks a report, since one that ended early has a short time.
-  const short = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference, [
-    'reports/c.xml',
-  ])
+  const short = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference, {
+    missing: ['reports/c.xml'],
+  })
   assert.equal(short.runSpeed.a, 2)
 })
 
@@ -786,11 +786,13 @@ test('a job whose test kit run ended early is not judged by that run’s time', 
   const { files } = packagesRun(1)
   // Its Vitest run failed, so its node:test run never started.
   const elapsed = { 'test-kit test:unit': 0.8, [CONTRACTS_GATE]: 64 }
-  const job = (missing) => ({ 'test-speed-intake-packages': { files, elapsed, missing } })
-  const over = (missing) =>
-    reportOn(t, job(missing), { suites: ['intake'], ...CHECKED_IN }).violations
-  assert.deepEqual(over(['test-reports/test-kit.xml']), [])
-  assert.equal(over([]).length, 1)
+  const job = (absent) => ({ 'test-speed-intake-packages': { files, elapsed, ...absent } })
+  const over = (absent) =>
+    reportOn(t, job(absent), { suites: ['intake'], ...CHECKED_IN }).violations
+  assert.deepEqual(over({ missing: ['test-reports/test-kit.xml'] }), [])
+  // As when a report was written without one of the files collected for it.
+  assert.deepEqual(over({ unreported: ['test-kit/src/owned.test.ts: no row'] }), [])
+  assert.equal(over({}).length, 1)
 })
 
 test('a file that failed tells no speed, whichever runner reports it', () => {
@@ -894,6 +896,7 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
   const [first, ...rest] = whole.files
   for (const incomplete of [
     { ...whole, missing: ['reports/c.xml'] },
+    { ...whole, unreported: ['c/src/a.test.ts: no row'] },
     { ...whole, files: [{ ...first, failed: true }, ...rest] },
   ]) {
     assert.throws(
@@ -911,6 +914,16 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
   )
 })
 
+test('renaming moved files in the reference lets it be refreshed', () => {
+  const files = timedFiles('a', 5, 1).map((file) => ({ ...file, kind: 'unit' }))
+  const moved = files.map((file) => ({ ...file, file: file.file.replace('/src/', '/src/moved/') }))
+  const runSpeed = { minimumFiles: 5, groups: { a: ['a unit'] } }
+  const refresh = (reference) => nextReference('a', [{ files: moved }], runSpeed, reference)
+  assert.throws(() => refresh(referenceAt(1, files, 'a unit')), /too few of a unit's reference/)
+  const renamed = referenceAt(1, moved, 'a unit')
+  assert.deepEqual(refresh(renamed), renamed)
+})
+
 test('every speed group has a checked-in reference with files to spare', () => {
   const { minimumFiles, groups } = CHECKED_IN.budgets.runSpeed
   const names = Object.values(groups).flat()
@@ -922,8 +935,11 @@ test('every speed group has a checked-in reference with files to spare', () => {
       continue
     }
     const present = Object.keys(times).filter((file) => existsSync(join(ROOT, file)))
-    // A group under `minimumFiles` measures nothing; refresh the reference before that.
-    assert.ok(present.length >= minimumFiles + 2, `${name}: ${present.length} files left`)
+    // A group under `minimumFiles` measures nothing.
+    assert.ok(
+      present.length >= minimumFiles + 2,
+      `${name}: ${present.length} files left; rename moved files in reference.json, then refresh it`,
+    )
   }
 })
 
