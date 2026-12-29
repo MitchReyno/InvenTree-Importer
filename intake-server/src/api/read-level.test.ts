@@ -271,6 +271,14 @@ describe('read-level', () => {
     })
   })
 
+  test('that a candidate takes no company parts is taken out for an older level', () => {
+    const read = { candidates: [{ kind: 'part', missing: [], company_parts_apply: false }] }
+    assert.deepEqual(forReadLevel(at('19'), read), read)
+    assert.deepEqual(forReadLevel(at('18'), read) as unknown, {
+      candidates: [{ kind: 'part', missing: [] }],
+    })
+  })
+
   test('a missing or unreadable level is a build from before levels', () => {
     const oldest = forReadLevel(at('0'), read())
     for (const headers of [{}, at(''), at('-1'), at('3.0'), at('12345'), at('three'), at(['3'])]) {

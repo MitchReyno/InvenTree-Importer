@@ -54,6 +54,9 @@ export function MatchCandidate({ candidate }: { candidate: MatchCandidateDto }) 
           </Pill>
         ))}
         {!candidate.parameters_known && <Muted>key parameters couldn’t be checked</Muted>}
+        {candidate.company_parts_apply === false && (
+          <Muted>not purchaseable, so manufacturer and supplier Parts weren’t checked</Muted>
+        )}
       </Has>
       {candidate.stock.length > 0 && (
         <Muted>

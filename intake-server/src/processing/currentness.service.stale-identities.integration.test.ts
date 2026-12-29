@@ -1,22 +1,20 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   changeStales,
   citations,
-  edit,
-  inputOf,
   result,
   revisions,
-  snapshotOf,
   stageJob,
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

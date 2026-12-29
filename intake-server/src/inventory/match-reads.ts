@@ -27,6 +27,11 @@ export interface MatchPart {
   variant_of?: string | null
 }
 
+/** A Part's own read, which also says whether InvenTree lists company parts of it. */
+export interface MatchPartDetail extends MatchPart {
+  purchaseable: boolean
+}
+
 export interface MatchManufacturerPart {
   pk: string
   part: string
@@ -162,7 +167,7 @@ export interface MatchReader {
     timeoutMs?: number,
   ): Promise<MatchListResult<MatchRowsByKind[K]>>
   category(pk: string): Promise<MatchRecordResult<MatchCategory>>
-  part(pk: string): Promise<MatchRecordResult<MatchPart>>
+  part(pk: string): Promise<MatchRecordResult<MatchPartDetail>>
   stock(pk: string): Promise<MatchRecordResult<MatchStock>>
   partFlags(pk: string): Promise<MatchRecordResult<MatchPartFlags>>
   template(pk: string): Promise<MatchRecordResult<MatchTemplateRules>>
@@ -425,6 +430,10 @@ function projectCompany(value: unknown): MatchCompany {
 
 function flag(value: unknown): boolean {
   return typeof value === 'boolean' ? value : malformed()
+}
+
+function projectPartDetail(value: unknown): MatchPartDetail {
+  return { ...projectPart(value), purchaseable: flag(object(value).purchaseable) }
 }
 
 function projectPartFlags(value: unknown): MatchPartFlags {
@@ -694,7 +703,7 @@ export function matchReader(target: MatchTarget): PartReader {
     targetContextId: target.targetContextId,
     list,
     category: (pkText) => record('get_category', pkText, projectCategory),
-    part: (pkText) => record('get_part', pkText, projectPart),
+    part: (pkText) => record('get_part', pkText, projectPartDetail),
     stock: (pkText) => record('get_stock', pkText, projectStock),
     heldParameters,
     partFlags: (pkText) => record('get_part', pkText, projectPartFlags),

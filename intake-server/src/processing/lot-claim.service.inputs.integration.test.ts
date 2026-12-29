@@ -7,7 +7,6 @@ import {
   READ_LEVEL_HEADER,
   type CaptureSnapshotDto,
   type MediaEditDto,
-  type ProcessingSnapshotDto,
   type StartFreshRefusal,
 } from '@invimport/contracts'
 import { forReadLevel } from '#/api/read-level.ts'
@@ -31,6 +30,7 @@ import { mediaEditor } from '#test/support/media-removal.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import type { LotClaimPacing } from './lot-claim.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
+import { edit, processingOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -59,28 +59,18 @@ async function observeCatalogue(fixture: Fixture, batchId: string) {
   }
 }
 
-async function editBatch(fixture: Fixture, batchId: string, change: unknown) {
-  const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  const response = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: current.revision,
-    change,
-  })
-  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-  return response.value as CaptureSnapshotDto
-}
-
 /**
  * Links the operator's lots to a new draft Part with a confirmed MPN, which gives Match keys to
  * search them by, and settles the searches, which queues the lots. Returns the Part's ID.
  */
 async function confirmSharedPart(fixture: Fixture, batchId: string, lotIds: readonly string[]) {
   const refs = await observeCatalogue(fixture, batchId)
-  const added = await editBatch(fixture, batchId, { kind: 'add_part', label: 'Shared Part' })
+  const added = await edit(fixture, batchId, { kind: 'add_part', label: 'Shared Part' })
   const partId = added.parts.find((item) => item.label === 'Shared Part')!.id
   for (const id of lotIds) {
-    await editBatch(fixture, batchId, { kind: 'lot', id, part_subject_id: partId })
+    await edit(fixture, batchId, { kind: 'lot', id, part_subject_id: partId })
   }
-  await editBatch(fixture, batchId, {
+  await edit(fixture, batchId, {
     kind: 'part',
     id: partId,
     choice: {
@@ -97,12 +87,6 @@ async function confirmSharedPart(fixture: Fixture, batchId: string, lotIds: read
   })
   await settleClear(fixture)
   return partId
-}
-
-async function readProcessing(fixture: Fixture, batchId: string) {
-  const response = await fixture.http(`/batches/${batchId}/processing`)
-  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-  return response.value as ProcessingSnapshotDto
 }
 
 /**
@@ -180,7 +164,7 @@ async function sharedPartBatch(t: TestContext, research: number) {
     linked,
     other,
     attach,
-    processing: () => readProcessing(fixture, batchId),
+    processing: () => processingOf(fixture, batchId),
     research: () => researchJobs(fixture, batchId),
     requeue: (job: ResearchJob) => requeue(fixture, batchId, job),
     claim: (pacing: LotClaimPacing) => claimPass(fixture, pacing),
@@ -195,7 +179,7 @@ async function refusesStartFresh(
   reason: StartFreshRefusal,
 ) {
   const refusal = { allowed: false, reason }
-  const shown = (await readProcessing(fixture, batchId)).jobs.find((row) => row.id === job.id)!
+  const shown = (await processingOf(fixture, batchId)).jobs.find((row) => row.id === job.id)!
   assert.deepEqual(shown.start_fresh, refusal)
   const history = await readSessionHistory(fixture.api.pool, fixture.config, batchId, job.id)
   assert.deepEqual(history.session.start_fresh, refusal)
@@ -385,7 +369,7 @@ describe('lot claim inputs', () => {
     const lotIds: string[] = []
     for (const label of ['First', 'Second']) {
       const change = { kind: 'add_lot', label, note: '', part_subject_id: null }
-      const { lots } = await editBatch(fixture, batchId, change)
+      const { lots } = await edit(fixture, batchId, change)
       lotIds.push(lots.find((lot) => lot.label === label)!.id)
     }
     const [first, second] = lotIds
@@ -417,7 +401,7 @@ describe('lot claim inputs', () => {
     }
     const states = async () => (await lotJobs()).map((jobs) => same(jobs.map((job) => job.state)))
     const blockers = async () => {
-      const { jobs } = await readProcessing(fixture, batchId)
+      const { jobs } = await processingOf(fixture, batchId)
       return (await lotJobs()).map((own) =>
         same(own.map(({ id }) => jobs.find((job) => job.id === id)!.blocked_code)),
       )
@@ -448,7 +432,7 @@ describe('lot claim inputs', () => {
     assert.deepEqual(await batch.states(), ['unclaimed', 'queued'])
     assert.deepEqual(await batch.blockers(), ['retained_evidence_required', undefined])
     // A tab from before the reason existed still reads the batch, without it.
-    const read = await readProcessing(batch.fixture, batch.batchId)
+    const read = await processingOf(batch.fixture, batch.batchId)
     assert.isNotEmpty(olderBuildIssues('ProcessingSnapshot', read, 5))
     const older = forReadLevel({ [READ_LEVEL_HEADER]: '5' }, read)
     assert.deepEqual(olderBuildIssues('ProcessingSnapshot', older, 5), [])

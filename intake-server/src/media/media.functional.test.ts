@@ -3,12 +3,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { utimes } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  validate,
-  type CaptureSnapshotDto,
-  type MediaReceiptDto,
-  type MediaSnapshotDto,
-} from '@invimport/contracts'
+import { validate, type MediaReceiptDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
@@ -25,15 +20,11 @@ import { database } from '#/db/database.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia, expectNoQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
+import { captureValue } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('media', () => {
-  function captureValue(value: unknown): CaptureSnapshotDto {
-    validate('CaptureSnapshot', value)
-    return value as CaptureSnapshotDto
-  }
-
   function receiptValue(value: unknown): MediaReceiptDto {
     validate('MediaReceipt', value)
     return value as MediaReceiptDto

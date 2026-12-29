@@ -7,8 +7,8 @@ import { assert, test, describe, vi } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
 import type { StageProfileId } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { researchOutput, stageJob } from '#test/support/stage-outputs.ts'
 import {
   cutReply,
   onResponse,

@@ -12,7 +12,7 @@ import {
 import { leadSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { call, withSessions } from '#test/support/session-questions.ts'
+import { callOnce, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
 
@@ -24,7 +24,7 @@ describe('acknowledging a steered turn’s items', () => {
       const token = await transaction(fixture.runner.pool, (client) =>
         issueSessionCapability(client, lead.attempt),
       )
-      const asked = await call(url, token, 'ask', ask(capture.packetA.id, [choiceStep]))
+      const asked = await callOnce(url, token, 'ask', ask(capture.packetA.id, [choiceStep]))
       await answer(fixture, capture, lead, asked.id!, {
         schema_version: 'bench-intake-answer/2',
         steps: [{ step_id: 'labels', value: { kind: 'choice', option_id: 'verified' } }],

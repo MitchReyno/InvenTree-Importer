@@ -3,8 +3,6 @@ import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import {
   type BatchAttentionDto,
-  type BatchMatchDto,
-  type CaptureObservationDto,
   type CaptureSnapshotDto,
   type HeaderWorkDto,
   type MatchWorkDto,
@@ -14,7 +12,7 @@ import {
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
@@ -23,6 +21,8 @@ import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
+import { observe, matchOf } from '#test/support/batch-routes.ts'
+import { processing } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
@@ -48,27 +48,6 @@ describe('Match work in the header and attention reads', () => {
   }
 
   const zero = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
-
-  function processing(fixture: Fixture) {
-    return fixture.config as unknown as ProcessingConfig
-  }
-
-  async function observe<M extends 'category' | 'company'>(
-    fixture: Fixture,
-    batchId: string,
-    model: M,
-    pk: string,
-  ) {
-    const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.strictEqual(response.status, 201, JSON.stringify(response.value))
-    const observed = response.value as CaptureObservationDto
-    return {
-      observation_id: observed.id,
-      target_context_id: observed.target_context_id,
-      model,
-      pk: observed.pk,
-    }
-  }
 
   /** The fixture's two operator lots, each on its own draft Part confirmed with an MPN and maker. */
   async function operatorLots(fixture: Fixture) {
@@ -138,12 +117,6 @@ describe('Match work in the header and attention reads', () => {
     const read = await fixture.http(`/batches/${batchId}/attention`)
     assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as BatchAttentionDto
-  }
-
-  async function matchOf(fixture: Fixture, batchId: string) {
-    const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-    return read.value as BatchMatchDto
   }
 
   /** Both reads count the same Match work, and the expected one. */

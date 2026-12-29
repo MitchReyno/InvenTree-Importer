@@ -2,14 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { settleMatch } from '#test/support/lot-pipeline.ts'
-import {
-  MPN,
-  RES_0144,
-  matchFixture,
-  operatorLots,
-  readMatch,
-  stageJobs,
-} from '#test/support/match-lots.ts'
+import { RES_0144, matchFixture, operatorLots, stageJobs } from '#test/support/match-lots.ts'
+import { matchOf } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -19,9 +14,7 @@ describe('checking lots again', () => {
     const { capture, a } = await operatorLots(fixture, '1N4148W-7-F')
     await fake.fault('read_unavailable')
     await settleMatch(fixture, reader)
-    const held = (await readMatch(fixture, capture.batch.id)).lots.find(
-      (lot) => lot.lot_id === a.id,
-    )!
+    const held = (await matchOf(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!
     assert.strictEqual(held.state, 'unavailable')
     assert.deepEqual(held.waits, ['research', 'images'])
     assert.deepEqual(await stageJobs(fixture, a.id), [])
@@ -29,7 +22,7 @@ describe('checking lots again', () => {
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
     assert.strictEqual(
-      (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
+      (await matchOf(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'clear',
     )
     assert.strictEqual((await stageJobs(fixture, a.id)).length, 2)

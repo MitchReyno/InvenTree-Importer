@@ -1,7 +1,8 @@
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { ManualRunDto } from '@invimport/contracts'
-import { Paragraph, Button, DebugDetails } from '#/components/ui'
+import { Paragraph, DebugDetails } from '#/components/ui'
+import { CommandButton } from './CommandButton'
 
 type Attachment = NonNullable<ManualRunDto['attachments']>[number]
 
@@ -41,11 +42,11 @@ export function AttachmentOutcome({ attachment, file, busy, recover }: Props) {
         ]}
       />
       {attachment.recovery_action && (
-        <Button disabled={busy} onClick={recover}>
+        <CommandButton disabled={busy} onClick={recover}>
           {attachment.recovery_action === 'verify_attachment'
             ? `Verify original attachment: ${attachment.lot_label}`
             : `Repair original attachment: ${attachment.lot_label}`}
-        </Button>
+        </CommandButton>
       )}
     </AttachmentRow>
   )

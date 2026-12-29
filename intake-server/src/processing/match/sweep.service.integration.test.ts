@@ -22,7 +22,6 @@ import { database } from '#/db/database.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import {
-  MPN,
   matchFixture,
   operatorLots,
   stageJobs,
@@ -31,6 +30,7 @@ import {
   sweepLog,
   dueNow,
 } from '#test/support/match-lots.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 

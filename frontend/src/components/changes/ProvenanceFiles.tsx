@@ -8,10 +8,11 @@ import {
   type RecordFiles,
 } from '#/changes/provenance-files'
 import { waitReason } from '#/changes/runner-waits'
-import { Button, Link, Small, Summary } from '#/components/ui'
+import { Link, Small, Summary } from '#/components/ui'
 import type { ApprovalTarget } from '#/header/approval-target'
 import type { RunAction } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
+import { CommandButton } from './CommandButton'
 
 interface Props {
   files: RecordFiles
@@ -38,22 +39,22 @@ export function ProvenanceFiles({ files, run, batch, busy, command, targetUrl, w
       <Line>
         <span>{line}</span>
         {offered === 'attach' && (
-          <Button
+          <CommandButton
             aria-label={`Try again to attach ${whose}`}
             disabled={busy}
             onClick={() => command('attachRecordFiles')}
           >
             Try again
-          </Button>
+          </CommandButton>
         )}
         {offered === 'stop' && (
-          <Button
+          <CommandButton
             aria-label={`Stop attaching ${whose}`}
             disabled={busy}
             onClick={() => command('stopRecordFiles')}
           >
             Stop
-          </Button>
+          </CommandButton>
         )}
       </Line>
       {files.waiting_on && (

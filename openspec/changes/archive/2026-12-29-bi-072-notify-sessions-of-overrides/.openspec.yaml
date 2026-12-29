@@ -5,10 +5,12 @@ x-planning:
   type: Feature
   priority: High
   size: L
-  decision: Proposed
+  decision: Done
   conditions: BI-070 (`confidence-and-sources-on-every-value`) and BI-071
     (`decide-fields-from-confidence`).
-  evidence: Proposed — plan drafted 2026-12-21; Mitch decided NS-1 to NS-8 the same day.
+  evidence: "PR-A merged in #1147, PR-H in #1283, PR-B in #1292, PR-I in #1319,
+    PR-C in #1354, PR-D in #1469, PR-E in #1520 and PR-F (the live VM check) in
+    #1565. PR-G was not needed."
   prerequisites:
     - bi-070-confidence-and-sources-on-every-value
     - bi-071-decide-fields-from-confidence
@@ -19,5 +21,12 @@ x-planning:
     packaging, date code and condition, so a changed fact reaches a running
     session as a notice through today's steering; release is left for reading,
     region and identity changes until `revalidate-stale-lots-in-session`.
+  delivery:
+    mergedImplementation: "#1520"
+    acceptance: "The live VM check (#1565), on Claude: Examine was shown an
+      override in the turn it arrived in and kept the operator's value, woke for
+      one after it had finished, and asked one question that blocks approval.
+      Research published again when a value it had named changed. It did not
+      always name the values it used, which is an open limit."
   id: BI-072
   previousName: notify-sessions-of-overrides

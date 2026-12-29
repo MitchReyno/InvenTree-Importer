@@ -19,18 +19,13 @@ import {
   decided,
   draftLots,
   lotPhoto,
-  matchOf,
   mediaCommand,
-  MPN,
   plan,
-  prepared,
   res0144,
   selectDatasheet,
   selectImages,
   settle,
-  snapshot,
   stageFixture,
-  type StageFixture,
 } from '#test/support/stage-preparation.ts'
 import {
   confirmImages,
@@ -40,11 +35,14 @@ import {
   seedOriginal,
   type Original,
 } from '#test/support/stage-images.ts'
+import { snapshotOf, matchOf, prepared } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 describe('stage-preparation', () => {
-  type Fixture = StageFixture
+  type Fixture = ManualFixture
 
   async function approveAndRun(
     fixture: Fixture,
@@ -155,7 +153,7 @@ describe('stage-preparation', () => {
         await confirmImages(fixture, logoBatch.batchId, lotId, null, made)
       }
       const logo = await seedOriginal(fixture, logoBatch.batchId, 'image/png')
-      const current = await snapshot(fixture, logoBatch.batchId)
+      const current = await snapshotOf(fixture, logoBatch.batchId)
       const defaults = current.defaults.location as Extract<
         CaptureSnapshotDto['defaults']['location'],
         { mode: 'set' }
@@ -413,7 +411,7 @@ describe('stage-preparation', () => {
       assert.strictEqual(run.preparation_id, preview.id)
 
       const rebound = await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: (await snapshot(fixture, batchId)).revision,
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
         change: { kind: 'part', id: capture.partId, choice: originalChoice },
       })
       assert.strictEqual(rebound.status, 200, JSON.stringify(rebound.value))
@@ -476,7 +474,7 @@ describe('stage-preparation', () => {
     stock: string,
   ) {
     await answer(fixture, batchId, fill, 'fill_gaps_1')
-    const capture = await snapshot(fixture, batchId)
+    const capture = await snapshotOf(fixture, batchId)
     const stockSubject = capture.lots.find((lot) => lot.id === stock)!.part_subject_id!
     const fillSubject = capture.lots.find((lot) => lot.id === fill)!.part_subject_id!
     assert.notStrictEqual(stockSubject, fillSubject)
@@ -491,7 +489,7 @@ describe('stage-preparation', () => {
 
   async function dismissSeparateSubjects(fixture: Fixture, batchId: string, lots: string[]) {
     for (const lotId of lots) {
-      const capture = await snapshot(fixture, batchId)
+      const capture = await snapshotOf(fixture, batchId)
       const review = (await fixture.http(`/batches/${batchId}/operator-review`))
         .value as OperatorReviewDto
       const warning = review.lots
@@ -517,7 +515,7 @@ describe('stage-preparation', () => {
     await settle(fixture)
     await chooseSamePartTwice(fixture, batchId, first, later)
     const edit = async (change: Record<string, unknown>) => {
-      const capture = await snapshot(fixture, batchId)
+      const capture = await snapshotOf(fixture, batchId)
       const saved = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: capture.revision,
         change,
@@ -711,7 +709,7 @@ describe('stage-preparation', () => {
     }
     // The operator confirms each lot's values in Records, as `confirm_fill` edits.
     const confirm = async (lotId: string, template: string, value: string, base: string | null) => {
-      const latest = await snapshot(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
       const result = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
         change: {

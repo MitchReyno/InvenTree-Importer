@@ -53,6 +53,9 @@ export const MAX_SELECTED_LOTS = 10
 
 export type ManualStage = 'capture' | 'review' | 'approve' | 'results'
 
+/** Whether the list has been read since the page, or its last command, opened what the address names. */
+export type ListRead = 'landed' | 'waiting' | 'failed'
+
 /** What can be asked of a round, by the command that asks it. */
 export type RunAction = 'start' | 'cancel' | 'recover' | 'attachRecordFiles' | 'stopRecordFiles'
 

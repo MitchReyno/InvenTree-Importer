@@ -3,8 +3,9 @@ import { assert, describe, test } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import { fillConfirmations, parameterConfirmations } from '#/records/fills.service.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
-import { snapshot } from '#test/support/stage-preparation.ts'
+
 import { companyPartChoices, lotTargets } from './existing-part-choices.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -129,7 +130,7 @@ describe('existing-part choices', () => {
     assert.strictEqual(await refused(retire), 'catalogue_draft_in_use')
 
     // Another choice of Part leaves it out, so the draft can go, and it doesn't come back.
-    const { lots } = await snapshot(fixture, batchId)
+    const { lots } = await snapshotOf(fixture, batchId)
     const part = lots.find((lot) => lot.id === a)!.part_subject_id
     await accepted({ kind: 'part', id: part, choice: { mode: 'unknown' } })
     assert.isEmpty(await choices(batch))

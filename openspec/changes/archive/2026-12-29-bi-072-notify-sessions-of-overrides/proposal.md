@@ -4,7 +4,7 @@
 
 When the operator replaces an agent's value, the session that gave it is often not told, and the sessions that used it are told too broadly or not at all:
 
-- After [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071), an operator's quantity no longer makes Examine's facts stale, and a field question's answer is only the operator's edit, so the lead is never told of either (its design D6 and D7).
+- After [`bi-071-decide-fields-from-confidence`](../2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071), an operator's quantity no longer makes Examine's facts stale, and a field question's answer is only the operator's edit, so the lead is never told of either (its design D6 and D7).
 - An operator's packaging, date code or condition tells no session at all.
 - Reliance is per proposal and per coarse field (`identity`, `quantity`), so every proposal naming `quantity` goes stale on any quantity change, and a fact Examine republishes reaches a working Research session only through its brief's current view.
 - Any edit to one of a lot's observations, even its visible count, makes the lot's identity stale and releases the lot from its Research and Images sessions.
@@ -15,23 +15,23 @@ After this change:
 
 1. **The session that gave the value is told first.** When the operator's value for a field differs from the agent's, the session whose proposal gave the agent's value gets an `override` notice naming both values, once for each pair of values.
 2. **Then every session that used it.** A Research output names the lot values it used, each by a reference its brief gives. When a value it used changes, by anyone, the output goes stale and its session gets a `value` notice naming the new value and its reference.
-3. **A changed fact is a notice, not a release.** A corrected count or same-item mark reaches the facts, not the identity, so the lot stays in its sessions. A corrected reading or region still makes the identity stale and releases the lot, as an interim: [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) replaces that release with a notice and the session's own redo.
+3. **A changed fact is a notice, not a release.** A corrected count or same-item mark reaches the facts, not the identity, so the lot stays in its sessions. A corrected reading or region still makes the identity stale and releases the lot, as an interim: [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) replaces that release with a notice and the session's own redo.
 4. **Notices settle before they wake.** A finished or waiting session is woken by these notices only once a minute has passed since the last one, or five minutes since the first, so a run of Review edits costs one turn.
 5. **A told session can answer back.** It may ask a question that blocks approval, suggest another change, or flag a problem the change causes elsewhere in the lot; a flagged problem blocks approval until the operator resolves it.
 6. **Notices use today's delivery, checked live.** No new delivery path: a running turn gets notices by steering, as every item today. The live VM check confirms an agent acts on a steered notice in the same turn, and finds whether an item accepted as a turn ends is lost; if it is, such an item stays pending until the agent could see it.
 
 Mitch decided NS-1 to NS-8 on 2026-12-21; [notes.md](notes.md#decisions) records each.
 
-This is the third of four changes agreed on 2026-12-18. [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four; [the brief](README.md) keeps the discussion this plan comes from.
+This is the third of four changes agreed on 2026-12-18. [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four; [the brief](README.md) keeps the discussion this plan comes from.
 
 ## Change identity and linked items
 
 - Change: `bi-072-notify-sessions-of-overrides`. Branches `<type>/bi-072-notify-sessions-of-overrides-<suffix>`; subjects `type(bi-072-notify-sessions-of-overrides): …`.
 - Legacy ID: [BI-072](.openspec.yaml).
-- Needs [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/) (BI-070, archived): a lot's facts apart from its identity.
-- Needs [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071, delivered): the field model (`lotFields`), "the operator gave the field" (its D1 rule 1) and field answers.
-- [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068) builds on this change's delivery; design "Reuse by BI-068" says what it can take and what it still owns.
-- [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) builds on this change and owns the interim release on a reading or region change (NS-3) and the unchanged identity republish (NS-7).
+- Needs [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/) (BI-070, archived): a lot's facts apart from its identity.
+- Needs [`bi-071-decide-fields-from-confidence`](../2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071, delivered): the field model (`lotFields`), "the operator gave the field" (its D1 rule 1) and field answers.
+- [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) (BI-068) builds on this change's delivery; design "Reuse by BI-068" says what it can take and what it still owns.
+- [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) builds on this change and owns the interim release on a reading or region change (NS-3) and the unchanged identity republish (NS-7).
 
 ## Current behavior and evidence
 
@@ -86,7 +86,7 @@ In scope:
 Non-goals:
 
 - Telling Research when the operator edits its Part values (name, category, description, parameters): NS-5 option B, deferred.
-- Keeping the lot in its sessions on a reading or region correction, and when Examine republishes an identity with the same MPN, manufacturer and keys: NS-3's intent and NS-7, owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/).
+- Keeping the lot in its sessions on a reading or region correction, and when Examine republishes an identity with the same MPN, manufacturer and keys: NS-3's intent and NS-7, owned by [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/).
 - Per-value reliance on MPN and manufacturer. Research and Images already pin the identity revision, and a real identity change still releases the lot.
 - Images relying on lot values.
 - Showing in Review whether a session was told. Session history already lists every notice.
@@ -94,7 +94,7 @@ Non-goals:
 - A new delivery path, such as inbox items carried in app tool results (NS-8, rejected 2026-12-21).
 - Notices to the session when the operator resolves its flag or answers its blocking question beyond today's `answer` item.
 
-Compatibility: Examine and Research packs change, so batches sealed before the change are removed at the cutover, as in BI-070 and BI-071 ([AGENTS.md](../../../AGENTS.md#database-contents)). The identity basis changes shape. Configuration is kept.
+Compatibility: Examine and Research packs change, so batches sealed before the change are removed at the cutover, as in BI-070 and BI-071 ([AGENTS.md](../../../../AGENTS.md#database-contents)). The identity basis changes shape. Configuration is kept.
 
 ## Reuse and dependency assessment
 
