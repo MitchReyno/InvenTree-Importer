@@ -880,6 +880,8 @@ Each field the two kinds write, and what writes it now:
 
 - **Before round 2.** Searched every source file and guide for "from the batch", "batch quantity" and "batch default": the rest are about location, stock details, supplier, date or tags. Compared the changed test files with the run logs and ran each one that had no run since its last edit.
 
+- **Round 2** (`61f474d99`): nothing blocking. One correction to the PR body's list of what had not run.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
