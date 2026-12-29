@@ -32,8 +32,8 @@ const runs = [
   },
   {
     checkout: resolve(otherCheckout),
-    stem: 'media-executor',
-    name: 'attachment no-effect repair preserves original approval and performs no second stock POST',
+    stem: 'host-decoder',
+    name: 'a host decode is stored ready and names the host test image',
   },
 ].map((run) => ({ ...run, file: findTest(run.checkout, run.stem) }))
 

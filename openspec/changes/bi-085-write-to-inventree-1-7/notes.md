@@ -154,3 +154,41 @@ Merging main brought BI-043's datasheets, which add a step kind of their own at 
 - A refused note on stock that was made can't be prepared again, since its line stays claimed. The page still says to add it in InvenTree.
 
 **Rounds 3 and 4 (PR-C, `75199305a` and `1dbfe6865`, Opus).** Both merges are clean. Round 4 asked for a test of a refused note on stock that was made, as the next round sees it, and corrected one sentence above.
+
+**Before round 1 (PR-D).** Departures from design V6:
+
+- An instance from before 1.7 is refused (`inventree_dev_reset_required`) rather than upgraded. Without that, the next `up` after this merge would have migrated the local 1.5.0 database in place, before anyone agreed to the wipe. It is recognised by the form of its tokens.
+- The CLI still checks a saved token in full. InvenTree keys the digest with its secret key, which the private state holds, so the CLI works out the same digest.
+- `bootstrap.py` has no unit test, since a stub of InvenTree's token model would only repeat this code. It ran for real, below. The unit test covers a second `up` in the CLI.
+
+Run on a throwaway copy of the stack, under its own names, ports and database, since removed:
+
+| Step                                 | Result                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| First `up`                           | Migrated and seeded in 152 seconds: 110 categories, 158 templates and 22 records     |
+| Second `up`                          | Skipped init, kept both tokens, created nothing                                      |
+| `up` with a changed bootstrap script | Ran init again and kept both tokens                                                  |
+| The writer                           | Not staff. Creating a parameter template: 403                                        |
+| An attachment through the proxy      | Same bytes with the reader's and the writer's token. 401 with none or a wrong secret |
+| Sign-in check                        | Every check passed, including a 403 outside the token's scopes                       |
+
+Not done until the wipe: 4.3, the sign-in check on the real local stack, and one sign-in through the app (4.4).
+
+Impact: `IMAGE` and `TOKEN` are read only in `tooling/inventree-dev/` and its tests. The token form is in three places, which the contract test and `local-inventree.test.ts` hold together. The importer's default server uses the writer token, so `invimport parameters` needs the admin account there, as the guide now says. `credentials`, `env`, `seed` and `check-sign-in` also stop on an instance from before 1.7. `status` still lists its containers. `down` and `reset` don't read its state, so they still work.
+
+Adversarial pass: an old state with an old image, a wrong secret on a real identifier, a stored token whose owner differs (the query names both), and a root environment holding another server's token, which would win over the admin's password. The seed drops every inherited `INVENTREE_` setting, and its test now plants a token.
+
+**Round 1 (PR-D, `5faccb275`, Opus).** One blocking finding, in the guide: with `INVENTREE_TOKEN` only unset, the importer takes the token in the root `.env` and never uses the admin's password. The guide now says to export it empty. Also fixed:
+
+- An instance whose first init never finished on an earlier image had no tokens to recognise it by, and would have been migrated. It is refused too.
+- `status` lists the containers of an instance from before 1.7, which the list of what the wipe deletes needs. The guide names the commands that stop.
+- BI-043's design still told the local stack to wipe itself a second time.
+- Two comments described the change to the proxy, which every stack that still runs has made.
+
+Impact of the fixes: `madeEarlier` is asked only in `readState`, which every command but `down` and `reset` goes through. A later 1.7 image with tokens still migrates in place, as its test shows. One whose init never finished needs a reset, which loses nothing.
+
+**Round 2 (PR-D, `667cdab75`, Opus).** One blocking finding, introduced here and missed by round 1 and by my own pass. The refusal named the reset command in backticks on stdout, and the guide has a shell evaluate what `env` prints. So on an earlier instance `eval "$(pnpm --silent inventree:dev env)"` would have wiped it. The message now goes to stderr and holds no backticks, and a test keeps both.
+
+Impact of the fix: `readState` is the only function `env` calls that prints anything. Its message is the only one moved. The two others that hold backticks come from `up`, whose output nothing evaluates.
+
+**Round 3 (PR-D, `96c3a8710`, Opus).** Nothing blocking, and no other ordinary command found that wipes a stack unasked. Three small points fixed in the guide and the refusal: a failed `env` no longer goes on to the server in the root `.env`, the advice for an old mock namespace says its reset also wipes the local InvenTree, and the reset command stands on its own line, so it copies cleanly.

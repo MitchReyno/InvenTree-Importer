@@ -59,7 +59,7 @@ The transport SHALL accept only named semantic reads. A read by primary key SHAL
 
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
 - on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
-- the `list_locations` and `list_supplier_companies` list reads;
+- the `list_locations`, `list_supplier_companies` and `list_categories` list reads;
 - the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part or company, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
@@ -70,7 +70,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Bounded list read
 
-- **GIVEN** a `list_locations` or `list_supplier_companies` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without control characters
+- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without control characters
 - **WHEN** it is sent
 - **THEN** the request uses the fixed path with `ordering=name` and an always-present limit, and a caller timeout may only shorten the five-second deadline.
 
