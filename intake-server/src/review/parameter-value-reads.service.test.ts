@@ -216,6 +216,45 @@ describe('the lists a new Part’s values are checked against', () => {
     assert.isEmpty((await observed(t, {}, '', {}, { parts })).issues)
   })
 
+  test('two new Parts of a round are compared as InvenTree stores the first', async (t) => {
+    const box = { checkbox: true, unique: 'parts' } as const
+    const volts = { units: 'V', unique: 'parts' } as const
+    for (const [rules, first, second, refused] of [
+      [box, 'yes', 'yes', false],
+      [box, 'yes', 'true', true],
+      [box, 'true', 'yes', false],
+      [box, 'no', 'FALSE', true],
+      [volts, '1 V', '1.0 V', true],
+      [volts, '1', '1 mV', false],
+    ] as const) {
+      const parts = [part(first, id(401), 'First'), part(second, id(402), 'Second')]
+      const { issues } = await observed(t, rules, '', {}, { parts })
+      assert.lengthOf(issues, refused ? 1 : 0, `${first}, ${second}`)
+    }
+  })
+
+  test('another record’s number is found however its decimals are written', async (t) => {
+    const { issues, asked } = await observed(t, { units: 'V', unique: 'all' }, '1.0', {
+      search_template_values: { rows: [held('1', 'company.company')] },
+    })
+    assert.include(issues[0]!.message, 'another record has it')
+    assert.deepInclude(asked.at(-1), { kind: 'search_template_values', search: '1' })
+  })
+
+  test('a row answered twice hides another, so the list wasn’t read', async (t) => {
+    const twice = { rows: [{ pk: '29' }, { pk: '29' }] }
+    const entries = { rows: [entry('MILITARY'), entry('MILITARY')] }
+    for (const { issues } of [
+      await observed(t, { unique: 'parts' }, '1', { list_parts_by_value: twice }),
+      await observed(t, { selectionList: '7' }, 'Military', { list_selection_entries: entries }),
+    ]) {
+      assert.deepEqual(
+        issues.map(({ code }) => code),
+        ['inventory_read_unavailable'],
+      )
+    }
+  })
+
   test('fits an issue however long the names and value', async (t) => {
     const long = '𝄞'.repeat(256)
     const options = { label: long }
@@ -257,6 +296,9 @@ describe('reopening a preparation', () => {
     first!.sequence = 1
     const [result] = journal.results
     result!.outcome = 'unavailable'
+    await expect(reopened()).rejects.toThrow(corrupt)
+    result!.outcome = 'empty'
+    journal.results.pop()
     await expect(reopened()).rejects.toThrow(corrupt)
   })
 })

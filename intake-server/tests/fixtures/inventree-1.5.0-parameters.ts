@@ -349,11 +349,15 @@ export async function parameterDetail({ client, pk, fault }: Turn): Promise<Answ
 }
 
 /** A value the template takes that isn't the one stored, or null when none is known. */
-function otherValue(template: TemplateRow, data: unknown) {
-  const candidates = [...choicesOf(template), 'edited', 'edited again', '1', '2', 'True', 'False']
-  return (
-    candidates.find((value) => value !== data && storedValue(template, value) === value) ?? null
-  )
+async function otherValue(client: Client, template: TemplateRow, pk: string, data: unknown) {
+  const choices = await choicesInUse(client, template)
+  for (const value of [...choices, 'edited', 'edited again', '1', '2', 'True', 'False']) {
+    const stored = storedValue(template, value, choices) === value
+    if (value !== data && stored && !(await taken(client, template, value, pk))) {
+      return value
+    }
+  }
+  return null
 }
 
 /**
@@ -363,7 +367,7 @@ function otherValue(template: TemplateRow, data: unknown) {
 async function changeParameter(client: Client, pk: string): Promise<boolean> {
   const held = await parameterReply(client, pk)
   const template = held && (await templateRow(client, String(held.template)))
-  const value = template ? otherValue(template, held.data) : null
+  const value = template ? await otherValue(client, template, pk, held.data) : null
   if (value === null) {
     return false
   }

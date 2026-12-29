@@ -702,7 +702,7 @@ A value that holds a number is left to InvenTree, because only InvenTree knows w
 
 A new Part's value SHALL also block its lots with `catalogue_value_refused` when its template takes values from a selection list that has entries in use and the value isn't one of them, in the same case, or when the template takes each value once and another record has it, or another new Part of the same preparation is given it. The issue SHALL name the value, the template and, for a repeated value, the Part that has it. A selection list SHALL replace the template's own choices, and one with no entry in use SHALL take any value.
 
-Repeated values SHALL be compared as InvenTree compares them: text in any case, and a value of a template with units as a number. A template that takes each value once among Parts SHALL ignore other records.
+Repeated values SHALL be compared as InvenTree compares them: text in any case, a value of a template with units as a number, and a checkbox's word with the `True` or `False` InvenTree stored for the other. A template that takes each value once among Parts SHALL ignore other records.
 
 A list that is refused or not read in full SHALL block with `inventory_read_unavailable`, saying to prepare again. When more values match than preparation reads, the issue SHALL instead say what to change, because preparing again would find the same. These reads SHALL be kept with the preparation, and reopening it SHALL refuse it when one it kept is altered or unanswered, or a later one is there without it.
 

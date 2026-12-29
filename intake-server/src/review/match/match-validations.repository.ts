@@ -111,7 +111,10 @@ export interface ListReadScope {
   subjectId: string
 }
 
-/** One preparation's list reads for one kind of subject, in each subject's order. */
+/**
+ * One preparation's list reads for one kind of subject, in each subject's order. One that was never
+ * answered has no outcome.
+ */
 export function selectSubjectListReads(
   client: PoolClient,
   batchId: string,
@@ -130,10 +133,7 @@ export function selectSubjectListReads(
         receiptDigest: manualListReadResults.receiptDigest,
       })
       .from(manualListReadIntents)
-      .innerJoin(
-        manualListReadResults,
-        eq(manualListReadResults.intentId, manualListReadIntents.id),
-      )
+      .leftJoin(manualListReadResults, eq(manualListReadResults.intentId, manualListReadIntents.id))
       .where(
         and(
           eq(manualListReadIntents.batchId, batchId),

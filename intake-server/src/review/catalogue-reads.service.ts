@@ -14,7 +14,6 @@ import {
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
 import type { CompanyBinding, PartBinding } from '#/execution/effects/effects-plan.ts'
-import { verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
@@ -33,8 +32,7 @@ import { draftIssue, draftName, shortened } from './catalogue-material.ts'
 import { eachOf } from './each-of.ts'
 import { issue } from './issue.ts'
 import { pageOf, searchList, type Unsearched } from './list-search.ts'
-import { journalledReader } from './match/match-gate.service.ts'
-import { selectSubjectListReads } from './match/match-validations.repository.ts'
+import { answeredReads, journalledReader } from './match/match-gate.service.ts'
 import type { ManualMaterial } from './model.ts'
 import { listIntent } from './read-journal.service.ts'
 
@@ -302,12 +300,7 @@ export async function requireCatalogueReads(
   catalogue: Catalogue,
   companies: readonly CompanyBinding[],
 ) {
-  const reads = await selectSubjectListReads(
-    client,
-    scope.batchId,
-    scope.commandId,
-    'catalogue_draft',
-  )
+  const reads = await answeredReads(client, { ...scope, subjectKind: 'catalogue_draft' })
   const admitted = [...catalogue.filter((binding) => !binding.prior), ...companies].flatMap(
     (binding) => {
       const operation = clashRead(catalogue, binding)
@@ -319,11 +312,8 @@ export async function requireCatalogueReads(
   for (const read of reads) {
     const operation = expected.get(read.subjectId)
     const page = pages.get(read.subjectId) ?? 0
-    verifyBytes(read.intentBytes, read.intentDigest)
-    verifyBytes(read.receiptBytes, read.receiptDigest)
     if (
       !operation ||
-      read.outcome === 'unavailable' ||
       read.sequence !== page + 1 ||
       canonicalRecord(listIntent(pageOf(operation, page))) !== read.intentBytes.toString('utf8')
     ) {

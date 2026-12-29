@@ -3,16 +3,17 @@ import type { ManualIssueDto } from '@invimport/contracts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import { fail } from '#/capture/model.ts'
-import { verifyBytes } from '#/db/authority.ts'
 import {
   PART_PARAMETER_MODEL,
   type MatchParameter,
   type MatchReader,
+  type MatchSelectionEntry,
 } from '#/inventory/match-reads.ts'
 import {
   newValueRefusal,
   sameUniqueValue,
   valueSearch,
+  valueStored,
   type TemplateValues,
 } from '#/inventory/parameter-values.ts'
 import { storedText } from '#/inventory/stored-text.ts'
@@ -20,8 +21,7 @@ import { shortened } from './catalogue-material.ts'
 import { eachOf } from './each-of.ts'
 import { issue } from './issue.ts'
 import { LIST_PAGE, searchList, type Unsearched } from './list-search.ts'
-import { journalledReader, parameterRows } from './match/match-gate.service.ts'
-import { selectSubjectListReads } from './match/match-validations.repository.ts'
+import { answeredReads, journalledReader, parameterRows } from './match/match-gate.service.ts'
 import type { ManualMaterial } from './model.ts'
 import { newPartValues, type NewPartValues, type ReadTemplate } from './new-record-issues.ts'
 
@@ -42,12 +42,13 @@ async function listFinding(
 ): Promise<Finding | null> {
   const entries = { kind: 'list_selection_entries', selection_list: selectionList } as const
   // A database that ignores case answers with each entry that differs only in it.
-  const listed = await reader.list({ ...entries, value, limit: LIST_PAGE, offset: 0 })
-  if (listed.kind !== 'found') {
-    return 'unknown'
-  }
-  if (listed.rows.some((entry) => entry.value === value)) {
-    return null
+  const listed = await searchList<MatchSelectionEntry, 'listed'>(
+    reader,
+    { ...entries, value, limit: LIST_PAGE, offset: 0 },
+    (rows) => (rows.some((entry) => entry.value === value) ? 'listed' : null),
+  )
+  if (listed !== null) {
+    return listed === 'listed' ? null : listed
   }
   const any = await reader.list({ ...entries, limit: 1, offset: 0 })
   if (any.kind !== 'found') {
@@ -75,7 +76,8 @@ async function partFinding(
     limit: SAME_NUMBER_MAX,
     offset: 0,
   })
-  if (equal.kind !== 'found') {
+  // A row answered twice stands for one that wasn't.
+  if (equal.kind !== 'found' || new Set(equal.rows.map(({ pk }) => pk)).size < equal.rows.length) {
     return 'unknown'
   }
   for (const { pk } of equal.rows) {
@@ -114,7 +116,7 @@ async function takenFinding(
       return onPart
     }
   }
-  const search = valueSearch(value)
+  const search = valueSearch(values, value)
   return searchList<MatchParameter, Finding>(
     reader,
     {
@@ -185,7 +187,9 @@ function repeatedValues(
       }
       const before = given.get(template) ?? []
       given.set(template, [...before, { value, name }])
-      const twin = before.find((other) => sameUniqueValue(read.values, other.value, value))
+      const twin = before.find((other) =>
+        sameUniqueValue(read.values, valueStored(read.values, other.value), value),
+      )
       return twin
         ? lotIds.map((lotId) =>
             issue(
@@ -261,14 +265,12 @@ export async function requireParameterValueReads(
   scope: { batchId: string; commandId: string },
   parts: readonly PartBinding[],
 ) {
-  const reads = await selectSubjectListReads(client, scope.batchId, scope.commandId, 'part')
+  const reads = await answeredReads(client, { ...scope, subjectKind: 'part' })
   const made = new Set(parts.filter(({ prior }) => !prior).map(({ subjectId }) => subjectId))
   const sequences = new Map<string, number>()
   for (const read of reads) {
-    verifyBytes(read.intentBytes, read.intentDigest)
-    verifyBytes(read.receiptBytes, read.receiptDigest)
     const sequence = (sequences.get(read.subjectId) ?? 0) + 1
-    if (!made.has(read.subjectId) || read.sequence !== sequence || read.outcome === 'unavailable') {
+    if (!made.has(read.subjectId) || read.sequence !== sequence) {
       fail('retained_preparation_corrupt', 409)
     }
     sequences.set(read.subjectId, sequence)

@@ -109,6 +109,14 @@ export function holdsValue(parameter: Record<string, unknown>, sent: string) {
   return checkbox && (CHECKBOX_WORDS.get(data) ?? []).includes(sent.toLowerCase())
 }
 
+/** A new value as InvenTree stores it, which is what it compares the next one with. */
+export function valueStored({ checkbox }: Pick<TemplateValues, 'checkbox'>, value: string) {
+  if (!checkbox) {
+    return value
+  }
+  return CHECKBOX_WORDS.get('True')!.includes(value.toLowerCase()) ? 'True' : 'False'
+}
+
 /**
  * Why a template wouldn't take the value of a new parameter, or null, as far as its own read says.
  * Any word InvenTree reads will do for a checkbox.
@@ -127,6 +135,13 @@ function capital(character: string) {
   return [...upper].length === 1 ? upper : character
 }
 
+/** A value of a template with units as its number and the unit written after it, or null. */
+function quantity(units: string, value: string) {
+  const [, digits, written] =
+    /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(.*?)\s*$/i.exec(value) ?? []
+  return digits === undefined ? null : { digits, number: Number(digits), unit: written || units }
+}
+
 /**
  * Whether a template that takes each value once counts two as the same
  * (`Parameter.validate_uniqueness`, common/models.py in InvenTree 1.7.8). It ignores case, but for
@@ -142,9 +157,9 @@ export function sameUniqueValue(
     return true
   }
   if (units !== null) {
-    const isNumber = (value: string) => /^[+-]?\d+(\.\d+)?$/.test(value)
+    const [a, b] = [quantity(units, one), quantity(units, other)]
 
-    return isNumber(one) && isNumber(other) && Number(one) === Number(other)
+    return a !== null && b !== null && a.number === b.number && a.unit === b.unit
   }
 
   const folded = (value: string) => [...value].map(capital).join('')
@@ -153,11 +168,24 @@ export function sameUniqueValue(
 }
 
 /**
- * Text that finds every value equal to this one, or '' when none is safe to send. InvenTree splits
- * a search at spaces and commas, reads quotes, and wants each piece somewhere in the value
- * (`search_smart_split`, rest_framework/filters.py).
+ * What a number's search looks for: the digits every plain way to write it holds, so `1.0 V` finds
+ * `1`. One written with an exponent looks through every value.
  */
-export function valueSearch(value: string) {
+function numberSearch(digits: string) {
+  const plain = String(Math.abs(Number(digits)))
+  return /e/i.test(digits + plain) ? '' : plain.replace(/^0(?=\.)/, '')
+}
+
+/**
+ * Text that finds every value `sameUniqueValue` counts as this one, or '' when none is safe to
+ * send. InvenTree splits a search at spaces and commas, reads quotes, and wants each piece
+ * somewhere in the value (`search_smart_split`, rest_framework/filters.py).
+ */
+export function valueSearch({ units }: Pick<TemplateValues, 'units'>, value: string) {
+  const written = units === null ? null : quantity(units, value)
+  if (written) {
+    return numberSearch(written.digits)
+  }
   const plain = value.replace(/["'\\,\s]+/g, ' ').trim()
   return [...plain].slice(0, LIST_SEARCH_MAX_CHARACTERS).join('').trim()
 }

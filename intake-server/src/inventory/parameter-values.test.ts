@@ -120,12 +120,22 @@ describe('parameter-values', () => {
     assert.isTrue(sameUniqueValue(ohms, '1', '1.0'))
     assert.isTrue(sameUniqueValue(ohms, '1 k', '1 k'))
     assert.isFalse(sameUniqueValue(ohms, '1 m', '1 M'))
+    assert.isTrue(sameUniqueValue(ohms, '1 k', '1.0k'))
+    assert.isTrue(sameUniqueValue(ohms, '1', '1.0 ohm'), 'its own units needn’t be written')
+    assert.isTrue(sameUniqueValue(ohms, '.5', '5e-1'))
+    assert.isFalse(sameUniqueValue(ohms, '1 k', '1'))
+    assert.isFalse(sameUniqueValue(ohms, 'k', 'K'))
   })
 
   test('a search holds only what InvenTree looks for as it is', () => {
-    assert.strictEqual(valueSearch('A-1, "B" \\ 2'), 'A-1 B 2')
-    assert.strictEqual(valueSearch('", "'), '')
-    assert.strictEqual(valueSearch('𝄞'.repeat(256)), '𝄞'.repeat(100))
+    const text = { units: null }
+    assert.strictEqual(valueSearch(text, 'A-1, "B" \\ 2'), 'A-1 B 2')
+    assert.strictEqual(valueSearch(text, '", "'), '')
+    assert.strictEqual(valueSearch(text, '𝄞'.repeat(256)), '𝄞'.repeat(100))
+    assert.strictEqual(valueSearch(text, '1.0'), '1.0')
+    const volts = (value: string) => valueSearch({ units: 'V' }, value)
+    assert.deepEqual(['1.0 V', '-0.50', '1000', '0'].map(volts), ['1', '.5', '1000', '0'])
+    assert.deepEqual(['1e3', '0.0000001'].map(volts), ['', ''])
   })
 
   test('text InvenTree would change or refuse is not stored exactly', () => {
