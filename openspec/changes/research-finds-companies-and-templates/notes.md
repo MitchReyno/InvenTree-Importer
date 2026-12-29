@@ -259,9 +259,18 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **Round 15**, Codex gpt-6.3-astra on `253e9f48b`: none blocking, 1 not. That fix could miss a save past a limit in the same step. The test now takes the order from Capture's events, and its operator saves under the batch's lock with an event each, as Capture does.
 
+- **Round 16**, Codex gpt-6.3-astra on `24ddc14c4`: 1 blocking, 1 not.
+  - The design said preparation refuses every record that changed. When two Parts cite different reads of one record, it compares only one. That is from #58, and a template read again makes it easier to reach, so it is filed as #1633 and the design says so.
+  - The sequence test's operator could go past 100 observations. It now stops there, as Capture does.
+
+- Main was then taken in. #1612 had added the same company fields, so three files were resolved by hand.
+
+- **2026-12-30, impact check before round 17.** The merged tree keeps #1612's reading of a company's email, which the lookup doesn't use.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
+- \#1633 (Introduced: already on main from #58, but easier to reach once Research reads a changed template again): preparation compares only one of two reads of a record that changed between them. Both Parts still use the same record.
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
 - \#1608 (Pre-existing): a proposal that cites a category or company the batch hasn't read is accepted, though Records doesn't use it.
 - \#1609 (Pre-existing): Records uses the first of Research's outputs for a Part and hides that another disagrees.

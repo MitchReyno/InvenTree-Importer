@@ -5,6 +5,7 @@ import { researchSession, type LookupRow } from '#test/support/catalogue-lookups
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
+import { OBSERVATION_CAPACITY } from '#/capture/capture.service.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -102,14 +103,21 @@ async function run(t: T, seed: number, trace: string[]) {
   const lookups = async () =>
     (await db.query<Settled>('SELECT * FROM agent_catalogue_lookup ORDER BY created_at,id')).rows
 
-  /** The operator's reads as Capture saves them: under the batch's lock, each under its event. */
+  /**
+   * The operator's reads as `saveObservations` (capture.service.ts) saves them: under the batch's
+   * lock, each under its event, and none once the batch is full.
+   */
   const observe = (rows: { model: string; pk: string; label: string; mapping: object }[]) =>
     transaction(db, async (client) => {
       const { rows: batches } = await client.query<{ stream_id: string }>(
         'SELECT stream_id FROM capture_batch WHERE id=$1 FOR UPDATE',
         [batchId],
       )
-      for (const row of rows) {
+      const { rows: held } = await client.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM capture_observation WHERE batch_id=$1',
+        [batchId],
+      )
+      for (const row of rows.slice(0, OBSERVATION_CAPACITY - held[0]!.count)) {
         const id = randomUUID()
         await client.query(
           `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,mapping)
@@ -222,6 +230,7 @@ async function run(t: T, seed: number, trace: string[]) {
       label === OPERATOR_LABEL ||
       (model === 'company' ? Number(pk) > OPERATOR_COMPANIES : pk === OPERATOR_CATEGORY)
     // Research saves nothing once the batch holds its allowance, which is lower for templates.
+    assert.isAtMost(observations.length, OBSERVATION_CAPACITY)
     const order = await saves()
     const beyond = observations.filter((item) => {
       const ofTemplate = item.model === 'parameter_template' || item.model === 'category_parameter'
