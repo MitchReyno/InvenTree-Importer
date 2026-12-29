@@ -49,6 +49,7 @@ const OWN = {
   job: testId('2', 9),
   lot: testId('1', 9),
   input: testId('3', 9),
+  command: testId('4', 9),
 }
 const ownSession: DeliverySession = { attemptId: OWN.attempt, jobId: OWN.job }
 const groupSession: DeliverySession = { attemptId: GROUP.attempt, jobId: GROUP.lineage, group }
@@ -234,7 +235,13 @@ async function world() {
     subject_id: OWN.lot,
     current_attempt_id: OWN.attempt,
   })
-  attempts!.push({ ...attempts![0], id: OWN.attempt, job_id: OWN.job, input_id: OWN.input })
+  attempts!.push({
+    ...attempts![0],
+    id: OWN.attempt,
+    job_id: OWN.job,
+    input_id: OWN.input,
+    command_id: OWN.command,
+  })
   fake.tables.processing_attempt_lot!.push(membership(OWN.attempt, OWN.job, OWN.input))
   const { bytes, digest } = lotInput(OWN.lot)
   fake.tables.processing_input!.push({
