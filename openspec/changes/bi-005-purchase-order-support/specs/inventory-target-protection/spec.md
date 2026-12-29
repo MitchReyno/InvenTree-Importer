@@ -22,12 +22,12 @@ An order's sends SHALL be only: create one order, create one line, add one note,
 
 ### Requirement: Target semantic read allowlist
 
-The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
+The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part, company or purchase order. It SHALL also accept:
 
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
 - on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
 - the `list_locations`, `list_supplier_companies` and `list_categories` list reads;
-- the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part or company, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
+- the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part, company or purchase order, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
 - the server identity reads (API root, current user and current user's roles) and the one-row Part list, used for connection health, token checks and designation;
@@ -125,4 +125,20 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 - **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
 - **WHEN** a purchase order create or a receive is attempted
+- **THEN** it is refused before transport.
+
+### Requirement: Stock item notes are created and read back only
+
+The transport SHALL accept one read of a note by its ID, bounded like the other record reads, and one send that creates a note on one stock item or one purchase order. The send SHALL need a capability that admits it: `owned-fake-effects/5` or `inventree-effects/2`. No other note request SHALL be accepted, including one that changes or deletes a note.
+
+#### Scenario: Note create under the fourth version
+
+- **GIVEN** a designated profile with `inventree-effects/1`
+- **WHEN** a note create is attempted
+- **THEN** it is refused before transport.
+
+#### Scenario: Note change
+
+- **GIVEN** any profile
+- **WHEN** a change to an existing note is attempted
 - **THEN** it is refused before transport.

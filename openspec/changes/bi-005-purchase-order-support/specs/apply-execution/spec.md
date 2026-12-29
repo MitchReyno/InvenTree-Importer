@@ -4,7 +4,7 @@
 
 ### Requirement: Apply purchase order create
 
-A new order SHALL be created once, after its supplier and before its lines, without a number, so that InvenTree gives it one. It SHALL carry a tag that only this order has. The orders with that tag SHALL be read before the create, and after a lost or unreadable reply: exactly one is this order, and none after a lost reply leaves it unknown for the operator's answer. No order SHALL be adopted by its supplier, number or other values.
+A new order SHALL be created once, after its supplier and before its lines, without a number, so that InvenTree gives it one. It SHALL carry a tag that only this order has. The orders with that tag SHALL be read before the create, and after a lost or unreadable reply: exactly one is this order, none after a lost reply leaves it unknown for the operator's answer, and more than one stops the round. No order SHALL be adopted by its supplier, number or other values.
 
 #### Scenario: Created
 
@@ -30,9 +30,19 @@ A new order SHALL be created once, after its supplier and before its lines, with
 - **WHEN** the operator checks it
 - **THEN** it stays unknown, nothing is sent again, and the operator is asked
 
+### Requirement: Apply an order's note
+
+Order notes SHALL be created as one note on the order, once the order is confirmed. A refused or lost one SHALL settle and be answered as a stock note is, and SHALL change no other step's result.
+
+#### Scenario: Note refused
+
+- **GIVEN** an order note that InvenTree refuses
+- **WHEN** the round goes on
+- **THEN** the note settles as refused, and the lines and receives are unaffected
+
 ### Requirement: Apply order lines
 
-Each planned line SHALL be created once, before the round's first receive, never merged into another line, and SHALL carry a reference that only this lot's line has. After a refusal, or a reply that is lost or unreadable, the executor SHALL read the order's lines for that reference. Found, the line is confirmed. Not found, a refused line SHALL settle as refused and a lost one SHALL stay unknown.
+Each planned line SHALL be created once, before the round's first receive, never merged into another line, and SHALL carry a reference that only this lot's line has. After a refusal, or a reply that is lost or unreadable, the executor SHALL read the order's lines for that reference. Found, the line is confirmed. Not found, a refused line SHALL settle as refused and a lost one SHALL stay unknown for the operator's answer.
 
 #### Scenario: Two lots of one Part
 
@@ -54,7 +64,7 @@ Each planned line SHALL be created once, before the round's first receive, never
 
 ### Requirement: Apply receive
 
-A received lot's stock SHALL be made by one receive of its own line, carrying its `bi1:` key, in place of a stock create and a barcode link. The key SHALL be scanned and the line read first. An owner of the key, or anything already received on the line, SHALL stop it. The receive SHALL be confirmed only when InvenTree's reply, or a read of the item the key names, matches the plan. Tags, the note and photos SHALL follow only a confirmed receive.
+A received lot's stock SHALL be made by one receive of its own line, carrying its `bi1:` key, in place of a stock create and a barcode link. It SHALL send the line's quantity in packs. The key SHALL be scanned and the line read first. An owner of the key, or anything already received on the line, SHALL stop it. The receive SHALL be confirmed only when InvenTree's reply, or a read of the item the key names, matches the plan. Tags, the note and photos SHALL follow only a confirmed receive.
 
 #### Scenario: Received
 
@@ -76,13 +86,25 @@ A received lot's stock SHALL be made by one receive of its own line, carrying it
 
 ### Requirement: Apply receive after a lost reply
 
-A receive whose reply was lost SHALL be settled by scanning its key. When a scan after it finds no owner, the operator SHALL be offered one resend, which InvenTree refuses if the first one landed. A refusal that says the barcode is in use SHALL be settled by a scan. No other refusal of a receive leaves stock.
+A receive whose reply was lost, or whose refusal is about its barcode, SHALL be settled by scanning its key and then reading its line. With no owner and nothing received, the operator SHALL be offered one resend. With something received and still no owner on a second scan, it SHALL settle as `order_line_received`. After the resend, or a refusal of it, "Not received" SHALL be accepted five minutes after the last send, when both reads still show nothing.
 
 #### Scenario: Landed
 
 - **GIVEN** a receive that landed, with its reply lost
 - **WHEN** the operator checks it
 - **THEN** the scan names the item, it is confirmed, and nothing is sent again
+
+#### Scenario: Both lost
+
+- **GIVEN** a receive and its resend whose replies were lost, more than five minutes ago, with no owner and nothing received
+- **WHEN** the operator answers Not received
+- **THEN** the receive settles, and its lot can be prepared again
+
+#### Scenario: Item deleted before the resend
+
+- **GIVEN** a receive that landed with its reply lost, whose item someone then deleted
+- **WHEN** the operator checks it
+- **THEN** the line shows it received, no resend is offered, and the result says so
 
 #### Scenario: First one lands late
 
@@ -92,7 +114,7 @@ A receive whose reply was lost SHALL be settled by scanning its key. When a scan
 
 ### Requirement: Apply stock linked to an order
 
-When the batch only links, or a lot has no line, its stock create SHALL also send the order, and its supplier part when it has one, with its quantity in pieces. The barcode link SHALL follow as for other stock. The order SHALL be left as it is, neither issued nor received.
+When the batch only links, or a lot has no line, its stock create SHALL also send the order, and its supplier part when it has one, with its quantity in pieces. The lot's line SHALL be read first, and anything received on it SHALL stop the create. The barcode link SHALL follow as for other stock. Linking SHALL neither issue nor receive the order.
 
 #### Scenario: Link only
 
@@ -108,7 +130,13 @@ When the batch only links, or a lot has no line, its stock create SHALL also sen
 
 ### Requirement: Apply order issue and completion
 
-An order SHALL be issued once, after the round's lines and before its first receive. It SHALL be completed only when the plan says so, after every receive of the round is confirmed, and never with lines outstanding. A refusal or lost reply of either SHALL be settled by reading the order's status.
+An order SHALL be issued after the round's lines and before its first receive, only when a read just before shows it Pending. It SHALL be completed only when the plan says so, after every receive of the round is confirmed, and never with lines outstanding. A refusal or lost reply of either SHALL be settled by reading the order's status: a lost one that changed nothing SHALL be offered again, and any other status SHALL settle it as not done.
+
+#### Scenario: Issue lost, never arrived
+
+- **GIVEN** an issue whose reply was lost, and an order still Pending
+- **WHEN** the operator checks it
+- **THEN** it is offered again, the receives wait, and they go on once the order is Placed
 
 #### Scenario: One receive refused
 
@@ -124,13 +152,19 @@ An order SHALL be issued once, after the round's lines and before its first rece
 
 ### Requirement: Apply the order's state at the time
 
-Before the round's first line the executor SHALL read the order. It SHALL stop the order's steps when the order isn't Pending or Placed, or has another supplier. Before the first receive it SHALL read whether InvenTree completes orders automatically, and SHALL stop when that was off at preparation, is now on, and the round leaves the order open.
+Before the round's first order step the executor SHALL read the order. It SHALL stop the order's steps when the order has another supplier or is on hold, cancelled or deleted, or when it is complete and the plan has a line to add or receive. Before the first receive it SHALL read InvenTree's settings again. It SHALL stop when automatic completion is on and either was off at preparation while the round leaves the order open, or a line of the round was refused. It SHALL also stop when InvenTree would now convert a price.
 
 #### Scenario: Cancelled since approval
 
 - **GIVEN** an order cancelled after the round was approved
 - **WHEN** it applies
 - **THEN** no line is sent, the lots aren't added, and the result names the status
+
+#### Scenario: Line refused
+
+- **GIVEN** automatic completion on, every lot selected, and one line refused
+- **WHEN** the round reaches its first receive
+- **THEN** nothing is received, so InvenTree doesn't close the order without that line
 
 #### Scenario: Setting changed
 
@@ -140,7 +174,13 @@ Before the round's first line the executor SHALL read the order. It SHALL stop t
 
 ### Requirement: Apply what an order's failure rules out
 
-An order that was refused, not made or deleted SHALL rule out its note, lines, issue, receives, linked stock, completion and archive. A refused line SHALL rule out only its lot's receive or linked stock, and completion. Parts and other records SHALL still be made. Every lot ruled out can be prepared again.
+An order that was refused, not made or deleted SHALL rule out its note, lines, issue, receives, linked stock, completion and archive. A refused line, or a supplier part it needs that wasn't made, SHALL rule out only its lot's receive or linked stock, and completion. An issue not confirmed SHALL rule out the receives, or hold them while it is unknown. Parts and other records SHALL still be made. Every lot ruled out can be prepared again.
+
+#### Scenario: Supplier part refused
+
+- **GIVEN** a lot on an order whose new supplier part InvenTree refuses
+- **WHEN** it applies
+- **THEN** the lot isn't added, and it can be prepared again
 
 #### Scenario: Order refused
 
@@ -150,7 +190,7 @@ An order that was refused, not made or deleted SHALL rule out its note, lines, i
 
 ### Requirement: Apply the import archive
 
-A round that writes to an order SHALL attach one zip of the batch's evidence to it after its stock, unless the operator left it out or the same list was attached before. The same evidence SHALL give the same bytes. The largest files SHALL be left out until the zip fits InvenTree's upload limit, and the zip and the result SHALL name each one. Its failure SHALL NOT affect the stock.
+Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or the order's last confirmed archive has the same list. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
 
 #### Scenario: Unchanged evidence
 
@@ -163,16 +203,6 @@ A round that writes to an order SHALL attach one zip of the batch's evidence to 
 - **GIVEN** evidence of 14 MiB, with one file of 6 MiB
 - **WHEN** the archive is made
 - **THEN** that file is left out, and the zip and the result name it
-
-### Requirement: Provenance on an order
-
-A round that makes an order, or adds a line to it, SHALL attach a provenance file to it, as it does to every other record it writes to.
-
-#### Scenario: New order
-
-- **GIVEN** a round that makes an order with two lines
-- **WHEN** it settles
-- **THEN** the order has one provenance file for the round
 
 ## MODIFIED Requirements
 
@@ -197,3 +227,221 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 - **GIVEN** a `/4` link, or an owned-fake stock attachment of a media or `/1`–`/3` plan
 - **WHEN** its result is checked
 - **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, the attachment is found by its artifact key, and nothing else is looked up.
+
+### Requirement: Apply effect certainty
+
+Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separately from its state, and only a complete matching success response SHALL confirm a create, except an order, a line or a receive that a complete read finds by the app's own key. An intent without a result, a lost, redirected or malformed response, or an error status that isn't a refusal ("Apply refused writes") SHALL leave the effect unknown, while every trustworthy returned PK SHALL still be retained.
+
+#### Scenario: Accepted create, lost response
+
+- **GIVEN** a target that creates stock and then drops the response
+- **WHEN** the run settles
+- **THEN** the stock operation is unknown, exactly one POST was sent, and no matching-looking record is adopted as its output.
+
+#### Scenario: Malformed response with a PK
+
+- **GIVEN** a create response with a valid PK but missing fields
+- **WHEN** it is checkpointed
+- **THEN** the PK is retained as attributed, the operation stays unknown, and it can be confirmed only by an explicit check of that output.
+
+#### Scenario: Known refusal before dispatch
+
+- **GIVEN** a request refused locally before it was sent
+- **WHEN** it is checkpointed
+- **THEN** it records `proven_not_sent` with certainty `none`.
+
+#### Scenario: Update interrupted before its result
+
+- **GIVEN** an update of an existing record whose writer was killed after the intent committed and before a result was recorded
+- **WHEN** the run is read
+- **THEN** the effect is unknown and attributed to the record its intent names, `verify_effect` is offered, and the update isn't sent again, unless it is a tags update whose check finds no tags.
+
+### Requirement: Apply stock tags after create
+
+Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update once its key is confirmed on the item, by a barcode link or a receive. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
+
+#### Scenario: Tags confirmed by read-back
+
+- **GIVEN** a confirmed, linked stock item and planned tags `NOS` and `nsn:5961-00-123-4567`
+- **WHEN** the tags step applies
+- **THEN** one update is sent, a read of the item with tags shows both, and the step is confirmed.
+
+#### Scenario: Tag already held in another case
+
+- **GIVEN** planned tags `NOS`, on a server that already holds the tag `nos`
+- **WHEN** the tags step applies and the read shows `nos`
+- **THEN** the step is confirmed, not settled as `tags_conflict`.
+
+#### Scenario: Tags update lost
+
+- **GIVEN** a tags update whose response is lost
+- **WHEN** the operator selects `verify_effect`
+- **THEN** a read showing both tags confirms it; a read showing no tags offers a resend of the tags update alone, confirmed by a further read; any other set settles as `tags_conflict` with no further write.
+
+### Requirement: Apply expected-state changes on existing Parts
+
+A change to an existing Part's parameter value, a new manufacturer part or supplier part on an existing Part, and a datasheet on an existing manufacturer part SHALL each re-read the state they expect immediately before the write. The write SHALL be sent only when the re-read matches; otherwise it is recorded as a conflict against that read, nothing is sent, no recovery is offered, and the run's other steps continue.
+
+#### Scenario: Parameter changed in InvenTree after approval
+
+- **GIVEN** an approved change of Tolerance from `5%` to `1%`, and InvenTree now reads `2%`
+- **WHEN** the step applies
+- **THEN** no update is sent, the step settles as `existing_value_changed` naming the read, and the Added view links to the Part in InvenTree.
+
+#### Scenario: Supplier part added since approval
+
+- **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and InvenTree now lists a Mouser supplier part for it
+- **WHEN** the step applies
+- **THEN** no create is sent and the step settles as a conflict naming the existing supplier part, and a lot whose order line needs the new one isn't added.
+
+#### Scenario: Datasheet whose manufacturer part was never made
+
+- **GIVEN** an approved new manufacturer part with pages of a data book and the whole book to attach, and InvenTree refuses the manufacturer part
+- **WHEN** the run applies
+- **THEN** neither file is sent, each result says the record it needs was never made, and the lot's stock is still added.
+
+#### Scenario: Supplier part InvenTree would no longer take
+
+- **GIVEN** an approved new supplier part from Mouser on existing Part RES-0144, and since then Mouser is no longer a supplier in InvenTree, or the Part is no longer purchaseable
+- **WHEN** the step applies
+- **THEN** no create is sent, the step settles as a conflict naming which it was, and the lot's stock is still added unless its order line needs that supplier part.
+
+#### Scenario: Change InvenTree refuses
+
+- **GIVEN** an approved change of Tolerance to `1%`, on a Part someone locks just before the update is sent
+- **WHEN** InvenTree refuses the update
+- **THEN** the value stays as it was, no check is offered, and the lot's stock is still added.
+
+### Requirement: Apply generated provenance files
+
+Once a run is settled with nothing unknown, apply SHALL write a provenance file for each Part, manufacturer part, supplier part, stock item, company and purchase order the run has a confirmed write on, unless the run was cancelled. The file SHALL say what the run's journal and its approved basis hold, including what was refused, not made or not sent. Its bytes SHALL be stored before they are first sent. A record deleted or kept as found SHALL get none.
+
+#### Scenario: Provenance for a new Part
+
+- **GIVEN** a settled run that made a Part, with one parameter refused
+- **WHEN** its files are written
+- **THEN** the Part gets one attachment named `provenance-<batch>-<digest>.json` that lists the written values with who gave each, and the parameter as refused.
+
+#### Scenario: Existing Part left as it was
+
+- **GIVEN** a run whose only write is stock on an existing Part
+- **WHEN** its files are written
+- **THEN** the stock item gets one and the Part gets none.
+
+#### Scenario: Resumed days later
+
+- **GIVEN** a settled run whose files were attached with one stock item not sent
+- **WHEN** the operator resumes it and the item is made
+- **THEN** the item gets a file that names its Part, the Part gets no second one, and the first files stay.
+
+#### Scenario: Provenance on an order
+
+- **GIVEN** a round that makes an order with two lines
+- **WHEN** it settles
+- **THEN** the order gets one provenance file for the round, which tells of both lines
+
+### Requirement: Apply resendable requests
+
+A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link, an order's issue or completion, or a receive, which InvenTree refuses once its key is on an item. It SHALL be resent only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. A link or a receive SHALL be resent at most once.
+
+#### Scenario: Create is never resendable
+
+- **GIVEN** a stock create whose response was lost
+- **WHEN** the operator opens the run
+- **THEN** no resend is offered, because a late commit of the first send would leave two items.
+
+### Requirement: Apply refused writes
+
+A create or update SHALL be refused, with certainty `none`, when InvenTree answered every send of it with a 400 whose body is a JSON object, and the InvenTree version the plan is written for can't answer 400 after storing a write of that kind. A refused write SHALL never be sent, checked or offered again, and the run SHALL go on with what doesn't need it. An order line answered with a 400 SHALL be refused only once a complete read of the order's lines doesn't show its reference. A refused upload SHALL stay unknown and take the operator's answer, since InvenTree may have kept its file.
+
+#### Scenario: Refused stock currency
+
+- **GIVEN** a run of two stock lines, the first priced in a currency InvenTree doesn't offer
+- **WHEN** it applies
+- **THEN** the first line is refused naming the field, the second is created, the run settles `settled_incomplete` and its source is free.
+
+#### Scenario: Refused upload
+
+- **GIVEN** a datasheet upload that InvenTree answers with a 400
+- **WHEN** the run is read
+- **THEN** the upload is unknown, isn't marked `rejected`, and takes the operator's answer as a lost one does.
+
+#### Scenario: Refused update
+
+- **GIVEN** a fill of an existing empty parameter whose value doesn't fit its template's units
+- **WHEN** InvenTree answers the update with a 400
+- **THEN** the fill is refused naming its field, the parameter stays empty, no check is offered, and the run goes on.
+
+#### Scenario: Update lost, then refused
+
+- **GIVEN** a tags update whose first reply was lost and whose resend InvenTree refuses
+- **WHEN** the run is read
+- **THEN** the update is unknown, since the first may have landed, and still offers another read or a resend.
+
+#### Scenario: Refused barcode link
+
+- **GIVEN** a barcode link InvenTree refuses, whose read-back finds the barcode on no item
+- **WHEN** the run is read
+- **THEN** the link is refused, no resend is offered, and its stock item stays confirmed.
+
+#### Scenario: Malformed refusal
+
+- **GIVEN** a Part create answered with a 400 whose body is an HTML page
+- **WHEN** the run is read
+- **THEN** the create is unknown and takes the operator's answer.
+
+### Requirement: Apply answers for a lost create
+
+An unknown create with no attributed record SHALL take one of two answers from the operator: the record's ID, or that nothing was made. An ID SHALL be attributed only when its read equals what was sent and no other effect on the target has that record. "Nothing was made" SHALL be refused until five minutes after the send, and then settle the create, never sent again. A receive SHALL take only the second, by "Apply receive after a lost reply". No answer SHALL send a write, and a 404 for a named ID SHALL settle nothing.
+
+#### Scenario: Record found
+
+- **GIVEN** a category create whose response was lost, and the category in InvenTree as it was sent
+- **WHEN** the operator gives its ID
+- **THEN** the create is confirmed with that record, and the Parts that need it can be resumed.
+
+#### Scenario: Wrong record named
+
+- **GIVEN** a lost Part create, and an ID of a Part with another description
+- **WHEN** the operator gives that ID
+- **THEN** nothing is attributed, the result names the field that differs, and both answers are offered again.
+
+#### Scenario: Record of another effect named
+
+- **GIVEN** a lost stock create, and an equal stock item that an earlier run created
+- **WHEN** the operator gives that item's ID
+- **THEN** it is refused, and nothing is attributed.
+
+#### Scenario: Nothing made, too soon
+
+- **GIVEN** a create whose response was lost two minutes ago
+- **WHEN** the operator says nothing was made
+- **THEN** it is refused, and the run says when the answer becomes available.
+
+#### Scenario: Nothing made
+
+- **GIVEN** a lost location create, more than five minutes after its send
+- **WHEN** the operator says nothing was made
+- **THEN** the create settles, its stock is ruled out, the run settles `settled_incomplete` and its source is free.
+
+### Requirement: Apply what a settled create rules out
+
+A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, on every plan version and however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
+
+#### Scenario: Refused Part on the fourth version
+
+- **GIVEN** a `/4` run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
+- **WHEN** the run is read
+- **THEN** all three say the Part was never made, none offers a resume, and another Part's steps are applied.
+
+#### Scenario: Supplier part of a manufacturer part never added
+
+- **GIVEN** a new manufacturer part on existing Part RES-0144 that was refused, stopped by a conflict or answered as not made, and a new supplier part of it
+- **WHEN** the run is read
+- **THEN** the supplier part says its manufacturer part was never added, offers no resume, and the lot's stock is still added unless its order line needs that supplier part.
+
+#### Scenario: Supplier part of a manufacturer part the operator found
+
+- **GIVEN** a new manufacturer part whose reply was lost, and a new supplier part of it
+- **WHEN** the operator names the record InvenTree made, and it equals what was sent
+- **THEN** the supplier part can be resumed and is created on that record.

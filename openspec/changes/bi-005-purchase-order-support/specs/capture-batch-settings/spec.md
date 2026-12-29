@@ -42,7 +42,7 @@ The order number and purchase date SHALL each offer Auto, None and Manual, Auto 
 
 ### Requirement: Settings of an order already made
 
-Once a round has made the order, Batch settings SHALL show its InvenTree number as a link, and its supplier, order number and date as text that can't be edited. **Create a purchase order** SHALL NOT be turned off while the order exists. Receiving and Lots without a supplier part number SHALL stay editable, for later rounds.
+Once a round has made the order, Batch settings SHALL show its InvenTree number as a link, and its supplier, order number and date as text that can't be edited. **Create a purchase order** SHALL NOT be turned off while the order exists and isn't cancelled. Receiving and Lots without a supplier part number SHALL stay editable, for later rounds.
 
 #### Scenario: Order made
 
@@ -50,9 +50,9 @@ Once a round has made the order, Batch settings SHALL show its InvenTree number 
 - **WHEN** Batch settings opens
 - **THEN** PO-0012 links to InvenTree, and its supplier, number and date can't be edited
 
-#### Scenario: Order deleted in InvenTree
+#### Scenario: Order cancelled or deleted in InvenTree
 
-- **GIVEN** a made order that someone deleted in InvenTree, as a later read showed
+- **GIVEN** a made order that someone cancelled or deleted in InvenTree, as a later read showed
 - **WHEN** the operator turns the setting off and on
 - **THEN** the batch plans a new order, and the earlier round is unchanged
 

@@ -2,6 +2,22 @@
 
 ## ADDED Requirements
 
+### Requirement: Which supplier part a lot was bought as
+
+When a lot on an order can't be tied to one of its Part's supplier parts, Records SHALL list those of the order's supplier with their numbers and pack sizes, and SHALL let the operator choose one for the lot. The choice SHALL be kept until the lot has another Part or the order another supplier.
+
+#### Scenario: Choose the existing one
+
+- **GIVEN** a lot with a cut-tape number, and a Part with only the reel's
+- **WHEN** the operator chooses the reel's in Records
+- **THEN** the choice is kept, and the next preparation puts the lot on that supplier part
+
+#### Scenario: Part changed since
+
+- **GIVEN** that choice, and a lot then matched to another Part
+- **WHEN** it is prepared
+- **THEN** the choice isn't used, and Records asks again if it needs one
+
 ### Requirement: A new supplier can be chosen for a Part
 
 A supplier drafted in the batch SHALL be offered wherever one of its Parts chooses a supplier, marked as new, and SHALL be listed under Companies. Once a round has made it, both SHALL show it as created.

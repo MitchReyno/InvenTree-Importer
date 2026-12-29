@@ -64,7 +64,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.3 Record issue, receive and complete, each repeated, in the wrong state and with automatic completion on and off. For receive also record a barcode in use, no location, a zero price, a price in another currency, no packaging, a virtual Part and a custom status.
 
-- [ ] 1.4 Record a stock create that names an order and a supplier part, with and without a pack size, an order note, an order attachment, and the four global settings read by the reader and the writer.
+- [ ] 1.4 Record a stock create that names an order and a supplier part, with and without a pack size, an order note, an order attachment, and the four global settings read by the reader and the writer. Show whether duplicating an order in InvenTree copies its tags.
 
 - [ ] 1.5 Correct the proposal, design and specs from what was recorded.
 
@@ -74,7 +74,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The transport can send and read each order request, and the fake answers as 1.7.8 does.
 
-- Scope and approach: `intake-server/src/inventory/`, `execution/effects/effects-capability.ts` and the test fake. Fixed paths and bodies, as the other sends. Each fake behaviour cites the recording or InvenTree source it follows.
+- Scope and approach: `intake-server/src/inventory/`, `execution/effects/effects-capability.ts` and the test fake. Fixed paths and bodies, as the other sends. `RECORD_FILE_MODELS` and the note send also take an order. Each fake behaviour cites the recording or InvenTree source it follows.
 
 - Prerequisites: 1.
 
@@ -100,7 +100,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: A supplier drafted in Capture can be used by a Part, and placeholder numbers exist and identify nothing.
 
-- Scope and approach: Contracts for a Part's supplier, `review/`, `execution/effects/catalogue-plan.ts`, `processing/match/keys.ts` and Review's Records page. A supplier part may name a company create, as a manufacturer can. Placeholders get a rule and a label here; task 4 plans them.
+- Scope and approach: Contracts for a Part's supplier, `review/`, `execution/effects/catalogue-plan.ts`, `processing/match/keys.ts` and Review's Records page. A supplier part may name a company create, as a manufacturer can. Placeholders get a rule and a label here; task 4 plans them. Records gets the choice between a Part's supplier parts, kept with the lot's other choices.
 
 - Prerequisites: None; agree the order of work with whoever is fixing #1378.
 
@@ -116,9 +116,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 GREEN: let a supplier part name a drafted supplier, in contracts, Review and the plan.
 
-- [ ] 3.3 Add the placeholder rule in one contracts helper. Use it in Match and in every page that shows a supplier part number.
+- [ ] 3.3 Keep and show the lot's choice between a Part's supplier parts.
 
-- [ ] 3.4 Verify the scenarios on a wide and a narrow page, and record a demo.
+- [ ] 3.4 Add the placeholder rule in one contracts helper. Use it in Match and in every page that shows a supplier part number.
+
+- [ ] 3.5 Verify the scenarios on a wide and a narrow page, and record a demo.
 
 ## 4. Settings and preparation
 
@@ -138,7 +140,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A plan without an order must keep its exact bytes.
 
-- [ ] 4.1 RED: add failing tests for the settings, each block and warning, and a plan of each kind.
+- [ ] 4.1 RED: add failing tests for the settings, each block and warning, each row of D4's table, and a plan of each kind.
 
 - [ ] 4.2 GREEN: keep the settings, and refuse an edit to an order already made.
 
@@ -210,7 +212,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: A round attaches one zip of the batch's evidence to its order.
 
-- Scope and approach: Preparation seals the list; the send builds the zip. Compare a maintained zip package with a small store-only writer first, and record the choice in the design.
+- Scope and approach: It is sent by the provenance files' sender (`execution/record-files/`). Preparation keeps the list. Compare a maintained zip package with a small store-only writer first, and record the choice in the design.
 
 - Prerequisites: 5 and 6.
 

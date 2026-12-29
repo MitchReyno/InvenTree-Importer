@@ -36,13 +36,19 @@ Preparation SHALL block with `order_supplier_missing` when the batch asks for an
 
 ### Requirement: The supplier part on a line
 
-A line SHALL use the supplier part this plan makes for the lot's Part, else the Part's supplier part with the lot's number, else the only one the Part has with the order's supplier. When the Part has several and none matches, preparation SHALL block with `order_supplier_part_unclear`, listing them.
+A line SHALL use the supplier part this plan makes for the lot's Part, else the one chosen for the lot, else the one with the lot's number. A lot with no number SHALL use the only one its Part has with the order's supplier. In any other case where the Part has one, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
 
 #### Scenario: Several supplier parts
 
 - **GIVEN** an existing Part with two part numbers at the supplier, and a lot with neither
 - **WHEN** it is prepared
 - **THEN** the lot is blocked and both numbers are listed
+
+#### Scenario: Another packaging
+
+- **GIVEN** an existing Part whose only DigiKey number is the reel's, and a lot with the cut-tape number
+- **WHEN** it is prepared
+- **THEN** the lot is blocked, both numbers are shown, and the operator can choose the existing one
 
 #### Scenario: Only one
 
@@ -79,8 +85,8 @@ A line's quantity SHALL be the lot's quantity divided by its supplier part's pac
 #### Scenario: Exact packs
 
 - **GIVEN** 100 pieces at 0.02 and a pack size of 50
-- **WHEN** the lot is prepared
-- **THEN** the line is 2 at 1.00
+- **WHEN** the lot is prepared and received
+- **THEN** the line and the receive are for 2 at 1.00, and the stock is 100 pieces at 0.02
 
 #### Scenario: Not exact
 
@@ -118,13 +124,19 @@ For a lot that will be received, preparation SHALL block when it has no location
 
 ### Requirement: An order InvenTree already has
 
-Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. An order with no number SHALL be planned without this check.
+Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number over 64 characters SHALL block with `order_number_too_long`. An order with no number SHALL be planned without this check.
 
 #### Scenario: Made by hand
 
 - **GIVEN** PO-0009 in InvenTree with the same supplier and order number
 - **WHEN** the first round is prepared
 - **THEN** it is blocked and links to PO-0009
+
+#### Scenario: Replacing a cancelled order
+
+- **GIVEN** an order the batch made that was cancelled, and the setting turned off and on
+- **WHEN** the next round is prepared
+- **THEN** a new order with the same number is planned
 
 #### Scenario: Number differs in case
 
@@ -134,7 +146,7 @@ Before planning a new order with a number, preparation SHALL read the supplier's
 
 ### Requirement: An order that can't take the round
 
-Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold or cancelled, and with `order_deleted` once InvenTree says it is deleted. When it is complete, the lots SHALL be linked to it without lines, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
+Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without lines, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
 
 #### Scenario: Complete already
 
@@ -146,7 +158,7 @@ Preparation SHALL read an order an earlier round made. It SHALL block with `orde
 
 - **GIVEN** an order someone cancelled
 - **WHEN** a later round is prepared
-- **THEN** it is blocked, naming the order's status
+- **THEN** it is blocked, and says how to start a new order or go on without one
 
 ### Requirement: Warning before an order closes early
 
@@ -186,9 +198,33 @@ A round that receives lots SHALL offer **This finishes the order**. It SHALL sta
 - **WHEN** Prepare opens
 - **THEN** the box isn't ticked, and the plan leaves the order open
 
-### Requirement: A line made earlier must still match
+### Requirement: A line made earlier is found and compared
 
-When an earlier round made a lot's line but not its stock, preparation SHALL use that line. When its quantity, price or supplier part differs from the lot, it SHALL block with `order_line_differs`, showing both values.
+Preparation SHALL look for each lot's own reference in the lines of every order the batch made, whatever its status and the receiving choice. One on the current order that equals the lot SHALL be used. One with another quantity, price or supplier part, or a second with the same reference, SHALL block with `order_line_differs`. One with anything received SHALL block with `order_line_received`. A line whose lot is gone, or excluded with nothing received, SHALL be named in a warning.
+
+#### Scenario: Received by hand, then the order completed
+
+- **GIVEN** a lot whose receive was refused, whose line someone then received in InvenTree, which completed the order
+- **WHEN** the lot is prepared again
+- **THEN** it is blocked, no stock is planned, and the issue says that its stock may already be there
+
+#### Scenario: Received by hand, then link only
+
+- **GIVEN** the same lot, with the order still open and the batch changed to link only
+- **WHEN** it is prepared again
+- **THEN** it is blocked in the same way
+
+#### Scenario: Line deleted
+
+- **GIVEN** a lot whose unreceived line someone deleted in InvenTree
+- **WHEN** it is prepared again
+- **THEN** a new line is planned
+
+#### Scenario: Lot split since
+
+- **GIVEN** a lot that was split after its line was made
+- **WHEN** its new lots are prepared
+- **THEN** each gets its own line, and a warning names the old one
 
 #### Scenario: Refused receive, then prepared again
 
@@ -201,3 +237,33 @@ When an earlier round made a lot's line but not its stock, preparation SHALL use
 - **GIVEN** that line for 10, and a lot now counted as 9
 - **WHEN** it is prepared
 - **THEN** it is blocked, and says to change the line in InvenTree or the lot here
+
+## MODIFIED Requirements
+
+### Requirement: Provenance in the plan
+
+Preparation SHALL store, and the plan SHALL name by digest, a provenance basis for the Parts, manufacturer parts, supplier parts, stock items, companies and purchase order the plan can create or change: each value, who gave it, the sources known for it, the files and the lots. Approval SHALL refuse the preparation when a file the basis names was removed since. The basis SHALL add no effect to the plan, and the preview SHALL say how many records can get a file.
+
+#### Scenario: Removed evidence left out
+
+- **GIVEN** a batch with one removed photo
+- **WHEN** it is prepared
+- **THEN** the provenance basis doesn't name the removed photo.
+
+#### Scenario: Evidence removed before approval
+
+- **GIVEN** a prepared batch, and a photo cited by one of its values
+- **WHEN** the photo is removed and the preparation is then approved
+- **THEN** approval refuses it because evidence was removed, and the batch can be prepared again.
+
+#### Scenario: New proposal before approval
+
+- **GIVEN** a prepared batch, and a new proposal that holds the same value as one the operator confirmed
+- **WHEN** the preparation is approved
+- **THEN** it is accepted, and the basis doesn't name the new proposal.
+
+#### Scenario: Files don't count as effects
+
+- **GIVEN** ten lots, each with a new Part, manufacturer part, supplier part and stock item
+- **WHEN** they are prepared
+- **THEN** the preview says 40 records can get a provenance file, and the plan has the effects it would have without them.

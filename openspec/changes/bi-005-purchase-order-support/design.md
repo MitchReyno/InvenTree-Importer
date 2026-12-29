@@ -26,7 +26,7 @@ An order goes in an optional `purchaseOrder` field of `bench-effects-plan/5`. It
 
 Turning the setting on gives the order a `draft_id`, made by the client as other drafts' are. `executor_record_identity` claims it for the source, so a later round uses the order an earlier one made.
 
-InvenTree gives the number. The app sends none, because the next number can't be reserved. To find its own order again it sends a tag, `bench-order-` and 24 hex characters of a digest of the source and `draft_id`, and looks it up with `GET /api/order/po/?tag_name=`. Preparation and the create both look first. So an order whose create was answered as not made, but which landed late, is used and not made again. A line's key works the same way.
+InvenTree gives the number. The app sends none, because the next number can't be reserved. To find its own order again it sends a tag, `bench-order-` and 24 hex characters of a digest of the source and `draft_id`, and looks it up with `GET /api/order/po/?tag_name=`. Preparation and the create both look first. So an order whose create was answered as not made, but which landed late, is used and not made again. More than one order with the tag stops the round as `order_not_unique`. An order found by its tag is compared with the plan first: another supplier, number or date stops it as `order_differs`.
 
 - **Rejected: our own `reference`.** It must match the server's pattern, and a large number would distort InvenTree's next one.
 - **Rejected: finding it by `supplier_reference`.** It isn't unique, and someone else's order can have the same one.
@@ -45,28 +45,42 @@ InvenTree gives the number. The app sends none, because the next number can't be
 
 Order notes become one note on the order, as a stock item's do, because 1.7 has no `notes` field on an order. InvenTree fixes `creation_date` once the order exists, so preparation says when an order will be dated the day it is made. Text is planned as InvenTree stores it, by the rule catalogue records follow.
 
-After the order is made, its supplier, number and date can no longer be changed in the app. Capture shows them as text with a link to the order.
+After the order is made, its supplier, number and date can no longer be changed in the app. Capture shows them as text with a link to the order. A number kept from before that is longer than InvenTree's 64 characters blocks preparation with `order_number_too_long`.
 
 ### D4. Lines
 
-Each lot that has a supplier part gets its own line, sent with `merge_items: false` and `auto_pricing: false`. The line's `reference` is the app's own key: `bench-line-` and 32 hex characters of a digest of the lot's barcode.
+Each lot that has a supplier part gets its own line, sent with `merge_items: false` and `auto_pricing: false`. The line's `reference` is the app's own key: `bench-line-` and 32 hex characters of a digest of the lot's barcode, which is the same in every round.
 
 All of a round's lines are made before its first receive. Otherwise automatic completion could close the order halfway through the round.
 
-A 400 to a line isn't proof that nothing was stored: InvenTree saves the line and then the order, in two steps. So after a refusal or a lost reply the app reads the order's lines and looks for its key. Found, the line is its own. Not found after a refusal, it was refused. Not found after a lost reply, it is still unknown, and takes the operator's answer as other creates do.
+**The order is the only record of its lines.** Preparation, the create and every stock write read the order's lines and look for the lot's key. The lot's own claim already stops two rounds making its line at once. So nothing is stored that could outlive a line someone deletes, and a lot on a new order gets a new line. **Rejected: a claim on each line,** which would keep a lot from getting another after its order or line was deleted.
 
-A line made in an earlier round whose lot was never added is used again. Preparation compares it with the lot. A different quantity, price or supplier part stops the lot with `order_line_differs`, and says what to change in InvenTree. **Rejected: updating the line.** It is rare, and a `PATCH` without `auto_pricing` overwrites the price.
+| The order's lines show                                                                | What happens                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No line with the key                                                                  | A line is planned                                                                                                                                                                                     |
+| One, equal to the lot, nothing received                                               | It is used                                                                                                                                                                                            |
+| One with another quantity, price or supplier part                                     | `order_line_differs` stops the lot and says what to change in InvenTree                                                                                                                               |
+| One with anything received                                                            | `order_line_received` stops the lot before any stock write, received or linked, whatever the order's status. Its stock may already be in InvenTree, so the operator checks there and excludes the lot |
+| Two with the key                                                                      | `order_line_differs`, naming both                                                                                                                                                                     |
+| A line of ours whose lot was since split or merged, or excluded with nothing received | A warning names it, since its pieces could be added twice                                                                                                                                             |
+
+When a cancelled order was replaced by a new one, its lines are still read for anything received.
+
+A 400 to a line isn't proof that nothing was stored: InvenTree saves the line and then the order, in two steps. So after a refusal or a lost reply the app reads the lines again. Found, the line is confirmed. Not found after a refusal, it was refused. Not found after a lost reply, it is unknown, and takes the operator's answer as other creates do.
+
+**Rejected: updating a line that differs.** It is rare, and a `PATCH` without `auto_pricing` overwrites the price.
 
 ### D5. Receiving
 
-With **Receive**, a lot's stock is made by one receive of one line, in place of the stock create and the barcode link. It sends the quantity, location, status, batch code, packaging and the lot's `bi1:` barcode. Tags, the note and photos follow as they do now, and depend on the receive.
+With **Receive**, a lot's stock is made by one receive of one line, in place of the stock create and the barcode link. It sends the line's quantity in packs, which InvenTree multiplies by the pack size, with the location, status, batch code, packaging and the lot's `bi1:` barcode. Tags, the note and photos follow as they do now, and depend on the receive.
 
-1. **Check** first. Scan the lot's own key, as before any stock create: an owner stops the line. Read the order's line: anything already received stops it as `order_line_received`, because InvenTree lets a line be received twice over.
-2. **Receive.** The reply must be a list of one item with the planned Part, supplier part, order, quantity, location, status, batch, packaging and price, and the barcode's MD5.
-3. **A lost reply** is settled by a scan of the key. It names the item, or finds none.
-4. **None found** offers `resend_receive`. Sending it again is safe, because InvenTree refuses a barcode already in use, and checks again once it has locked the line. It is still offered at most once.
+1. **Check** first. Scan the lot's own key: an owner stops the line. Then read the order's line: anything already received stops it, because InvenTree lets a line be received twice over.
+2. **Receive.** The reply must be a list of one item with the planned Part, supplier part, order, quantity in pieces, location, status, batch, packaging and price, and the barcode's MD5.
+3. **A lost reply** is settled by a scan of the key. An owner that matches confirms the receive.
+4. **No owner:** read the line. If it shows nothing received, `resend_receive` is offered, once. InvenTree refuses a barcode already in use, and checks again once it has locked the line, so a late first receive can't be doubled. If it shows something received, scan again. Still no owner settles the receive as `order_line_received`.
+5. **Still nothing after the resend,** or a resend refused for another reason: the operator can answer "Not received" five minutes after the last send. It is accepted only when a new scan finds no owner and the line shows nothing received. A later round makes the same two reads before its own receive.
 
-A receive is all or nothing, so a 400 stored nothing. A 400 about the barcode is scanned rather than settled. InvenTree words it in two ways, from its two checks.
+A receive is all or nothing, so a 400 to its only send stored nothing. A 400 about the barcode is scanned rather than settled. InvenTree words it in two ways, from its two checks.
 
 Five things differ from a stock create, and preparation deals with each:
 
@@ -88,16 +102,29 @@ A lot with no line is always linked this way, in either mode.
 
 ### D7. Issuing and completing
 
-- **Issue** runs after the lines and before the first receive, when the order is Pending. It is skipped with **Link only**.
+- **Issue** runs after the lines and before the first receive, when a fresh read shows the order Pending. InvenTree would also issue an order that is on hold, so the app reads first. It is skipped with **Link only**.
 - **Complete** runs last, and only when the operator ticks **This finishes the order** while preparing. It needs every receive of the round confirmed and no other line outstanding. It never sends `accept_incomplete`.
 
-InvenTree 1.7 answers a repeat of either with a 400. A lost reply is settled by reading the order's status.
+Both are settled by reading the order's status, after a refusal or a lost reply:
 
-The box starts ticked when the round takes every lot of the batch that is still to be added. It isn't offered with **Link only**, or while the order has another line outstanding, which the page names. That happens when a lot was excluded after its line was made, or a round before only linked.
+| The status is                 | Issue or complete                                                           |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| The one asked for             | Confirmed                                                                   |
+| Unchanged, after a refusal    | Refused                                                                     |
+| Unchanged, after a lost reply | Offered again. InvenTree refuses a repeat, so a late first one does no harm |
+| Any other                     | Settled as not done, naming the status                                      |
+
+An issue that isn't confirmed rules out the round's receives. While it is unknown they wait.
+
+The box starts ticked when the round takes every lot of the batch that is still to be added. It isn't offered with **Link only**, or while the order has another line outstanding, which the page names. That happens when a lot was excluded after its line was made, or an earlier round only linked.
 
 ### D8. Supplier part numbers
 
-A line needs a supplier part of the order's supplier. For each lot the app takes, in order: the one the plan makes, the one with the lot's number, or the only one the Part has with that supplier. If the Part has several and none matches, the lot stops with `order_supplier_part_unclear`.
+A line needs a supplier part of the order's supplier. For each lot the app takes, in order: the one the plan makes, the one the operator chose for the lot, or the one with the lot's number. A lot with no number uses the only one the Part has with that supplier.
+
+Otherwise the lot stops with `order_supplier_part_unclear`, and Records lists the Part's supplier parts to choose from. This covers a cut-tape number on a Part that has only the reel's, where guessing would record the wrong product and pack. A number the Part doesn't have yet is added in InvenTree, because the app adds one supplier part for each supplier.
+
+If a supplier part that a line needs is refused or stopped by a conflict, its lot isn't added in that round and can be prepared again. Today such a lot's stock is still added, and it still is when no line needs it.
 
 If the lot has no number and its Part has no supplier part, the batch's setting decides:
 
@@ -107,7 +134,7 @@ If the lot has no number and its Part has no supplier part, the batch's setting 
 | Ask for a number    | The lot stops with `order_sku_required`                                              |
 | Use a placeholder   | A supplier part is made with `NO-SKU-` and 8 hex characters from the Part's identity |
 
-A placeholder is the same each time for one Part, so a later batch finds it. Match never uses one as a key, and pages show it as "Placeholder", so nobody takes it for the seller's number. Changing it to the real one is done in InvenTree.
+The digits come from the new Part's own ID in the app, or from the existing Part's ID in InvenTree. A later batch finds the Part's only supplier part and uses that, so it makes no second one. Match never uses one as a key, and pages show it as "Placeholder", so nobody takes it for the seller's number. Changing it to the real one is done in InvenTree.
 
 - **Rejected: one shared `NO-SKU`.** InvenTree allows it, but a search for it would find every such Part.
 
@@ -125,13 +152,13 @@ A round holds ten lots. Preparation reads the order, the server's settings and w
 
 - **Automatic completion is on, lots remain, and every line would be received:** a warning says that InvenTree will close the order after this round, that the remaining lots then can't have lines, and which InvenTree setting to turn off. The operator can go on.
 - **The order is already complete:** the remaining lots are linked without a line, and preparation says so. **Rejected: a second order,** which would split the purchase.
-- **The order is cancelled or on hold:** the round stops with `order_not_open`.
-- **Someone deleted the order:** the round stops with `order_deleted`. Turning the setting off and on starts a new one.
+- **The order is on hold:** the round stops with `order_not_open` until it is taken off hold in InvenTree.
+- **The order is cancelled or deleted:** the round stops with `order_ended`, since InvenTree can't reopen it. Turning the setting off and on starts a new one. Turning it off alone adds the remaining lots with no order.
 - **`PURCHASEORDER_REQUIRE_RESPONSIBLE` is on:** the round stops with `order_needs_responsible`, because the app has nobody to name.
 
-The settings are read again just before the first receive. If automatic completion was turned on since, and the round leaves the order open, it stops before receiving anything and needs preparing again.
+The order is read before the round's first order step and again before issue. The settings are read again just before the first receive. The round stops there, with nothing received, if automatic completion is on and would now close the order unexpectedly: it was off at preparation and the round leaves the order open, or a line of the round was refused. It also stops if InvenTree would now convert a price.
 
-Before a first order, preparation also lists the supplier's orders with the same number. One found stops the round with `order_exists` and links to it. InvenTree would accept a second, so this check is the only guard. An order made between it and the send is not caught.
+Before a first order, preparation also lists the supplier's orders with the same number, cancelled ones aside. One found stops the round with `order_exists` and links to it. InvenTree would accept a second, so this check is the only guard. An order made between it and the send is not caught.
 
 ### D11. How each write settles
 
@@ -140,32 +167,37 @@ Before a first order, preparation also lists the supplier's orders with the same
 | Create order        | Tag                | Nothing stored                               | Look up the tag. One found is ours. None stays unknown and takes the operator's answer |
 | Order note          | None               | As a stock note                              | As a stock note                                                                        |
 | Create line         | Line `reference`   | Read the lines first (D4)                    | Read the lines (D4)                                                                    |
-| Issue, complete     | The order's status | Read the status                              | Read the status                                                                        |
-| Receive             | Barcode            | Nothing stored, unless the barcode is in use | Scan (D5)                                                                              |
-| Provenance, archive | None               | As a stock attachment                        | As a stock attachment                                                                  |
+| Issue, complete     | The order's status | Read the status (D7)                         | Read the status (D7), then send again                                                  |
+| Receive             | Barcode            | Nothing stored, unless the barcode is in use | Scan, then the line (D5). One resend, then the operator's answer                       |
+| Provenance, archive | Its bytes          | As a provenance file today                   | As a provenance file today                                                             |
 
 Reading our own exact key is allowed today for barcodes only. This change widens that rule to the order's tag and a line's reference. Nothing is ever adopted by supplier, number or matching fields.
+
+Every unknown outcome has a way to end, because one left open would block the batch's later rounds.
 
 A refused or unmade order rules out its note, lines, issue, receives, links and completion. The round's Parts and other records are still made. Its lots aren't added, and can be prepared again. A refused line rules out only its lot.
 
 ### D12. The import archive
 
-As the brief set out. Preparation seals the batch's evidence list by digest. Just before sending, the server builds a store-only zip from the stored files, in a fixed order with fixed timestamps, so one list always gives the same bytes. The largest files are left out until it fits InvenTree's upload limit, 10 MiB, and the zip and the page name each one.
+As the brief set out, but sent as a [provenance file](../../../intake-server/src/execution/record-files.md) is: after the round has settled, by the same sender and journal. So a failed or unknown archive never blocks a round, a lot or a later round, and **Try again** already works.
 
-It is sent after the round's stock. A later round sends another only if the list has changed. The operator can leave it out while preparing.
+Preparation keeps the list of the batch's evidence, by digest, beside the provenance basis. Approval refuses the preparation if a listed file was removed since. The server then builds a store-only zip from the stored files, in a fixed order with fixed timestamps, so one list always gives the same bytes. The bytes are kept before they are first sent. The largest files are left out until it fits InvenTree's upload limit, 10 MiB, and the zip and the page name each one.
+
+A later round sends another only if its list differs from that of the order's last confirmed archive. The operator can leave it out while preparing.
 
 Node has no zip writer. Task 7 compares a maintained package with a small store-only writer before choosing.
 
 ## State, authority and failure behavior
 
-| Field                                             | Meaning                                                                                                                                                                                        | Set by                | Cleared by                                                                                              | Read by                        | Invariant                                                                   |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------- |
-| `settings_intent.purchase_order`                  | Whether the operator wants an order (`enabled`), and its `draft_id`, `receiving` (`receive` or `link`) and `missing_sku` (`link`, `ask` or `placeholder`). Absent means it was never turned on | A Batch settings save | Never. Turning it off sets `enabled` to false and keeps the rest, and is refused while the order exists | Capture, preparation           | A save changes `draft_id` only when the old one's order was read as deleted |
-| Plan `purchaseOrder`                              | What the round does with the order                                                                                                                                                             | Preparation           | Never                                                                                                   | Approval, apply, Changes       | Decoding derives the same steps, or refuses the plan                        |
-| `executor_record_identity`, kind `purchase_order` | The round that made the order                                                                                                                                                                  | Approval              | Released with its claim                                                                                 | Preparation, approval, Capture | One live claim for each `draft_id`                                          |
-| `executor_record_identity`, kind `order_line`     | The round that made a lot's line, by contribution                                                                                                                                              | Approval              | Released with its claim                                                                                 | Preparation, approval          | One live claim for each lot                                                 |
+| Field                                                               | Meaning                                                                                                                                                                                        | Set by                | Cleared by                                                                                                                  | Read by                                                                 | Invariant                                                                                   |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `settings_intent.purchase_order`                                    | Whether the operator wants an order (`enabled`), and its `draft_id`, `receiving` (`receive` or `link`) and `missing_sku` (`link`, `ask` or `placeholder`). Absent means it was never turned on | A Batch settings save | Never. Turning it off sets `enabled` to false and keeps the rest, and is refused while the order exists and isn't cancelled | Capture, preparation                                                    | A save changes `draft_id` only when the old one's order was read as cancelled or deleted    |
+| Plan `purchaseOrder`                                                | What the round does with the order                                                                                                                                                             | Preparation           | Never                                                                                                                       | Approval, apply, Changes                                                | Decoding derives the same steps, or refuses the plan                                        |
+| `executor_record_identity`, kind `purchase_order`                   | The round that made the order                                                                                                                                                                  | Approval              | Released with its claim                                                                                                     | Preparation, approval, Capture                                          | One live claim for each `draft_id`                                                          |
+| The lot's chosen supplier part, kept with its other Records choices | Which of the Part's supplier parts the lot was bought as                                                                                                                                       | A choice in Records   | Another choice, another Part, or another order supplier                                                                     | Preparation                                                             | It belongs to the lot's Part and the order's supplier, or it is ignored and asked for again |
+| The archive's list, stored by its digest and named by the plan      | The evidence files an archive holds                                                                                                                                                            | Preparation           | Never                                                                                                                       | The archive's builder, and preparation for the "already attached" check | It names only files present when it was made                                                |
 
-The order's number, status and lines are never stored as facts. Pages show what the last read said, with its time. The migration widens the checks on operation kinds, record identity kinds and conflicts. Rows written before it stay valid.
+The archive's bytes and result use the provenance files' existing tables. The order's number, status and lines are never stored as facts. Pages show what the last read said, with its time. The migration widens the checks on operation kinds, record identity kinds and conflicts. Rows written before it stay valid.
 
 **Authority.** The runner's writer sends every write. The web process gets only the new reads. Roles don't change: receiving needs `purchase_order.add`, which the writer has.
 
@@ -174,7 +206,7 @@ The order's number, status and lines are never stored as facts. Pages show what 
 - **Unit:** the plan's encoder and decoder, line quantity and price, keys, the supplier part choice, and every rule in D11.
 - **Contract:** settings and preparation schemas, with an order and without.
 - **Integration:** preparation against the fake for each block and warning, and apply for each write with its reply lost, refused and interrupted.
-- **Sequence:** a seeded test over rounds of one order. Its events are a lost reply, a refusal, a restart, someone receiving, completing or deleting in InvenTree, the setting changing, and a second window approving, each also between the calls of one round. Invariants: at most one order for a `draft_id`, one line and one item for a lot, no receive without a confirmed line, and no write after completion.
+- **Sequence:** a seeded test over rounds of one order. Its events are a lost reply, a refusal, a restart, someone receiving, completing, holding, cancelling or deleting in InvenTree, a line deleted there, a lot split or excluded, either setting changing, and a second window approving, each also between the calls of one round. Invariants: at most one order for a `draft_id`, one line for a lot on each order, one item for a lot counting one received by hand, every unknown outcome can end, no receive without a confirmed line, and no write after completion.
 - **UI:** the settings, the order in What will change and Added, and each recovery choice.
 - **Real server:** `pnpm dev:qualify` on the local InvenTree 1.7, gated on Mitch's go-ahead.
 
