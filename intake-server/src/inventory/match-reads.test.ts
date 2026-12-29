@@ -476,7 +476,8 @@ describe('match-reads', () => {
     )
     const company = rowOf('manufacturer_create') as { name: string }
     const companies = { kind: 'list_companies', name: company.name, ...first } as const
-    const maker = { pk: '7', name: company.name, email: null, is_manufacturer: true }
+    const roles = { is_manufacturer: true, is_supplier: false }
+    const maker = { pk: '7', name: company.name, email: null, ...roles }
     assert.deepEqual(await read(companies, [company]), { kind: 'found', count: 1, rows: [maker] })
 
     // A row the filter should have left out says the answer is not for this question.
@@ -488,6 +489,7 @@ describe('match-reads', () => {
       [top, child],
       [{ ...companies, name: 'Acme' }, company],
       [companies, { ...company, is_manufacturer: undefined }],
+      [companies, { ...company, is_supplier: undefined }],
     ] as const) {
       assert.deepEqual(await read(operation, [row]), malformed, JSON.stringify(operation))
     }

@@ -13,24 +13,26 @@ import {
   type CatalogueBinding,
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
-import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
+import type { CompanyBinding, PartBinding } from '#/execution/effects/effects-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import type { MatchListResult, MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
-import { lotOfDraft } from './catalogue-bindings.service.ts'
+import { lotOfDraft, lotOfSupplier } from './catalogue-bindings.service.ts'
 import {
   CLASH_PAGE,
   clashIn,
   clashRead,
   twinIn,
   twinRead,
+  type Clash,
   type ClashRow,
-  type ExistingRecord,
+  type RecordDraft,
 } from './catalogue-clashes.ts'
-import { draftIssue, draftName } from './catalogue-material.ts'
+import { draftIssue, draftName, shortened } from './catalogue-material.ts'
 import { eachOf } from './each-of.ts'
+import { issue } from './issue.ts'
 import { journalledReader, listIntent } from './match/match-gate.service.ts'
 import { selectDraftListReads } from './match/match-validations.repository.ts'
 import type { ManualMaterial } from './model.ts'
@@ -57,7 +59,7 @@ async function findClash(
   reader: MatchReader,
   operation: MatchListOperation,
   catalogue: Catalogue,
-  binding: CatalogueBinding,
+  binding: RecordDraft,
 ) {
   const seen = new Set<string>()
   let total: number | undefined
@@ -86,51 +88,71 @@ async function findClash(
   return 'too_many'
 }
 
-function uncheckedText(binding: CatalogueBinding, reason: 'unknown' | 'too_many') {
+function uncheckedText(binding: RecordDraft, reason: 'unknown' | 'too_many') {
   return reason === 'unknown'
     ? `InvenTree couldn’t be checked for ${draftName(binding)}. No executable preparation was created; prepare again.`
     : `Too many InvenTree records match the name of ${draftName(binding)} to check it. Use a record InvenTree has, or a longer name.`
 }
 
-function clashIssue(
-  binding: CatalogueBinding,
-  lotId: string,
-  { supplierOnly, ...existing }: ExistingRecord & { supplierOnly?: true },
-) {
-  const label = binding.kind === 'category_parameter' ? '' : ` “${existing.label}”`
-  const use = supplierOnly
-    ? 'Mark it as a manufacturer there, then use it instead.'
-    : 'Use it instead.'
-  return draftIssue(
-    'catalogue_record_exists',
-    `InvenTree would refuse ${draftName(binding)}: it already has this record${label}. ${use}`,
-    binding,
-    lotId,
-    existing,
-  )
+function clashText(binding: RecordDraft, { lacksRole, label }: Clash) {
+  const kind = 'kind' in binding ? binding.kind : 'supplier'
+  const record = kind === 'supplier' ? 'this company' : 'this record'
+  const named = kind === 'category_parameter' ? '' : ` “${shortened(label)}”`
+  const place = 'kind' in binding || binding.onlyForParts ? '' : ' in Batch settings'
+  const use = lacksRole
+    ? `Mark it as a ${kind} there, then use it instead${place}.`
+    : `Use it instead${place}.`
+  return `InvenTree would refuse ${draftName(binding)}: it already has ${record}${named}. ${use}`
+}
+
+/** What a preparation is to create, and from which lots. */
+interface PlannedDrafts {
+  material: Pick<ManualMaterial, 'effects' | 'partChanges'>
+  parts: readonly PartBinding[]
+  catalogue: Catalogue
+  companies: readonly CompanyBinding[]
 }
 
 /**
- * Blocks each new draft InvenTree would refuse as a duplicate, naming the record it has, and each
- * whose list couldn't be read in full: a refused or partial list is never absence. Run before the
- * detail reads, which then prove a category these lists were filtered by still exists.
+ * An issue about one new record. A new supplier isn't a catalogue draft, so its issue holds only
+ * text, on a lot that needs it. The batch's own goes with every lot, so its issue names none.
+ */
+function recordIssue(
+  { material, parts, catalogue }: PlannedDrafts,
+  binding: RecordDraft,
+  code: string,
+  message: string,
+  existing: { pk: string; label: string } | null = null,
+) {
+  if ('kind' in binding) {
+    const lotId = lotOfDraft(material, parts, catalogue, binding.draftId)
+    return draftIssue(code, message, binding, lotId, existing)
+  }
+  const lotId = binding.onlyForParts ? lotOfSupplier(material, parts, binding.draftId) : null
+  return issue(code, message, lotId)
+}
+
+/**
+ * Blocks each new draft, a new supplier's included, that InvenTree would refuse as a duplicate,
+ * naming the record it has, and each whose list couldn't be read in full: a refused or partial list
+ * is never absence. Run before the detail reads, which then prove a category these lists were
+ * filtered by still exists.
  */
 export async function observeCatalogueClashes(
   pool: Pool,
   reader: MatchReader | undefined,
   scope: { batchId: string; commandId: string },
-  material: Pick<ManualMaterial, 'catalogue'>,
-  catalogue: Catalogue,
+  planned: PlannedDrafts,
   deadline: number,
 ): Promise<ManualIssueDto[]> {
+  const { catalogue, companies } = planned
   const issues = await eachOf(
-    catalogue.filter((binding) => !binding.prior),
+    [...catalogue, ...companies].filter((binding) => !binding.prior),
     async (binding) => {
       const operation = clashRead(catalogue, binding)
       if (!operation) {
         return []
       }
-      const lotId = lotOfDraft(material, binding.draftId)
       const journal =
         reader &&
         journalledReader(
@@ -143,9 +165,13 @@ export async function observeCatalogueClashes(
       if (clash === null) {
         return []
       }
-      return typeof clash === 'string'
-        ? [draftIssue('inventory_read_unavailable', uncheckedText(binding, clash), binding, lotId)]
-        : [clashIssue(binding, lotId, clash)]
+      if (typeof clash === 'string') {
+        const text = uncheckedText(binding, clash)
+        return [recordIssue(planned, binding, 'inventory_read_unavailable', text)]
+      }
+      const { pk, label } = clash
+      const text = clashText(binding, clash)
+      return [recordIssue(planned, binding, 'catalogue_record_exists', text, { pk, label })]
     },
   )
   return issues.flat()
@@ -223,8 +249,8 @@ const MADE_MODELS = {
   manufacturer: 'company',
 } as const satisfies Record<CatalogueDraftKind, InventoryModelDto>
 
-/** A draft an earlier run may have made: a catalogue draft, or a new supplier. */
-export type MadeBinding = CatalogueBinding | CompanyBinding
+/** A draft an earlier run may have made. */
+export type MadeBinding = RecordDraft
 
 const madeModel = (binding: MadeBinding): InventoryModelDto =>
   'kind' in binding ? MADE_MODELS[binding.kind] : 'company'
@@ -295,21 +321,24 @@ export function madeReceipt(catalogue: Catalogue, binding: MadeBinding, bytes: B
   return { model: madeModel(binding), pk, outcome: 'found', label, mapping }
 }
 
-/** Refuses a preparation whose journalled reads aren't exactly the ones its new drafts need. */
+/**
+ * Refuses a preparation whose journalled reads aren't exactly the ones its new drafts need. A
+ * supplier may have been looked for and then made by a run before the plan was written.
+ */
 export async function requireCatalogueReads(
   client: PoolClient,
   scope: { batchId: string; commandId: string },
   catalogue: Catalogue,
+  companies: readonly CompanyBinding[],
 ) {
   const reads = await selectDraftListReads(client, scope.batchId, scope.commandId)
-  const expected = new Map(
-    catalogue
-      .filter((binding) => !binding.prior)
-      .flatMap((binding) => {
-        const operation = clashRead(catalogue, binding)
-        return operation ? [[binding.draftId, operation] as const] : []
-      }),
+  const admitted = [...catalogue.filter((binding) => !binding.prior), ...companies].flatMap(
+    (binding) => {
+      const operation = clashRead(catalogue, binding)
+      return operation ? [{ binding, operation }] : []
+    },
   )
+  const expected = new Map(admitted.map(({ binding, operation }) => [binding.draftId, operation]))
   const pages = new Map<string, number>()
   for (const read of reads) {
     const operation = expected.get(read.draftId)
@@ -326,7 +355,7 @@ export async function requireCatalogueReads(
     }
     pages.set(read.draftId, page + 1)
   }
-  if (pages.size !== expected.size) {
+  if (admitted.some(({ binding }) => !binding.prior && !pages.has(binding.draftId))) {
     fail('retained_preparation_corrupt', 409)
   }
 }

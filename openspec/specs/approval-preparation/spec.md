@@ -550,6 +550,8 @@ A lot whose stock batch or packaging InvenTree would refuse as HTML SHALL be blo
 
 Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft that InvenTree would refuse as a duplicate of an existing record SHALL be blocked with `catalogue_record_exists`, offering that record. A list that is refused or not read in full SHALL NOT count as absence.
 
+An issue about a draft SHALL name a lot whose new Part is still to be made from it, or whose changes to an existing Part name it. It SHALL name a lot whose Part an earlier round made only when no other selected lot uses the draft.
+
 #### Scenario: Two-level category for a new Part
 
 - **GIVEN** lot A's new Part in draft category "EPROM" under draft "Memory" under existing "Integrated Circuits"
@@ -605,6 +607,40 @@ Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, 
 - **GIVEN** lot A's confirmed run created "Memory", and the draft is then renamed "RAM"
 - **WHEN** lot B, which also uses that draft, is prepared
 - **THEN** it is blocked with `prior_record_spec_changed`, naming the draft.
+
+#### Scenario: Draft shared with a Part already made
+
+- **GIVEN** lot A's confirmed run created its Part and "Memory", and the draft is then renamed "RAM"
+- **WHEN** another lot of that Part is prepared with lot B, whose new Part also uses the draft
+- **THEN** the issue names lot B.
+
+### Requirement: New supplier InvenTree already has
+
+A new supplier that InvenTree would refuse, because it already has a company of that name with no email, SHALL be blocked at preparation with `catalogue_record_exists`, whatever that company's roles. This SHALL hold whether the batch's settings, a new Part or a supplier part for an existing Part names the supplier. The issue SHALL name the company, and SHALL say to mark it as a supplier when it isn't one. When only Parts name the supplier, the issue SHALL name a lot that needs it. The names SHALL be compared as InvenTree stores them. A list that is refused or not read in full SHALL block with `inventory_read_unavailable`.
+
+#### Scenario: Supplier name held by a manufacturer
+
+- **GIVEN** a batch whose settings add the new supplier "Rockby", and InvenTree has a manufacturer-only company "Rockby" with no email
+- **WHEN** a lot is prepared
+- **THEN** it is blocked with `catalogue_record_exists`, saying to mark "Rockby" as a supplier and use it instead.
+
+#### Scenario: Supplier only a Part names
+
+- **GIVEN** a new supplier that only lot A's new Part names, and InvenTree already has that supplier
+- **WHEN** lot A is prepared
+- **THEN** the issue names lot A.
+
+#### Scenario: Company of that name with an email
+
+- **GIVEN** a new supplier "Rockby", and InvenTree's only company "Rockby" has an email
+- **WHEN** a lot is prepared
+- **THEN** the supplier is planned, because InvenTree accepts it.
+
+#### Scenario: Supplier an earlier round made
+
+- **GIVEN** a confirmed run created the new supplier "Rockby"
+- **WHEN** a later lot that uses it is prepared
+- **THEN** it uses that company, and no name is looked for.
 
 ### Requirement: Catalogue text is planned as InvenTree stores it
 

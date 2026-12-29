@@ -102,6 +102,52 @@ describe('a new supplier through review, preparation and apply', () => {
     )
   })
 
+  test('one InvenTree has as a company is named, wherever the batch names it', async (t) => {
+    const { capture, fake, edit, rockby, issues, prepared, sent } = await suppliedBatch(t)
+    const seeded = { name: 'Rockby', is_manufacturer: true, is_supplier: false }
+    // One with an email is no clash: InvenTree keeps a name and email unique together.
+    await fake.seedCatalogue({ companies: [{ ...seeded, pk: 5003, email: 'a@rockby.test' }] })
+    await prepared()
+    await fake.seedCatalogue({ companies: [{ ...seeded, pk: 5004 }] })
+    const found = async () =>
+      (await issues()).map(({ code, lot_id, message }) => [code, lot_id, message])
+    const said = (use: string) =>
+      `InvenTree would refuse the new supplier “Rockby”: it already has this company “Rockby”. Mark it as a supplier there, then use it instead${use}.`
+    const exists = 'catalogue_record_exists'
+    assert.deepEqual(await found(), [[exists, null, said(' in Batch settings')]])
+
+    // Its name is compared as InvenTree would store it.
+    await edit(supplierSettings([{ ...rockby, name: 'Rock\u200eby' }]))
+    assert.deepEqual(await found(), [[exists, null, said(' in Batch settings')]])
+
+    // Once only Parts name it, the issue is on a lot that needs it.
+    await edit(supplierSettings([{ draft_id: randomUUID(), name: 'Mouser' }]))
+    assert.deepEqual(await found(), [[exists, capture.a.id, said('')]])
+    assert.isEmpty(await sent('/api/company/'))
+  })
+
+  test('one with the name of a new manufacturer waits, and then finds the one a round made', async (t) => {
+    const { capture, edit, rockby, issues, prepared, applied } = await suppliedBatch(t)
+    // Capture refuses the name of A's new manufacturer as typed, not one InvenTree would store as it.
+    await edit(supplierSettings([{ ...rockby, name: 'Ac\u200eme' }]))
+    const [both, ...others] = await issues()
+    assert.isEmpty(others)
+    assert.deepInclude(both, { code: 'catalogue_draft_repeated', lot_id: capture.a.id })
+    assert.include(both!.message, 'Create it there as both')
+
+    await edit(supplierSettings([rockby]))
+    await applied(await prepared())
+    const mouser = { draft_id: randomUUID(), name: 'Mouser' }
+    const acme = { draft_id: randomUUID(), name: 'Ac\u200eme' }
+    await edit(supplierSettings([acme, rockby, mouser]))
+    const later = await issues([capture.b.id])
+    assert.deepEqual(
+      later.map(({ code, lot_id }) => [code, lot_id]),
+      [['catalogue_record_exists', null]],
+    )
+    assert.include(later[0]!.message, 'Mark it as a supplier there')
+  })
+
   test('renamed after a round made it, it holds the Parts still to be made', async (t) => {
     const batch = await suppliedBatch(t)
     const { capture, rockby, edit, prepared, applied, review, issues, fixture } = batch
@@ -160,6 +206,14 @@ describe('a new supplier through review, preparation and apply', () => {
       listed.map(({ label, state }: BatchRecordDto) => [label, state]),
       [['Rockby (new)', 'new']],
     )
+
+    const twin = { pk: 5003, name: 'Rockby', is_manufacturer: false, is_supplier: true }
+    await fixture.fake.seedCatalogue({ companies: [twin] })
+    assert.deepEqual(
+      (await batch.issues()).map(({ code, lot_id }) => [code, lot_id !== null]),
+      [['catalogue_record_exists', true]],
+    )
+    await fixture.db.pool.query('DELETE FROM fake_company WHERE pk = 5003')
 
     const preview = await prepared()
     const kinds = (await plan(preview)).effects!.map(({ kind }) => kind)

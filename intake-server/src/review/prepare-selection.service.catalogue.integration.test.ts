@@ -158,6 +158,46 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.deepEqual(await found(), [['inventory_read_unavailable', ids.memory]])
   })
 
+  test('a draft’s issue is on the lot that needs it, not one whose Part is already made', async (t) => {
+    const { capture, fake, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
+    await applied(await prepared())
+    // Lots are taken in ID order, so more of the made Part are added until one comes before B.
+    let first: string
+    do {
+      const known = new Set(capture.batch.lots.map(({ id }) => id))
+      await edit({
+        kind: 'add_lot',
+        label: 'More',
+        note: 'Counted 5.',
+        part_subject_id: capture.partId,
+      })
+      first = capture.batch.lots.find(({ id }) => !known.has(id))!.id
+    } while (first > capture.b.id)
+    await edit({ kind: 'lot', id: first, quantity: { mode: 'set', value: '5' } })
+    const found = async (lots: string[]) =>
+      (await issues(lots)).map((issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id])
+    const rename = (from: string, to: string) =>
+      edit({
+        kind: 'catalogue_draft',
+        op: 'update',
+        draft_id: ids.memory,
+        update: { kind: 'category', set: { name: to }, base: { name: from } },
+      })
+
+    await rename('Memory', 'RAM')
+    const changed = 'prior_record_spec_changed'
+    assert.deepEqual(await found([first, capture.b.id]), [[changed, ids.memory, capture.b.id]])
+    assert.deepEqual(await found([first]), [[changed, ids.memory, first]])
+    await rename('RAM', 'Memory')
+
+    await fake.deleteCatalogue('category', String((await sent('/api/part/'))[0]!.category))
+    assert.deepInclude(await found([first, capture.b.id]), [
+      'inventory_read_unavailable',
+      ids.memory,
+      capture.b.id,
+    ])
+  })
+
   test('a record a run made can also be chosen, and is then held to the name it was read by', async (t) => {
     const { capture, fake, addLotIn, prepared, applied, issues, sent } = await catalogueBatch(t)
     await applied(await prepared())

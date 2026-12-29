@@ -5,12 +5,22 @@ import { assert, describe, expect, test } from 'vitest'
 import {
   draftBindings,
   DRAFTS,
+  DRAFTED_SPEC,
+  draftReference,
+  partBinding,
+  SMALL,
   type CatalogueRecords,
   type DraftName,
 } from '#test/support/catalogue-plan.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { id } from '#test/support/effects-run-plan.ts'
+import { SUPPLIER, suppliedSpec, supplierBinding } from '#test/support/new-supplier.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import {
+  logicalEffectKey,
+  type CompanyBinding,
+  type PartBinding,
+} from '#/execution/effects/effects-plan.ts'
 import { sha256 } from '#/digest.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
@@ -23,6 +33,7 @@ import {
   observeCatalogueClashes,
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
+import type { ManualMaterial } from './model.ts'
 
 const LOT = id(101)
 const SCOPE = { batchId: id(1), commandId: id(2) }
@@ -97,22 +108,55 @@ const catalogueOf = (records: CatalogueRecords, names: DraftName[]) => {
   const bindings = draftBindings(records)
   return names.map((name) => bindings.get(DRAFTS[name].draftId)!)
 }
-const materialOf = (catalogue: CatalogueBinding[]) => ({
-  catalogue: catalogue.map((record) => ({ record, lotIds: [LOT], names: [] })),
+const effectOf = (lotId: string, { subjectId }: Pick<PartBinding, 'subjectId'>) => ({
+  lot_id: lotId,
+  part_operation_key: logicalEffectKey(subjectId, 'create_part'),
 })
+
+/** A new Part that needs each of these drafts and no other. */
+function partOf(catalogue: CatalogueBinding[]) {
+  const has = (name: DraftName) => catalogue.some(({ draftId }) => draftId === DRAFTS[name].draftId)
+  const { category, manufacturer } = SMALL.acme.spec!
+  const existing = suppliedSpec().parameters[0]!.category_mapping
+  const within = (['eprom', 'memory'] as const).find(has)
+  return partBinding({
+    ...DRAFTED_SPEC,
+    category: within ? draftReference(DRAFTS[within]) : category!,
+    parameters: has('grade')
+      ? [
+          {
+            template: draftReference(DRAFTS.grade),
+            category_mapping: has('gradeLink') ? draftReference(DRAFTS.gradeLink) : existing,
+            value: 'Military',
+          },
+        ]
+      : [],
+    manufacturer: has('acme') ? manufacturer! : null,
+  })
+}
+
+/** A preparation of one lot, whose new Part needs these drafts. */
+function plannedOf(
+  catalogue: CatalogueBinding[],
+  companies: CompanyBinding[] = [],
+  parts: PartBinding[] = [partOf(catalogue)],
+) {
+  const effects = parts.map((part) => effectOf(LOT, part)) as ManualMaterial['effects']
+  return { material: { effects, partChanges: new Map() }, parts, catalogue, companies }
+}
 
 async function observed(
   lists: Parameters<typeof inventory>[0],
   catalogue: CatalogueBinding[],
-  reads = inventory(lists),
+  planned = plannedOf(catalogue),
 ) {
+  const reads = inventory(lists)
   const retained = journal()
   const issues = await observeCatalogueClashes(
     retained.pool,
     reads.reader,
     SCOPE,
-    materialOf(catalogue),
-    catalogue,
+    planned,
     DEADLINE,
   )
   issues.forEach((issue) => validate('ManualIssue', issue))
@@ -121,7 +165,8 @@ async function observed(
     asked: reads.asked,
     issues,
     found: issues.map(({ code, catalogue: draft }) => [code, draft?.draft_id, draft?.existing?.pk]),
-    retained: () => requireCatalogueReads(retained.pool as unknown as PoolClient, SCOPE, catalogue),
+    retained: (companies = planned.companies) =>
+      requireCatalogueReads(retained.pool as unknown as PoolClient, SCOPE, catalogue, companies),
   }
 }
 const named = (pk: number, name: string) => ({ pk: String(pk), name })
@@ -171,6 +216,63 @@ describe('catalogue-reads.service', () => {
     assert.include(issues[1]!.message, '“GRADE”. Use it instead.')
     assert.include((await taken(false)).issues[2]!.message, 'Mark it as a manufacturer there')
     await retained()
+  })
+
+  describe('a new supplier', () => {
+    const supplied = partBinding(suppliedSpec())
+    const company = { ...named(9, 'Rockby'), email: null, is_manufacturer: true }
+    const forParts = { onlyForParts: true } as const
+    const check = (rows: Row[], binding: CompanyBinding) =>
+      observed({ list_companies: { rows } }, [], plannedOf([], [binding], [supplied]))
+
+    test('InvenTree already has as a company is named, on a lot whose Part names it', async (t) => {
+      useClock(t, manualClock().clock)
+      for (const [is_supplier, fields, lot, said] of [
+        [true, forParts, LOT, 'this company “Rockby”. Use it instead.'],
+        [false, forParts, LOT, 'Mark it as a supplier there, then use it instead.'],
+        [true, {}, null, 'Use it instead in Batch settings.'],
+      ] as const) {
+        const { issues } = await check([{ ...company, is_supplier }], supplierBinding(fields))
+        assert.deepEqual(
+          issues.map(({ code, lot_id, catalogue }) => [code, lot_id, catalogue]),
+          [['catalogue_record_exists', lot, undefined]],
+        )
+        assert.include(issues[0]!.message, said)
+      }
+    })
+
+    test('is planned once the whole list was read without it, and only then', async (t) => {
+      useClock(t, manualClock().clock)
+      const binding = supplierBinding(forParts)
+      const { asked, intents, issues, retained } = await check([], binding)
+      assert.isEmpty(issues)
+      assert.deepEqual(asked, [{ kind: 'list_companies', name: 'Rockby', limit: 100, offset: 0 }])
+      assert.strictEqual(intents[0]!.lot_id, SUPPLIER.draftId)
+      await retained()
+      await retained([{ ...binding, prior: PRIOR }])
+      await expect(retained([])).rejects.toMatchObject({ message: 'retained_preparation_corrupt' })
+
+      const refused = { list_companies: { reason: 'permission' } } as const
+      const unread = await observed(refused, [], plannedOf([], [binding], [supplied]))
+      assert.deepEqual(
+        unread.issues.map(({ code, lot_id }) => [code, lot_id]),
+        [['inventory_read_unavailable', LOT]],
+      )
+      assert.include(unread.issues[0]!.message, 'the new supplier “Rockby”')
+    })
+
+    test('an earlier run made is not looked for', async (t) => {
+      useClock(t, manualClock().clock)
+      const { asked, issues, retained } = await check(
+        [{ ...company, is_supplier: true }],
+        supplierBinding({ prior: PRIOR }),
+      )
+      assert.isEmpty([...asked, ...issues])
+      await retained()
+      await expect(retained([supplierBinding()])).rejects.toMatchObject({
+        message: 'retained_preparation_corrupt',
+      })
+    })
   })
 
   test('a list that was refused, or not read in full, is never taken as empty', async (t) => {
@@ -224,14 +326,7 @@ describe('catalogue-reads.service', () => {
       [undefined, clock.now() + DEADLINE],
       [inventory().reader, clock.now()],
     ] as const) {
-      const issues = await observeCatalogueClashes(
-        pool,
-        reader,
-        SCOPE,
-        materialOf(memory),
-        memory,
-        deadline,
-      )
+      const issues = await observeCatalogueClashes(pool, reader, SCOPE, plannedOf(memory), deadline)
       assert.deepEqual(
         issues.map((issue) => [issue.code, issue.catalogue?.draft_id]),
         unread,

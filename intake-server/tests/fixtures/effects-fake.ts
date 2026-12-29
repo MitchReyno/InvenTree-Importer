@@ -2,6 +2,7 @@ import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-
 import { fullPart, unpurchaseablePart } from './inventory-match-lists.ts'
 import { ownRecordExists } from './inventree-1.5.0-fake.ts'
 import {
+  answer,
   FIRST_PKS,
   IMAGE_REFUSED,
   locationDeleted,
@@ -10,6 +11,7 @@ import {
   partDeleted,
   type FakeBehaviour,
 } from './inventree-1.5.0-shared.ts'
+import { companiesNamed } from './inventree-1.5.0-pickers.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -470,6 +472,11 @@ async function recordFakeRequest(
       return true
     }
     response.end(JSON.stringify({ pk: row.pk, ...row.body }))
+    return true
+  }
+  const { searchParams: query } = new URL(request.url ?? '/', 'http://effects-fake.invalid')
+  if (request.method === 'GET' && path === '/api/company/' && query.has('name')) {
+    answer(response, await companiesNamed({ client: pool, request, query, fault }))
     return true
   }
   const family =

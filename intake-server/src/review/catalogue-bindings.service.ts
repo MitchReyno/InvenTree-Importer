@@ -131,26 +131,15 @@ export function partCategoryPk(
   return pk ?? fail('prior_record_unconfirmed', 409)
 }
 
-/** The first selected lot that uses each draft, which its preparation issues name. */
-// TODO(#1603): this can be a lot whose Part is already made and needs nothing from the draft.
-export function lotOfDraft(material: Pick<ManualMaterial, 'catalogue'>, draftId: string) {
-  return material.catalogue.find(({ record }) => record.draftId === draftId)!.lotIds[0]!
-}
+type LotMaterial = Pick<ManualMaterial, 'effects' | 'partChanges'>
 
-/**
- * The first selected lot that needs a new supplier: its new Part, or the supplier part to add to
- * its existing one, names it. A Part an earlier run made has its supplier part already.
- */
-export function lotOfSupplier(
-  { effects, partChanges }: Pick<ManualMaterial, 'effects' | 'partChanges'>,
-  parts: readonly PartBinding[],
+/** The first selected lot of one of these Parts, or whose existing Part's changes name the draft. */
+function firstLot(
+  { effects, partChanges }: LotMaterial,
+  users: readonly PartBinding[],
   draftId: string,
 ) {
-  const creates = new Set(
-    parts
-      .filter((part) => partSupplierDraftId(part) === draftId)
-      .map(({ subjectId }) => logicalEffectKey(subjectId, 'create_part')),
-  )
+  const creates = new Set(users.map(({ subjectId }) => logicalEffectKey(subjectId, 'create_part')))
   return effects.find(
     (effect) =>
       ('part_operation_key' in effect && creates.has(effect.part_operation_key)) ||
@@ -158,6 +147,37 @@ export function lotOfSupplier(
         .get(effect.lot_id)
         ?.companies.some(({ company }) => 'draft_id' in company && company.draft_id === draftId),
   )?.lot_id
+}
+
+/**
+ * The lot an issue about a catalogue draft names: the first whose new Part is still to be made from
+ * it, or whose changes name it. A Part an earlier run made needs only its category, so its lot is
+ * named only when no other uses the draft.
+ */
+export function lotOfDraft(
+  material: LotMaterial,
+  parts: readonly PartBinding[],
+  catalogue: readonly CatalogueBinding[],
+  draftId: string,
+) {
+  const users = parts.filter((part) =>
+    catalogueFor(catalogue, [part]).some((binding) => binding.draftId === draftId),
+  )
+  const unmade = users.filter((part) => !part.prior)
+  return (firstLot(material, unmade, draftId) ?? firstLot(material, users, draftId))!
+}
+
+/**
+ * The same for a new supplier only Parts name. A Part an earlier run made has its supplier part
+ * already.
+ */
+export function lotOfSupplier(
+  material: LotMaterial,
+  parts: readonly PartBinding[],
+  draftId: string,
+) {
+  const users = parts.filter((part) => partSupplierDraftId(part) === draftId)
+  return firstLot(material, users, draftId)
 }
 
 const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
@@ -175,11 +195,17 @@ function priorRefusal(record: CatalogueBinding | CompanyBinding, code: PriorRefu
 }
 
 export function priorDraftIssues(
-  material: Pick<ManualMaterial, 'catalogue'>,
-  refused: KnownCatalogue['refused'],
+  material: LotMaterial,
+  parts: readonly PartBinding[],
+  { catalogue, refused }: KnownCatalogue,
 ) {
   return refused.map(({ binding, code }) =>
-    draftIssue(code, priorRefusal(binding, code), binding, lotOfDraft(material, binding.draftId)),
+    draftIssue(
+      code,
+      priorRefusal(binding, code),
+      binding,
+      lotOfDraft(material, parts, catalogue, binding.draftId),
+    ),
   )
 }
 
@@ -188,7 +214,7 @@ export function priorDraftIssues(
  * batch's own supplier goes with every lot, so its refusal is left to the whole request.
  */
 export function priorSupplierIssues(
-  material: Pick<ManualMaterial, 'effects' | 'partChanges'>,
+  material: LotMaterial,
   parts: readonly PartBinding[],
   refused: KnownCompanies['refused'],
 ) {
@@ -204,7 +230,8 @@ export function priorSupplierIssues(
  * for, such as one InvenTree has since been given, needs no second one.
  */
 export function staffTemplateIssues(
-  material: Pick<ManualMaterial, 'catalogue'>,
+  material: LotMaterial,
+  parts: readonly PartBinding[],
   catalogue: readonly CatalogueBinding[],
   found: readonly ManualIssueDto[],
 ) {
@@ -218,7 +245,7 @@ export function staffTemplateIssues(
         'template_needs_staff',
         `InvenTree only lets staff create a parameter, so Bench Intake can’t create ${draftName(binding)}. Create it in InvenTree, then use that one instead of the draft.`,
         binding,
-        lotOfDraft(material, binding.draftId),
+        lotOfDraft(material, parts, catalogue, binding.draftId),
       ),
     )
 }
@@ -228,7 +255,8 @@ export function staffTemplateIssues(
  * become one when their text is cleaned or when a draft one of them names has been created.
  */
 export function repeatedDraftIssues(
-  material: Pick<ManualMaterial, 'catalogue' | 'companies'>,
+  material: LotMaterial & Pick<ManualMaterial, 'companies'>,
+  parts: readonly PartBinding[],
   catalogue: readonly CatalogueBinding[],
 ) {
   const seen = new Set<string>()
@@ -245,6 +273,7 @@ export function repeatedDraftIssues(
       ),
     ]
   })
+  const supplierKeys = new Set(seen)
   const drafts = catalogue
     .filter((binding) => !binding.prior)
     .flatMap((binding) => {
@@ -256,9 +285,12 @@ export function repeatedDraftIssues(
       return [
         draftIssue(
           'catalogue_draft_repeated',
-          `This batch drafts ${draftName(binding)} twice, and InvenTree would refuse the second. Use one draft for both.`,
+          // A Part can't take a new supplier as its manufacturer, so one draft can't serve both.
+          supplierKeys.has(key)
+            ? `This batch adds ${draftName(binding)} as a new supplier too, and InvenTree would refuse the second. Create it there as both, then use that one in place of each.`
+            : `This batch drafts ${draftName(binding)} twice, and InvenTree would refuse the second. Use one draft for both.`,
           binding,
-          lotOfDraft(material, binding.draftId),
+          lotOfDraft(material, parts, catalogue, binding.draftId),
         ),
       ]
     })

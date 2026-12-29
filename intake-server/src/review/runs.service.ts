@@ -437,6 +437,7 @@ export async function retainedPreparation(
       client,
       { batchId: row.batch_id, commandId: row.prepare_command_id },
       catalogue,
+      plan.companies ?? [],
     )
   }
   if (

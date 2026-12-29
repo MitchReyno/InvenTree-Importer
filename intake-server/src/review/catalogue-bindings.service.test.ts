@@ -5,6 +5,7 @@ import {
   cataloguePlan,
   draftBindings,
   DRAFTS,
+  draftedPart,
   SMALL,
   type CatalogueRecords,
 } from '#test/support/catalogue-plan.ts'
@@ -34,14 +35,21 @@ useSystemClock()
 
 const LOTS = [id(101), id(102)]
 
+const lotOf = (lotId: string, { subjectId }: PartBinding) =>
+  ({
+    lot_id: lotId,
+    part_operation_key: logicalEffectKey(subjectId, 'create_part'),
+  }) as ManualMaterial['effects'][number]
+
 /** The drafts as Review reads them from the batch. */
 function material(
   records: CatalogueRecords = {},
-): Pick<ManualMaterial, 'catalogue' | 'companies' | 'partChanges'> {
+): Pick<ManualMaterial, 'catalogue' | 'companies' | 'effects' | 'partChanges'> {
   const catalogue = [...draftBindings(records).values()].map(
-    ({ specDigest: _digest, prior: _prior, ...record }) => ({ record, lotIds: LOTS, names: [] }),
+    ({ specDigest: _digest, prior: _prior, ...record }) => ({ record, names: [] }),
   )
-  return { catalogue, companies: [], partChanges: new Map() }
+  const effects = LOTS.map((lot) => lotOf(lot, draftedPart(records).binding))
+  return { catalogue, companies: [], effects, partChanges: new Map() }
 }
 
 /** The source after a run that made the small plan's category, or tried to. */
@@ -125,8 +133,8 @@ describe('catalogue-bindings.service', () => {
         'The new category “Memories” was changed',
       ],
     ] as const) {
-      const { refused } = await knownCatalogueBindings(...call)
-      const [issue, ...others] = priorDraftIssues(material(), refused)
+      const known = await knownCatalogueBindings(...call)
+      const [issue, ...others] = priorDraftIssues(material(), call[3], known)
       validate('ManualIssue', issue)
       assert.isEmpty(others)
       assert.deepInclude(issue, { code, lot_id: LOTS[0] })
@@ -141,12 +149,8 @@ describe('catalogue-bindings.service', () => {
     const [needs] = parts
     const prior = { pk: '8101', runId: RUN.runId, intentId: id(403) }
     const made: PartBinding = { ...needs!, subjectId: id(402), prior }
-    const createKey = ({ subjectId }: PartBinding) => logicalEffectKey(subjectId, 'create_part')
     // The first lot is of a Part an earlier round made, with its supplier part.
-    const effects = [
-      { lot_id: LOTS[0], part_operation_key: createKey(made) },
-      { lot_id: LOTS[1], part_operation_key: createKey(needs!) },
-    ] as ManualMaterial['effects']
+    const effects = [lotOf(LOTS[0]!, made), lotOf(LOTS[1]!, needs!)]
     const binding = supplierBinding({ onlyForParts: true })
     const code = 'prior_record_spec_changed' as const
     const issues = (of: Partial<ManualMaterial>, own = binding) =>
@@ -169,6 +173,24 @@ describe('catalogue-bindings.service', () => {
     assert.isEmpty(issues({}, supplierBinding()), 'the batch’s own')
   })
 
+  test('a draft’s issue is on a lot whose Part is still to be made from it, if there is one', () => {
+    const prior = { runId: RUN.runId, intentId: id(403), pk: '8101' }
+    const { binding: made } = draftedPart({ partPrior: prior, subjectId: id(402) })
+    const { binding: needs, catalogue } = draftedPart()
+    // The made Part's lot comes first, and still names the category its stock checks.
+    const effects = [lotOf(LOTS[0]!, made), lotOf(LOTS[1]!, needs)]
+    const lot = (draft: { draftId: string }, partChanges = new Map(), parts = [made, needs]) =>
+      lotOfDraft({ effects, partChanges }, parts, catalogue, draft.draftId)
+
+    for (const draft of [DRAFTS.eprom, DRAFTS.memory, DRAFTS.gradeLink, DRAFTS.acme]) {
+      assert.strictEqual(lot(draft), LOTS[1], draft.kind)
+    }
+    assert.strictEqual(lot(DRAFTS.memory, new Map(), [made]), LOTS[0], 'only a made Part uses it')
+    const company = { draft_id: DRAFTS.acme.draftId, kind: 'manufacturer' }
+    const changes = new Map([[LOTS[0]!, { companies: [{ role: 'manufacturer', company }] }]])
+    assert.strictEqual(lot(DRAFTS.acme, changes), LOTS[0], 'its existing Part needs it')
+  })
+
   test('a Part an earlier run made must have its category', () => {
     const [part] = cataloguePlan().plan.parts
     assert.throws(
@@ -181,8 +203,13 @@ describe('catalogue-bindings.service', () => {
 
   test('a new parameter a staff user must create is named, unless it has an issue already', () => {
     const { grade } = DRAFTS
-    const issues = (records: CatalogueRecords, found: Parameters<typeof staffTemplateIssues>[2]) =>
-      staffTemplateIssues(material(records), [...draftBindings(records).values()], found)
+    const issues = (records: CatalogueRecords, found: Parameters<typeof staffTemplateIssues>[3]) =>
+      staffTemplateIssues(
+        material(records),
+        [draftedPart(records).binding],
+        [...draftBindings(records).values()],
+        found,
+      )
         .filter(({ catalogue }) => catalogue?.draft_id === grade.draftId)
         .map(({ code, lot_id }) => [code, lot_id])
 
@@ -194,21 +221,26 @@ describe('catalogue-bindings.service', () => {
   })
 
   test('two drafts that would be one record are named, once each', () => {
-    const { grade, acme, eprom } = DRAFTS
-    const issues = (records: CatalogueRecords, companies: string[] = []) =>
+    const { grade, acme } = DRAFTS
+    const repeats = (records: CatalogueRecords, companies: string[] = []) =>
       repeatedDraftIssues(
         {
           ...material(records),
           companies: companies.map((name) => ({ spec: { name } })) as ManualMaterial['companies'],
         },
+        [draftedPart(records).binding],
         [...draftBindings(records).values()],
-      ).map((issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id])
+      )
+    const issues = (...args: Parameters<typeof repeats>) =>
+      repeats(...args).map((issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id])
 
     assert.isEmpty(issues({}))
     const twin = { ...grade, spec: { ...grade.spec, name: 'PULL-UP' } }
     const repeated = (draftId: string) => [['catalogue_draft_repeated', draftId, LOTS[0]]]
     assert.deepEqual(issues({ drafts: { grade: twin } }), repeated(grade.draftId))
     assert.deepEqual(issues({}, ['Acme']), repeated(acme.draftId))
+    assert.include(repeats({}, ['Acme'])[0]!.message, 'Create it there as both')
+    assert.include(repeats({ drafts: { grade: twin } })[0]!.message, 'Use one draft for both')
     // InvenTree keeps one company of a name, so two new suppliers of it can't both be made.
     const twice = issues({ drafts: { acme: { ...acme, spec: { name: 'Zeta' } } } }, ['A', 'B', 'A'])
     assert.deepEqual(twice, [['supplier_draft_repeated', undefined, null]])
@@ -223,6 +255,5 @@ describe('catalogue-bindings.service', () => {
       issues({ priors: { memory }, drafts: { gradeLink: beside } }),
       repeated(beside.draftId),
     )
-    assert.strictEqual(lotOfDraft(material(), eprom.draftId), LOTS[0])
   })
 })

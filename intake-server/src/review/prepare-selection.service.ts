@@ -227,7 +227,7 @@ function lotOfPart({ capture, material }: PreparationContext, partSubjectId: str
 
 function lotOfMade(context: PreparationContext, made: MadeBinding) {
   if ('kind' in made) {
-    return lotOfDraft(context.material, made.draftId)
+    return lotOfDraft(context.material, context.parts, context.catalogue, made.draftId)
   }
   return lotOfSupplier(context.material, context.parts, made.draftId)!
 }
@@ -581,9 +581,9 @@ export async function prepareSelection(
           claims,
         )
         const unusable = [
-          ...priorDraftIssues(selected.material, refused),
+          ...priorDraftIssues(selected.material, parts, { catalogue, refused }),
           ...priorSupplierIssues(selected.material, parts, refusedSuppliers),
-          ...repeatedDraftIssues(selected.material, catalogue),
+          ...repeatedDraftIssues(selected.material, parts, catalogue),
           ...partTextIssues(selected.material, parts, selected.capture.snapshot),
           ...batchRecordTextIssues(selected.material, companies),
           ...draftedValueIssues(selected.material, parts, catalogue),
@@ -679,12 +679,13 @@ export async function prepareSelection(
     pool,
     match.reader,
     { batchId, commandId: retained.commandId },
-    retained.material,
-    retained.catalogue,
+    retained,
     deadline,
   )
   if (!templateCreationAdmitted(retained.binding.capability)) {
-    readIssues.push(...staffTemplateIssues(retained.material, retained.catalogue, readIssues))
+    readIssues.push(
+      ...staffTemplateIssues(retained.material, retained.parts, retained.catalogue, readIssues),
+    )
   }
   readIssues.push(...(await observePreparation(pool, read, retained, deadline)))
   readIssues.push(
