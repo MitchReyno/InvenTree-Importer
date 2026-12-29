@@ -164,7 +164,6 @@ export async function knownCompanies(
     ),
   ])
   const refused: KnownCompanies['refused'] = []
-  // TODO(#1378): a supplier InvenTree already has as a company is only refused when it is sent.
   const companies: CompanyBinding[] = []
   for (const {
     draftId,

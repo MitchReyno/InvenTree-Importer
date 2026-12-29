@@ -65,8 +65,11 @@ test('a value its new parameter would refuse opens the draft and the Part that h
   const text = { ...valueIssue, code: 'part_text_unsupported', catalogue: undefined }
   expect(draftIssueLinks(catalogueBatch, text)).toEqual([part])
   // A supplier only Parts name has no draft record, so its issue opens the Part that chose it.
-  const supplier = { ...valueIssue, code: 'prior_record_spec_changed', catalogue: undefined }
-  expect(draftIssueLinks(catalogueBatch, supplier)).toEqual([part])
+  for (const code of ['prior_record_spec_changed', 'catalogue_record_exists']) {
+    const supplier = { ...valueIssue, code, catalogue: undefined }
+    expect(draftIssueLinks(catalogueBatch, supplier), code).toEqual([part])
+    expect(draftIssueLinks(catalogueBatch, { ...supplier, lot_id: null }), code).toEqual([])
+  }
 })
 
 test('every issue with a change to an existing Part opens that Part in Records', () => {

@@ -458,10 +458,8 @@ export function materialize(
   }
 
   /** Adds a draft the lot's plan creates, or the issue that InvenTree would refuse it. */
-  function useDraft(draft: Omit<MaterialCatalogueDraft, 'lotIds'>, lotId: string) {
-    const { draftId } = draft.record
-    const lotIds = [...(catalogue.get(draftId)?.lotIds ?? []), lotId]
-    catalogue.set(draftId, { ...draft, lotIds })
+  function useDraft(draft: MaterialCatalogueDraft, lotId: string) {
+    catalogue.set(draft.record.draftId, draft)
     const blocked = refusedDraftIssue(draft.record, lotId)
     if (blocked) {
       issues.push(blocked)
