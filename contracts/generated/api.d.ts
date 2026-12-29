@@ -7197,6 +7197,11 @@ export interface components {
             }[];
             step_id?: string;
             questions?: components["schemas"]["FieldQuestion"][];
+            companies?: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+            }[];
             fields?: string[];
         };
         Health: {
@@ -8469,6 +8474,7 @@ export interface components {
             field_basis?: {
                 lot_id: string;
                 basis: string;
+                manufacturer_name: string | null;
             };
             change: {
                 /** @constant */
