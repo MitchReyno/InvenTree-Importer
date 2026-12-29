@@ -127,6 +127,8 @@ A dispatched turn that ends without a final frame settles only from the turn's j
 - **Refusals and failed inbox reads** (`shared-vm/turns/turn-faults.ts`). The guest's greeting says `turn_faults: 1`. The coordinator then sends `turn_faults: 1` beside the recorded command, and beside a probe, and the guest strips it before hashing the command. A peer of an older build sends and gets the frames it always did.
   - A guest that refuses sends `{ turn_refused: <code> }` when its connection is still open, waits at most a second for the write, then closes. The code is from a fixed list, and any other error is `unclassified`.
   - A refused probe is no answer: the coordinator logs `vm_probe_refused` with the code and asks the next guest, as when a guest only closes.
+  - The runner's read of the inbox, for a host or a VM turn, fails only on an error that isn't brief or once brief ones last (`db/brief-failures.ts`: five in a row over at least a minute).
+    Until then a timeout or lost connection reads as an empty inbox, and the next poll tries again. The run is logged as `session_inbox_retrying`, then `session_inbox_recovered`, with the attempt.
   - A poll whose inbox read failed is answered `{ inbox_read_failed: true }` and logged as `vm_inbox_read_failed`. The guest's adapter records it as a failed delivery, and a turn it decides settles as `agent_delivery_failed`.
 
 - **Storing it.** With the worker unconfirmed, `ResearchReapPendingError.interruption` becomes the cause of `agent_reap_pending`, and the runner logs `session_reap_pending`. With a probe's answer, the coordinator logs `vm_turn_interrupted`.

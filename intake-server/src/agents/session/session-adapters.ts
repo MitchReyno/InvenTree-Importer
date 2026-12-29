@@ -53,7 +53,10 @@ export interface SessionTurn {
   toolUrl: string
   capability: string
   tools: readonly string[]
-  /** Pending operator items to put into the running turn, as text. */
+  /**
+   * Pending operator items to put into the running turn, as text. A read that failed briefly
+   * answers `undefined`, as an empty inbox does; a rejection ends the turn.
+   */
   nextDelivery: () => Promise<{ text: string; seq: bigint } | undefined>
   /** Called for each item the CLI accepted into the running turn. */
   onDelivered: (seq: bigint) => void
@@ -117,7 +120,6 @@ export function deliveryLoop(
         await sleep(DELIVERY_POLL_MS, { signal }).catch(() => undefined)
       }
     } catch (error) {
-      // TODO(#1551): one slow inbox read ends the turn, though the next would probably work.
       fail(error)
     }
   })()

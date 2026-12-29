@@ -2504,6 +2504,34 @@ Every surface that says how a session continues SHALL render only the continuati
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
+### Requirement: A brief database failure doesn't end a turn or stop the worker
+
+A host inbox read, or a step of the session worker's loop, that fails with a database timeout, a lost connection or a conflict SHALL be tried again at its next poll or pass, and SHALL count as failed only once such failures have come five in a row over at least a minute. Any other failure SHALL count at once. A failed step SHALL NOT hold up the pass's other steps. A read tried again SHALL give each item once and in order, also when the connection was lost after its commit. Losing the supervisor lock SHALL stop the worker at once. A worker that fails once it is ready SHALL stop with `session_agent_failed`, unless the failure has a code of its own, and never with `session_agent_startup_refused`.
+
+#### Scenario: One slow inbox read
+
+- **GIVEN** a running turn whose inbox read runs past the database's statement timeout
+- **WHEN** the next poll reads the inbox
+- **THEN** the turn is still running, and is given any item waiting there
+
+#### Scenario: A commit whose answer is lost
+
+- **GIVEN** a running turn whose inbox read commits and then loses its connection before the answer comes
+- **WHEN** the next poll reads the inbox
+- **THEN** the turn is given that read's item, once
+
+#### Scenario: A worker step times out
+
+- **GIVEN** a session worker with turns running
+- **WHEN** a step of its loop can't get a database connection in time
+- **THEN** the worker keeps its turns running and tries the step again on its next pass
+
+#### Scenario: Failures last
+
+- **GIVEN** a step of the worker's loop that has failed on every pass for over a minute
+- **WHEN** it fails again
+- **THEN** the worker stops with `session_agent_failed`
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.

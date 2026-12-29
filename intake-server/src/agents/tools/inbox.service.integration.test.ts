@@ -1,3 +1,4 @@
+import type { Pool, PoolClient } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import {
@@ -12,9 +13,41 @@ import {
 import { leadSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { callOnce, withSessions } from '#test/support/session-questions.ts'
 
 useSystemClock()
+
+type Query = (...given: unknown[]) => Promise<unknown>
+
+/** The pool, but the next connection it gives after `drop()` is lost once its COMMIT has run. */
+function droppingCommits(pool: Pool) {
+  let drops = 0
+  const connect = async () => {
+    const client = await pool.connect()
+    if (drops > 0) {
+      drops -= 1
+      const query = client.query.bind(client) as Query
+      // `transaction` destroys a client whose work failed, so no later user sees this one.
+      const lost: Query = async (...given) => {
+        const answer = await query(...given)
+        if (given[0] === 'COMMIT') {
+          throw new Error('Connection terminated unexpectedly')
+        }
+        return answer
+      }
+      client.query = lost as PoolClient['query']
+    }
+    return client
+  }
+  const dropping = new Proxy(pool, {
+    get: (target, key) => {
+      const value = key === 'connect' ? connect : Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return { pool: dropping, drop: () => (drops += 1) }
+}
 
 describe('acknowledging a steered turn’s items', () => {
   test('a steered turn acknowledges its delivered items, logs the advance and tells open readers', async () => {
@@ -67,6 +100,65 @@ describe('acknowledging a steered turn’s items', () => {
       const read = full(await question(fixture, capture.batch.id, asked.id!))
       assert.deepEqual(read.values[0].text, 'Contents verified')
       assert.deepEqual(read.delivery, { state: 'read', read_at: log[0].acked_at.toISOString() })
+    })
+  })
+  test('an item whose read lost its connection after the commit is given once, by the next read', async () => {
+    const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
+    await withSessions(async ({ fixture, capture, url }) => {
+      const lead = await leadSession(fixture, capture)
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
+        [lead.attempt],
+      )
+      await fixture.db.pool.query("UPDATE processing_attempt SET state='queued' WHERE id=$1", [
+        lead.attempt,
+      ])
+      const dropping = droppingCommits(fixture.runner.pool)
+      const given: string[] = []
+      const settled = await runSessionTurn(
+        {
+          pool: dropping.pool,
+          config: fixture.config,
+          host: {
+            codexExecutable: 'unused',
+            claudeExecutable: 'unused',
+            stateRoot: '/tmp',
+            env: {},
+          },
+          toolUrl: url,
+          drivers: {
+            'synthetic-session/1': async (turn) => {
+              const items: string[] = []
+              for (const key of ['first', 'second']) {
+                const { item_id } = await submitSessionInbox(fixture.api.pool, {
+                  binding: fixture.config,
+                  batchId: capture.batch.id,
+                  lineageId: lead.job,
+                  actorId: fixture.config.actorId,
+                  idempotencyKey: `chat:${key}`,
+                  kind: 'chat',
+                  payload: { text: key },
+                })
+                items.push(item_id)
+              }
+              for (const item of items) {
+                dropping.drop()
+                assert.isUndefined(await turn.nextDelivery())
+                const next = await turn.nextDelivery()
+                assert.include(next?.text, item)
+                given.push(item)
+                turn.onDelivered(next!.seq)
+              }
+              assert.isUndefined(await turn.nextDelivery())
+            },
+          },
+        },
+        lead.attempt,
+        new AbortController().signal,
+      )
+      assert.lengthOf(given, 2)
+      assert.notStrictEqual(settled, 'failed')
+      assert.notStrictEqual(settled, 'interrupted')
     })
   })
 })

@@ -62,6 +62,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/access-checks': 60,
     'intake/claude-turns': 400,
     'intake/dispatch-wait': 10,
+    'intake/brief-database-failures': 100,
     'intake/lot-claim': 4,
     'intake/chat-handover': 6,
     'intake/examine-lead-evidence': 4,

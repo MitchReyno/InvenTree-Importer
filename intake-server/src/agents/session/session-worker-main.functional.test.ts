@@ -16,6 +16,7 @@ import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { edit } from '#test/support/batch-routes.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
+import { backendPid, observeAnyBlocked } from '#test/support/pg-locks.ts'
 
 useSystemClock()
 
@@ -237,6 +238,55 @@ describe('session-worker', () => {
         waiting.attempt_id,
       ])
       assert.deepEqual(session.rows[0], { session_state: 'finished', capability_sha256: null })
+    },
+  )
+
+  test(
+    'a cancelled pass is tried again, and a failure once started stops the worker with its own code',
+    { timeout: 120000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const { fixture } = await formedBatch(t)
+      const root = await mkdtemp(join(tmpdir(), 'session-passes-'))
+      own(() => rm(root, { recursive: true, force: true }))
+      const stateRoot = join(root, 'state')
+      await mkdir(stateRoot, { mode: 0o700 })
+      const worker = syntheticWorker(fixture, root, stateRoot)
+      let output = ''
+      worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      own(stoppable(worker))
+      const until = async (done: () => boolean | Promise<boolean>, label: string) => {
+        const deadline = Date.now() + 40000
+        while (!(await done()) && Date.now() < deadline) {
+          await delay(50)
+        }
+        assert.ok(await done(), `${label}\n${output}`)
+      }
+      await until(() => output.includes('session supervisor ready'), 'ready')
+
+      // Every pass's dispatch reads the commands, so it waits here until its statement is cancelled.
+      const holder = await fixture.db.pool.connect()
+      own(async () => holder.release(true))
+      await holder.query('BEGIN')
+      await holder.query('LOCK TABLE command IN ACCESS EXCLUSIVE MODE')
+      const pid = await backendPid(holder)
+      await observeAnyBlocked(fixture.db.pool, pid)
+      await fixture.db.pool.query(
+        `SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+         WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))`,
+        [pid],
+      )
+      await until(() => output.includes('session_worker_step_retrying'), 'the step is retried')
+      await holder.query('ROLLBACK')
+      await until(() => output.includes('session_worker_step_recovered'), 'the step recovers')
+      assert.isNull(worker.exitCode, output)
+
+      // A table gone from under the worker is no brief failure.
+      await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
+      await until(() => worker.exitCode !== null, 'the worker stops')
+      assert.include(output, 'session_agent_failed')
+      assert.notInclude(output, 'session_agent_startup_refused')
     },
   )
 

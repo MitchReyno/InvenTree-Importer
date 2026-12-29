@@ -1,13 +1,18 @@
 import { conforms, type SessionRevisionV2Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
+import { check, fc } from '@invimport/test-kit/sequence'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import type { Pool, PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
+import { briefFailures } from '#/db/brief-failures.ts'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useSystemClock, withClock } from '#test/support/clocks.ts'
 import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeLotWork, outcomeRow } from '#test/support/fake-lot-work.ts'
 import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 import type { Row } from '#test/support/fake-tables.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 import {
   acknowledgeGroupLane,
   deliveryLineages,
@@ -20,6 +25,7 @@ import {
   resumeWithdrawn,
   turnOwed,
 } from './lot-delivery.service.ts'
+import { deliveryLoop } from './session-adapters.ts'
 
 useSystemClock()
 
@@ -231,6 +237,46 @@ async function world() {
   }
 }
 
+/**
+ * What happens at one database call: a timeout before it runs, a connection lost once it has, or
+ * a refusal no retry passes.
+ */
+type CallFault = 'none' | 'timeout' | 'lost' | 'refused'
+
+/**
+ * A pool whose every call first asks `next` what happens to it, by its statement. A connection
+ * lost once COMMIT has run is a commit whose answer never came. The rows stay as the statements
+ * left them: all a delivery read writes is a release, which `insertItemReleases` in
+ * `tools/inbox.repository.ts` keeps once per item (`ON CONFLICT DO NOTHING`).
+ */
+function faultyPool(pool: Pool, next: (statement: string) => CallFault): Pool {
+  const call = async <T>(statement: string, work: () => Promise<T>) => {
+    const fault = next(statement)
+    if (fault === 'timeout') {
+      throw Object.assign(new Error('canceling statement due to statement timeout'), {
+        code: '57014',
+      })
+    }
+    if (fault === 'refused') {
+      throw Object.assign(new Error('permission denied'), { code: '42501' })
+    }
+    const answer = await work()
+    if (fault === 'lost') {
+      throw new Error('Connection terminated unexpectedly')
+    }
+    return answer
+  }
+  const connect = async () => {
+    const client = await call('connect', () => pool.connect())
+    const query = client.query.bind(client) as (...given: unknown[]) => Promise<unknown>
+    const faulty = {
+      query: (...given: unknown[]) => call(String(given[0]), () => query(...given)),
+    }
+    return Object.assign(Object.create(client), faulty) as PoolClient
+  }
+  return { connect } as unknown as Pool
+}
+
 describe('lot-delivery.service', () => {
   describe('what a group is told', () => {
     test('is its own inbox, then that of each lot it can work on', async () => {
@@ -365,6 +411,134 @@ describe('lot-delivery.service', () => {
         `Inbox item ${items[2]} (sequence 1, lot ${THIRD.lot}, chat): {"text":"Look again."}`,
       ])
       assert.sameMembers(released, items)
+    })
+
+    test('gives an item again when the answer to its commit is lost', async () => {
+      const { add, pool } = await world()
+      const given = new GroupDeliveries()
+      const item = add(FIRST.job)
+      const faults: CallFault[] = ['lost']
+      const dropping = faultyPool(pool, (statement) =>
+        statement === 'COMMIT' ? (faults.shift() ?? 'none') : 'none',
+      )
+
+      await expect(nextGroupDelivery(dropping, group, given)).rejects.toThrow(
+        'Connection terminated',
+      )
+      assert.lengthOf(faults, 0)
+      const next = await nextGroupDelivery(dropping, group, given)
+      assert.include(next?.text, item)
+      assert.strictEqual(next?.seq, 1n)
+      assert.isUndefined(await nextGroupDelivery(dropping, group, given))
+    })
+
+    /** What one database call does, and which lane an item reaches just before it. */
+    const CALL = fc.record({
+      fault: fc.oneof(
+        { weight: 120, arbitrary: fc.constant<CallFault>('none') },
+        { weight: 10, arbitrary: fc.constant<CallFault>('timeout') },
+        { weight: 10, arbitrary: fc.constant<CallFault>('lost') },
+        { weight: 1, arbitrary: fc.constant<CallFault>('refused') },
+      ),
+      arrives: fc.oneof(
+        { weight: 12, arbitrary: fc.constant(undefined) },
+        { weight: 1, arbitrary: fc.constantFrom('controls', 'group', 'lot') },
+      ),
+    })
+    /** What the CLI does with an item: takes it, leaves it for a later turn, or its write fails. */
+    const WRITE = fc.oneof(
+      { weight: 12, arbitrary: fc.constant('taken' as const) },
+      { weight: 3, arbitrary: fc.constant('left' as const) },
+      { weight: 1, arbitrary: fc.constant('failed' as const) },
+    )
+
+    test('through any brief failures and arrivals, a turn is given each item once and in order', async () => {
+      await check(
+        'intake/brief-database-failures',
+        'inbox',
+        [
+          fc.array(CALL, { maxLength: 120 }),
+          // Whether each commit's answer is lost, which few of the calls would otherwise be.
+          fc.array(fc.boolean(), { maxLength: 8 }),
+          fc.array(WRITE, { maxLength: 12 }),
+        ],
+        async (calls, commits, writes) => {
+          const time = manualClock()
+          const logs = startLogCapture()
+          try {
+            await withClock(time.clock, async () => {
+              const { add, pool } = await world()
+              const lanes = { controls: [] as string[], group: [] as string[], lot: [] as string[] }
+              const arrive = (lane: keyof typeof lanes) => {
+                const lineage = lane === 'lot' ? FIRST.job : GROUP.lineage
+                lanes[lane].push(lane === 'controls' ? add(lineage, HOLD) : add(lineage))
+              }
+              arrive('group')
+              arrive('lot')
+              const left = [...calls]
+              const lostCommits = [...commits]
+              let ends = false
+              const faulty = faultyPool(pool, (statement) => {
+                // `transaction` drops the client when its rollback fails, and throws the first error.
+                if (statement === 'ROLLBACK') {
+                  return 'none'
+                }
+                assert.isFalse(ends, 'nothing is read once the turn must end')
+                const { fault, arrives } = left.shift() ?? { fault: 'none', arrives: undefined }
+                if (arrives) {
+                  arrive(arrives as keyof typeof lanes)
+                }
+                ends = fault === 'refused'
+                return fault === 'none' && statement === 'COMMIT' && lostCommits.shift()
+                  ? 'lost'
+                  : fault
+              })
+              const given = new GroupDeliveries()
+              const reads = briefFailures({ failed: 'retrying', recovered: 'recovered' })
+              const sent: string[] = []
+              const answers = [...writes]
+              const failures: unknown[] = []
+              const turn = new AbortController()
+              const stop = deliveryLoop(
+                {
+                  nextDelivery: () => reads.attempt(() => nextGroupDelivery(faulty, group, given)),
+                  onDelivered: (seq) => given.accept(seq),
+                },
+                async (text) => {
+                  sent.push(/^Inbox item (\S+)/.exec(text)![1]!)
+                  const answer = answers.shift() ?? 'taken'
+                  if (answer === 'failed') {
+                    ends = true
+                    throw new Error('the CLI refused the write')
+                  }
+                  return answer === 'taken'
+                },
+                turn.signal,
+                (error) => failures.push(error),
+              )
+              // Ends with the turn, or once polls find nothing more to fail, arrive or give.
+              for (let idle = 0; idle < 3 && failures.length === 0;) {
+                const before = sent.length
+                await nextTurn()
+                time.advance(500)
+                await nextTurn()
+                idle = left.length + lostCommits.length > 0 || sent.length > before ? 0 : idle + 1
+              }
+              turn.abort()
+              await stop()
+
+              assert.lengthOf(failures, ends ? 1 : 0)
+              for (const items of Object.values(lanes)) {
+                const got = sent.filter((item) => items.includes(item))
+                const due = ends ? items.slice(0, got.length) : items
+                assert.deepEqual(got, due, 'each lane is given in order, once')
+              }
+            })
+          } finally {
+            logs.stop()
+          }
+        },
+      )
     })
 
     test('acknowledges each inbox up to its first item the provider did not take', () => {

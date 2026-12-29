@@ -34,6 +34,7 @@ import { join } from 'node:path'
 import type { Pool, PoolClient } from 'pg'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { ProcessingInputV7Dto, SessionStateDto } from '@invimport/contracts'
+import { briefFailures } from '#/db/brief-failures.ts'
 import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { lockProcessingAttempt } from '#/processing/state.service.ts'
@@ -474,6 +475,7 @@ async function watchAttempt(pool: Pool, attemptId: string, control: AbortControl
       }
     } catch {
       // Database uncertainty stops new provider work.
+      // TODO(#1588): one brief database failure cancels the turn.
       control.abort()
     }
   }
@@ -626,6 +628,11 @@ export async function runSessionTurn(
   let accepted = 0n
   // A lot group's deliveries, by lineage, acknowledged per lineage through its accepted prefix.
   const groupDelivery = new GroupDeliveries()
+  // A poll is the retry: a read gives an item only once it has returned it.
+  const inboxReads = briefFailures(
+    { failed: 'session_inbox_retrying', recovered: 'session_inbox_recovered' },
+    { attempt_id: attemptId },
+  )
   const resumed = current.providerSessionId !== null
   let diagnostic: SessionFailureDto | undefined
   let diagnosticStage: SessionFailureDto['stage'] = 'startup'
@@ -665,42 +672,43 @@ export async function runSessionTurn(
     capability: current.capability,
     tools: sessionToolNames(current.manifest),
     // At least once: items stay pending until the session acknowledges them with read_inbox.
-    nextDelivery: async () => {
-      if (current.group) {
-        return nextGroupDelivery(pool, current.group, groupDelivery)
-      }
-      if (delivered === undefined) {
-        const cursor = await selectAckedSeq(pool, current.jobId)
-        delivered = BigInt(cursor.rows[0]?.acked_seq ?? '0')
-      }
-      const after = delivered
-      // Given under the batch's share lock, so an ungroup either withdraws it first or keeps it.
-      const next = await transaction(pool, async (client) => {
-        await lockInboxBatch(client, current.jobId)
-        const rows = await selectDeliverableAfter(
-          client,
-          current.jobId,
-          attemptId,
-          after.toString(),
-        )
-        await releaseInboxItems(
-          client,
-          rows.map((row) => row.id),
-        )
-        // Given as read_inbox gives it: no reading of evidence removed since.
-        return Promise.all(
-          rows.map(async (row) => ({
-            ...row,
-            payload: await deliverablePayload(client, row.kind, row.payload),
-          })),
-        )
-      })
-      if (!next[0]) {
-        return undefined
-      }
-      delivered = next[0].seq
-      return { text: inboxText(next[0]), seq: next[0].seq }
-    },
+    nextDelivery: () =>
+      inboxReads.attempt(async () => {
+        if (current.group) {
+          return nextGroupDelivery(pool, current.group, groupDelivery)
+        }
+        if (delivered === undefined) {
+          const cursor = await selectAckedSeq(pool, current.jobId)
+          delivered = BigInt(cursor.rows[0]?.acked_seq ?? '0')
+        }
+        const after = delivered
+        // Given under the batch's share lock, so an ungroup either withdraws it first or keeps it.
+        const next = await transaction(pool, async (client) => {
+          await lockInboxBatch(client, current.jobId)
+          const rows = await selectDeliverableAfter(
+            client,
+            current.jobId,
+            attemptId,
+            after.toString(),
+          )
+          await releaseInboxItems(
+            client,
+            rows.map((row) => row.id),
+          )
+          // Given as read_inbox gives it: no reading of evidence removed since.
+          return Promise.all(
+            rows.map(async (row) => ({
+              ...row,
+              payload: await deliverablePayload(client, row.kind, row.payload),
+            })),
+          )
+        })
+        if (!next[0]) {
+          return undefined
+        }
+        delivered = next[0].seq
+        return { text: inboxText(next[0]), seq: next[0].seq }
+      }),
     onDelivered: (seq) => {
       if (current.group) {
         groupDelivery.accept(seq)
