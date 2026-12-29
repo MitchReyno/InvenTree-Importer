@@ -40,13 +40,13 @@ test('only other companies of the same role are offered', async () => {
   // Yageo is the one being replaced, and Vishay is only a manufacturer.
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
     'Not chosen',
-    'DigiKey',
+    'DigiKey (#602)',
   ])
 })
 
 test('the choice is saved over every Part using the company', async () => {
   const { report, save } = show()
-  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey')
+  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey (#602)')
   expect(report).toHaveBeenLastCalledWith(true)
   await userEvent.click(saveButton())
 
@@ -76,7 +76,7 @@ test('a Part that began using it since the choice is changed only once kept', as
     ),
   }
   update(onlyA)
-  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey')
+  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey (#602)')
   update(batch)
   expect(saveButton()).toBeDisabled()
   expect(
@@ -93,7 +93,7 @@ test('a Part that began using it since the choice is changed only once kept', as
 test('clearing the choice leaves nothing to save', async () => {
   const { report } = show()
   const user = userEvent.setup()
-  await pickOption(user, 'Use another supplier', 'DigiKey')
+  await pickOption(user, 'Use another supplier', 'DigiKey (#602)')
   await pickOption(user, 'Use another supplier', 'Not chosen')
 
   expect(saveButton()).toBeDisabled()
@@ -102,7 +102,7 @@ test('clearing the choice leaves nothing to save', async () => {
 
 test('a refused save keeps the choice', async () => {
   const { report } = show(false)
-  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey')
+  await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey (#602)')
   await userEvent.click(saveButton())
   expect(saveButton()).toBeEnabled()
   expect(report).toHaveBeenLastCalledWith(true)

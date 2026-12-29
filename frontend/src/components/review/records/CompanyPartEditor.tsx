@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import styled from 'styled-components'
 import {
   COMPANY_PART_NUMBER_MAX_CHARACTERS,
+  referenceKey,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
@@ -153,9 +154,7 @@ export function CompanyPartEditor({
   // Another of that name may be read since, and only the operator can choose between them.
   const meant = filledName === undefined ? null : companiesOfName(batch, role, filledName)
   const sure =
-    !meant ||
-    (meant.length === 1 &&
-      companyChoiceValue(meant[0]!) === companyChoiceValue(draft.value.company))
+    !meant || (meant.length === 1 && referenceKey(meant[0]!) === referenceKey(filled!.company))
   const value: Draft = sure ? draft.value : { ...draft.value, company: null }
   const picked = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === picked)
@@ -270,6 +269,7 @@ export function CompanyPartEditor({
             choices={choices.map((item) => ({ value: item.value, label: item.label }))}
             value={picked}
             disabled={locked}
+            onReselect={() => setFilled(null)}
             onChange={(next) => {
               setFilled(null)
               draft.setValue({

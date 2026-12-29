@@ -682,7 +682,7 @@ test.each([
           ],
     }))
     const sent: CaptureEditDto[] = []
-    // As `lockCaptureForEdit` and `checkNamedManufacturer` take or refuse it
+    // As `lockCaptureForEdit` and `checkNamedCompany` take or refuse it
     // (intake-server/src/capture/capture.service.ts).
     server.on('POST /api/v1/batches/{id}/edits', (request) => {
       const edit = request.body as CaptureEditDto

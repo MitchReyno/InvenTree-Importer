@@ -124,6 +124,28 @@ describe('CompanyPartEditor', () => {
     })
   })
 
+  it('keeps the company filled in when it is read again, and sends no name once the operator picks it', async () => {
+    const save = vi.fn(async () => true)
+    const change = makerPart()
+    const { rerender } = render(editor({ change, save }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use Research’s part' }))
+    const first = partBatch.observations.find(({ id }) => id === YAGEO.observation_id)!
+    const again = { ...first, id: DRAFT_MAKER.draft_id }
+    const batch = { ...partBatch, observations: [...partBatch.observations, again] }
+    rerender(editor({ change, save, batch }))
+    expect(add()).toBeEnabled()
+
+    rerender(editor({ change, save }))
+    await pick('Manufacturer', `Yageo (#${YAGEO.pk})`)
+    await userEvent.click(add())
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      ...picked,
+      role: 'manufacturer',
+      choice: { company: YAGEO, number: 'RC0603' },
+      base: null,
+    })
+  })
+
   it('leaves the company to the operator when none of the batch’s has Research’s name', async () => {
     const change = makerPart({
       proposed: { value: 'X-1', company: 'Intel', proposal_id: LOT_1 },

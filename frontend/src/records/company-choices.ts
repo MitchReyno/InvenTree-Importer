@@ -21,6 +21,10 @@ export function companyChoiceValue(company: CompanyReference | null) {
   return isDraftReference(company) ? `draft:${company.draft_id}` : company.observation_id
 }
 
+/** A read company as a picker lists it: two can share a name. */
+export const observedCompanyLabel = ({ label, pk }: { label: string; pk: string }) =>
+  `${label} (#${pk})`
+
 /** The batch's new companies for a role. */
 function draftedCompanies(
   batch: CaptureSnapshotDto,
@@ -50,8 +54,7 @@ export function companyChoices(
   return [
     ...companiesFor(batch, role).map((item) => ({
       value: item.id,
-      // Two companies can share a name.
-      label: `${item.label} (#${item.pk})`,
+      label: observedCompanyLabel(item),
       company: referenceTo(item),
     })),
     ...draftedCompanies(batch, role).map(({ name, company }) => ({

@@ -146,6 +146,7 @@ function likelyMatch(
     ],
   ]
   for (const [why, matches] of rules) {
+    // TODO(#1625): takes the first when several companies fit the rule.
     const found = candidates.find((candidate) => matches(candidate.label))
     if (found) {
       return { ...found, why }
