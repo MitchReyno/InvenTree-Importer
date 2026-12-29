@@ -212,5 +212,6 @@ describe('round-outcomes.service', () => {
     assert.strictEqual(value.outcome, 'made')
     assert.notProperty(value, 'confirmed_since')
     assert.deepInclude(round!.claimed_by, { ...one, live: true })
+    assert.isTrue(round!.approved)
   })
 })

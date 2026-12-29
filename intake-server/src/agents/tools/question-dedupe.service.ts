@@ -163,6 +163,7 @@ export async function fieldAskedTwice(
       ),
   )
   const newEvidence = basis.evidence.some((named) => !shown.has(named.version_id))
+  // TODO(#1562): untrue of an approved lot, which asks nothing.
   if (open.length && !newEvidence) {
     return 'The operator is already asked about this field; ask again only with new evidence or a conflict.'
   }

@@ -1788,6 +1788,7 @@ test('what a round made exists, without “(new)”, and what it didn’t make i
     lotRounds: [
       {
         lot_id: lot.id,
+        approved: true,
         claimed_by: { round_number: '1', run_id: id(980), outcome: 'made', live: true },
         steps: [],
       },
