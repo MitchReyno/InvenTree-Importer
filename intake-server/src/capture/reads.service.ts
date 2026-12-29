@@ -48,12 +48,19 @@ import {
   selectObservationSetVersion,
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
+import { canReadExecutorRuns } from './privileges.repository.ts'
 import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
 
 type Scope = { actorId: string; targetId: string; targetContextId: string }
+
+/** Whether there can be rounds: a deployment that can't read their history has approved none. */
+export async function readsExecutorRuns(client: PoolClient) {
+  const { rows } = await canReadExecutorRuns(client)
+  return rows[0]?.executor === true
+}
 
 export function batchStream(client: PoolClient, batchId: string) {
   return selectBatchStream(client, batchId)

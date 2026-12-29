@@ -358,7 +358,7 @@ async function run(
   const reliance = (index: number) => {
     const lot = lotOf(read, index)
     const observation = firstObservation(read, lot)
-    if (!observation || lot.observation_set_version === undefined) {
+    if (!observation || lot.observation_set_version === null) {
       return undefined
     }
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }

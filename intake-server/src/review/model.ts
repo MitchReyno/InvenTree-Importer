@@ -238,6 +238,15 @@ function currentDisposition(
 
 const unresolvedLocation = { mode: 'unknown' } as const
 
+type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
+
+/** A new-location draft as a plan holds it. */
+export const locationSpec = ({ name, description, parent }: LocationDraft) => ({
+  name,
+  description,
+  parent: parent?.pk ?? null,
+})
+
 /** The Default-location draft, shaped for the plan; validity is shared with the records read. */
 function defaultLocationDraft(
   snapshot: CaptureSnapshotDto,
@@ -249,11 +258,7 @@ function defaultLocationDraft(
   return {
     location: {
       draftId: draft.draftId,
-      spec: {
-        name: draft.value.name,
-        description: draft.value.description,
-        parent: draft.value.parent?.pk ?? null,
-      },
+      spec: locationSpec(draft.value),
     },
     label: `${draft.value.name} (new location)`,
     parentValid: draft.parentValid,

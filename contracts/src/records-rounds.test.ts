@@ -34,6 +34,7 @@ function rounds(
 ): LotPartRounds {
   return {
     lot_id,
+    approved: live !== null,
     claimed_by: live ? claimed(live) : null,
     steps: kinds.map((kind) => ({
       kind,

@@ -254,7 +254,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
     const observation = read.evidence_observations.find(
       (item) => item.id === lot.evidence_observation_ids[0],
     )
-    if (!observation || lot.observation_set_version === undefined) {
+    if (!observation || lot.observation_set_version === null) {
       return undefined
     }
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }

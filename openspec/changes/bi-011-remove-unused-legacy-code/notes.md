@@ -841,6 +841,10 @@ Made each field required in the contract, regenerated the clients and followed t
 
 - **Round 4** (Opus 5.6, `fed9dc6b0`): nothing blocking. Some tests still put `!` or `?.` on `stock`, `context` and `evidence_observation_ids`, which changes nothing; left for the next change to those files.
 
+- **First full CI run** (`9951ed673`): every functional and end-to-end test passed. Two test files failed, both written for the old shape: a hand-built batch in `stage-plan.datasheet.test.ts` and an active lot expected to have no `retired` in `operator-media-retirement.integration.test.ts`. Fixed in the tests.
+
+- **Before round 5.** Searched for every other check that one of these fields is `undefined`. Three sequence tests skipped a lot with no `observation_set_version` that way; they now check for `null`. Merged `main` (#1559, #1563, #1576, #1577): one test file conflicted, and it keeps `main`'s cases on this change's fixture. Ran the 19 test files the merge brings or these fixes touch, and the three sequence tests.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
