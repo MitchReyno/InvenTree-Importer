@@ -13,6 +13,7 @@ import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
+import { until } from '@invimport/test-kit/io'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { edit } from '#test/support/batch-routes.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
@@ -256,14 +257,11 @@ describe('session-worker', () => {
       worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
       worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
       own(stoppable(worker))
-      const until = async (done: () => boolean | Promise<boolean>, label: string) => {
-        const deadline = Date.now() + 40000
-        while (!(await done()) && Date.now() < deadline) {
-          await delay(50)
-        }
-        assert.ok(await done(), `${label}\n${output}`)
-      }
-      await until(() => output.includes('session supervisor ready'), 'ready')
+      const reached = (what: string, done: () => boolean) =>
+        until(what, () => output, done, { timeoutMs: 40_000 }).catch((error: unknown) => {
+          throw new Error(output, { cause: error })
+        })
+      await reached('ready', () => output.includes('session supervisor ready'))
 
       /** The worker's whole log records of an event so far. */
       const records = (event: string) =>
@@ -287,20 +285,19 @@ describe('session-worker', () => {
         [pid],
       )
       const retried = () => records('session_worker_step_retrying')[0]?.step
-      await until(() => retried() !== undefined, 'the step is retried')
+      await reached('the step is retried', () => retried() !== undefined)
       await holder.query('ROLLBACK')
-      await until(
-        () => records('session_worker_step_recovered').some(({ step }) => step === retried()),
-        'the same step recovers',
+      await reached('the same step recovers', () =>
+        records('session_worker_step_recovered').some(({ step }) => step === retried()),
       )
       assert.isNull(worker.exitCode, output)
 
       // A table gone from under the worker is no brief failure.
       await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
       // Its last output can arrive after it has exited.
-      await until(
-        () => worker.exitCode !== null && records('session_agent_stopped').length > 0,
+      await reached(
         'the worker stops',
+        () => worker.exitCode !== null && records('session_agent_stopped').length > 0,
       )
       const [stopped] = records('session_agent_stopped')
       assert.strictEqual(stopped?.code, 'session_agent_failed', output)

@@ -1,12 +1,11 @@
 import { assert, describe, expect, test } from 'vitest'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import {
-  briefFailures,
-  isBriefDatabaseFailure,
-  LASTING_FAILURE_MS,
-  LASTING_FAILURES,
-} from './brief-failures.ts'
+import { briefFailures, isBriefDatabaseFailure } from './brief-failures.ts'
+
+// The agent sessions spec's limits, stated here so changing the code's fails.
+const LASTING_FAILURES = 5
+const LASTING_FAILURE_MS = 60_000
 
 const EVENTS = { failed: 'reads_retrying', recovered: 'reads_recovered' }
 

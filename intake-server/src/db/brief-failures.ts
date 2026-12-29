@@ -49,8 +49,8 @@ export function isBriefDatabaseFailure(error: unknown) {
  * Failures last once there have been this many in a row over at least this long. Both, so neither
  * a quick burst of refused connections nor two slow failures far apart counts as lasting.
  */
-export const LASTING_FAILURES = 5
-export const LASTING_FAILURE_MS = 60_000
+const LASTING_FAILURES = 5
+const LASTING_FAILURE_MS = 60_000
 
 export interface BriefFailures {
   /**

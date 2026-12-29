@@ -123,6 +123,13 @@ describe('acknowledging a steered turn’s items', () => {
       ])
       const dropping = droppingCommits(fixture.runner.pool)
       const given: string[] = []
+      const releases = async (item: string) =>
+        (
+          await fixture.db.pool.query(
+            'SELECT 1 FROM agent_session_inbox_release WHERE item_id=$1',
+            [item],
+          )
+        ).rowCount
       const submit = (key: string) =>
         submitSessionInbox(fixture.api.pool, {
           binding: fixture.config,
@@ -132,6 +139,8 @@ describe('acknowledging a steered turn’s items', () => {
           idempotencyKey: `chat:${key}`,
           kind: 'chat',
           payload: { text: key },
+          // Named for this session, so giving it records a release.
+          attemptId: lead.attempt,
         })
       const settled = await ownedTask(own, (signal) =>
         runSessionTurn(
@@ -156,6 +165,7 @@ describe('acknowledging a steered turn’s items', () => {
                   assert.isUndefined(await turn.nextDelivery())
                   const next = await turn.nextDelivery()
                   assert.include(next?.text, item)
+                  assert.strictEqual(await releases(item), 1)
                   given.push(item)
                   turn.onDelivered(next!.seq)
                 }

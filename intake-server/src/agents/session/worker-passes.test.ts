@@ -1,10 +1,13 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, describe, expect, test, vi } from 'vitest'
-import { LASTING_FAILURE_MS, LASTING_FAILURES } from '#/db/brief-failures.ts'
 import { manualClock, useClock, withClock } from '#test/support/clocks.ts'
 import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 import { runWorkerPasses } from './worker-passes.ts'
+
+// The agent sessions spec's limits, stated here so changing the code's fails.
+const LASTING_FAILURES = 5
+const LASTING_FAILURE_MS = 60_000
 
 const timeout = () => new Error('timeout exceeded when trying to connect')
 
