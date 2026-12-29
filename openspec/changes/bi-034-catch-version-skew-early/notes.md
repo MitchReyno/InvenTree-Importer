@@ -155,6 +155,9 @@ None yet.
   - **Bar from round 17.** A finding blocks if a real contract change passes unnoticed, a harmless one fails, or the documented procedure doesn't work. Message wording alone doesn't block. This replaces the last two parts of the earlier bar.
   - **Pass before review.** The procedure was followed as written in a scratch clone from each state the old advice got wrong: a changed write, a branch's own entry out of date, a change undone after its entry was added, a level `main` had taken, and a changed inbox receipt. Each ended with the contracts test passing, and the history check passed after the three that appended an entry. The first reading found no stop for a change that was undone, now added.
 
+- **2026-12-30, PR-A first CI run (9eab430f8):** `Changed paths` failed. The step's condition on `github.event_name` is one its model of the workflows doesn't read. The step now runs on pushes too, as the test obligations check does with the same comparison, so it needs no condition.
+  - **Impact check.** `rg -n "check-ledgers|first-parent" .github tooling` shows no other caller. On a push to `main` the first parent is the previous tip, and the checkout holds it. The `.github/scripts` tests pass.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

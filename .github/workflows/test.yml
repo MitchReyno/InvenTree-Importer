@@ -246,9 +246,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Contract generation drift
         run: pnpm --filter @invimport/contracts check:generated
-      # A pull request's own tests can't tell a new ledger entry from an edited one.
+      # The tests can't tell a new ledger entry from an edited one.
       - name: Check that ledgers only grow
-        if: ${{ github.event_name == 'pull_request' }}
         run: node tooling/ci/check-ledgers.cjs --comparison first-parent
       - name: Typecheck contracts
         run: pnpm --filter @invimport/contracts typecheck
