@@ -130,6 +130,8 @@ describe('useRetainedCommand', () => {
       [
         0x13579bdf, 0x2468ace0, 0x31415926, 0x27182818, 0x9e3779b9, 0xfeedface, 0xdeadbeef,
         0xcafebabe,
+        // These two retry into a refusal from before the lookup, which the others never reach.
+        0x8a8042be, 0xd891921a,
       ],
     )
     const executed = executedTuples('frontend/retained-command', 'default')
@@ -187,7 +189,7 @@ describe('useRetainedCommand', () => {
         for (let step = 0; step < 48; step++) {
           const current = takeInflight()
           if (current) {
-            const outcome = nextInt(6)
+            const outcome = nextInt(5)
             await act(async () => {
               if (outcome === 0) {
                 if (expectedKey !== null) {
@@ -211,20 +213,16 @@ describe('useRetainedCommand', () => {
                 current.reply.reject(
                   new IntakeRequestError(412, 'revision_conflict', 'Revision conflict'),
                 )
+              } else if (outcome === 3 && expectedPending) {
+                // Refused before the server looked for the earlier send, which stays unknown.
+                sawRefusedBeforeLookup = true
+                current.reply.reject(new IntakeRequestError(400, 'invalid_request'))
               } else if (outcome === 3) {
                 expectedPending = false
                 expectedBoundary = false
                 expectedKey = null
                 expectedInput = null
                 current.reply.reject(new IntakeRequestError(409, 'batch_archived', 'Archived'))
-              } else if (outcome === 4) {
-                // Refused before the server looked for an earlier send, which stays unknown.
-                sawRefusedBeforeLookup ||= expectedPending
-                if (!expectedPending) {
-                  expectedKey = null
-                  expectedInput = null
-                }
-                current.reply.reject(new IntakeRequestError(400, 'invalid_request'))
               } else {
                 expectedPending = true
                 expectedBoundary = true
