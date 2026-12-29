@@ -11,9 +11,8 @@ import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot, type Led } from '#test/support/lead-facts.ts'
-import { formedBatch, settleMatch, type Batch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { result, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { publishIdentity } from '#test/support/value-notices.ts'
 import {
   revisionOf,
   records,
@@ -48,29 +47,6 @@ describe('the operator correcting an identity in Records', () => {
       [lotId],
     )
     return { ...rows.rows[0].binding, drifted: rows.rows[0].drifted }
-  }
-
-  /** Examine publishes what the lot is, on its observations as Capture has them now. */
-  async function publishIdentity(batch: Batch, led: Led, mpn: string) {
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const published = await result(
-      tools(batch).propose(lead, {
-        proposal: {
-          schema_version: 'examine-identity/2',
-          subject_id: led.lot.id,
-          summary: 'Red LEDs.',
-          sources: [led.note],
-          relies_on: { fields: ['identity'], sources: led.sources },
-          markings: [
-            { observation_id: led.reading.evidence_observation_id, text: ['LED 0603 red'] },
-          ],
-          candidates: [
-            { mpn, manufacturer: 'Lite-On', confidence: 'high', sources: [led.reading] },
-          ],
-        },
-      }),
-    )
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
   }
 
   /** What a lot's Match row and stage work are: confirming its own Part changes neither. */
@@ -734,7 +710,8 @@ describe('the operator correcting an identity in Records', () => {
         },
       ],
     })
-    const examined = () => publishIdentity(batch, led, 'LTST-C191KRKT')
+    const examined = () =>
+      publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })
     const mpns = (lot: ReturnType<typeof revisionOf>) =>
       lot.keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
     const openQuestions = async () =>
@@ -848,7 +825,10 @@ describe('the operator correcting an identity in Records', () => {
       return revisionOf(await matchOf(fixture, batchId), added.id)
     }
 
-    await publishIdentity(batch, await moveTo(added.id), 'LTST-C191KRKT')
+    await publishIdentity(batch, await moveTo(added.id), {
+      mpn: 'LTST-C191KRKT',
+      manufacturer: 'Lite-On',
+    })
     await edit(fixture, batchId, {
       kind: 'start_part',
       label: 'Red LED',
@@ -887,7 +867,10 @@ describe('the operator correcting an identity in Records', () => {
     assert.include(JSON.stringify(alone.keys), 'LTST-C191KRKT')
 
     // It comes back, and Examine now reads another MPN.
-    await publishIdentity(batch, await moveTo(added.id), 'LTST-C191KGKT')
+    await publishIdentity(batch, await moveTo(added.id), {
+      mpn: 'LTST-C191KGKT',
+      manufacturer: 'Lite-On',
+    })
     const again = await settled()
     assert.strictEqual(again.identity.kind, 'examine')
     assert.include(JSON.stringify(again.keys), 'LTST-C191KGKT')
