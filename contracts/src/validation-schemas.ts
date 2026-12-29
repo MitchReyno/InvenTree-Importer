@@ -60,8 +60,11 @@ type SubschemaTest = (child: unknown, keyword: string) => boolean
 
 /** Whether any direct sub-schema passes, told its keyword: those `mapSubschemas` copies, uncopied. */
 function someSubschema(schema: SchemaNode, test: SubschemaTest) {
-  const read = (keyword: string) =>
-    Object.prototype.propertyIsEnumerable.call(schema, keyword) ? schema[keyword] : undefined
+  // As a copy would answer: a key of its own, or else what every object inherits.
+  const read = (keyword: string) => {
+    const kept = Object.prototype.propertyIsEnumerable.call(schema, keyword)
+    return (kept ? schema : (Object.prototype as unknown as SchemaNode))[keyword]
+  }
 
   return (
     SCHEMA_MAP_KEYWORDS.some((keyword) => {

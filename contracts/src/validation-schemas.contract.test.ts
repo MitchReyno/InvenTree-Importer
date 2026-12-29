@@ -379,6 +379,21 @@ test('an inherited toJSON hook that changes a schema mid-walk is counted from it
   assert.isEmpty(rewritten.shared)
 })
 
+test('a keyword every object inherits is walked, as it is in the rewritten copy', () => {
+  Object.defineProperty(Object.prototype, 'items', {
+    configurable: true,
+    writable: true,
+    value: { type: 'array', items: false, dependencies: {} },
+  })
+  let rewritten
+  try {
+    rewritten = sharedValidationSchemas({ List: { type: 'array' } })
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'items')
+  }
+  assert.isEmpty(rewritten.schemas)
+})
+
 test('an inherited toJSON hook that hides a whole contract fails the rewrite', () => {
   const contract = { type: 'object', $id: 'urn:own', properties: {} }
   Object.defineProperty(Object.prototype, 'toJSON', {
