@@ -276,6 +276,7 @@ describe('inventory-match-fake', () => {
         has_image: false,
         active: true,
         variant_of: '12',
+        purchaseable: true,
       },
     })
     assert.deepEqual(await reader.category('81'), {

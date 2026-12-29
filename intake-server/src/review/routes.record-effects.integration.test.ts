@@ -3,6 +3,7 @@ import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
+import { approval } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -14,16 +15,6 @@ describe('record-effects', () => {
     const reviewed = await fixture.http(`/batches/${batch.id}/reviews`, scope)
     assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     return fixture.http(`/batches/${batch.id}/preparations`, scope)
-  }
-
-  function approval(preview: ManualPreviewDto) {
-    return {
-      preparation_id: preview.id,
-      expected_plan_sha256: preview.plan_sha256,
-      expected_review_fingerprint: preview.review_fingerprint,
-      selected_lot_ids: preview.selected_lot_ids,
-      expected_target_revision: preview.target_revision,
-    }
   }
 
   /** Packet A resolves to the batch default, which becomes a new-location draft. */

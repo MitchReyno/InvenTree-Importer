@@ -11,6 +11,7 @@ import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { cancelProcessing, startProcessing } from './jobs/jobs.service.ts'
 import { lockLane } from './scope.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
+import { captureRevision } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -54,11 +55,6 @@ describe('the actor lane lock', () => {
       [id],
     )
     return rows.rows[0]
-  }
-
-  async function captureRevision(fixture: Fixture, batchId: string) {
-    const read = await fixture.http(`/batches/${batchId}`)
-    return (read.value as { revision: string }).revision
   }
 
   test("Start, Cancel and Start fresh each wait for the actor's lane under the API role", async (t) => {

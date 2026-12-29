@@ -9,7 +9,9 @@ import type {
   PreparationTreeDto,
 } from '@invimport/contracts'
 import { applyInProcess } from './in-process-apply.ts'
+import { observe } from './batch-routes.ts'
 import { manualFixture } from './manual.ts'
+import { approveOf } from './rounds.ts'
 
 /** An existing category the batch's new one goes under. */
 export const COMPONENTS = 81
@@ -37,12 +39,8 @@ export async function catalogueBatch(
   const capture = await fixture.seedCapture()
   const path = `/batches/${capture.batch.id}`
   /** Reads an existing record into the batch, as choosing one in Review does. */
-  const existing = async (model: 'category' | 'parameter_template', pk: string) => {
-    const observed = await fixture.http(`${path}/observations`, { model, pk })
-    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-    const { id: observation_id, target_context_id } = observed.value
-    return { observation_id, target_context_id, model, pk }
-  }
+  const existing = (model: 'category' | 'parameter_template', pk: string) =>
+    observe(fixture, capture.batch.id, model, pk)
   const category = (pk: string) => existing('category', pk)
   const components = await category(String(COMPONENTS))
   const ids = drafts()
@@ -144,18 +142,7 @@ export async function catalogueBatch(
     assert(result.status === 'prepared', JSON.stringify(result))
     return result.preparation
   }
-  const approve = (preview: ManualPreviewDto) =>
-    fixture.http(
-      `/preparations/${preview.id}/approvals`,
-      {
-        preparation_id: preview.id,
-        expected_plan_sha256: preview.plan_sha256,
-        expected_review_fingerprint: preview.review_fingerprint,
-        selected_lot_ids: preview.selected_lot_ids,
-        expected_target_revision: preview.target_revision,
-      },
-      randomUUID(),
-    )
+  const approve = approveOf(fixture)
   const applied = async (preview: ManualPreviewDto) => {
     const approved = await approve(preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))

@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { result, stageJob, tools } from '#test/support/stage-outputs.ts'
 import {
   ledLot,
   facts,
@@ -12,6 +12,7 @@ import {
   lotIdentity,
   lotFacts,
 } from '#test/support/lead-facts.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

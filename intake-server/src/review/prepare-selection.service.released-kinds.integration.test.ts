@@ -7,7 +7,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCHES, kindsOf, VERSIONS, type KindsBatch } from '#test/support/every-kind-batches.ts'
 import { loseSends } from '#test/support/losing-rounds.ts'
 import { approveOf, importRounds } from '#test/support/rounds.ts'
-import { prepare, prepared } from '#test/support/stage-preparation.ts'
+
+import { prepare, prepared } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

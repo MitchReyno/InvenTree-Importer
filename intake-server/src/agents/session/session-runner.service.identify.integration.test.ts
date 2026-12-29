@@ -7,11 +7,8 @@ import type { SessionTurn } from './session-adapters.ts'
 import { settleMatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import {
-  REEL,
   UNKNOWN,
   fakeReader,
-  matchOf,
-  openQuestion,
   stages,
   research,
   wake,
@@ -21,6 +18,8 @@ import {
   propose,
   identifying,
 } from '#test/support/identify-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
 

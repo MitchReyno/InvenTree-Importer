@@ -11,13 +11,13 @@ import { startFreshEligibility } from '#/processing/start-fresh-eligibility.serv
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { processingService } from '#/processing/processing.service.ts'
 import {
-  type Fixture,
   failedStep,
   sessionChain,
   finishedSessions,
   holdSlot,
   list,
 } from '#test/support/agent-session-rows.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
 
 useSystemClock()
 

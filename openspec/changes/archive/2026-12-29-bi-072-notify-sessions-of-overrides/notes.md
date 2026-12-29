@@ -18,7 +18,7 @@ An idle session is woken by `override` and `value` notices alone once the newest
 
 Count and same-item corrections no longer make the identity stale: they reach the facts, and the lead is told to publish the facts again. Reading and region corrections still make the identity stale and release the lot, as today. Joining or leaving the lot, evidence removal and retirement are unchanged.
 
-This is an interim. Mitch's intent for a reading or region change is not release: the existing Research or Images session should be told that the lot went stale and why, and decide on a full or partial redo, either marking its earlier output valid for the new revision or publishing a revised one. That belongs to a new change, [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), not this one. Design D6.
+This is an interim. Mitch's intent for a reading or region change is not release: the existing Research or Images session should be told that the lot went stale and why, and decide on a full or partial redo, either marking its earlier output valid for the new revision or publishing a revised one. That belongs to a new change, [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/), not this one. Design D6.
 
 ### NS-4. Whether the originator is told of every override: A (2026-12-21)
 
@@ -36,7 +36,7 @@ What exists, checked on 2026-12-21: `ask` (`agents/tools/handlers.service.ts`) p
 
 ### NS-7. Whether an unchanged identity republish still releases the lot: deferred (2026-12-21)
 
-Deferred to [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/).
+Deferred to [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/).
 
 ### NS-8. In-turn delivery: B, keep today's steering (2026-12-21)
 
@@ -1366,36 +1366,108 @@ Nothing blocking, and four non-blocking.
 - The pack told Research to use no value without a `values` entry, though an inbox item can give one with its reference. It now says so, in 0110, and the digests moved.
 - A stale amendment built on an identity that rests on a removed photo is still delivered. This was so before the change and is filed as [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526).
 
+## Implementation (PR-F)
+
+### Task 12: the live VM check, 2026-12-29
+
+One batch on `bench-agent-m1-local`, with Mitch's go-ahead: four photos of bagged diodes, `claude-haiku-5-5` for every stage (the saved default), `main` at `c1640a0b3`. Edits and answers went through the API that Review uses. Nothing was approved or written to InvenTree. Times are UTC. The evidence is the CLI's own transcripts, the inbox and the session history.
+
+**(a) holds: a notice sent during a turn is shown and acted on in that turn.** Examine had given a lot 30, and was publishing for the others when the quantity was set to 37.
+
+| Time     | Event                                                                                |
+| -------- | ------------------------------------------------------------------------------------ |
+| 05:32:24 | The `override` item is written                                                       |
+| 05:32:25 | The CLI takes it on stdin                                                            |
+| 05:32:31 | The CLI shows it to the model, once the tool calls of the current step have returned |
+
+Examine carried on with the other lots and never published that quantity again. Its turn was interrupted twice more, once by the worker stopping (below) and once cancelled; at the end it reported "1N914B quantity stays at operator's 37".
+
+**(b) is shown, not lost.** A message was sent while the model wrote its last text, with no tool call after it. The CLI took it at 05:50:59, finished the text at 05:51:08, then gave the message to the model as a further step in the same process. The model answered it, and only then did the turn settle and acknowledge it. The item was a chat to an Images session; an override travels the same way (`deliveryLoop`). Codex was not run: it would have meant changing Mitch's saved agents.
+
+**After the lead had finished.** A packaging was set to "Tube, sealed" where Examine gave a bag. The idle session woke about 65 s later, after the quiet period, and republished nothing. It asked one question that blocks approval, as the photo shows no tube. It also flagged a problem with an NSN and suggested a recount of a lot whose quantity had been changed. An earlier test message had told it to call no tools, so it asked only once that was lifted.
+
+**Research, a changed value.** Research had named a lot's quantity (5) and packaging. The quantity was set to 8: the output went stale and one `value` item was written in the same write. The idle session woke after the quiet period and published "Quantity: 8, as the operator's count" with the new reference, 86 s after the edit. It was told once.
+
+**How often values were given and named.**
+
+- Examine gave quantity and packaging for all four lots. It gave a date code for one and "could not determine" for three. It left condition out of all four, which the contract allows.
+- Two of Research's results used none of the values, and named none.
+- Five used them. Three named every value they used, one named the quantity but not the packaging, and one named neither.
+
+**What was wrong: Research wrote an old value from memory.** The result that named neither said "Count not settled: about 30 loose bodies", 16 minutes after the operator had set 37. Its session had read the lot before the edit. It hadn't named the quantity, so it wasn't told, and a result that names nothing can't be refused or go stale. In three of the other four, Research called `read_lot` first and had the current value. In the fourth, the notice gave it.
+
+**Fix (12.2), migration `0112`.** Research's pack now says to call `read_lot` before writing one of these facts anywhere, a note included, and to take none of them from an observation or photo. Not run live with the new words. It lowers the chance and doesn't remove it: see Open items.
+
+**Not caused by this change.** The Mac was at a load average of 40 to 65 for the first part, from other test runs.
+
+- [#1551](https://github.com/MitchReyno/InvenTree-Importer/issues/1551) (Medium, pre-existing): one inbox read that timed out ended Examine's first turn.
+- [#1552](https://github.com/MitchReyno/InvenTree-Importer/issues/1552) (Medium, pre-existing): one connection timeout stopped the agent worker, and `pnpm dev` with it.
+- One Examine session failed when the provider refused a test message that asked how it had decided each value. It was started fresh.
+
+### Task 13: no change needed
+
+(b) shows the item on the Claude CLI, so settlement already meets "A steered item is acknowledged only once the agent could see it" there. For Codex this rests on the code: a steer that misses the turn is refused and stays pending. So 13.2 to 13.4 are not needed. This was to be PR-G. It is recorded here instead, since a pull request for one note would add nothing.
+
+### Review round 1 (PR-F, an Opus 5.6 subagent on `0cca0babf`)
+
+Nothing blocking, and five non-blocking, all fixed. The reviewer rebuilt both packs from the migrations and got the same digests.
+
+- The pack didn't say what to do when the entry has no value for a field, or that the entry may be on a later page of `read_lot`. It now says both, and the digests moved again.
+- Task 13's record claimed more than a Claude-only run shows. It now says what Codex rests on.
+- One mention of PR-G was left, and three links had the wrong label.
+
+### Rows to remove before running (PR-F)
+
+Research sessions sealed under the old pack digest are refused at claim. Clear the batches with `pnpm dev:wipe-batches`.
+
+### Impact check (PR-F)
+
+- **The pack.** Its readers are the claim's digest check (`stagePacks`, moved for both profiles), the stage-policy test, and the session's prompt. Both edited sentences are in `shared-vm-agent/4` and `native-agent/3`; a read-only query on a migrated database gave both digests and confirmed both replacements.
+- **Tried to break it.** `read_lot` is a tool both profiles give Research. With no `values` entry the next sentence still says to use none. A `value` item still gives the value and its ref, and reading again returns the same or newer. An extra read costs one call, only when a fact is used.
+- The two `TODO` comments change no behaviour.
+
+### PR-Z: sync and archive
+
+- **`main` had changed once under the delta.** "Resume idle sessions for pending input" gained an exception for a message that names the old session (#1348). The delta now keeps it. The history of the other eight replaced requirements since 2026-12-20 shows nothing else that the delta would drop.
+- **The overlap check's four errors.** This change syncs first, as it is built. `bi-048-match-with-examine` ("Stage tool sets") and `bi-011-remove-unused-legacy-code` ("Processing overview") now carry its words. `revalidate-stale-lots-in-session` was already written on top of its two. The check's warnings name other changes to the same files, none to the same requirement.
+- **Limits without an owner** were filed as issues, listed below. `TODO` comments mark those that sit at one place in the code.
+
+### PR-Z: review round 1 (an Opus 5.6 subagent on `50fe21802`)
+
+One blocking finding and three non-blocking.
+
+- **Blocking: the specs and the code disagree on answers.** A question answered with a new quantity and another step tells Research only the quantity. PR-E caused it: `valueNotices` makes the output stale first, so `fieldsSuperseded` skips it. Round 2 (on `559aa5be4`) added that an answer confirming the same number isn't told to Research at all. The specs are right, so it is filed as [#1580](https://github.com/MitchReyno/InvenTree-Importer/issues/1580) with a `TODO`, and the specs stay.
+- Fixed: three requirements outside the delta were no longer true or complete. They are "Long revisions point to the brief" (overrides and values keep theirs in the item), "Need-you panel" and "Problems route to their owner" (both left out flagged problems). The delta carries them now.
+- Fixed: two issues had no origin.
+
 ## Open items
 
-- From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.
+Introduced by this change:
 
-- Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)). The Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)) and #1284 are fixed in PR-I.
+- [#1490](https://github.com/MitchReyno/InvenTree-Importer/issues/1490) (Medium): with no Examine lead, a batch's sessions aren't told of overrides.
+- [#1569](https://github.com/MitchReyno/InvenTree-Importer/issues/1569) (Medium): Research can use a value without naming it, and then isn't told when it changes. Seen in the live check; #1565's wording makes it less likely.
+- [#1570](https://github.com/MitchReyno/InvenTree-Importer/issues/1570) (Low): Research isn't told when the operator edits its Part values (NS-5, option B).
+- [#1571](https://github.com/MitchReyno/InvenTree-Importer/issues/1571) (Low): an override exposed by deleting evidence is told late (design D8).
+- [#1572](https://github.com/MitchReyno/InvenTree-Importer/issues/1572) (Low): a manufacturer part confirmed for a lot isn't told to the agent that gave another.
+- [#1573](https://github.com/MitchReyno/InvenTree-Importer/issues/1573) (Low): Records doesn't show the question that blocks a lot's approval.
+- [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) (Low): Research can read a value from a deleted photo whose observation had already left the lot.
+- [#1476](https://github.com/MitchReyno/InvenTree-Importer/issues/1476) (Medium): Review keeps an empty answer form open for a question that has closed (#1354).
+- [#1511](https://github.com/MitchReyno/InvenTree-Importer/issues/1511) (Low): approval and preparation lock a job before the media revision, against the documented order (#1469).
+- [#1580](https://github.com/MitchReyno/InvenTree-Importer/issues/1580) (Medium): an answer that gives a quantity reaches Research without its other steps, or not at all when the number is unchanged (#1520).
+- [#1295](https://github.com/MitchReyno/InvenTree-Importer/issues/1295) (Low): the Re-examine warning stays on a lot after its facts are published again. It couldn't be told whether this change caused it.
+- [#1326](https://github.com/MitchReyno/InvenTree-Importer/issues/1326) (Low): no test covers an operator identity revision used twice. The same is true of this one.
 
-- Known issue #1129 (pre-existing): session history worded every revision as the operator's correction. Fixed apart from this change, for its `override` and `value` notices too. Related: #1129.
+Pre-existing:
 
-- Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
+- [#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282) (High): a stale amendment can hold a lot in Match with nobody asked to release it.
+- [#1316](https://github.com/MitchReyno/InvenTree-Importer/issues/1316) (High): Check again undoes an operator's MPN correction once the lot is on an existing Part.
+- [#1294](https://github.com/MitchReyno/InvenTree-Importer/issues/1294) (Medium): accepting Examine's count suggestion can still stale the identity.
+- [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324) (Medium) and [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325) (Low): an operator's lot can lose its identifiers, or take a note's keys, in two rare orders.
+- [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526) (Low): an amendment resting on a deleted photo through Examine's identity is still given to its session.
+- [#1551](https://github.com/MitchReyno/InvenTree-Importer/issues/1551) and [#1552](https://github.com/MitchReyno/InvenTree-Importer/issues/1552) (Medium): one slow inbox read ends a turn, and one database timeout stops the agent worker.
+- [#1574](https://github.com/MitchReyno/InvenTree-Importer/issues/1574) (Low): whether Codex shows a message it accepts at the very end of a turn wasn't checked.
 
-- **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
+Owned by other changes:
 
-- **Unverified: models act on steered notices** (task 12's (a)). If they do not, it is raised with Mitch before PR-Z.
-
-- NS-5 option B: Research is not told when the operator edits its Part values. Follow-up change to be briefed.
-
-- NS-3's intent and NS-7: owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), brief written 2026-12-21.
-
-- The history wording found above, as a candidate known issue.
-
-- BI-068 adds the acknowledging attempt to `agent_session_ack` if it needs proof that a session never saw a lot (design "Reuse by BI-068").
-
-- For the sync: `processing-workspace`'s "Processing overview" is also changed by `bi-011-remove-unused-legacy-code`. Keep both changes, whichever syncs second.
-
-- From task 4: Records shows a lot's flags but not the agent's blocking question. The question shows on the lot in Lots, where the approval check's Answer goes.
-
-- **Overlap to settle at archive:** `bi-048-match-with-examine` also modifies "Stage tool sets". Whichever syncs second starts from the other's text and keeps `flag`.
-
-- **Limit, from merging `main` into PR-D:** the operator can now confirm a manufacturer part to add to a lot's existing Part (`confirm_company_part`, BI-043). The field model doesn't count it as the lot's MPN or manufacturer, so an agent that gave another isn't told. If BI-043 or a later change makes it the lot's value, `operatorIdentityOf` must read it.
-
-- Known issue from PR-E: a lot's value read from a deleted photo still reaches Research when its observation had already left the lot ([#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525), Low).
-
-- Pre-existing, found in PR-E: [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526) (Low), above.
+- The interim release on a reading or region change (NS-3, NS-7): [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/).
+- Recording which attempt acknowledged an item, if it needs proof that a session never saw a lot: [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) (design "Reuse by BI-068").

@@ -9,21 +9,18 @@ import {
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { approveContribution } from '#test/support/contribution-approval.ts'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
 import {
   estimate,
-  facts,
   fieldFigureBatch,
   catalogue,
-  ledLot,
-  type Batch,
   temporaryStore,
 } from '#test/support/field-figures.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { mediaRole, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { sweepFigureRenders } from '#/media/figure-renders/figure-renders.service.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
@@ -36,6 +33,8 @@ import { processingActivity } from './read.service.ts'
 import { RESULT_PROJECTION_BYTES } from './model.ts'
 import { batchResultBytes } from './reads.service.ts'
 import { processingService } from './processing.service.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -83,7 +82,9 @@ describe('field questions', () => {
     const before = await openCounts(batch, led.lot.id)
     assert.strictEqual(before.asked, 0)
 
-    const low = await result(session.propose(lead, facts(led, estimate(led, '50', 'low', ['100']))))
+    const low = await result(
+      session.propose(lead, facts(led, { quantity: estimate(led, '50', 'low', ['100']) })),
+    )
     assert.strictEqual(low.ok, true, JSON.stringify(low))
     const [asked] = await questionsOf(batch, led.lot.id)
     assert.strictEqual(asked.field, 'quantity')
@@ -115,11 +116,15 @@ describe('field questions', () => {
     assert.strictEqual(held.step.assumption, 'Held until answered')
     assert.notStrictEqual(held.basis, asked.basis)
 
-    const counted = await result(session.propose(lead, facts(led, estimate(led, '100', 'high'))))
+    const counted = await result(
+      session.propose(lead, facts(led, { quantity: estimate(led, '100', 'high') })),
+    )
     assert.strictEqual(counted.ok, true, JSON.stringify(counted))
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
 
-    const again = await result(session.propose(lead, facts(led, estimate(led, '60', 'low'))))
+    const again = await result(
+      session.propose(lead, facts(led, { quantity: estimate(led, '60', 'low') })),
+    )
     assert.strictEqual(again.ok, true, JSON.stringify(again))
     const [reopened] = await questionsOf(batch, led.lot.id)
     assert.deepEqual(reopened.step.answer, { kind: 'number' })
@@ -151,7 +156,7 @@ describe('field questions', () => {
       const published = await result(
         session.propose(lead, {
           proposal: {
-            ...facts(led, estimate(led, `${n + 1}`, 'low')).proposal,
+            ...facts(led, { quantity: estimate(led, `${n + 1}`, 'low') }).proposal,
             packaging: doubtful({ kind: 'reel', seal: 'sealed' }, 'a sealed reel'),
             date_code: doubtful('2318', '2318'),
             condition: doubtful('new', 'new'),
@@ -186,7 +191,7 @@ describe('field questions', () => {
     const led = await ledLot(batch)
     const publish = async (value: string) => {
       const published = await result(
-        session.propose(lead, facts(led, estimate(led, value, 'low', ['100']))),
+        session.propose(lead, facts(led, { quantity: estimate(led, value, 'low', ['100']) })),
       )
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     }
@@ -231,7 +236,7 @@ describe('field questions', () => {
     const before = await openCounts(batch, led.lot.id)
     const lead = await running(fixture, batch.leadAttempt)
     const published = await result(
-      tools(batch).propose(lead, facts(led, estimate(led, '50', 'low', ['100']))),
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low', ['100']) })),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const [shown] = await questionsOf(batch, led.lot.id)
@@ -360,7 +365,7 @@ describe('field questions', () => {
     const published = await result(
       tools(batch).propose(lead, {
         proposal: {
-          ...facts(led, estimate(led, '500', 'high')).proposal,
+          ...facts(led, { quantity: estimate(led, '500', 'high') }).proposal,
           packaging: low(
             { kind: 'Cut tape', seal: 'opened' },
             [{ kind: 'Reel', seal: 'sealed' }],
@@ -777,7 +782,12 @@ describe('field questions', () => {
         level === 'low'
           ? { value: ['Faded label'], confidence: 'low', sources: [led.reading], question }
           : { determined: false, why: 'The label is torn.', question }
-      return { proposal: { ...facts(led, estimate(led, '50', 'high')).proposal, nos_signals } }
+      return {
+        proposal: {
+          ...facts(led, { quantity: estimate(led, '50', 'high') }).proposal,
+          nos_signals,
+        },
+      }
     }
     const store = await temporaryStore(t, fixture.db.pool)
     const unread = await seedPages(fixture, store, batch.batchId, {

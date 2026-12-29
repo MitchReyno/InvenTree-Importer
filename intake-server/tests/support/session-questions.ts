@@ -1,13 +1,10 @@
-import { assert } from 'vitest'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { processingFixture } from './processing.ts'
 import { lotSession } from './sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
+import { connect } from './stage-sessions.ts'
+import type { Fixture } from './lot-pipeline.ts'
 
 export type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
 
@@ -22,17 +19,7 @@ export interface ToolResult {
   items?: { id: string; seq: string; kind: string; payload: Record<string, unknown> }[]
 }
 
-export async function connect(url: string, token: string) {
-  const client = new Client({ name: 'session-questions-test', version: '1' })
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  )
-  return client
-}
-
-export async function call(
+export async function callOnce(
   url: string,
   token: string,
   name: string,
@@ -130,14 +117,4 @@ export function stepped(
     title: 'Same Part, how many left and where it goes',
     steps,
   }
-}
-
-export async function snapshot(fixture: Fixture, batchId: string) {
-  const read = await fixture.http(`/batches/${batchId}/processing`)
-  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-  return read.value as ProcessingSnapshotDto
-}
-
-export async function captureRevision(fixture: Fixture, batchId: string) {
-  return ((await fixture.http(`/batches/${batchId}`)).value as { revision: string }).revision
 }

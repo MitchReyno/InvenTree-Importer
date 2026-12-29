@@ -56,7 +56,7 @@ Rejected:
 
 Trade-off: correcting one field resends the lot's other fields, and one changed source makes the whole record stale. Both are cheap for five small fields, and a regroup already makes all of a lot's fields stale.
 
-Deferred limits, both owned by [`bi-072-notify-sessions-of-overrides`](../../bi-072-notify-sessions-of-overrides/):
+Deferred limits, both owned by [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/):
 
 - A session working on the lot is not told when its facts change. It sees the current facts in its brief's current view.
 - An operator's edit to an observation still makes the identity stale, because the identity keeps each member's revision. Only facts Examine publishes are decoupled. Telling a count-only edit from one that changes the identity needs per-value reliance.

@@ -1,16 +1,11 @@
+import { observe as observeIn } from './batch-routes.ts'
 import { assert } from 'vitest'
-import type {
-  CaptureObservationDto,
-  CaptureSnapshotDto,
-  RecordChangeDto,
-} from '@invimport/contracts'
-import { manualFixture } from './manual.ts'
-
-export type Fixture = Awaited<ReturnType<typeof manualFixture>>
+import type { CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
+import { type ManualFixture } from './manual.ts'
 
 export type Model = 'category' | 'parameter_template' | 'category_parameter' | 'company'
 
-export async function selections(fixture: Fixture, batchId: string) {
+export async function selections(fixture: ManualFixture, batchId: string) {
   const result = await fixture.db.pool.query(
     `SELECT subject_id, actor_id FROM capture_selection
      WHERE batch_id=$1 AND field='choice' ORDER BY version, subject_id`,
@@ -23,21 +18,11 @@ export async function selections(fixture: Fixture, batchId: string) {
  * Part A (Resistors, used by lots A and B) and Part B (Capacitors, used by lot C) both use
  * template 201 and supplier company 12; only Part A has a manufacturer.
  */
-export async function recordBatch(fixture: Fixture) {
+export async function recordBatch(fixture: ManualFixture) {
   const seeded = await fixture.seedCapture()
   let batch = seeded.batch
   const batchId = batch.id
-  async function observe<M extends Model>(model: M, pk: string) {
-    const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.strictEqual(response.status, 201, JSON.stringify(response.value))
-    const observed = response.value as CaptureObservationDto
-    return {
-      observation_id: observed.id,
-      target_context_id: observed.target_context_id,
-      model,
-      pk: observed.pk,
-    }
-  }
+  const observe = <M extends Model>(model: M, pk: string) => observeIn(fixture, batchId, model, pk)
   async function edit(change: Record<string, unknown>) {
     const response = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: batch.revision,
@@ -108,7 +93,7 @@ export async function recordBatch(fixture: Fixture) {
 }
 
 export function record(
-  fixture: Fixture,
+  fixture: ManualFixture,
   batchId: string,
   revision: string,
   target: RecordChangeDto['target'],
