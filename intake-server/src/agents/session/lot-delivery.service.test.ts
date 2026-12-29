@@ -43,7 +43,9 @@ const group: LotGroup = {
   stage: 'research',
   lotsPerSession: 3,
 }
-const ownSession: DeliverySession = { attemptId: GROUP.attempt, jobId: FIRST.job }
+/** A lot worked on by a session of its own, which no group holds. */
+const OWN = { attempt: testId('a', 2), job: testId('2', 9), lot: testId('1', 9) }
+const ownSession: DeliverySession = { attemptId: OWN.attempt, jobId: OWN.job }
 const groupSession: DeliverySession = { attemptId: GROUP.attempt, jobId: GROUP.lineage, group }
 /** The changes that say which lots the group can work on; they have a lane of their own. */
 const HOLD: SessionRevisionV2Dto = {
@@ -216,6 +218,24 @@ async function world() {
       },
     ],
   })
+  const {
+    processing_job: jobs,
+    processing_attempt: attempts,
+    agent_session: sessions,
+  } = fake.tables
+  jobs!.push({
+    ...fake.find('processing_job', { id: FIRST.job })[0],
+    id: OWN.job,
+    subject_id: OWN.lot,
+    current_attempt_id: OWN.attempt,
+  })
+  attempts!.push({ ...attempts![0], id: OWN.attempt, job_id: OWN.job })
+  sessions!.push({
+    ...sessions![0],
+    id: testId('f', 2),
+    attempt_id: OWN.attempt,
+    session_lineage_id: OWN.job,
+  })
   const client = await fake.pool.connect()
   /** Adds the next item to a lineage's inbox. */
   const add = (lineage: string, payload: object = { text: 'Look again.' }) => {
@@ -244,8 +264,8 @@ async function world() {
   const readInbox = async (token?: string, held = lots) =>
     readGroupInbox(client, group, await lineages(), held, token, KEY)
   /** What a cancel commits, as `updateCancelledAttempt` does. */
-  const cancel = () => {
-    fake.find('processing_attempt', { id: GROUP.attempt })[0]!.state = 'cancelled'
+  const cancel = (id: string) => {
+    fake.find('processing_attempt', { id })[0]!.state = 'cancelled'
   }
   const cursorOf = (lineage: string) =>
     String(fake.find('agent_session_cursor', { session_lineage_id: lineage })[0]?.acked_seq ?? 0)
@@ -515,7 +535,7 @@ describe('lot-delivery.service', () => {
               const lanes = { controls: [] as string[], group: [] as string[], lot: [] as string[] }
               const arrive = (lane: keyof typeof lanes) => {
                 if (!grouped) {
-                  lanes.lot.push(add(FIRST.job))
+                  lanes.lot.push(add(OWN.job))
                   return
                 }
                 const lineage = lane === 'lot' ? FIRST.job : GROUP.lineage
@@ -536,7 +556,7 @@ describe('lot-delivery.service', () => {
               const faulty = faultyPool(pool, (statement) => {
                 made += 1
                 if (cancelAfter !== undefined && made > cancelAfter && !locked) {
-                  cancel()
+                  cancel(session.attemptId)
                   cancelled = true
                 }
                 locked =
@@ -565,7 +585,7 @@ describe('lot-delivery.service', () => {
               const turn = new AbortController()
               const watches = [...watched]
               const watching = watchAttempt(
-                GROUP.attempt,
+                session.attemptId,
                 async () => {
                   if (watches.shift() === 'timeout') {
                     throw Object.assign(new Error('timed out'), { code: '57014' })
@@ -663,7 +683,7 @@ describe('lot-delivery.service', () => {
 
     test('a refused item stays pending for the next turn, with those after it', async () => {
       const { add, client, cursorOf, pool } = await world()
-      const items = [add(FIRST.job), add(FIRST.job), add(FIRST.job)]
+      const items = [add(OWN.job), add(OWN.job), add(OWN.job)]
       const given = new TurnDeliveries()
       for (const taken of [true, false, true]) {
         const next = await nextTurnDelivery(pool, ownSession, given)
@@ -672,7 +692,7 @@ describe('lot-delivery.service', () => {
         }
       }
       await acknowledgeDeliveries(client, ownSession, given)
-      assert.strictEqual(cursorOf(FIRST.job), '1')
+      assert.strictEqual(cursorOf(OWN.job), '1')
 
       const next = await nextTurnDelivery(pool, ownSession, new TurnDeliveries())
       assert.include(next?.text, items[1])
@@ -680,16 +700,16 @@ describe('lot-delivery.service', () => {
 
     test('a refused item the agent read for itself holds nothing back', async () => {
       const { add, client, cursorOf, pool } = await world()
-      add(FIRST.job)
+      add(OWN.job)
       const given = new TurnDeliveries()
       await nextTurnDelivery(pool, ownSession, given)
-      await acknowledgeSessionInbox(client, FIRST.job, GROUP.attempt, 1n)
-      add(FIRST.job)
+      await acknowledgeSessionInbox(client, OWN.job, OWN.attempt, 1n)
+      add(OWN.job)
       const next = await nextTurnDelivery(pool, ownSession, given)
       given.accept(next!.seq)
 
       await acknowledgeDeliveries(client, ownSession, given)
-      assert.strictEqual(cursorOf(FIRST.job), '2')
+      assert.strictEqual(cursorOf(OWN.job), '2')
     })
 
     test('a refused control the agent read for itself holds no later control back', async () => {
@@ -716,15 +736,15 @@ describe('lot-delivery.service', () => {
       const next = (session: DeliverySession) =>
         nextTurnDelivery(counting, session, new TurnDeliveries())
       for (const session of [ownSession, groupSession]) {
-        add(FIRST.job)
+        add(session.group ? FIRST.job : session.jobId)
         selected = 0
         await next(session)
         assert.isAbove(selected, 0, 'a running turn’s items are read')
       }
       released.length = 0
       selected = 0
-      cancel()
       for (const session of [ownSession, groupSession]) {
+        cancel(session.attemptId)
         await expect(next(session)).rejects.toBeInstanceOf(TurnAttemptNotRunning)
       }
       assert.strictEqual(selected, 0)
