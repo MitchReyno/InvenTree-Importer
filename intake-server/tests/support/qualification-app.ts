@@ -282,7 +282,9 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     validate(contract, body)
     const [, kind, id, action] = /^\/(\w+)(?:\/([\w-]+)\/(.+))?$/.exec(path)!
     if (!id) {
-      const batch = { id: randomUUID(), revision: 1, mediaRevision: 1, parts: [], lots: [] }
+      const id = randomUUID()
+      const { title } = body
+      const batch = { id, title, revision: 1, mediaRevision: 1, parts: [], lots: [] }
       const chosen = { stockImages: [] }
       batches.set(batch.id, { ...batch, drafts: [], existing: [], media: [], crops: [], chosen })
       return batch

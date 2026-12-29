@@ -882,7 +882,7 @@ Each field the two kinds write, and what writes it now:
 
 - **Round 2** (`61f474d99`): nothing blocking. One correction to the PR body's list of what had not run.
 
-- **CI on `0234e4853`** failed one functional test. The shared manual fixture now sets its location with a real settings save, so its batch has a settings intent, and the test expected none after a refused save. It now compares the intent before and after. Searched every test that uses the fixture for the same assumption and found no other.
+- **CI on `0234e4853`** failed one functional test. The shared manual fixture now sets its location with a real settings save, so its batch has a settings intent, and the test expected none after a refused save. It now compares the intent before and after. Searched every test that uses the fixture for the same assumption and found no other. It also failed the five unit files of the qualification script, which now sends a full settings save: the simulated app they run against never returned a batch's title. It does now, as the real app does. Those files were not edited, so the earlier check of changed test files missed them.
 
 ## Open items
 
