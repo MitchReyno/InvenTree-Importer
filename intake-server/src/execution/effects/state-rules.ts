@@ -13,6 +13,8 @@ import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
 import { makesRecord } from './record-models.ts'
+import { lineCreateKey, orderCreateKey, orderLotOf, orderNeeds } from './order-steps.ts'
+import { isOrderStepKind, receivedLots } from './purchase-order-plan.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
 /**
@@ -97,6 +99,8 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
   create_manufacturer: 'Company',
   create_company: 'Company',
   manufacturer_datasheet: 'Attachment',
+  create_order: 'PurchaseOrder',
+  create_order_line: 'PurchaseOrderLineItem',
 }
 
 /** The one record a create made that later effects need, or null for any other effect. */
@@ -143,6 +147,9 @@ export function writtenTo(
     const prior = plan.parts.find((item) => item.subjectId === subject)?.prior
     return part(prior?.pk ?? null, logicalEffectKey(subject, 'create_part'))
   }
+  if (isOrderStepKind(state.kind)) {
+    return state.kind === 'create_order' ? null : orderRecord(plan, states)
+  }
   if (state.kind === 'stock_tags' || state.kind === 'stock_note') {
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
     return madeBy(states, step?.dependencies[0])
@@ -162,6 +169,31 @@ export function writtenTo(
   }
   const file = fileExpectation(plan, state)
   return file ? part(file.part, file.partOperationKey) : null
+}
+
+/** The plan's order: the one an earlier round made, or this run's own. */
+function orderRecord(plan: EffectsPlan, states: readonly SupportedState[]): TargetRecord | null {
+  const prior = plan.purchaseOrder?.prior
+  return prior ? { model: 'PurchaseOrder', pk: prior.pk } : madeBy(states, orderCreateKey(plan))
+}
+
+/** The order and the line that stock on an order needs. */
+function orderRecords(
+  plan: EffectsPlan,
+  { operationKey }: SupportedState,
+  states: readonly SupportedState[],
+): (TargetRecord | null)[] {
+  const lot = orderLotOf(plan, operationKey)
+  if (!lot) {
+    return []
+  }
+  const row = lot.line?.row
+  return [
+    orderRecord(plan, states),
+    row
+      ? { model: 'PurchaseOrderLineItem', pk: row }
+      : madeBy(states, lineCreateKey(plan, operationKey)),
+  ]
 }
 
 /**
@@ -233,21 +265,49 @@ function waiting({ certainty, conflict, rejected }: SupportedState) {
 interface StepNeeds {
   key: string
   needs: readonly (string | null | undefined)[]
+  /** Steps it can go without some of, but not all. */
+  anyOf?: readonly string[]
 }
 
-function effectNeeds({ operationKey, dependencies }: EffectsPlan['effects'][number]): StepNeeds {
-  return { key: operationKey, needs: dependencies }
+/**
+ * An order is issued for the lots that will be received, so it needs one of their lines. A refused
+ * line rules out only its own lot.
+ */
+function effectNeeds(plan: EffectsPlan, effect: EffectOperation): StepNeeds {
+  const { operationKey: key, dependencies: needs } = effect
+  if (effect.kind !== 'issue_order') {
+    return { key, needs }
+  }
+  const lots = [...receivedLots(plan.purchaseOrder)].map((lot) => lineCreateKey(plan, lot))
+  const made = lots.filter((line) => line !== null)
+  return {
+    key,
+    needs: [orderCreateKey(plan)],
+    ...(made.length === lots.length ? { anyOf: made } : {}),
+  }
 }
+
+/** The effects made before any stock. A completion waits for the stock received on its order. */
+const beforeStock = ({ kind }: EffectOperation) =>
+  !isStockStepKind(kind) && kind !== 'complete_order'
+
+const completions = (plan: EffectsPlan) =>
+  plan.effects
+    .filter(({ kind }) => kind === 'complete_order')
+    .map((effect) => effectNeeds(plan, effect))
 
 /** Every step of a plan after the ones it needs: its effects, its stock lines, then their steps. */
 export function everyStep(plan: EffectsPlan): StepNeeds[] {
   return [
-    ...plan.effects.filter((effect) => !isStockStepKind(effect.kind)).map(effectNeeds),
+    ...plan.effects.filter(beforeStock).map((effect) => effectNeeds(plan, effect)),
     ...plan.operations.map((line) => ({
       key: line.operationKey,
-      needs: [line.locationOperationKey, line.partOperationKey],
+      needs: [line.locationOperationKey, line.partOperationKey, ...orderNeeds(plan, line)],
     })),
-    ...plan.effects.filter((effect) => isStockStepKind(effect.kind)).map(effectNeeds),
+    ...plan.effects
+      .filter((effect) => isStockStepKind(effect.kind))
+      .map((effect) => effectNeeds(plan, effect)),
+    ...completions(plan),
   ]
 }
 
@@ -255,12 +315,17 @@ export function everyStep(plan: EffectsPlan): StepNeeds[] {
 function followedSteps(plan: EffectsPlan): StepNeeds[] {
   return [
     ...plan.effects
-      .filter((effect) => plan.catalogue && !isStockStepKind(effect.kind))
-      .map(effectNeeds),
+      .filter((effect) => plan.catalogue && beforeStock(effect))
+      .map((effect) => effectNeeds(plan, effect)),
     ...plan.operations.map((line) => ({
       key: line.operationKey,
-      needs: [line.locationOperationKey, plan.catalogue ? line.partOperationKey : null],
+      needs: [
+        line.locationOperationKey,
+        plan.catalogue ? line.partOperationKey : null,
+        ...orderNeeds(plan, line),
+      ],
     })),
+    ...completions(plan),
   ]
 }
 
@@ -330,8 +395,11 @@ function withDependants(
   const reached = new Set(from.map((state) => state.operationKey))
   const unsent = new Set(states.flatMap((state) => (waiting(state) ? state.operationKey : [])))
   // Steps come after the ones they need, so one pass follows a whole chain.
-  for (const { key, needs } of steps) {
-    if (unsent.has(key) && needs.some((need) => need && reached.has(need))) {
+  for (const { key, needs, anyOf } of steps) {
+    const without =
+      needs.some((need) => need && reached.has(need)) ||
+      (anyOf !== undefined && anyOf.every((need) => reached.has(need)))
+    if (unsent.has(key) && without) {
       reached.add(key)
     }
   }
@@ -356,7 +424,12 @@ export function withDeletedTargets(
       const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
       return parentDeleted ? { ...state, parentDeleted } : state
     }
-    const needs = [parent, alsoNamed(plan, state, states), ...catalogueNeeds(plan, state, states)]
+    const needs = [
+      parent,
+      alsoNamed(plan, state, states),
+      ...catalogueNeeds(plan, state, states),
+      ...orderRecords(plan, state, states),
+    ]
     return waiting(state) && needs.some((record) => deleted.has(record))
       ? { ...state, targetDeleted: true }
       : state
@@ -384,7 +457,9 @@ function settledWithout({
     return 'kept_as_found'
   }
   const madeNothing = conflict && makesRecord(kind) && remotePks.length === 0
-  return rejected || madeNothing ? 'not_made' : null
+  // An order that was never issued can't be received, though the step names the order.
+  const notIssued = conflict && kind === 'issue_order'
+  return rejected || madeNothing || notIssued ? 'not_made' : null
 }
 
 /**
@@ -474,6 +549,48 @@ function neededSteps(effect: EffectOperation, states: readonly SupportedState[])
 }
 
 /**
+ * Whether a step of the plan's order, or stock on it, can't be sent yet. Stock goes on it only once
+ * every line has settled: InvenTree can complete an order when all it has is received.
+ */
+function waitsForOrder(
+  plan: EffectsPlan,
+  { kind, operationKey }: SupportedState,
+  states: readonly SupportedState[],
+) {
+  const stateOf = (key: string) => states.find((item) => item.operationKey === key)
+
+  const usable = (key: string) => recordUsable(stateOf(key))
+
+  if (kind === 'create_stock') {
+    const needs = orderNeeds(plan, { operationKey })
+    return needs.length > 0 && !(needs.every(usable) && linesSettled(states))
+  }
+  if (!isOrderStepKind(kind)) {
+    return false
+  }
+  const step = plan.effects.find((item) => item.operationKey === operationKey)!
+  switch (kind) {
+    case 'issue_order': {
+      const made = orderCreateKey(plan)
+      return (made !== null && !usable(made)) || !linesSettled(states)
+    }
+    case 'complete_order':
+      return !step.dependencies.every((key) => dependencyAttributed(stateOf(key)))
+    case 'create_order':
+    case 'order_note':
+    case 'create_order_line':
+      return !step.dependencies.every(usable)
+  }
+}
+
+const linesSettled = (states: readonly SupportedState[]) =>
+  states.every(
+    (state) =>
+      state.kind !== 'create_order_line' ||
+      (state.certainty !== 'unknown' && (!waiting(state) || neverSent(state))),
+  )
+
+/**
  * A link needs its line's create, tags, notes and stock attachments their line's create and link,
  * and a `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
@@ -485,9 +602,12 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
     return states
   }
   const held = states.filter((state) => {
+    if (!neverSent(state) && waitsForOrder(plan, state, states)) {
+      return true
+    }
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
     // A step already ruled out waits for nothing.
-    if (!effect || neverSent(state)) {
+    if (!effect || neverSent(state) || isOrderStepKind(state.kind)) {
       return false
     }
     const needs = isStockStepKind(state.kind)

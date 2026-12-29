@@ -187,6 +187,14 @@ const SUPPLIER_KINDS: ReadonlySet<StepKind> = new Set(['supplier', 'add_supplier
 /** A row for every reason, so a new one doesn't compile without its words. */
 export type ReasonTable = Record<Conflict, ReasonWords>
 
+/** What stopped a step of an order, which preparing reads again and says what to do about. */
+const ofOrder = (why: ReasonWords['why']): ReasonWords => ({
+  why,
+  first: () => ({ text: PROMISES.checked_again() }),
+  stopsAgain: false,
+  byHand: false,
+})
+
 export const REASONS: ReasonTable = {
   image_present: {
     why: () => 'the Part already had an image',
@@ -276,6 +284,33 @@ export const REASONS: ReasonTable = {
     stopsAgain: true,
     byHand: false,
   },
+  order_not_unique: {
+    why: () => 'InvenTree had more than one order with this batch’s tag',
+    first: () => ({ text: PROMISES.order_one_left() }),
+    stopsAgain: true,
+    byHand: false,
+  },
+  order_differs: {
+    why: () => 'the order had another supplier, number or date in InvenTree',
+    first: (step) => advice(PROMISES.order_put_right, step, 'Capture'),
+    stopsAgain: true,
+    byHand: false,
+  },
+  order_status_changed: ofOrder(({ existing_record: order }) =>
+    order?.value ? `the order was “${order.value}” by then` : 'the order had moved on by then',
+  ),
+  order_line_differs: ofOrder(() => 'its line on the order wasn’t as planned'),
+  order_line_received: ofOrder(() => 'something was already received on its order line'),
+  order_settings_changed: ofOrder(
+    () => 'an InvenTree setting would have completed the order early, or converted the price',
+  ),
+  part_virtual: ofOrder(() => 'InvenTree had made its Part virtual, and receives no stock of one'),
+  order_left_as_is: {
+    why: () => 'InvenTree didn’t change the order, and you left it as it was',
+    first: () => ({ text: PROMISES.checked_again() }),
+    stopsAgain: false,
+    byHand: true,
+  },
   attribution_conflict: over('another stock item has its intake barcode'),
   attribution_key_unlinked: over('its intake barcode was on the item already'),
   link_not_attributed: over('you kept the stock item without its intake barcode'),
@@ -301,8 +336,12 @@ export function refusedFields({ refused_fields: fields = [] }: Pick<StepReason, 
   return listed.format(fields.map((field) => FIELDS[field] ?? field.replaceAll('_', ' ')))
 }
 
+/** Kinds InvenTree is asked for by the app's own key, so a refused one isn't there. */
+const LOOKED_FOR: ReadonlySet<StepKind> = new Set(['create_order', 'create_order_line'])
+
 /** Whether a refusal that names no field may mean InvenTree has the record. Two stock items can be alike. */
-export const mayBeThere = (kind: StepKind) => kind.startsWith('create_') && kind !== 'create_stock'
+export const mayBeThere = (kind: StepKind) =>
+  kind.startsWith('create_') && kind !== 'create_stock' && !LOOKED_FOR.has(kind)
 
 function refusal(step: Stopped) {
   const fields = refusedFields(step)

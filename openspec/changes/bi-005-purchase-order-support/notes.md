@@ -190,3 +190,13 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed, minor, from the round 1 fix:** a lot left for later whose supplier is unknown no longer counted as one still to add. So the order was offered as finished, and nothing warned that it would close without the lot. Whether a lot is on the order now and whether it could still be are now told apart. A lot marked No supplier, or with another one, is the only kind that never comes back.
 - **Fixed, small:** two comments still named only lots of another supplier.
 - **For task 5:** no integration test prepares a second round of an order that exists, because nothing makes one yet.
+
+**PR-E, own pass before round 1.** Read each write against D11, and tried to get a second order, line or item, a write to an order someone had changed, or a step with no way to end.
+
+- **Fixed:** a received lot's photo was never sent. The upload waited for the lot's barcode link, and a received item has none. It now waits for whatever steps it names. Tags and notes already did.
+- **Fixed:** a round that wrote to an order, and to each of the five other kinds of record, failed to prepare. The count of provenance files allowed five kinds. The limit is now the number of kinds.
+- **Fixed:** the pages didn't say that an order's note goes again when the order was never made. It now goes with the order.
+- **Departure:** the seeded test has no split or excluded lot. Both happen in Capture, which an approved round never reads. Preparation's tests cover them.
+- **Departure:** `apply-purchase-order` has only its server side in the register, since a flow's page side must arrive with its test. PR-F adds it.
+- **Limit for PR-F:** a later round that only links stock to an order an earlier round made doesn't name the order when InvenTree deleted it. The lot says that its Part, or a location it needs, has gone. PR-F owns the pages' words for orders.
+- **Accepted:** an issue that did nothing twice, and was left as it is, isn't marked as able to go again, though the next round does plan it. Its lots are.

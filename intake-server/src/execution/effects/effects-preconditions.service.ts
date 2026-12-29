@@ -31,6 +31,7 @@ import type {
 import { performSupportedRequest } from './effects-request.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKind } from './effects-step.ts'
+import { orderTakes } from './order-gate.service.ts'
 import { isCompanyPartKind, type CompanyPartKind } from './existing-part-changes.ts'
 import { verifyPartAttachment } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
@@ -57,6 +58,10 @@ export async function cataloguePreconditions(
   const kind = effectStepKind(step)
   if (kind === 'stock_note') {
     return noteItemHeld(deps, context, transport, step, body, recovery)
+  }
+  if (kind === 'order_note') {
+    const states = await supportedStates(context.pool, context.runId, context.plan)
+    return orderTakes({ deps, context, transport, step, recovery }, states)
   }
   const part = await plannedPart(context, step, body)
   if (!part) {

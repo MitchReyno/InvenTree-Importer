@@ -37,9 +37,13 @@ import {
   tagItem,
 } from './inventree-1.5.0-stock-details.ts'
 import { deleteNote, editNote, storedNotes } from './inventree-1.7.8-notes.ts'
+import { receiveByHand, type HandReceipt } from './inventree-1.7.8-receive.ts'
 import {
+  addToOrders,
   changeOrder,
   deleteOrder,
+  deleteOrderLine,
+  editOrderLine,
   makeVirtual,
   packSupplierPart,
   setOrderSetting,
@@ -349,6 +353,26 @@ export async function inventoryFake(
     /** Deletes an order, as someone doing so in InvenTree would. */
     async deleteOrder(pk: string) {
       await change(() => deleteOrder(pool, pk))
+    },
+
+    /** Adds an order, or a line to one, as someone doing so in InvenTree would. */
+    async addToOrders(kind: 'order' | 'line', body: Record<string, unknown>) {
+      return change(() => addToOrders(pool, kind, body))
+    },
+
+    /** Deletes a line of an order, as someone doing so in InvenTree would. */
+    async deleteOrderLine(pk: string) {
+      await change(() => deleteOrderLine(pool, pk))
+    },
+
+    /** Changes how many packs a line is for, as someone doing so in InvenTree would. */
+    async editOrderLine(pk: string, quantity: string) {
+      await change(() => editOrderLine(pool, pk, quantity))
+    },
+
+    /** Receives some of a line, as someone doing so in InvenTree would, with a barcode of their own. */
+    async receiveByHand(receipt: HandReceipt) {
+      await change(() => receiveByHand(pool, receipt))
     },
 
     /** Changes one of the global settings an order reads. */

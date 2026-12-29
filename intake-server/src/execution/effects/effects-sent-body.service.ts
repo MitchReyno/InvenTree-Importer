@@ -3,6 +3,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { selectSentCreateIntent } from './supported-journal.repository.ts'
 import {
+  hasOwnManufacturer,
   noteBody,
   parameterModelType,
   partCreateBody,
@@ -23,6 +24,9 @@ import { supportedStates, type SupportedState } from './effects-state.service.ts
 import { effectStepKind, type EffectStep } from './effects-step.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isCompanyPartKind } from './existing-part-changes.ts'
+import { linkedStockBody, orderCreateBody, receivedStockBody } from './order-bodies.ts'
+import { isReceivedLot, orderLotOf } from './order-steps.ts'
+import { isOrderStepKind } from './purchase-order-plan.ts'
 import { sentDetails } from './stock-line-details.ts'
 
 /**
@@ -117,12 +121,26 @@ async function matchesPlan(
     const sent = real
       ? { quantity: step.quantity, ...sentDetails(step.details) }
       : { quantity: step.quantity, barcode: step.barcode }
+    const partPk = step.part ?? attributed(step.partOperationKey)
+    if (orderLotOf(plan, step.operationKey)) {
+      if (partPk === null || location === undefined) {
+        return false
+      }
+      const base = {
+        part: partPk,
+        quantity: step.quantity,
+        location,
+        ...sentDetails(step.details),
+      }
+      const make = isReceivedLot(plan, step.operationKey) ? receivedStockBody : linkedStockBody
+      return sameBody(body, make(plan, step, base, attributed))
+    }
     // Exactly these fields: an extra one would be compared with the record as if approved.
     return (
       has(sent) &&
       (!real || Object.keys(body).length === Object.keys(sent).length + 2) &&
       body.part !== null &&
-      body.part === (step.part ?? attributed(step.partOperationKey)) &&
+      body.part === partPk &&
       'location' in body &&
       body.location === location
     )
@@ -133,6 +151,9 @@ async function matchesPlan(
   if (step.kind === 'create_part') {
     const binding = plan.parts.find((item) => item.subjectId === step.partSubjectId)!
     return sameBody(body, partCreateBody(plannedPartSpec(plan, binding, attributed)))
+  }
+  if (isOrderStepKind(step.kind)) {
+    return sameBody(body, orderCreateBody(plan, step, attributed))
   }
   if (step.kind === 'stock_note') {
     const item = attributed(step.partSubjectId)
@@ -161,7 +182,7 @@ async function matchesPlan(
   if (step.kind === 'parameter') {
     return body.model_type === parameterModelType(plan) && body.model_id === destination
   }
-  if (step.kind === 'supplier' && step.dependencies.length > 1) {
+  if (step.kind === 'supplier' && hasOwnManufacturer(step)) {
     const manufacturer = attributed(logicalEffectKey(step.partSubjectId, 'manufacturer'))
     return (
       body.part === destination && manufacturer !== null && body.manufacturer_part === manufacturer

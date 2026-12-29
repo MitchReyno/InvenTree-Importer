@@ -10160,7 +10160,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "manufacturer_datasheet" | "create_order" | "order_note" | "create_order_line" | "issue_order" | "complete_order" | "link_stock_barcode" | "stock_tags" | "stock_note" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found" | "earlier_stock_found";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found" | "earlier_stock_found" | "order_not_unique" | "order_differs" | "order_status_changed" | "order_line_differs" | "order_line_received" | "order_settings_changed" | "order_left_as_is" | "part_virtual";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -10221,7 +10221,7 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             verification: null | "matches" | "missing_or_changed" | "unavailable";
-            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags";
+            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags" | "resend_receive" | "settle_not_received" | "resend_order_action" | "leave_order_as_is";
             /** @constant */
             rejected?: true;
             refused_fields?: string[];
@@ -10347,7 +10347,7 @@ export interface components {
                 };
             }[];
             record_file_counts?: {
-                model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company";
+                model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company" | "purchaseorder";
                 count: string;
             }[];
             order_plan?: components["schemas"]["ManualOrderPlan"];
@@ -10515,7 +10515,7 @@ export interface components {
                 total: number;
                 attached: number;
                 unattached: {
-                    model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company";
+                    model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company" | "purchaseorder";
                     /** Format: int64 */
                     pk: string;
                     reason: "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";

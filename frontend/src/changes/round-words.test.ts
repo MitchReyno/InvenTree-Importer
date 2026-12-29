@@ -64,6 +64,12 @@ describe('why a step made nothing', () => {
       { kind: 'create_part', rejected: true },
       'InvenTree refused it without naming a field, and may already have the same record',
     ],
+    [{ kind: 'create_order_line', rejected: true }, 'InvenTree refused it without naming a field'],
+    [
+      { conflict: 'order_status_changed', existing_record: { pk: '12', value: 'Cancelled' } },
+      'the order was “Cancelled” by then',
+    ],
+    [{ conflict: 'order_status_changed' }, 'the order had moved on by then'],
     [{ conflict: 'create_not_made' }, 'you said nothing was made'],
     [
       { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },

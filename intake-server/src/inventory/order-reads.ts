@@ -101,7 +101,7 @@ export interface OrderReadTarget extends Pick<MatchTarget, 'matchList' | 'read'>
   readOrders: (operation: OrderRead, timeoutMs: number) => Promise<Response>
 }
 
-function projectSetting(value: unknown, setting: OrderSetting): SettingValue {
+export function projectSetting(value: unknown, setting: OrderSetting): SettingValue {
   const row = object(value)
   if (row.key !== setting) {
     malformed()
@@ -112,7 +112,7 @@ function projectSetting(value: unknown, setting: OrderSetting): SettingValue {
   return isCurrency(row.value) ? { setting, value: row.value as string } : malformed()
 }
 
-function projectOrder(value: unknown): HeldOrder {
+export function projectOrder(value: unknown): HeldOrder {
   const row = object(value)
   const status = typeof row.status === 'number' ? STATUSES[row.status] : undefined
   const date = blankAsNull(row.creation_date)
@@ -134,7 +134,7 @@ function amount(value: unknown) {
   return text.startsWith('-') ? malformed() : text
 }
 
-function projectLine(value: unknown, order: string): HeldLine {
+export function projectLine(value: unknown, order: string): HeldLine {
   const row = object(value)
   if (pk(row.order) !== order) {
     malformed()
@@ -170,13 +170,13 @@ function projectSupplierPart(
   }
 }
 
-function projectPart(value: unknown): OrderPartFlags {
+export function projectPart(value: unknown): OrderPartFlags {
   const row = object(value)
   return { pk: pk(row.pk), purchaseable: flag(row.purchaseable), virtual: flag(row.virtual) }
 }
 
 /** One page's rows, or a refusal of a page that isn't one InvenTree gives. */
-function pageOf<Row>(body: unknown, limit: number, project: (value: unknown) => Row) {
+export function pageOf<Row>(body: unknown, limit: number, project: (value: unknown) => Row) {
   const { count, results } = object(body)
   const whole = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
   if (!whole || !Array.isArray(results) || results.length > Math.min(limit, count)) {

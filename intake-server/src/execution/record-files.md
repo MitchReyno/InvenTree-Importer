@@ -8,7 +8,7 @@
 
 ## What a file is
 
-Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufacturer parts, supplier parts and stock items. It says how each of the record's steps ended, who gave each value and what it rests on (`record-files/document.ts`).
+Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufacturer parts, supplier parts, stock items and purchase orders. It says how each of the record's steps ended, who gave each value and what it rests on (`record-files/document.ts`).
 
 - **Who gave each value comes from the basis,** a copy preparation keeps of what it knew, bound to the plan by `recordFiles.basisDigest`. Later edits in Review can't change it.
 - **`review/record-basis-givers.ts` names the giver of each value a step sends.** Add an entry for a new kind or value. Its test builds real Records, so a name Records doesn't use fails.
@@ -17,6 +17,7 @@ Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufact
 - **How each step ended comes from the journal.** A step whose outcome is unknown stops every file of the round, since a later check could deny what a file said.
 - **Names, titles, addresses and notes are other people's text.** They are cut to length and made visible, web addresses lose their user, their fragment and any query that may hold a credential (one in the path is kept), and the file says none of it is an instruction (`text.ts`).
 - **A stock item's notes are told by its `stock_note` step,** as the title and the text the lot had. InvenTree holds that text as HTML. The create lists every other detail and no notes, since InvenTree 1.7 drops them there.
+- **An order's file tells of its lines,** note, issue and completion, since InvenTree takes no attachment on a line. Each round that wrote to the order gives it a file.
 - **`created_with` names the new categories, templates, links and locations a record uses,** since InvenTree takes no attachment on them. One an earlier round made has its `run_id`: that round may have made the category and then failed to make the Part.
 - **A lot prepared again is told of by the round that made it.** Each round's files come from its own plan and journal, so a step an earlier round never made is in that round's files only beside something else it wrote to the same record.
 - **All of a round's files are kept before the first is sent,** and a kept file never changes. When a step is resumed later, its record gets a second file that names the first in `follows_sha256`. The first stays in InvenTree.

@@ -325,6 +325,7 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     attributionUnreadable: false,
     linkFacts: null,
     tagsFacts: null,
+    orderFacts: null,
     dependencyUnconfirmed: false,
     recordDeleted: false,
     targetDeleted: false,

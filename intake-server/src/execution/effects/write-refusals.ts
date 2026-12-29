@@ -35,7 +35,7 @@ const REFUSAL_SAYS = {
   manufacturer_datasheet: 'may_be_kept',
   create_order: 'nothing_stored',
   order_note: 'nothing_stored',
-  // InvenTree saves the line, then the order, in two steps.
+  // InvenTree saves the line, then the order, in two steps; reading the lines settles it.
   create_order_line: 'may_be_kept',
   issue_order: 'nothing_stored',
   complete_order: 'nothing_stored',
@@ -73,4 +73,24 @@ export function writeRefused(kind: string, sent: readonly SentWrite[]) {
     Object.hasOwn(REFUSAL_SAYS, kind) &&
     REFUSAL_SAYS[kind as keyof typeof REFUSAL_SAYS] === 'nothing_stored'
   return nothingStored && sent.length > 0 && sent.every(isRefusal)
+}
+
+const BARCODE_TAKEN = new Set(['Barcode is already in use', 'Existing barcode found'])
+
+/**
+ * Whether a receive was refused because its key is in use, in either of InvenTree's wordings
+ * (`sequence_receive_barcode_taken.json`). An earlier send of the same receive may be what used it,
+ * so this refusal alone doesn't say that nothing was stored.
+ */
+export function barcodeTaken({ status, responseBytes }: SentWrite) {
+  const holds = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? BARCODE_TAKEN.has(value)
+      : typeof value === 'object' && value !== null && Object.values(value).some(holds)
+
+  try {
+    return status === 400 && responseBytes !== null && holds(responseObject(responseBytes))
+  } catch {
+    return false
+  }
 }

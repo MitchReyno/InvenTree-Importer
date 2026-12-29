@@ -14,6 +14,8 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
+import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
+import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import {
   datasheetStep,
   deletedNeed,
@@ -241,6 +243,11 @@ async function ownClaims(
   if (!effect) {
     return null
   }
+  if (isOrderStepKind(kind)) {
+    // An order's note goes again only with the order, and its other steps with their lots.
+    const withOrder = kind === 'create_order' || kind === 'order_note'
+    return withOrder ? claims.record(plan, effect.partSubjectId) : null
+  }
   const image = plan.partImages?.find((item) => item.partSubjectId === effect.partSubjectId)
   const ofNewPart =
     OF_NEW_PART.has(kind) ||
@@ -361,7 +368,9 @@ export async function preparedAgain(
   const found: { state: SupportedState; later: string[]; may: boolean }[] = []
   for (const state of over) {
     const own = await ownClaims(claims, plan, state)
-    const needing = linesNeeding(plan, state.operationKey).flatMap((line) => {
+    // No lot needs an order's note, but a round that makes the order again is one of its lots'.
+    const needed = state.kind === 'order_note' ? orderCreateKey(plan) : state.operationKey
+    const needing = linesNeeding(plan, needed ?? state.operationKey).flatMap((line) => {
       const chain = lots.get(line.contributionKey)
       return chain ? [{ chain, retired: retired.has(line.operationKey) }] : []
     })

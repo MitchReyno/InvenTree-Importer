@@ -26,7 +26,12 @@ import { earlierStockAbsent } from './earlier-stock.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditions } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
-import { catalogueEffects, type EffectsPlan } from './effects-plan.ts'
+import { catalogueEffects, type EffectOperation, type EffectsPlan } from './effects-plan.ts'
+import { applyOrderStep } from './order-apply.service.ts'
+import { orderReadyForStock } from './order-gate.service.ts'
+import { isKeyedCreate, isOrderAction, isReceivedLot, orderLotOf } from './order-steps.ts'
+import { isOrderStepKind } from './purchase-order-plan.ts'
+import { recoverReceive, sendReceive } from './receive-apply.service.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { applyStockTags } from './stock-tags.service.ts'
@@ -125,6 +130,22 @@ export async function applySupportedEffects(
       }
       continue
     }
+    const work = { deps, context, transport, recovery }
+    const named = checksRecord(recovery) && recordToCheck(current, recovery) !== null
+    // A record with an ID is checked as any other is; the rest of an order's steps are its own.
+    if ('kind' in step && (isOrderAction(step.kind) || (isKeyedCreate(step.kind) && !named))) {
+      if ((await applyOrderStep({ ...work, step }, current, states)) === 'stop') {
+        break
+      }
+      continue
+    }
+    const received = !('kind' in step) && isReceivedLot(plan, step.operationKey)
+    if (received && recovery && recovery.kind !== 'resume_effect' && !named) {
+      if ((await recoverReceive({ ...work, step }, current, states)) === 'stop') {
+        break
+      }
+      continue
+    }
     // A verification checks the record against the create that made it, whatever has changed since.
     const body = checksRecord(recovery)
       ? await sentCreateBody(deps.pool, runId, plan, step, current)
@@ -159,6 +180,9 @@ export async function applySupportedEffects(
     if (current.certainty === 'unknown' || states.some((state) => state.certainty === 'unknown')) {
       break
     }
+    if (current.dependencyUnconfirmed && orderLotOf(plan, step.operationKey)) {
+      continue
+    }
     // New stock waits while its new location or any reused record has failed an inspection.
     if (!('kind' in step) && !(await stockWritable(deps.pool, plan, step, states))) {
       continue
@@ -173,6 +197,9 @@ export async function applySupportedEffects(
     )
     if (precondition.state === 'unavailable') {
       break
+    }
+    if (precondition.state === 'ruled_out') {
+      continue
     }
     if (precondition.state === 'conflict') {
       const { intentId, reason } = precondition
@@ -238,6 +265,26 @@ export async function applySupportedEffects(
       if (next === 'conflict') {
         continue
       }
+      const ready = await orderReadyForStock({ ...work, step }, states)
+      if (ready.state === 'unavailable') {
+        break
+      }
+      if (ready.state === 'conflict') {
+        await recordSupportedConflict(
+          deps.pool,
+          runId,
+          step.operationKey,
+          ready.intentId,
+          ready.reason,
+        )
+      }
+      if (ready.state !== 'expected') {
+        continue
+      }
+      if (received) {
+        await sendReceive({ ...work, step }, body, states)
+        continue
+      }
     }
     await performSupportedRequest(
       deps,
@@ -268,7 +315,7 @@ export async function applySupportedEffects(
 }
 
 function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreateBody) {
-  if (kind === 'stock_note') {
+  if (kind === 'stock_note' || kind === 'order_note') {
     return JSON.stringify({ ...body, model_id: Number(body.model_id) })
   }
   return kind === 'create_stock' ? stockCreateWire(body) : canonical(body)
@@ -276,20 +323,26 @@ function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreate
 
 /**
  * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
- * stock line followed by its own link, tags, note and attachments, so a line is attributed before the next starts.
+ * stock line followed by its own link, tags, note and attachments, so a line is attributed before the
+ * next starts. An order is completed last, once all its stock is received.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
   if (!isRealServerVersion(plan.version)) {
     return [...plan.effects, ...plan.operations]
   }
+
+  const completes = (effect: EffectOperation) => effect.kind === 'complete_order'
+
   return [
     ...catalogueEffects(plan),
+    ...plan.effects.filter((effect) => isOrderStepKind(effect.kind) && !completes(effect)),
     ...plan.operations.flatMap((operation) => [
       operation,
       ...plan.effects.filter(
         (effect) => isStockStepKind(effect.kind) && effect.partSubjectId === operation.operationKey,
       ),
     ]),
+    ...plan.effects.filter(completes),
   ]
 }
 

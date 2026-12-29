@@ -69,12 +69,19 @@ export const RECORD_PROMISES = {
     'a record changed here since it was made stops a round that needs it until it matches',
 } as const
 
+/** About a round’s purchase order. */
+export const ORDER_PROMISES = {
+  order_one_left: 'a round uses its order once InvenTree has one with the batch’s tag',
+  order_put_right: 'a round uses its order once InvenTree has what the batch asked for',
+} as const
+
 export const ROUND_PROMISES = {
   ...LOT_PROMISES,
   ...CHANGE_PROMISES,
   ...FILE_PROMISES,
   ...PROVENANCE_PROMISES,
   ...RECORD_PROMISES,
+  ...ORDER_PROMISES,
 }
 
 export type LotPromise = keyof typeof LOT_PROMISES
@@ -82,4 +89,5 @@ export type ChangePromise = keyof typeof CHANGE_PROMISES
 export type FilePromise = keyof typeof FILE_PROMISES
 export type ProvenancePromise = keyof typeof PROVENANCE_PROMISES
 export type RecordPromise = keyof typeof RECORD_PROMISES
+export type OrderPromise = keyof typeof ORDER_PROMISES
 export type RoundPromise = keyof typeof ROUND_PROMISES

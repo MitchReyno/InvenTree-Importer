@@ -341,6 +341,16 @@
       "ui": []
     },
     {
+      "id": "apply-purchase-order",
+      "name": "Order, receive and complete a purchase order over two rounds, going on after a stop",
+      "specs": ["apply-execution"],
+      "process": true,
+      "server": [
+        "intake-server/src/review/prepare-selection.service.promised-orders.integration.test.ts",
+        "intake-server/src/review/purchase-order-runner.functional.test.ts"
+      ]
+    },
+    {
       "id": "apply-run",
       "name": "Approve the exact plan and apply it: one writer, one intent per request, honest results",
       "specs": ["apply-execution", "changes-commit"],

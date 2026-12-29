@@ -4,13 +4,13 @@
 
 **Include** — Who decides what, what is kept and what makes it stale.
 
-**Exclude** — The plan's steps are in [effects](../../execution/effects.md), and why each rule was chosen is in the change's design.
+**Exclude** — [Writing a purchase order](../../execution/purchase-orders.md) covers the plan's steps, and the change's design why each rule was chosen.
 
 ## One order for a batch
 
 The settings hold a `draft_id`. Every round with it adds to one order, found through the claim on its create step (`claimsReader.orders`), never by its number. Turning the setting off keeps the ID, and an order that ended needs a new one.
 
-Nothing sends an order yet: `executeRun` refuses a plan that has one, and the app doesn't pass Capture the hook that lets a batch ask for one.
+No batch can ask for an order yet: the app doesn't pass Capture the hook that lets a save turn the setting on.
 
 ## Preparation
 

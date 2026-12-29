@@ -1,6 +1,11 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { convertible, templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
+import {
+  convertible,
+  templateMissing,
+  templateRow,
+  type TemplateRow,
+} from './inventree-1.5.0-catalogue-fake.ts'
 import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
@@ -204,7 +209,9 @@ export async function parameterDetail({ client, pk, fault }: Turn): Promise<Answ
 /** A value the template takes that isn't the one stored, or null when none is known. */
 function otherValue(template: TemplateRow, data: unknown) {
   const candidates = [...choicesOf(template), 'edited', 'edited again', '1', '2', 'True', 'False']
-  return candidates.find((value) => value !== data && storedValue(template, value) === value) ?? null
+  return (
+    candidates.find((value) => value !== data && storedValue(template, value) === value) ?? null
+  )
 }
 
 /**

@@ -30,18 +30,40 @@ export function attributedPks(value: unknown): string[] {
 export interface ReplyRules {
   real: boolean
   list: boolean
+  /** Sent fields a read of the record isn't compared by. */
+  ignored?: ReadonlySet<string>
 }
+
+/** An order is known by its supplier, number and date (`orderDifference`); the rest may be edited. */
+const ORDER_DETAILS: ReadonlySet<string> = new Set(['tags', 'description', 'order_currency'])
+
 export const EXACT_REPLIES: ReplyRules = { real: false, list: false }
 
 /** One decoder per plan version and kind, shared by a create's confirmation and its verification. */
 export function replyRules(version: string, kind: string, verification = false): ReplyRules {
   const real = isRealServerVersion(version)
   // A verification reads the record's detail, which is an object even for stock.
-  return { real, list: real && kind === 'create_stock' && !verification }
+  return {
+    real,
+    list: real && kind === 'create_stock' && !verification,
+    ...(verification && kind === 'create_order' ? { ignored: ORDER_DETAILS } : {}),
+  }
 }
 
 /** InvenTree's content-type label for each model such a create names. */
-const MODEL_LABELS: Record<string, string> = { part: 'part.part', stockitem: 'stock.stockitem' }
+const MODEL_LABELS: Record<string, string> = {
+  part: 'part.part',
+  stockitem: 'stock.stockitem',
+  purchaseorder: 'order.purchaseorder',
+}
+
+/** What a create asks of InvenTree that no reply or read of its record gives back. */
+const NOT_READ_BACK: ReadonlySet<string> = new Set([
+  'copy_category_parameters',
+  'merge_items',
+  'auto_pricing',
+  'use_pack_size',
+])
 
 /** A plan quantity and a reply's number name the same decimal; anything unclear does not. */
 export function sameDecimal(observed: unknown, expected: string) {
@@ -90,7 +112,7 @@ export function differingFields(
     if (key === 'tags' && Array.isArray(expected)) {
       return approvedTagsPresent(expected, row.tags)
     }
-    if (key === 'copy_category_parameters') {
+    if (NOT_READ_BACK.has(key) || rules.ignored?.has(key)) {
       return true
     }
     if (key === 'image' && expected === true) {
