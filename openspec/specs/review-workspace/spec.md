@@ -53,6 +53,7 @@ The evidence pane SHALL show the evidence that supports the selected lot. Where 
 Each problem SHALL carry fix actions that go to the screen owning the fix:
 
 - an inline answer for the lot's open question;
+- Resolve on the lot, for a problem an agent flagged;
 - a value edit on the lot itself;
 - a record decision in Review › Records;
 - a reading in Processing › Examine;

@@ -1430,7 +1430,15 @@ Research sessions sealed under the old pack digest are refused at claim. Clear t
 
 - **`main` had changed once under the delta.** "Resume idle sessions for pending input" gained an exception for a message that names the old session (#1348). The delta now keeps it. The history of the other eight replaced requirements since 2026-12-20 shows nothing else that the delta would drop.
 - **The overlap check's four errors.** This change syncs first, as it is built. `bi-048-match-with-examine` ("Stage tool sets") and `bi-011-remove-unused-legacy-code` ("Processing overview") now carry its words. `revalidate-stale-lots-in-session` was already written on top of its two. The check's warnings name other changes to the same files, none to the same requirement.
-- **Limits without an owner** were filed as issues, listed below. `TODO` comments mark the two that sit at one place in the code.
+- **Limits without an owner** were filed as issues, listed below. `TODO` comments mark those that sit at one place in the code.
+
+### PR-Z: review round 1 (an Opus 5.6 subagent on `50fe21802`)
+
+One blocking finding and three non-blocking.
+
+- **Blocking: the specs and the code disagree on answers.** A question answered with a new quantity and another step tells Research only the quantity. PR-E caused it: `valueNotices` makes the output stale first, so `fieldsSuperseded` skips it. The specs are right, so it is filed as [#1580](https://github.com/MitchReyno/InvenTree-Importer/issues/1580) with a `TODO`, and the specs stay.
+- Fixed: three requirements outside the delta were no longer true or complete. They are "Long revisions point to the brief" (overrides and values keep theirs in the item), "Need-you panel" and "Problems route to their owner" (both left out flagged problems). The delta carries them now.
+- Fixed: two issues had no origin.
 
 ## Open items
 
@@ -1445,11 +1453,9 @@ Introduced by this change:
 - [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) (Low): Research can read a value from a deleted photo whose observation had already left the lot.
 - [#1476](https://github.com/MitchReyno/InvenTree-Importer/issues/1476) (Medium): Review keeps an empty answer form open for a question that has closed (#1354).
 - [#1511](https://github.com/MitchReyno/InvenTree-Importer/issues/1511) (Low): approval and preparation lock a job before the media revision, against the documented order (#1469).
-
-Origin not recorded when filed:
-
-- [#1295](https://github.com/MitchReyno/InvenTree-Importer/issues/1295) (Low): the Re-examine warning stays on a lot after its facts are published again.
-- [#1326](https://github.com/MitchReyno/InvenTree-Importer/issues/1326) (Low): no test covers an operator identity revision used twice.
+- [#1580](https://github.com/MitchReyno/InvenTree-Importer/issues/1580) (Medium): an answer with a new quantity reaches Research without its other steps (#1520).
+- [#1295](https://github.com/MitchReyno/InvenTree-Importer/issues/1295) (Low): the Re-examine warning stays on a lot after its facts are published again. It couldn't be told whether this change caused it.
+- [#1326](https://github.com/MitchReyno/InvenTree-Importer/issues/1326) (Low): no test covers an operator identity revision used twice. The same is true of this one.
 
 Pre-existing:
 
