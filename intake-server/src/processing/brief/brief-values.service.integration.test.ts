@@ -4,14 +4,16 @@ import { randomUUID } from 'node:crypto'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { transaction } from '#/db/database.ts'
-import { ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+
+import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
 import { researcher } from '#test/support/relied-values.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { inlineEntries } from '#test/support/stage-briefs.ts'
-import { edit } from '#test/support/stage-outputs.ts'
+
 import { publishFacts, publishIdentity } from '#test/support/value-notices.ts'
 import { withoutRemovedMedia } from './brief-removal.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 

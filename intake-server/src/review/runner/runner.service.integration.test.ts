@@ -1,8 +1,8 @@
 import type { Pool } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
-import { manualFixture } from '#test/support/manual.ts'
-import { applyInProcess } from '#test/support/in-process-apply.ts'
+import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
+import { applyInProcess, inProcessDispatchApply } from '#test/support/in-process-apply.ts'
 import {
   attemptDispatch,
   chooseLink,
@@ -20,7 +20,6 @@ import {
   sentSince,
   startedDispatch,
   writer,
-  type Fixture,
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
@@ -29,7 +28,6 @@ import {
   executeManualDispatch,
   settleRevokedDispatches,
 } from './runner.service.ts'
-import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
 import { lockRunDispatchDecision, shareTargetDispatches } from '#/review/dispatches.repository.ts'
 import { lockTarget } from '#/execution/cutover-policy.service.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
@@ -52,7 +50,7 @@ async function untilLockWaits(fixture: { db: { pool: Pool } }, count: number) {
 }
 
 /** The runner's pool, refusing every connection once a dispatch has been claimed. */
-function losingAfterClaim(fixture: Fixture) {
+function losingAfterClaim(fixture: ManualFixture) {
   const { pool } = fixture.runner
   const connect = async () => {
     const claimed = await fixture.db.pool.query(
@@ -73,12 +71,12 @@ function losingAfterClaim(fixture: Fixture) {
 const LINK_CHOICES = ['resend_link', 'settle_without_link'] as const
 
 /** The run's newest dispatch as stored. */
-async function newestRow(fixture: Fixture, runId: string) {
+async function newestRow(fixture: ManualFixture, runId: string) {
   return (await dispatchRows(fixture, runId)).at(-1)
 }
 
 /** The dispatch, counting only what the fake serves from now on. */
-async function servedFromNow(fixture: Fixture, dispatch: StartedDispatch) {
+async function servedFromNow(fixture: ManualFixture, dispatch: StartedDispatch) {
   return { ...dispatch, served: (await fixture.fake.records()).length }
 }
 

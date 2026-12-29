@@ -15,8 +15,8 @@ import {
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
@@ -30,6 +30,7 @@ import {
 import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

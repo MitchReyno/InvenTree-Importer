@@ -4,7 +4,8 @@ import type { ValidationIssue } from '@invimport/contracts'
 import { followRefusal, refusedProposals, type KnownSources } from '@invimport/contracts/testing'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

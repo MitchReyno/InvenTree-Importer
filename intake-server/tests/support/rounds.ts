@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { assert } from 'vitest'
 import type { ManualPreviewDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -10,37 +9,26 @@ import {
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { answerUnknowns } from './create-answers.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
-import type { manualFixture } from './manual.ts'
-
-type Fixture = Awaited<ReturnType<typeof manualFixture>>
+import { approve } from './batch-routes.ts'
+import type { ManualFixture } from './manual.ts'
 
 /** A currency InvenTree doesn't offer, so it refuses the stock priced in it (`stock_create_currency_unsupported.json`). */
 export const REFUSED_PRICE = { mode: 'set', value: { amount: '1', currency: 'XAU' } } as const
 export const TAKEN_PRICE = { mode: 'set', value: { amount: '1', currency: 'AUD' } } as const
 
 /** Approves what a preparation shows, over HTTP. */
-export const approveOf = (fixture: Fixture) => (preview: ManualPreviewDto) =>
-  fixture.http(
-    `/preparations/${preview.id}/approvals`,
-    {
-      preparation_id: preview.id,
-      expected_plan_sha256: preview.plan_sha256,
-      expected_review_fingerprint: preview.review_fingerprint,
-      selected_lot_ids: preview.selected_lot_ids,
-      expected_target_revision: preview.target_revision,
-    },
-    randomUUID(),
-  )
+export const approveOf = (fixture: ManualFixture) => (preview: ManualPreviewDto) =>
+  approve(fixture, preview)
 
 /** Import rounds of a batch, prepared and approved over HTTP and applied in this process. */
 export function importRounds(
-  fixture: Fixture,
+  fixture: ManualFixture,
   {
     prepared,
     approve,
   }: {
     prepared: (lots?: string[]) => Promise<ManualPreviewDto>
-    approve: (preview: ManualPreviewDto) => ReturnType<Fixture['http']>
+    approve: (preview: ManualPreviewDto) => ReturnType<ManualFixture['http']>
   },
 ) {
   const { pool } = fixture.db

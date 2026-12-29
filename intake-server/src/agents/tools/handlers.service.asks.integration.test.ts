@@ -2,21 +2,14 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
-import {
-  citations,
-  inputOf,
-  result,
-  revisions,
-  snapshotOf,
-  stageJob,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { citations, result, revisions, stageJob, tools } from '#test/support/stage-outputs.ts'
 import { numberStep, textStep, ask, question, answer } from '#test/support/answered-questions.ts'
-import { call, withSessions } from '#test/support/session-questions.ts'
+import { callOnce, withSessions } from '#test/support/session-questions.ts'
 import { toldValues } from '#test/support/value-notices.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -304,8 +297,8 @@ describe('stage-outputs-asks', () => {
   describe('replacing an open question', () => {
     test('an ask may name the open question it replaces, and naming another is correctable', async () => {
       await withSessions(async ({ fixture, capture, url, a, b }) => {
-        const first = await call(url, a.token, 'ask', ask(capture.packetA.id, [numberStep]))
-        const second = await call(
+        const first = await callOnce(url, a.token, 'ask', ask(capture.packetA.id, [numberStep]))
+        const second = await callOnce(
           url,
           a.token,
           'ask',
@@ -318,7 +311,7 @@ describe('stage-outputs-asks', () => {
         assert.strictEqual(replaced.revision, '2')
         assert.strictEqual((await question(fixture, capture.batch.id, second.id!)).state, 'open')
 
-        const other = await call(
+        const other = await callOnce(
           url,
           b.token,
           'ask',
@@ -336,7 +329,7 @@ describe('stage-outputs-asks', () => {
           ['unknown', randomUUID()],
         ] as const
         for (const [label, replaces] of refusals) {
-          const refused = await call(
+          const refused = await callOnce(
             url,
             a.token,
             'ask',

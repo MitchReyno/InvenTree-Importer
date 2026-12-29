@@ -1,5 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { receiptAttempts, requeueLot, running } from '#test/support/stage-sessions.ts'
+import {
+  receiptAttempts,
+  requeueLot,
+  running,
+  inputOf,
+  lotInputOf,
+} from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { BatchMatchDto, SealedMatchDto, SessionRevisionV2Dto } from '@invimport/contracts'
@@ -14,16 +20,7 @@ import { pinnedIdentityCurrent, stableIdentityOf } from './stable-identity.servi
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 import { currentBinding } from './match/state.service.ts'
-import {
-  citations,
-  edit,
-  inputOf,
-  result,
-  revisions,
-  snapshotOf,
-  stageJob,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { citations, result, revisions, stageJob, tools } from '#test/support/stage-outputs.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import {
   ledLot,
@@ -35,6 +32,7 @@ import {
   lotIdentity,
   lotFacts,
 } from '#test/support/lead-facts.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -234,7 +232,7 @@ describe('what an edit makes stale', () => {
     )) as { attempt_ids: string[]; job_ids: string[] }
     receipt.attempt_ids = await receiptAttempts(fixture, receipt)
     // Start fresh keeps the sealed mode, with the lot's identity revision the restart starts from.
-    assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
+    assert.deepEqual((await lotInputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
       ...gapsMatch,
       identity_revision: '1',
     })
@@ -252,7 +250,7 @@ describe('what an edit makes stale', () => {
       attempt_ids: [],
     })
     assert.notStrictEqual(retry, replacement)
-    assert.deepEqual((await inputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
+    assert.deepEqual((await lotInputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
   })
 
   test('marking observations as the same item stales the facts that relied on them, not the identity', async (t) => {

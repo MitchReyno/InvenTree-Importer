@@ -78,7 +78,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- Outcome: a count or same-item correction leaves the identity current and the lot in its groups; a reading or region correction still stales it and releases the lot, as an interim owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/); the lead is told to publish facts, not the identity, for the first kind.
+- Outcome: a count or same-item correction leaves the identity current and the lot in its groups; a reading or region correction still stales it and releases the lot, as an interim owned by [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/); the lead is told to publish facts, not the identity, for the first kind.
 
 - Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed, and otherwise leaves out Examine's identities and Research's amendments; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
 
@@ -386,11 +386,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change bi-072-notify-sessions-of-overrides`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 14.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 14.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 14.2 Run `pnpm openspec:overlap --change bi-072-notify-sessions-of-overrides`, then sync the delta specs into the main specs.
+- [x] 14.2 Run `pnpm openspec:overlap --change bi-072-notify-sessions-of-overrides`, then sync the delta specs into the main specs.
 
-- [ ] 14.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 14.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

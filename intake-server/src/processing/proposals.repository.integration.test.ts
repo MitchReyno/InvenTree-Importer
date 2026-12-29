@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { estimate, facts, ledLot, publishedFieldFigure } from '#test/support/field-figures.ts'
+import { estimate, publishedFieldFigure } from '#test/support/field-figures.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -11,6 +11,8 @@ import {
   selectBatchProposalFigures,
   selectDoubtfulBatches,
 } from './proposals.repository.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -86,7 +88,7 @@ describe('selectDoubtfulBatches', () => {
       ...given,
     })
     const question = { prompt: 'What does the reel say?', free_text: true }
-    const sure = facts(led, estimate(led, '50', 'high')).proposal
+    const sure = facts(led, { quantity: estimate(led, '50', 'high') }).proposal
     // The lead's own candidate is Low but names no part or maker, so nothing is in doubt.
     assert.deepEqual(await find(), [])
 

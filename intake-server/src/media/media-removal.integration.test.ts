@@ -9,6 +9,7 @@ import { CaptureError } from '#/capture/model.ts'
 import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
 import { transaction } from '#/db/database.ts'
 import { setTimeout } from 'node:timers/promises'
+import { approve } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -49,16 +50,6 @@ describe('media-removal', () => {
     assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     assert.strictEqual(result.value.status, 'prepared', JSON.stringify(result.value))
     return result.value.preparation as ManualPreviewDto
-  }
-
-  function approve(fixture: Fixture, preview: ManualPreviewDto) {
-    return fixture.http(`/preparations/${preview.id}/approvals`, {
-      preparation_id: preview.id,
-      expected_plan_sha256: preview.plan_sha256,
-      expected_review_fingerprint: preview.review_fingerprint,
-      selected_lot_ids: preview.selected_lot_ids,
-      expected_target_revision: preview.target_revision,
-    })
   }
 
   test('removing and restoring evidence: revision, replay, refusals, projection, bytes and approval', async () => {

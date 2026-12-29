@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
-import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import { type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { captureService } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
@@ -10,6 +10,7 @@ import { database } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
+import { captureValue } from './batch-routes.ts'
 
 export interface ScopeEvidence {
   evidenceId: string
@@ -36,11 +37,6 @@ export interface MediaScopeFixture {
   ): Promise<ScopeEvidence[]>
   createReader(): Promise<ScopeReader>
   dispose(): Promise<void>
-}
-
-function captureValue(value: unknown): CaptureSnapshotDto {
-  validate('CaptureSnapshot', value)
-  return value as CaptureSnapshotDto
 }
 
 /** Known 1px inputs and synthetic ready metadata qualify descriptors, not decoder/content access. */

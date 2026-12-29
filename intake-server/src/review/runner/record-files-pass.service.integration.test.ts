@@ -4,14 +4,8 @@ import { transaction } from '#/db/database.ts'
 import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
 import { manualRunSnapshot } from '#/review/runs.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { manualFixture } from '#test/support/manual.ts'
-import {
-  readRun,
-  requestCancel,
-  startedDispatch,
-  writer,
-  type Fixture,
-} from '#test/support/manual-dispatch.ts'
+import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
+import { readRun, requestCancel, startedDispatch, writer } from '#test/support/manual-dispatch.ts'
 import {
   appliedRound,
   applyDispatched,
@@ -28,11 +22,11 @@ describe('record-files-pass.service', () => {
     return fixture
   }
 
-  const read = async (fixture: Fixture, runId: string) =>
+  const read = async (fixture: ManualFixture, runId: string) =>
     (await readRun(fixture, runId)).record_files!
 
   /** The provenance files InvenTree was sent, by name. */
-  async function uploads(fixture: Fixture) {
+  async function uploads(fixture: ManualFixture) {
     const records = await fixture.fake.records()
     return records.filter(({ method, path }) => method === 'POST' && path === '/api/attachment/')
       .length

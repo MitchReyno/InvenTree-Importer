@@ -4,15 +4,14 @@ import type { ManualPreviewDto } from '@invimport/contracts'
 import { decodeRecordBasis } from '#/execution/record-files/basis.ts'
 import {
   draftLots,
-  MAKER,
-  prepared,
   selectDatasheet,
   settle,
-  snapshot,
   stageFixture,
-  type StageFixture,
 } from '#test/support/stage-preparation.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
+import { snapshotOf, prepared } from '#test/support/batch-routes.ts'
+import { MAKER } from '#test/support/known-parts.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
@@ -36,7 +35,7 @@ describe('preparations.repository', () => {
     return { stage, batchId, lotId: a! }
   }
 
-  async function keptBasis(stage: StageFixture, preview: ManualPreviewDto) {
+  async function keptBasis(stage: ManualFixture, preview: ManualPreviewDto) {
     const { rows } = await stage.db.pool.query(
       `SELECT plan_bytes, basis_bytes FROM manual_preparation
        JOIN manual_preparation_record_basis ON preparation_id = id WHERE id = $1`,
@@ -46,7 +45,7 @@ describe('preparations.repository', () => {
     return decodeRecordBasis(rows[0].basis_bytes, plan.recordFiles.basisDigest)
   }
 
-  const approve = (stage: StageFixture, preview: ManualPreviewDto) =>
+  const approve = (stage: ManualFixture, preview: ManualPreviewDto) =>
     stage.http(`/preparations/${preview.id}/approvals`, {
       preparation_id: preview.id,
       expected_plan_sha256: preview.plan_sha256,
@@ -64,7 +63,7 @@ describe('preparations.repository', () => {
       .find((value) => value.field === 'description')
 
     assert.deepEqual(description, { field: 'description', given_by: 'operator' })
-    assert.strictEqual(basis.batch.name, (await snapshot(stage, batchId)).title)
+    assert.strictEqual(basis.batch.name, (await snapshotOf(stage, batchId)).title)
     const approved = await approve(stage, preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })

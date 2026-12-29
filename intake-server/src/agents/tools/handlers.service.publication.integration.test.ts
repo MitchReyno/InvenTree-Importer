@@ -7,7 +7,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -23,14 +23,12 @@ import { currentBinding } from '#/processing/match/state.service.ts'
 import {
   Result,
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
-  snapshotOf,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -53,7 +51,7 @@ describe('publishing a stage’s outputs', () => {
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const { manifest } = await inputOf(fixture, research.attemptId)
+    const { manifest } = await lotInputOf(fixture, research.attemptId)
     // Match found nothing, so the lot's stages run as after a clear search, sealed with the lot's
     // Capture binding and the identity revision its amendments would build on.
     assert.deepEqual(manifest.match, {
@@ -151,7 +149,7 @@ describe('publishing a stage’s outputs', () => {
     const gapsAttempt = await requeueLot(fixture, batchId, research.lot.id, 'research', gapsMatch, [
       ...manifest.pinned_proposal_ids,
     ])
-    assert.deepEqual((await inputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
+    assert.deepEqual((await lotInputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
     const filling = await running(fixture, gapsAttempt)
     const outside = await result(session.propose(filling, { proposal: full }))
     assert.deepEqual(paths(outside), ['/proposal/category', '/proposal/description'])

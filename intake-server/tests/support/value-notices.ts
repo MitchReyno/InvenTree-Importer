@@ -1,9 +1,11 @@
 /** A formed batch's lead publishing values, and the overrides its sessions were told. */
 import assert from 'node:assert/strict'
 import type { RevisionChangeDto } from '@invimport/contracts'
-import { type Batch, type Led } from './field-figures.ts'
+
 import { result, revisions, tools } from './stage-outputs.ts'
 import { running } from './stage-sessions.ts'
+import type { Led } from './lead-facts.ts'
+import type { Batch } from './lot-pipeline.ts'
 
 /** The part of a batch the reads below need, so a test that forms its own can use them. */
 type Held = Pick<Batch, 'fixture'>

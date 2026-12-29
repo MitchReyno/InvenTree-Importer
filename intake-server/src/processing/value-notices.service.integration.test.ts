@@ -11,23 +11,18 @@ import { valueNotices } from '#/processing/value-notices.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
-import {
-  catalogue,
-  facts,
-  estimate,
-  ledLot,
-  observeMaker,
-  type Batch,
-} from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { catalogue, estimate, observeMaker } from '#test/support/field-figures.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import {
   overrideItems,
   publishFacts,
   publishIdentity,
   toldValues,
 } from '#test/support/value-notices.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -47,7 +42,7 @@ async function counted(t: TestContext, values: Record<string, unknown> = COUNTED
   const set = (quantity: object) =>
     edit(batch.fixture, batch.batchId, { kind: 'lot', id: lotId, quantity })
   const setStock = async (stock: Record<string, unknown>) => {
-    const held = (await snapshotOf(batch.fixture, batch.batchId)).stock?.lots.find(
+    const held = (await snapshotOf(batch.fixture, batch.batchId)).stock.lots.find(
       (item) => item.lot_id === lotId,
     ) as Record<string, unknown> | undefined
     const base = Object.fromEntries(
@@ -182,7 +177,7 @@ describe('value notices for the facts Examine gave', () => {
     const led = await ledLot(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const published = await result(
-      tools(batch).propose(lead, facts(led, estimate(led, '50', 'low', ['100']))),
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low', ['100']) })),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const read = (await batch.fixture.http(`/batches/${batch.batchId}/field-questions`))

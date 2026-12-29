@@ -5,12 +5,14 @@
 import { assert } from 'vitest'
 import { fc } from '@invimport/test-kit/sequence'
 import type { ProcessingQuestionDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import type { Batch } from './field-figures.ts'
+
 import { transaction } from '#/db/database.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { problem, resolve, sessionIssues, shownFlags, suggestion } from './lot-flags.ts'
-import { result, snapshotOf, tools } from './stage-outputs.ts'
+import { result, tools } from './stage-outputs.ts'
 import { running } from './stage-sessions.ts'
+import { snapshotOf } from './batch-routes.ts'
+import type { Batch } from './lot-pipeline.ts'
 
 const by = fc.constantFrom('lead' as const, 'images' as const)
 const lot = fc.nat(1)

@@ -6,16 +6,18 @@ import { BATCHES } from '#test/support/every-kind-batches.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { approveOf, importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
-import type { StageFixture } from '#test/support/stage-preparation.ts'
-import { prepare, prepared, selectDatasheet, snapshot } from '#test/support/stage-preparation.ts'
+
+import { selectDatasheet } from '#test/support/stage-preparation.ts'
 import { seedOriginal, seedPages } from '#test/support/stage-images.ts'
+import { snapshotOf, prepare, prepared } from '#test/support/batch-routes.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 const DATASHEETS = ['Datasheet', 'Datasheet (full document)']
 
 /** What InvenTree has on manufacturer parts, and what a run's page says of the steps for it. */
-function onMakers(fixture: StageFixture) {
+function onMakers(fixture: ManualFixture) {
   const { pool } = fixture.db
   return {
     files: async () => {
@@ -72,7 +74,7 @@ async function makerBatch(t: TestContext) {
 async function newPartBatch(t: TestContext) {
   const { fixture, batchId, lotId } = await BATCHES.created(t, 'fifth')
   const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
-    const current = (await snapshot(fixture, batchId)) as CaptureSnapshotDto
+    const current = (await snapshotOf(fixture, batchId)) as CaptureSnapshotDto
     const held = current.stock.lots.find((lot) => lot.lot_id === lotId)?.price
     const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: current.revision,

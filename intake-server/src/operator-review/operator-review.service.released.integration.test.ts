@@ -3,7 +3,8 @@ import type { OperatorReviewDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
-import { snapshot } from '#test/support/stage-preparation.ts'
+
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -12,7 +13,7 @@ async function restructured(t: TestContext) {
   const { fixture, batchId, a, b } = batch
   /** The refusal of a change to the lots' structure, or null when it was made. */
   const restructure = async (change: object) => {
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const body = { expected_revision: revision, preview: false, change }
     const { status, value } = await fixture.http(`/batches/${batchId}/restructures`, body)
     return status === 200 ? null : (value.code as string)

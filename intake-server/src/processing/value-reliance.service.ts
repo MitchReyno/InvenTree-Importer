@@ -98,6 +98,7 @@ export function relianceNotice(
  * session the value now, in one item. A stale output names nothing current, so a later call finds
  * nothing left to tell. Says whether it made any stale.
  */
+// TODO(#1569): an output that used a value without naming it isn't found.
 export async function staleBrokenReliance(client: PoolClient, write: ValueWrite) {
   const broken = await brokenReliances(client, write)
   if (!broken.length) {

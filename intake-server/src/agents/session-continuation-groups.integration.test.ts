@@ -22,7 +22,6 @@ import {
   GROUP_CASES,
   generator,
   recordingScheduler,
-  captureRevision,
   setArchived,
   sessionState,
   send,
@@ -36,6 +35,7 @@ import {
   key,
 } from '#test/support/continuation.ts'
 import { executedTuples, testCleanup } from '@invimport/test-kit'
+import { captureRevision } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

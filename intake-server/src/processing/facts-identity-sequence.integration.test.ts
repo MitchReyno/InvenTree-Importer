@@ -10,16 +10,8 @@ import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import {
-  citations,
-  inputOf,
-  researchOutput,
-  result,
-  revisions,
-  snapshotOf,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, researchOutput, result, revisions, tools } from '#test/support/stage-outputs.ts'
 import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
@@ -33,6 +25,7 @@ import { recordsReader } from '#/records/reader.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { readMatch } from '#/processing/match/state.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

@@ -12,16 +12,9 @@ import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import {
-  citations,
-  edit,
-  inputOf,
-  result,
-  revisions,
-  snapshotOf,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
+import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -348,7 +341,7 @@ async function runs(lot: Lot, stages: Record<string, string>) {
     assert.strictEqual(await lot.gate(stage as 'research' | 'images'), 'allowed', stage)
     const row = work.find((item) => item.stage === stage)!
     assert.strictEqual(row.attempt_state, 'queued', stage)
-    const { manifest } = await inputOf(lot.fixture, row.attempt_id)
+    const { manifest } = await lotInputOf(lot.fixture, row.attempt_id)
     assert.strictEqual(manifest.match?.mode.mode, mode)
     const turn = await runSessionTurn(lot.batch.deps, row.attempt_id, new AbortController().signal)
     assert.notInclude(['cancelled', 'queued'], turn, stage)

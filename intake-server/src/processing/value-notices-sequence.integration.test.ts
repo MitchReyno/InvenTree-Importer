@@ -54,10 +54,11 @@ import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { readValues, type ValueChange, type ValuesEntry } from '#test/support/relied-values.ts'
 import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { ageNotices, overrideItems } from '#test/support/value-notices.ts'
 import { ValueRecord, type StoredOutput } from '#test/support/value-record.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

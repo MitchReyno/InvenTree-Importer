@@ -5,13 +5,15 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { createHash } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit, inputOf, snapshotOf, stageJob } from '#test/support/stage-outputs.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertIdentityBasis,
   observationContentSql,
   selectFailingProposals,
 } from './inputs.repository.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 

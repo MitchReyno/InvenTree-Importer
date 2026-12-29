@@ -5,12 +5,14 @@ import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { randomUUID } from 'node:crypto'
-import { catalogue, ledLot, observeMaker } from '#test/support/field-figures.ts'
+import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { publishIdentity, toldValues } from '#test/support/value-notices.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 

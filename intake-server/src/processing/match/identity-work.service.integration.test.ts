@@ -2,8 +2,8 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { inputOf, researchOutput, result, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { researchOutput, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { applyPendingIdentityWork } from './identity-work.service.ts'
 import type { TestHooks } from '@invimport/test-kit'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
@@ -11,15 +11,14 @@ import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { matchGate } from './gate.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
-  MPN,
   RES_0144,
   matchFixture,
   operatorLots,
-  readMatch,
   stageJobs,
   answer,
-  openQuestion,
 } from '#test/support/match-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -114,7 +113,7 @@ describe('identity-work.service', () => {
       const settle = () => settleMatch(fixture, reader)
       assert.deepEqual(await settle(), [step, step])
       const decide = async (chosen: string) => {
-        const question = openQuestion(await readMatch(fixture, batchId), a.id)!
+        const question = openQuestion(await matchOf(fixture, batchId), a.id)!
         const answered = await fixture.http(
           `/batches/${batchId}/match/questions/${question.id}/answers`,
           answer(question, chosen),
@@ -152,7 +151,7 @@ describe('identity-work.service', () => {
         return settle()
       }
       const now = async () =>
-        (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
+        (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
       const gate = (stage: 'research' | 'images') =>
         transaction(fixture.runner.pool, (client) => matchGate(client, a.id, stage))
       return { fixture, fake, batchId, part, a, settle, decide, note, checkAgain, now, gate }

@@ -12,15 +12,9 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import type { QueryResult } from 'pg'
 import { photoWithNote, settleMatch } from '#test/support/lot-pipeline.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
-import {
-  MPN,
-  RES_0144,
-  matchFixture,
-  operatorLots,
-  readMatch,
-  answer,
-  openQuestion,
-} from '#test/support/match-lots.ts'
+import { RES_0144, matchFixture, operatorLots, answer } from '#test/support/match-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -31,7 +25,7 @@ describe('starting stages on a matched lot', () => {
       const { capture, a } = await operatorLots(fixture, MPN)
       const batchId = capture.batch.id
       await settleMatch(fixture, reader)
-      const before = await readMatch(fixture, batchId)
+      const before = await matchOf(fixture, batchId)
       await seedPhoto(fixture, batchId, { width: 640, height: 480 }, 'Unassigned', readySecondsAgo)
       const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
       const start = await fixture.http(`/batches/${batchId}/processing`, {
@@ -50,7 +44,7 @@ describe('starting stages on a matched lot', () => {
         ).created.length,
         1,
       )
-      assert.deepEqual(await readMatch(fixture, batchId), before)
+      assert.deepEqual(await matchOf(fixture, batchId), before)
     })
   }
 
@@ -83,7 +77,7 @@ describe('starting stages on a matched lot', () => {
           let searched = false
           let decided = false
           const operatorMatch = async () =>
-            (await readMatch(fixture, batchId)).lots.find((lot) => lot.lot_id === a.id)
+            (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === a.id)
           for (const event of order) {
             if (event === 'examine') {
               const before = await operatorMatch()
@@ -121,7 +115,7 @@ describe('starting stages on a matched lot', () => {
                   ),
                 )
                 assert.strictEqual(result, 'finished')
-                const batch = await readMatch(fixture, batchId)
+                const batch = await matchOf(fixture, batchId)
                 assert.ok(
                   batch.lots.some((lot) => lot.identity?.kind === 'examine'),
                   'lead published its identity',
@@ -133,7 +127,7 @@ describe('starting stages on a matched lot', () => {
                 await settleMatch(fixture, reader)
                 searched = true
               } else {
-                const question = openQuestion(await readMatch(fixture, batchId), a.id)!
+                const question = openQuestion(await matchOf(fixture, batchId), a.id)!
                 const result = await fixture.http(
                   `/batches/${batchId}/match/questions/${question.id}/answers`,
                   answer(question, 'new_part'),

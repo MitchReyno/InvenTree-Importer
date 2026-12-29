@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { EvidenceReadingsDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -10,15 +10,13 @@ import { proposalCurrentnessFacts } from './read.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import {
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
   revisions,
-  snapshotOf,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -99,7 +97,7 @@ async function publishIdentity(batch: Batch) {
 }
 
 async function publishResearch(batch: Batch, attemptId: string) {
-  const { manifest } = await inputOf(batch.fixture, attemptId)
+  const { manifest } = await lotInputOf(batch.fixture, attemptId)
   const { note } = citations(manifest)
   return published(
     tools(batch).propose(await running(batch.fixture, attemptId), {

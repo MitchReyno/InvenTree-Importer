@@ -2,18 +2,15 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
-  snapshotOf,
   stageJob,
   tools,
   revisions,
@@ -21,6 +18,7 @@ import {
 import type { SessionRevisionV2Dto } from '@invimport/contracts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import type { PoolClient } from 'pg'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

@@ -20,7 +20,7 @@ export async function intentKind(f: FourthEffects, intentId: string | undefined)
   return (JSON.parse(row.request_bytes.toString('utf8')) as { kind?: string }).kind ?? null
 }
 
-export async function stateOf(f: FourthEffects, runId: string, key: string) {
+export async function stateOf(f: Pick<FourthEffects, 'states'>, runId: string, key: string) {
   return (await f.states(runId)).find((state) => state.operationKey === key)!
 }
 
