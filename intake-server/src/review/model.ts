@@ -85,8 +85,6 @@ export interface MaterialCompany {
   logoVersions?: MediaInputVersion[]
   /** Parts name it and the batch's settings don't. */
   onlyForParts?: true
-  /** With `onlyForParts`, the selected lots whose Parts name it. */
-  lotIds?: string[]
 }
 
 /**
@@ -471,11 +469,10 @@ export function materialize(
   }
 
   /** Adds a new supplier a Part names, unless the batch's own create makes it. */
-  function useSupplier(draftId: string | null, lotId: string) {
+  function useSupplier(draftId: string | null) {
     const named = newSupplier(snapshot, draftId)
     if (named && named.draftId !== supplier?.draftId) {
-      const lotIds = [...(partSuppliers.get(named.draftId)?.lotIds ?? []), lotId]
-      partSuppliers.set(named.draftId, { ...named, onlyForParts: true, lotIds })
+      partSuppliers.set(named.draftId, { ...named, onlyForParts: true })
     }
     return named !== null
   }
@@ -487,7 +484,7 @@ export function materialize(
       if ('pk' in company) {
         continue
       }
-      if (role === 'supplier' && createsCatalogue && useSupplier(company.draft_id, lotId)) {
+      if (role === 'supplier' && createsCatalogue && useSupplier(company.draft_id)) {
         continue
       }
       const draft = manufacturerDraft(company.draft_id, snapshot.catalogue_drafts)
@@ -735,7 +732,7 @@ export function materialize(
       for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
         useDraft(draft, lotId)
       }
-      useSupplier(partSpecSupplierDraftId(spec), lotId)
+      useSupplier(partSpecSupplierDraftId(spec))
       const planned = storedPartSpec(spec)
       newParts.set(part.id, planned)
       // Preparation blocks a name cleaning empties, and its effect still needs a label.

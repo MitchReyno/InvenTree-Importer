@@ -41,19 +41,19 @@ effects. A deployment row and its
 runner run one build, so retained `/1` runs keep their `/1` deployment. Both new effects derive
 from typed draft bindings keyed by the stable `draft_id`, have no dependencies and run before
 any Part or stock step. A new location's parent is an existing observed PK, re-read before its
-create. A stock line takes either an observed location or a `locationOperationKey`, never both,
+create. A stock line takes an observed location or a `locationOperationKey`, never both,
 and resolves that PK only from a confirmed single-PK create that no inspection found missing,
 changed or unavailable; every new
 location must be consumed by a stock line. A company has `is_supplier: true` and
 `is_manufacturer` from the draft. A `/5` supplier part may name it; one marked `onlyForParts`
-holds only the lots whose Parts need it. An optional logo is sent as the company `image` in one multipart create, confirmed only when the output carries an
+holds only the lots whose Parts need it. An optional logo is sent as the company `image` in one multipart create, confirmed only when the output has an
 image. Migration `0016_record_effects.sql` admits the capability and kinds and adds
 `executor_record_identity`; a later run of the same source reuses a confirmed, verified output
 by draft identity and never creates again. New stock waits while its new location, or any
-reused location or supplier, is unconfirmed or has failed an inspection; inspecting existing stock
+reused location or supplier not `onlyForParts`, is unconfirmed or failed an inspection; inspecting existing stock
 still runs. A lost or malformed create stays unknown under the
-original operation; only the existing explicit `verify_effect` of an attributed PK can confirm
-it, and nothing ever searches by name. Transport record creates require `/2` on an owned
+original operation; only an explicit `verify_effect` of an attributed PK can confirm
+it, and nothing searches by name. Transport record creates require `/2` on an owned
 loopback target.
 
 A new Part is one `POST /api/part/?tags=true` whose body is name, category, the approved tag

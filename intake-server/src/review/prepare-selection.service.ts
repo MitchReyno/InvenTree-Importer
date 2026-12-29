@@ -52,15 +52,12 @@ import {
 } from './effects-plan.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
-import {
-  partSupplierDraftId,
-  planDrafts,
-  type CatalogueBinding,
-} from '#/execution/effects/catalogue-plan.ts'
+import { planDrafts, type CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
   draftsOfParts,
   knownCatalogueBindings,
   lotOfDraft,
+  lotOfSupplier,
   priorDraftIssues,
   priorSupplierIssues,
   partCategoryPk,
@@ -232,8 +229,7 @@ function lotOfMade(context: PreparationContext, made: MadeBinding) {
   if ('kind' in made) {
     return lotOfDraft(context.material, made.draftId)
   }
-  const part = context.parts.find((item) => partSupplierDraftId(item) === made.draftId)!
-  return lotOfPart(context, part.subjectId)
+  return lotOfSupplier(context.material, context.parts, made.draftId)!
 }
 
 async function boundedRead(
@@ -586,7 +582,7 @@ export async function prepareSelection(
         )
         const unusable = [
           ...priorDraftIssues(selected.material, refused),
-          ...priorSupplierIssues(selected.material, refusedSuppliers),
+          ...priorSupplierIssues(selected.material, parts, refusedSuppliers),
           ...repeatedDraftIssues(selected.material, catalogue),
           ...partTextIssues(selected.material, parts, selected.capture.snapshot),
           ...batchRecordTextIssues(selected.material, companies),

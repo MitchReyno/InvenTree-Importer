@@ -134,3 +134,9 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed, wording:** "draft a new one" can't be followed for a supplier, because typing its name finds the same draft. It says to choose another. A name taken by a new supplier no longer says it is in Batch settings, where it may not be.
 - **Taken from `main` (#1597):** a new supplier's text is planned, and compared in Records, as InvenTree stores it, whichever way it is named. The refusal of its text says "that Parts use" when it isn't in the settings.
 - **Checked before round 2:** every reader of `refused`, of the supplier lists and of `reusedRecordsUsable`. Limiting the repeated-name check to suppliers still to be made would have missed a twin of one a made Part names, so it still covers all of them.
+
+**Round 2 (`6c1c5e741`, the same reviewer).** Nothing blocks. Three small findings, all from this change and all fixed.
+
+- The issue for a supplier that can't be used again could name a lot whose Part an earlier round had already made. It now names the first lot that needs the supplier, by the same rule as the one for a deleted record.
+- `effects.md` still said stock waits for every reused supplier.
+- That issue had no link. It opens the Part that chose the supplier.

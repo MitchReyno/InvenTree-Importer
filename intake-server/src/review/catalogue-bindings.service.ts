@@ -7,11 +7,13 @@ import {
   companyRecordKey,
   orderedCatalogue,
   partDraftIds,
+  partSupplierDraftId,
   referencePk,
   referencesOf,
   type CatalogueBinding,
 } from '#/execution/effects/catalogue-plan.ts'
 import {
+  logicalEffectKey,
   namedSuppliers,
   type CompanyBinding,
   type PartBinding,
@@ -134,6 +136,29 @@ export function lotOfDraft(material: Pick<ManualMaterial, 'catalogue'>, draftId:
   return material.catalogue.find(({ record }) => record.draftId === draftId)!.lotIds[0]!
 }
 
+/**
+ * The first selected lot that needs a new supplier: its new Part, or the supplier part to add to
+ * its existing one, names it. A Part an earlier run made has its supplier part already.
+ */
+export function lotOfSupplier(
+  { effects, partChanges }: Pick<ManualMaterial, 'effects' | 'partChanges'>,
+  parts: readonly PartBinding[],
+  draftId: string,
+) {
+  const creates = new Set(
+    parts
+      .filter((part) => partSupplierDraftId(part) === draftId)
+      .map(({ subjectId }) => logicalEffectKey(subjectId, 'create_part')),
+  )
+  return effects.find(
+    (effect) =>
+      ('part_operation_key' in effect && creates.has(effect.part_operation_key)) ||
+      partChanges
+        .get(effect.lot_id)
+        ?.companies.some(({ company }) => 'draft_id' in company && company.draft_id === draftId),
+  )?.lot_id
+}
+
 const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
   prior_record_spec_changed: 'was changed after an earlier round used it. Change it back',
   prior_record_unconfirmed:
@@ -158,17 +183,19 @@ export function priorDraftIssues(
 }
 
 /**
- * The same for new suppliers only Parts name, each on the first selected lot that uses it. The
- * batch's own supplier goes with every lot, so its refusal names none.
+ * The same for new suppliers only Parts name, each on the first selected lot that needs it. The
+ * batch's own supplier goes with every lot, so its refusal is left to the whole request.
  */
 export function priorSupplierIssues(
-  { companies }: Pick<ManualMaterial, 'companies'>,
+  material: Pick<ManualMaterial, 'effects' | 'partChanges'>,
+  parts: readonly PartBinding[],
   refused: KnownCompanies['refused'],
 ) {
-  return refused.flatMap(({ binding, code }) => {
-    const lotId = companies.find(({ draftId }) => draftId === binding.draftId)?.lotIds?.[0]
-    return lotId ? [issue(code, priorRefusal(binding, code), lotId)] : []
-  })
+  return refused
+    .filter(({ binding }) => binding.onlyForParts)
+    .map(({ binding, code }) =>
+      issue(code, priorRefusal(binding, code), lotOfSupplier(material, parts, binding.draftId)),
+    )
 }
 
 /**

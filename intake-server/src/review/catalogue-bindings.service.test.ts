@@ -14,6 +14,8 @@ import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
+import { SUPPLIER, supplierBinding, suppliedPlan } from '#test/support/new-supplier.ts'
+import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
   catalogueFor,
@@ -25,7 +27,6 @@ import {
   repeatedDraftIssues,
   staffTemplateIssues,
 } from './catalogue-bindings.service.ts'
-import { SUPPLIER, supplierBinding } from '#test/support/new-supplier.ts'
 import { draftIssue } from './catalogue-material.ts'
 import type { ManualMaterial } from './model.ts'
 
@@ -135,19 +136,37 @@ describe('catalogue-bindings.service', () => {
     }
   })
 
-  test('a supplier only Parts name that can’t be used again is named on a lot that uses it', () => {
+  test('a supplier only Parts name that can’t be used again is named on a lot that needs it', () => {
+    const { parts } = suppliedPlan().plan
+    const [needs] = parts
+    const prior = { pk: '8101', runId: RUN.runId, intentId: id(403) }
+    const made: PartBinding = { ...needs!, subjectId: id(402), prior }
+    const createKey = ({ subjectId }: PartBinding) => logicalEffectKey(subjectId, 'create_part')
+    // The first lot is of a Part an earlier round made, with its supplier part.
+    const effects = [
+      { lot_id: LOTS[0], part_operation_key: createKey(made) },
+      { lot_id: LOTS[1], part_operation_key: createKey(needs!) },
+    ] as ManualMaterial['effects']
     const binding = supplierBinding({ onlyForParts: true })
-    const refused = [{ binding, code: 'prior_record_spec_changed' as const }]
-    const own = { ...SUPPLIER, logo: null }
-    const [issue, ...others] = priorSupplierIssues(
-      { companies: [{ ...own, onlyForParts: true, lotIds: LOTS }] },
-      refused,
-    )
+    const code = 'prior_record_spec_changed' as const
+    const issues = (of: Partial<ManualMaterial>, own = binding) =>
+      priorSupplierIssues(
+        { effects, partChanges: new Map(), ...of },
+        [made, needs!],
+        [{ binding: own, code }],
+      )
+
+    const [issue, ...others] = issues({})
     validate('ManualIssue', issue)
     assert.isEmpty(others)
-    assert.deepInclude(issue, { code: 'prior_record_spec_changed', lot_id: LOTS[0] })
+    assert.deepInclude(issue, { code, lot_id: LOTS[1] })
     assert.match(issue!.message, /^The new supplier “Rockby” was changed .*choose another supplier/)
-    assert.isEmpty(priorSupplierIssues({ companies: [own] }, refused), 'the batch’s own')
+    const company = { draft_id: SUPPLIER.draftId, kind: 'company' }
+    const partChanges = new Map([
+      [LOTS[0]!, { companies: [{ role: 'supplier', company }] }],
+    ]) as unknown as ManualMaterial['partChanges']
+    assert.strictEqual(issues({ partChanges })[0]!.lot_id, LOTS[0], 'its existing Part needs it')
+    assert.isEmpty(issues({}, supplierBinding()), 'the batch’s own')
   })
 
   test('a Part an earlier run made must have its category', () => {
