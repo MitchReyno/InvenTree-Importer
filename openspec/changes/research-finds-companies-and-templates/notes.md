@@ -165,9 +165,11 @@ Blocking: something a normal Research session or operator can reach that writes 
 - **2026-12-30T08:05+11:00.** #1615 is fixed first, on its own branch from main (#1617): the server checks the name under its lock. This branch is rebased on it, and its own changes for rounds 18 to 20 are dropped, code, tests and delta.
   - Impact check before round 21: no page file for identity answers differs from that branch. The one other place that finds a company by name is "Use Research's part" (#1616).
 
+- **Round 21**, Codex gpt-6.3-astra on `102904cf4`: none blocking, 1 not. #1616 was listed as pre-existing though this change makes it easier to reach. Relabelled.
+
 ## Open items
 
-- \#1616 (Pre-existing, and easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
+- \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
 - \#1608 (Pre-existing): a proposal that cites a category or company the batch hasn't read is accepted, though Records doesn't use it.
 - \#1609 (Pre-existing): Records uses the first of Research's outputs for a Part and hides that another disagrees.
