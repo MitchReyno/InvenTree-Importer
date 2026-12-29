@@ -87,13 +87,13 @@ The operator keeps these in their own file and starts with `INTAKE_ENV_FILE=.env
 | A read-only app and the live app share nothing    | Functional test that prepares a run live, then starts read-only for the same server and finds no batch, run or writer; and a start with the other kind's `INTAKE_APP_STATE` refuses   |
 | An interrupted designation can be finished        | Table test that stops after each step, then runs the command again                                                                                                                    |
 | The writer token stays put                        | A test that searches environments, logs, arguments and state files for a known value                                                                                                  |
-| Real writes                                       | Task 3, with Mitch                                                                                                                                                                    |
+| Real writes                                       | Not exercised: task 3 wrote to the local test InvenTree                                                                                                                               |
 
 Core flows touched:
 
 - `dev-launcher`: gains the live app's refusals and start. Its tests are extended.
 - `target-protection`: gains an external server written from the launcher. Its flow test is extended.
-- `apply-run` and `access-sign-in`: unchanged, and used by task 3.
+- `apply-run` and `access-sign-in`: unchanged. Task 3 used `apply-run` on the local test InvenTree.
 
 ## Migration, rollout and recovery
 
@@ -105,7 +105,7 @@ An app instance that breaks is thrown away, and the server is designated again f
 
 - **Before regular use.** These are safe to leave only while the app's data is disposable. Mitch says when that ends, and a change planned then owns them:
   - `pnpm inventree:dev reset --database-server` and `pnpm dev:wipe-batches` delete the record of what was written.
-  - [Database contents](../../../AGENTS.md#database-contents) lets a migration drop old rows.
+  - [Database contents](../../../../AGENTS.md#database-contents) lets a migration drop old rows.
   - There is no usable backup of the app's data.
   - A crash during a run leaves the runner's writer claim behind, or a half-written gate file ([#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607), pre-existing), and nothing releases it. Runs stay blocked for that app instance.
 - **Later plan versions.** A designated deployment keeps the plan version it was made with. A later `bench-effects-plan/6` needs a new app instance, which is fine while data is disposable.

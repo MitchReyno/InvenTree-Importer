@@ -318,7 +318,7 @@ async function pressDrawerFresh() {
 }
 
 const REFUSED_FRESH =
-  'Start fresh was refused: No agent is chosen for this step. Choose one in Agent settings.'
+  'Start fresh was refused: No agent that is switched on is chosen for this step. Check Agent settings.'
 
 test('a Start fresh refused from the drawer is said in the drawer alone, until the next attempt', async () => {
   const api = clients(failedJob())
@@ -479,7 +479,7 @@ test('a stale Start fresh is refused with its reason and every read carrying eli
   fireEvent.click(fresh)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Start fresh was refused: No agent is chosen for this step. Choose one in Agent settings.',
+    'Start fresh was refused: No agent that is switched on is chosen for this step. Check Agent settings.',
   )
   await waitFor(() => expect(api.processing.read.mock.calls.length).toBeGreaterThan(reads))
   await waitFor(() => expect(api.agents.sessions.mock.calls.length).toBeGreaterThan(lists))
@@ -539,7 +539,7 @@ test.each([
   const fresh = await screen.findByRole('button', { name })
   await waitFor(() =>
     expect(fresh).toHaveAccessibleDescription(
-      'No agent is chosen for this step. Choose one in Agent settings.',
+      'No agent that is switched on is chosen for this step. Check Agent settings.',
     ),
   )
 
@@ -643,7 +643,7 @@ test('a stale Cancel is not reported as a refused Start fresh', async () => {
   await waitFor(() => expect(cancel).not.toHaveAttribute('aria-disabled'))
   fireEvent.click(cancel)
   const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent('Command not confirmed')
+  expect(alert).toHaveTextContent('The session changed since this page read it')
   expect(alert).not.toHaveTextContent(/Start fresh/)
 })
 

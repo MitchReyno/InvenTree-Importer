@@ -88,7 +88,7 @@ describe('answeredLine', () => {
     [
       'a fresh session Match still holds back',
       { action: 'fresh', needs: [], stopped: 'failed', fresh_refusal: 'match_waiting' },
-      'Examine reads it in a fresh session, which can’t start yet: Match is still searching or waiting for your answer for this lot.',
+      'Examine reads it in a fresh session, which can’t start yet: Match doesn’t let this lot’s work start now. Check what Match says for the lot.',
     ],
     [
       'out of the session',

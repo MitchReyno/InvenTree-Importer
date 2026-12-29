@@ -63,6 +63,37 @@ describe('useRetainedCommand', () => {
     },
   )
 
+  it('an unconfirmed attempt stays unconfirmed when its retry is refused before the server looked for it', async () => {
+    const send = vi
+      .fn<(input: string, key: string) => Promise<string>>()
+      .mockRejectedValueOnce(new TypeError('network_failed'))
+      .mockRejectedValueOnce(new IntakeRequestError(400, 'invalid_request'))
+      .mockResolvedValueOnce('started')
+    const { result } = renderHook(() => useRetainedCommand(send))
+    await act(async () => void (await result.current.submit('start')))
+    await act(async () => void (await result.current.retry()))
+    expect(result.current.pending).toBe(true)
+    expect(result.current.message).toMatch(/The outcome is not confirmed/)
+    await act(async () => expect(await result.current.retry()).toBe('started'))
+    expect(new Set(send.mock.calls.map(([, key]) => key)).size).toBe(1)
+  })
+
+  it('an unconfirmed attempt is over once its retry is definitely refused', async () => {
+    const send = vi
+      .fn<(input: string, key: string) => Promise<string>>()
+      .mockRejectedValueOnce(new TypeError('network_failed'))
+      .mockRejectedValueOnce(new IntakeRequestError(409, 'batch_archived'))
+      .mockResolvedValueOnce('started')
+    const { result } = renderHook(() => useRetainedCommand(send))
+    await act(async () => void (await result.current.submit('start')))
+    await act(async () => void (await result.current.retry()))
+    expect(result.current.pending).toBe(false)
+    await act(async () => expect(await result.current.submit('again')).toBe('started'))
+    const [, refused, next] = send.mock.calls
+    expect(next[0]).toBe('again')
+    expect(next[1]).not.toBe(refused[1])
+  })
+
   it('a first attempt refused for access is over, as nothing was recorded', async () => {
     const send = vi.fn().mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
     const { result } = renderHook(() => useRetainedCommand(send))
@@ -115,6 +146,8 @@ describe('useRetainedCommand', () => {
       [
         0x13579bdf, 0x2468ace0, 0x31415926, 0x27182818, 0x9e3779b9, 0xfeedface, 0xdeadbeef,
         0xcafebabe,
+        // These two retry into a refusal from before the lookup, which the others never reach.
+        0x8a8042be, 0xd891921a,
       ],
     )
     const executed = executedTuples('frontend/retained-command', 'default')
@@ -123,6 +156,7 @@ describe('useRetainedCommand', () => {
     let sawPreDispatchFirstReject = false
     let sawUncertainRetrySuccess = false
     let sawDiscard = false
+    let sawRefusedBeforeLookup = false
     try {
       for (const seed of seeds) {
         executed.add(seed, 48)
@@ -195,6 +229,10 @@ describe('useRetainedCommand', () => {
                 current.reply.reject(
                   new IntakeRequestError(412, 'revision_conflict', 'Revision conflict'),
                 )
+              } else if (outcome === 3 && expectedPending) {
+                // Refused before the server looked for the earlier send, which stays unknown.
+                sawRefusedBeforeLookup = true
+                current.reply.reject(new IntakeRequestError(400, 'invalid_request'))
               } else if (outcome === 3) {
                 expectedPending = false
                 expectedBoundary = false
@@ -307,12 +345,14 @@ describe('useRetainedCommand', () => {
       sawPreDispatchFirstReject,
       sawUncertainRetrySuccess,
       sawDiscard,
+      sawRefusedBeforeLookup,
     }).toEqual({
       sawDispatchedBoundary: true,
       sawBlockedRetry: true,
       sawPreDispatchFirstReject: true,
       sawUncertainRetrySuccess: true,
       sawDiscard: true,
+      sawRefusedBeforeLookup: true,
     })
   })
 })

@@ -4,9 +4,10 @@ export const PROFILES = ['quick', 'ci', 'deep'] as const
 export type Profile = (typeof PROFILES)[number]
 
 /**
- * Each harness's count in the `ci` profile: exactly what it ran before profiles existed. Pinned,
- * not derived, so CI keeps today's corpus. The name is `<package>/<harness>`; the unit is the
- * count the harness scales (seeds, steps or cases), and everything else about a run is fixed.
+ * Each harness's count in the `ci` profile: what it ran before profiles existed, or more where a
+ * new case needs seeds that reach it. Pinned, not derived, so CI keeps today's corpus. The name is
+ * `<package>/<harness>`; the unit is the count the harness scales (seeds, steps or cases), and
+ * everything else about a run is fixed.
  */
 export const CI_COUNTS = {
   'intake/raw-output-property': 400,
@@ -47,7 +48,7 @@ export const CI_COUNTS = {
   'frontend/credential-check': 200,
   'frontend/chatgpt-sign-in': 200,
   'frontend/media-upload': 160,
-  'frontend/retained-command': 8,
+  'frontend/retained-command': 10,
   'frontend/agents-page': 300,
   'frontend/identity-answer': 10,
   'frontend/refused-actions': 40,
