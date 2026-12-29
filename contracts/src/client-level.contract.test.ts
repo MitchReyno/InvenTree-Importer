@@ -1,12 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { isDeepStrictEqual } from 'node:util'
-import {
-  LEDGER,
-  type LedgerEntry,
-  ledgerRepair,
-  repairSteps,
-} from '../tests/support/client-level-ledger.ts'
+import { type LedgerEntry, ledgerProblem } from '../tests/support/client-level-ledger.ts'
 import {
   effectiveSchema,
   type OpenApiDocument,
@@ -39,40 +33,27 @@ function inboxMedia(source: OpenApiDocument) {
   }
 }
 
-/** Whether the inbox still takes and answers what a tab of any level sends and reads. */
-function inboxKept(source: OpenApiDocument) {
+function inboxShapes(source: OpenApiDocument) {
   const { request, response } = inboxMedia(source)
   const { schemas } = source.components
-  return (
-    request !== undefined &&
-    response !== undefined &&
-    isDeepStrictEqual(effectiveSchema(request.schema, schemas), frozenInbox.request) &&
-    isDeepStrictEqual(effectiveSchema(response.schema, schemas), frozenInbox.response)
-  )
-}
-
-/**
- * What to do about a changed document, or null. The one source of advice, so its steps can't
- * contradict another failure's: a new level can't protect the inbox, so that comes first.
- */
-function diagnosis(source: OpenApiDocument, entries: LedgerEntry[], level: number) {
-  if (!inboxKept(source)) {
-    return (
-      `The request or receipt of POST ${INBOX} changed. The receipt is replayed to tabs of every level, ` +
-      'so both are frozen in contracts/tests/fixtures/inbox-*.json and a new CLIENT_LEVEL does not help. ' +
-      'Undo the change, or give the replay a version of its own first. Leave CLIENT_LEVEL and the ledger ' +
-      'until then, and run this test again.\n' +
-      'To see what changed: git diff origin/main -- contracts/generated/openapi.json'
-    )
+  return {
+    request: request && effectiveSchema(request.schema, schemas),
+    response: response && effectiveSchema(response.schema, schemas),
   }
-  const repair = ledgerRepair(entries, level, writeContractDigest(source))
-  return repair && repairSteps(repair, entries)
 }
 
 describe('client-level', () => {
-  test('the write contracts keep the frozen inbox and match the last level in the ledger', () => {
-    const problem = diagnosis(document, ledger, CLIENT_LEVEL)
-    assert.isNull(problem, problem ?? '')
+  const procedure = 'See "Changing a browser write" in contracts/TESTING.md.'
+
+  // A tab of any level can have its committed receipt replayed, so neither shape can move.
+  test('the replayed inbox receipt keeps its frozen request and response', () => {
+    const differs = `POST ${INBOX} differs from contracts/tests/fixtures/inbox-*.json.`
+    assert.deepEqual(inboxShapes(document), frozenInbox, `${differs} ${procedure}`)
+  })
+
+  test('the ledger ends at the current level and the current write contracts', () => {
+    const problem = ledgerProblem(ledger, CLIENT_LEVEL, writeContractDigest(document))
+    assert.isNull(problem, `${problem}\n${procedure}`)
   })
 
   test('every write in the document is covered', () => {
@@ -314,137 +295,64 @@ describe('the ledger', () => {
   const malformed = (value: object) => value as LedgerEntry
 
   test('accepts the last entry, whatever level it starts at and whether or not the digest moved', () => {
-    assert.isNull(ledgerRepair([entry(7, 'a')], 7, hash('a')))
-    assert.isNull(ledgerRepair([entry(7, 'a'), entry(8, 'b')], 8, hash('b')))
-    assert.isNull(ledgerRepair([entry(7, 'a'), entry(8, 'a')], 8, hash('a')))
+    assert.isNull(ledgerProblem([entry(7, 'a')], 7, hash('a')))
+    assert.isNull(ledgerProblem([entry(7, 'a'), entry(8, 'b')], 8, hash('b')))
+    assert.isNull(ledgerProblem([entry(7, 'a'), entry(8, 'a')], 8, hash('a')))
   })
 
-  const repairs: [string, LedgerEntry[], number, string, number, LedgerEntry[]][] = [
-    ['a changed write', [entry(7, 'a')], 7, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
-    ['a raised level', [entry(7, 'a')], 8, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
-    ['a level raised alone', [entry(7, 'a')], 8, 'a', 8, [entry(7, 'a'), entry(8, 'a')]],
-    ['a level raised twice alone', [entry(7, 'a')], 9, 'a', 8, [entry(7, 'a'), entry(8, 'a')]],
-    ['a level raised twice', [entry(7, 'a')], 9, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
-    ['a level behind', [entry(7, 'a'), entry(8, 'b')], 7, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
-    [
-      'a level main took too, with both writes in the document',
-      [entry(7, 'a'), entry(8, 'b'), entry(8, 'c')],
-      8,
-      'd',
-      9,
-      [entry(7, 'a'), entry(8, 'b'), entry(9, 'd')],
-    ],
-    ['a skipped level', [entry(7, 'a'), entry(9, 'b')], 9, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
-    [
-      'an entry with no digest under a good one',
-      [entry(7, 'a'), malformed({ level: 8 }), entry(9, 'b')],
-      9,
-      'b',
-      8,
-      [entry(7, 'a'), entry(8, 'b')],
-    ],
-    [
-      'an entry with a cut digest',
-      [entry(7, 'a'), malformed({ level: 8, digest: 'b' })],
-      8,
-      'b',
-      8,
-      [entry(7, 'a'), entry(8, 'b')],
-    ],
-    ['a malformed first entry', [malformed({})], 7, 'a', 7, [entry(7, 'a')]],
-    ['no entries', [], 7, 'a', 7, [entry(7, 'a')]],
-  ]
-
-  test.each(repairs)('%s is mended in one step', (_name, entries, level, letter, to, after) => {
-    const digest = hash(letter)
-    const repair = ledgerRepair(entries, level, digest)!
-    assert.strictEqual(repair.level, to)
-    assert.deepEqual(repair.entries, after)
-    assert.isNull(ledgerRepair(repair.entries, repair.level, digest))
-
-    const steps = repairSteps(repair, entries)
-    assert.include(steps, '1. Bring this branch up to date with main.')
-    assert.include(steps, `Set CLIENT_LEVEL in contracts/src/client-level.ts to ${to}.`)
-    if (repair.entries !== entries) {
-      assert.include(steps, `{ "level": ${to}, "digest": "${digest}" }`)
-    }
+  test.each<[string, LedgerEntry[], number, string]>([
+    ['a changed write', [entry(7, 'a')], 7, 'b'],
+    ['a raised level with no entry', [entry(7, 'a')], 8, 'a'],
+    ['a level behind the ledger', [entry(7, 'a'), entry(8, 'b')], 7, 'b'],
+    ['no entries', [], 7, 'a'],
+  ])('refuses %s, with what it expected and found', (_name, entries, level, letter) => {
+    const problem = ledgerProblem(entries, level, hash(letter))
+    const last = entries.at(-1)
+    assert.include(problem, `expected level ${last?.level}, digest ${last?.digest}`)
+    assert.include(problem, `actual   level ${level}, digest ${hash(letter)}`)
   })
 
-  test('a branch that changes its own unmerged level again keeps the level, before any other step', () => {
-    const entries = [entry(7, 'a'), entry(8, 'b')]
-    const repair = ledgerRepair(entries, 8, hash('c'))!
-    const own = repair.unmerged!
-    assert.deepEqual(own, { level: 8, entries: [entry(7, 'a'), entry(8, 'c')] })
-    assert.isNull(ledgerRepair(own.entries, own.level, hash('c')))
-
-    const steps = repairSteps(repair, entries).split('\n')
-    assert.match(steps[2], /^2\. Only if main has no level 8 entry.* set CLIENT_LEVEL to 8,/)
-    assert.include(steps[2], `with { "level": 8, "digest": "${hash('c')}" }, and stop here.`)
-    assert.match(steps[3], /^3\. Set CLIENT_LEVEL .* to 9\.$/)
-  })
-
-  test('a level raised with nothing else changed is never told to go back', () => {
-    const entries = [entry(7, 'a')]
-    const repair = ledgerRepair(entries, 8, hash('a'))!
-    assert.isNull(repair.unmerged)
-    assert.notInclude(repairSteps(repair, entries), 'Only if')
-  })
-
-  test('the steps say whether to append the entry or replace what follows the good ones', () => {
-    const steps = (entries: LedgerEntry[]) =>
-      repairSteps(ledgerRepair(entries, 8, hash('d'))!, entries)
-    const collided = [entry(7, 'a'), entry(8, 'b'), entry(8, 'c')]
-
-    assert.include(steps([entry(7, 'a')]), `In ${LEDGER}, append { "level": 8`)
-    assert.include(
-      steps(collided),
-      `In ${LEDGER}, replace every entry after the first level 8 with { "level": 9`,
-    )
+  test.each<[string, LedgerEntry[], number]>([
+    ['a repeated level', [entry(7, 'a'), entry(8, 'b'), entry(8, 'c')], 3],
+    ['a skipped level', [entry(7, 'a'), entry(9, 'c')], 2],
+    ['an entry with no digest', [entry(7, 'a'), malformed({ level: 8 }), entry(9, 'c')], 2],
+    ['a cut digest', [malformed({ level: 8, digest: 'c' })], 1],
+    ['another field', [malformed({ ...entry(8, 'c'), note: 'x' })], 1],
+  ])('refuses %s, naming the entry', (_name, entries, position) => {
+    const { level } = entries.at(-1)!
+    assert.include(ledgerProblem(entries, level, hash('c')), `entry ${position}: expected`)
   })
 })
 
-describe('client-level diagnosis', () => {
-  /** The fixture with the frozen inbox beside its other writes. */
-  function withInbox(change?: (copy: OpenApiDocument) => void) {
-    const copy = fixture() as unknown as OpenApiDocument
-    copy.paths[INBOX] = {
-      post: {
-        requestBody: { required: true, content: json(frozenInbox.request) },
-        responses: { 200: { content: json(frozenInbox.response) } },
+describe('the frozen inbox', () => {
+  const inbox = () =>
+    ({
+      paths: {
+        [INBOX]: {
+          post: {
+            requestBody: { required: true, content: json(frozenInbox.request) },
+            responses: { 200: { content: json(frozenInbox.response) } },
+          },
+        },
       },
-    }
-    change?.(copy)
-    return copy
-  }
-  const entries = [{ level: 7, digest: writeContractDigest(withInbox()) }]
-  const changed = (change: (copy: OpenApiDocument) => void) =>
-    diagnosis(withInbox(change), entries, 7)
+      components: { schemas: {} },
+    }) as unknown as OpenApiDocument
 
-  test('nothing changed needs nothing', () => {
-    assert.isNull(diagnosis(withInbox(), entries, 7))
+  test('an unchanged request and response match', () => {
+    assert.deepEqual(inboxShapes(inbox()), frozenInbox)
   })
 
-  test.each(['request', 'response'] as const)(
-    'a field added to the inbox %s is told to undo it, not to raise the level',
-    (part) => {
-      const problem = changed((copy) => {
-        const media = inboxMedia(copy)[part]!
-        const shape = media.schema as { properties: object }
-        media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
-      })
-      assert.include(problem, 'Undo the change')
-      assert.notInclude(problem, 'append')
-      assert.notInclude(problem, 'Set CLIENT_LEVEL')
-    },
-  )
-
-  test('an inbox route that moved is told the same', () => {
-    const problem = changed((copy) => delete copy.paths[INBOX])
-    assert.include(problem, 'Undo the change')
+  test.each(['request', 'response'] as const)('a field added to the %s differs', (part) => {
+    const copy = inbox()
+    const media = inboxMedia(copy)[part]!
+    const shape = media.schema as { properties: object }
+    media.schema = { ...shape, properties: { ...shape.properties, added: { type: 'string' } } }
+    assert.notDeepEqual(inboxShapes(copy)[part], frozenInbox[part])
   })
 
-  test('another write that changed is told the ledger steps', () => {
-    const problem = changed((copy) => delete copy.paths['/items/{id}/file'])
-    assert.include(problem, 'append { "level": 8')
+  test('a route that moved differs', () => {
+    const copy = inbox()
+    delete copy.paths[INBOX]
+    assert.notDeepEqual(inboxShapes(copy), frozenInbox)
   })
 })

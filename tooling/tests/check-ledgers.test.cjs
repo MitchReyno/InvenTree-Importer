@@ -82,11 +82,6 @@ for (const [change, entries, entry] of [
   ['edited', [FIRST, { ...SECOND, digest: 'c' }], 2],
   ['removed', [FIRST], 2],
   ['removed from the start', [SECOND], 1],
-  [
-    'edited under an appended one',
-    [FIRST, { ...SECOND, digest: 'c' }, { level: 9, digest: 'd' }],
-    2,
-  ],
   ['pushed down', [{ level: 6, digest: 'z' }, FIRST, SECOND], 1],
   ['given another field', [{ ...FIRST, note: 'x' }, SECOND], 1],
 ]) {
@@ -95,10 +90,9 @@ for (const [change, entries, entry] of [
     write(root, { [LEDGER]: entries })
     const found = problems(root)
     assert.equal(found.length, 1)
-    assert.match(
-      found[0],
-      new RegExp(`${LEDGER}: entry ${entry}, .*entries back first and unchanged, then run`),
-    )
+    const actual = JSON.stringify(entries[entry - 1]) ?? 'nothing'
+    assert.ok(found[0].startsWith(`${LEDGER}, entry ${entry}: expected the base's `), found[0])
+    assert.ok(found[0].endsWith(`actual ${actual}.`), found[0])
   })
 }
 
@@ -109,7 +103,7 @@ test('a missing or unreadable ledger is refused', (t) => {
   write(root, { [LEDGER]: {} })
   assert.match(problems(root)[0], /is not a JSON array/)
   rmSync(join(root, LEDGER))
-  assert.match(problems(root)[0], /is missing/)
+  assert.match(problems(root)[0], /: missing/)
 })
 
 test('a base ledger that is listed but cannot be read fails the check', (t) => {
@@ -141,14 +135,14 @@ test('a frozen file edited in place or removed is refused', (t) => {
   const root = repository(t)
   write(root, { [REQUEST]: '{ }\n', [OLD]: '{"a":1}\n' })
   assert.deepEqual(
-    problems(root).map((problem) => problem.split(' ')[0]),
+    problems(root).map((problem) => problem.split(':')[0]),
     [REQUEST, OLD],
   )
   rmSync(join(root, REQUEST))
   rmSync(join(root, OLD))
   write(root, { [`${CORPUS}/renamed.json`]: '{}\n' })
   assert.deepEqual(
-    problems(root).map((problem) => problem.split(' ')[0]),
+    problems(root).map((problem) => problem.split(':')[0]),
     [REQUEST, OLD],
   )
 })

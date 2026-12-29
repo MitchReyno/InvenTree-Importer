@@ -58,7 +58,7 @@ function textAt(root, commit, path) {
 
 function ledgerProblems(root, { base, head }, path) {
   if (!blobsAt(root, head, path).has(path)) {
-    return [`${path} is missing. Restore it: later checks compare with its entries.`]
+    return [`${path}: missing.`]
   }
   const entries = parseLedger(textAt(root, head, path))
   if (entries === null) {
@@ -75,20 +75,22 @@ function ledgerProblems(root, { base, head }, path) {
   return changed === -1
     ? []
     : [
-        `${path}: entry ${changed + 1}, ${JSON.stringify(baseEntries[changed])}, was edited, moved or removed. ` +
-          "Put the base branch's entries back first and unchanged, then run contracts' " +
-          'client-level.contract.test.ts. It says what else to change, if anything.',
+        `${path}, entry ${changed + 1}: expected the base's ${JSON.stringify(baseEntries[changed])}, ` +
+          `actual ${JSON.stringify(entries[changed]) ?? 'nothing'}.`,
       ]
 }
 
 function frozenProblems(root, { base, head }, path) {
   const current = blobsAt(root, head, path)
   if (current.size === 0) {
-    return [`${path} is missing. Restore it: a frozen file stays as it was merged.`]
+    return [`${path}: missing.`]
   }
   return [...blobsAt(root, base, path)]
     .filter(([file, blob]) => current.get(file) !== blob)
-    .map(([file]) => `${file} was edited or removed. A frozen file stays as it was merged.`)
+    .map(
+      ([file, blob]) =>
+        `${file}: expected the base's blob ${blob}, actual ${current.get(file) ?? 'nothing'}.`,
+    )
 }
 
 /**
@@ -119,6 +121,7 @@ function main() {
     process.stderr.write(`${problem}\n`)
   }
   if (problems.length > 0) {
+    process.stderr.write('See "Changing a browser write" in contracts/TESTING.md.\n')
     process.exitCode = 1
     return
   }

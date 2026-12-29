@@ -150,6 +150,10 @@ None yet.
 - **2026-12-30, PR-A review round 16 (89486406f, Codex gpt-6.3-astra):** one blocking finding, fixed. Round 15's controls changed copies of the real document, so a correct change to batches or the inbox would have failed them: round 2's class again. They now run on the test's own document with the frozen inbox added.
   - **Impact check.** `rg -n "\bdocument\b|\bledger\b|CLIENT_LEVEL\b" contracts/src/client-level.contract.test.ts` finds the real document, ledger and level used only in the two cases that check them.
 
+- **2026-12-30, PR-A redesign of the repair advice.** Rounds 2, 9, 10, 11, 14 and 15 each found advice in a failure message that led to another failure. The cause was the design: a test that sees one branch was working out a repair that depends on `main`.
+  - **Decision.** Failures now say what differs, expected and actual, and point to one procedure, "Changing a browser write" in `contracts/TESTING.md`. The repair code, its steps and the tests of them are deleted. Every check that decides pass or fail stays. This replaces the round 15 and 16 fixes.
+  - **Bar from round 17.** A finding blocks if a real contract change passes unnoticed, a harmless one fails, or the documented procedure doesn't work. Message wording alone doesn't block. This replaces the last two parts of the earlier bar.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
