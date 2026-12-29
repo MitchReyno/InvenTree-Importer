@@ -324,6 +324,10 @@ function unknownStatus(
 }
 
 function confirmedStatus(effect: SupportedEffectResultDto, record: string | null) {
+  if (effect.kind === 'create_order') {
+    // The round may have found it made already, by its tag.
+    return `InvenTree has this batch’s new purchase order as #${effect.remote_pks[0]}`
+  }
   if (record) {
     return `Created new ${record} #${effect.remote_pks[0]}`
   }

@@ -326,6 +326,8 @@ describe('state-rules', () => {
       { conflict: 'earlier_stock_found' },
       { ruledOutBy: 'not_made' },
       { targetDeleted: true },
+      { ...sent, kind: 'create_stock', conflict: 'order_settings_changed' },
+      { ...sent, kind: 'create_stock', conflict: 'order_line_differs' },
     ] as const) {
       assert.isTrue(neverMade(supportedState(state)), JSON.stringify(state))
     }
@@ -338,6 +340,9 @@ describe('state-rules', () => {
       { ...sent, conflict: 'record_kept_as_found' },
       { ...sent, conflict: 'part_missing' },
       { ...sent, conflict: 'own_record_missing' },
+      { ...sent, kind: 'create_stock', conflict: 'order_line_received' },
+      { ...sent, kind: 'create_stock', conflict: 'attribution_key_taken' },
+      { ...sent, kind: 'create_order_line', conflict: 'order_line_differs' },
     ] as const) {
       assert.isFalse(neverMade(supportedState(state)), JSON.stringify(state))
     }

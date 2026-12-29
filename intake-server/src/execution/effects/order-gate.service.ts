@@ -1,5 +1,5 @@
 import type { OrderSetting } from '#/inventory/order-requests.ts'
-import { attributedCreatePks, usablePks } from './catalogue-body.ts'
+import { attributedCreatePks } from './catalogue-body.ts'
 import type { Precondition } from './effects-journal.service.ts'
 import type { EffectsStockOperation } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
@@ -86,8 +86,9 @@ async function lineUntouched(
 ): Promise<Precondition> {
   const { plan } = work.context
   const { operationKey } = work.step
-  const usable = usablePks(states)
-  const [order, pk] = [orderPk(plan, usable), orderLinePk(plan, operationKey, usable)]
+  // A record found changed by a check is still read here, or a lost receive on it could never end.
+  const created = attributedCreatePks(states)
+  const [order, pk] = [orderPk(plan, created), orderLinePk(plan, operationKey, created)]
   if (!order || !pk) {
     return UNREAD
   }
@@ -103,7 +104,7 @@ async function lineUntouched(
   if (isLineReceived(held)) {
     return { state: 'conflict', reason: 'order_line_received', intentId }
   }
-  const supplierPart = lotSupplierPartPk(plan, operationKey, usable)
+  const supplierPart = lotSupplierPartPk(plan, operationKey, created)
   const asked = { ...orderLotOf(plan, operationKey)!.line!, supplierPart }
   return lineDifference(held, asked)
     ? { state: 'conflict', reason: 'order_line_differs', intentId }
@@ -119,7 +120,7 @@ async function partReceivable(
   states: readonly SupportedState[],
 ): Promise<Precondition> {
   const { partOperationKey } = work.step
-  const part = partOperationKey ? usablePks(states)(partOperationKey) : null
+  const part = partOperationKey ? attributedCreatePks(states)(partOperationKey) : null
   if (!part) {
     return partOperationKey ? UNREAD : READY
   }

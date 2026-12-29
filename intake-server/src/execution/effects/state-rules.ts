@@ -13,7 +13,13 @@ import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
 import { makesRecord } from './record-models.ts'
-import { lineCreateKey, orderCreateKey, orderLotOf, orderNeeds } from './order-steps.ts'
+import {
+  isKeyedCreate,
+  lineCreateKey,
+  orderCreateKey,
+  orderLotOf,
+  orderNeeds,
+} from './order-steps.ts'
 import { isOrderStepKind, receivedLots } from './purchase-order-plan.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
@@ -456,7 +462,9 @@ function settledWithout({
   if (conflict === 'record_kept_as_found') {
     return 'kept_as_found'
   }
-  const madeNothing = conflict && makesRecord(kind) && remotePks.length === 0
+  // A read of what an order or line create made can stop it though its reply named a record.
+  const unusable = isKeyedCreate(kind) && conflict !== 'own_record_missing'
+  const madeNothing = conflict && makesRecord(kind) && (remotePks.length === 0 || unusable)
   // An order that was never issued can't be received, though the step names the order.
   const notIssued = conflict && kind === 'issue_order'
   return rejected || madeNothing || notIssued ? 'not_made' : null
@@ -500,22 +508,42 @@ export function neverSent(state: Pick<SupportedState, 'targetDeleted' | 'ruledOu
   return state.targetDeleted || state.ruledOutBy !== null
 }
 
+/** What ends a lost receive only once a look found that it made nothing (`recoverReceive`). */
+const NOT_RECEIVED: ReadonlySet<string | null> = new Set([
+  'order_differs',
+  'order_status_changed',
+  'order_line_differs',
+  'order_settings_changed',
+  'part_virtual',
+])
+
+export const receivedNothing = ({ kind, conflict }: Pick<SupportedState, 'kind' | 'conflict'>) =>
+  kind === 'create_stock' && NOT_RECEIVED.has(conflict)
+
 /**
  * Whether a step certainly made nothing and never will: InvenTree refused it, the operator said
- * nothing was made, or it was never sent and something settled it or ruled it out. Each comes from
+ * nothing was made, a lost receive was found to have made nothing, or it was never sent and
+ * something settled it or ruled it out. Each comes from
  * the append-only journal, so it stays true, and a later run may make the record instead.
  */
 export function neverMade(
   state: Pick<
     SupportedState,
-    'certainty' | 'rejected' | 'conflict' | 'createIntentId' | 'targetDeleted' | 'ruledOutBy'
+    | 'kind'
+    | 'certainty'
+    | 'rejected'
+    | 'conflict'
+    | 'createIntentId'
+    | 'targetDeleted'
+    | 'ruledOutBy'
   >,
 ) {
   if (state.certainty !== 'none') {
     return false
   }
   const settledUnsent = state.createIntentId === null && (state.conflict || neverSent(state))
-  return state.rejected || state.conflict === 'create_not_made' || Boolean(settledUnsent)
+  const madeNothing = state.conflict === 'create_not_made' || receivedNothing(state)
+  return state.rejected || madeNothing || Boolean(settledUnsent)
 }
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */

@@ -44,6 +44,8 @@ export interface SupportedState {
   certainty: 'none' | 'unknown' | 'confirmed'
   remotePks: string[]
   createIntentId: string | null
+  /** A read found it done before it was ever sent, so `createIntentId` is that read. */
+  foundDone: boolean
   verification: 'matches' | 'missing_or_changed' | 'unavailable' | null
   /**
    * InvenTree refused the write's values and stored nothing (`writeRefused`), so its certainty is
@@ -253,7 +255,8 @@ export async function supportedStates(
       ...operation,
       certainty,
       remotePks,
-      createIntentId: rows.find((row) => row.certainty !== 'none')?.id ?? null,
+      createIntentId: sent[0]?.id ?? null,
+      foundDone: certainty === 'confirmed' && sent.every((row) => row.kind !== 'create'),
       verification: receipts.at(-1)?.outcome ?? null,
       linkFacts: link ? (linkFacts.get(operation.operationKey) ?? null) : null,
       tagsFacts: tags ? (tagsFacts.get(operation.operationKey) ?? null) : null,

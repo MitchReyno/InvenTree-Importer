@@ -182,7 +182,7 @@ function differences(
     }
     return fileSeen ? ['attachment'] : null
   }
-  return differingFields(row, sentBody(request), replyRules(plan.version, state.kind, true))
+  return differingFields(row, sentBody(request), replyRules(plan.version, state.kind, state))
 }
 
 /**
@@ -244,7 +244,7 @@ export function mayBeSent(
   facts: Pick<AnswerFacts, 'sentAt' | 'heldBefore'>,
   from: 'item' | 'list' = 'item',
 ) {
-  const rules = replyRules(plan.version, 'create_stock', true)
+  const rules = replyRules(plan.version, 'create_stock', { certainty: 'unknown' })
   const differing = differingFields(row, sentBody(request), rules)
   return (
     !provenOlder({ pk, created: row.creation_date }, facts.sentAt, facts.heldBefore) &&

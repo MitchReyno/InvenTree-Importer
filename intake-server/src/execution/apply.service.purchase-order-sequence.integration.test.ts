@@ -1,6 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, chai, describe, test, type TestContext } from 'vitest'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { settleRun } from './apply.service.ts'
+import { loadRun } from './authority.service.ts'
 import { orderLineKey, orderTag } from '#/inventory/order-requests.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { lastAnswer, onceWaited } from '#test/support/create-answers.ts'
@@ -50,6 +52,7 @@ describe('purchase-order-sequence', () => {
     'delete_order',
     'delete_line',
     'edit_line',
+    'rename',
     'receive',
     'receive',
   ] as const
@@ -57,6 +60,8 @@ describe('purchase-order-sequence', () => {
     | { kind: 'fault'; value: string }
     | { kind: 'by_hand'; act: (typeof BY_HAND)[number] }
     | { kind: 'auto_complete' | 'other_window' | 'stop' | 'crash' }
+
+  const AUTO_COMPLETE = { kind: 'auto_complete' } as const
 
   class Crash extends Error {}
   type LotName = 'a' | 'b'
@@ -74,6 +79,8 @@ describe('purchase-order-sequence', () => {
     /** How many requests InvenTree had answered when someone received a lot's line. */
     receivedAt: Map<LotName, number>
     reached: Set<string>
+    /** The rounds that stopped just before a receive. */
+    interrupted: Set<string>
   }
 
   const LOTS: readonly LotName[] = ['a', 'b']
@@ -110,6 +117,9 @@ describe('purchase-order-sequence', () => {
     if (act === 'delete_order') {
       await f.fake.deleteOrder(pk)
       return { ...world, deletedOrders: world.deletedOrders + 1 }
+    }
+    if (act === 'rename') {
+      await f.fake.renameOrder(pk, `SO-${await requestCount(f)}`)
     }
     if (act === 'delete_line' && line) {
       await f.fake.deleteOrderLine(String(line.pk))
@@ -169,7 +179,13 @@ describe('purchase-order-sequence', () => {
     complete_order: ['Placed'],
   }
 
-  /** Each write to the order follows a read of it, whose status takes that write. */
+  /** What a receive is sent after reading, since the write before it. */
+  const RECEIVE_READS = ['get_order', 'create_order_line', 'get_order_setting']
+
+  /**
+   * Each write to the order follows a read of it, whose status takes that write. A receive, the
+   * first or a second, also follows a read of its line and of the settings.
+   */
   async function assertOrderTakes({ f }: World, runId: string) {
     const { rows } = await f.fixture.db.pool.query<{
       kind: string
@@ -183,9 +199,11 @@ describe('purchase-order-sequence', () => {
       [runId],
     )
     let shown: string | null = null
+    let read = new Set<string>()
     for (const { kind, asked, status, answered } of rows) {
       const request = JSON.parse(asked.toString('utf8')) as { kind: string; order?: string }
       if (kind !== 'create') {
+        read.add(request.kind)
         if (request.kind === 'get_order') {
           const read = status === 200 && answered ? JSON.parse(answered.toString('utf8')) : null
           shown = (read as { status_text: string } | null)?.status_text ?? null
@@ -197,6 +215,10 @@ describe('purchase-order-sequence', () => {
       if (takes) {
         assert.include(takes, shown, `${request.kind} on an order last read as ${shown}`)
       }
+      if (request.kind === 'create_stock' && request.order) {
+        assert.includeMembers([...read], RECEIVE_READS, 'a receive reads what it needs')
+      }
+      read = new Set()
     }
   }
 
@@ -206,6 +228,7 @@ describe('purchase-order-sequence', () => {
    * - a lot's barcode is on at most one item, and no receive follows a read that showed something
    *   received on its line;
    * - each write to the order follows a read of it that showed a status which takes the write;
+   * - a check of the order it made or found never says it changed, whatever someone renamed;
    * - a run holds at most one unknown effect, which leaves it requiring recovery, and a write
    *   InvenTree refused is over.
    */
@@ -232,6 +255,10 @@ describe('purchase-order-sequence', () => {
     await assertReceives(world, records)
 
     const states = await f.states(runId)
+    const made = states.find(({ kind }) => kind === 'create_order')
+    if (made?.certainty === 'confirmed' && !world.deletedOrders) {
+      assert.notStrictEqual(made.verification, 'missing_or_changed', 'its order is still its own')
+    }
     const unknown = states.filter((state) => state.certainty === 'unknown')
     assert.ok(unknown.length <= 1, 'a run holds at most one unknown effect')
     if (unknown.length) {
@@ -289,6 +316,17 @@ describe('purchase-order-sequence', () => {
       })
       .join(' ')
 
+  /** Whether the write about to be sent is a lot's receive. */
+  async function receiving(f: OrderEffects, runId: string) {
+    const { rows } = await f.fixture.db.pool.query<{ asked: Buffer }>(
+      `SELECT request_bytes AS asked FROM executor_supported_intent
+       WHERE run_id = $1 ORDER BY sequence DESC LIMIT 1`,
+      [runId],
+    )
+    const asked = JSON.parse(rows[0]!.asked.toString('utf8')) as { kind: string; order?: string }
+    return asked.kind === 'create_stock' && Boolean(asked.order)
+  }
+
   async function attempt(world: World, runId: string, recoveryIds: string[], quiet = false) {
     const { f, next, log } = world
     world.stopping = false
@@ -300,8 +338,15 @@ describe('purchase-order-sequence', () => {
         recoveryIds,
         stopped: () => world.stopping,
         checkpoint: async (phase, kind) => {
+          const at = `${phase}/${kind}`
+          // A receive kept but never sent is what a second one is for, so most rounds have one.
+          const sending = at === 'intent_committed/create' && (await receiving(f, runId))
+          if (sending && !world.interrupted.has(runId) && next() < 0.5) {
+            world.interrupted.add(runId)
+            await land(world, { kind: 'crash' }, at)
+          }
           if (!quiet && next() < 0.09) {
-            await land(world, anyEvent(next), `${phase}/${kind}`)
+            await land(world, anyEvent(next), at)
           }
         },
       })
@@ -319,7 +364,13 @@ describe('purchase-order-sequence', () => {
 
   async function recover(world: World, runId: string, choice: ReturnType<typeof offered>[number]) {
     world.log.push(`select ${choice.action} for ${choice.state.kind}`)
-    return [await world.f.recover(runId, choice.key, choice.action)]
+    const chosen = await world.f.recover(runId, choice.key, choice.action)
+    if (choice.action === 'resend_receive' && world.next() < 0.6) {
+      const change = pick(world.next, ['edit_line', 'hold', 'rename', 'receive', null] as const)
+      const event = change ? ({ kind: 'by_hand', act: change } as const) : AUTO_COMPLETE
+      await land(world, event, 'chosen')
+    }
+    return [chosen]
   }
 
   /** Once nothing else goes wrong, a run always comes to know what it did, and ends. */
@@ -332,6 +383,8 @@ describe('purchase-order-sequence', () => {
       if (!unknown) {
         const unsent = offered(states, false).find(({ action }) => action === 'resume_effect')
         if (!unsent) {
+          // A runner that stopped here frees the batch once it is back (`releaseSettledSource`).
+          await settleRun(f.fixture.db.pool, await loadRun(f.fixture.db.pool, runId))
           return
         }
         await attempt(world, runId, await recover(world, runId, unsent), true)
@@ -423,6 +476,7 @@ describe('purchase-order-sequence', () => {
       deletedLines: 0,
       receivedAt: new Map(),
       reached: new Set(),
+      interrupted: new Set(),
     }
     const rounds: string[] = []
     try {
@@ -439,9 +493,10 @@ describe('purchase-order-sequence', () => {
         for (let tries = 0; tries < ATTEMPTS && recoveryIds; tries += 1) {
           await attempt(world, runId, recoveryIds)
           const required = (await f.snapshot(runId)).state === 'recovery_required'
-          const choices = offered(await f.states(runId), required).filter(
-            ({ state }) => state.certainty !== 'confirmed',
-          )
+          const all = offered(await f.states(runId), required)
+          const settled = all.filter(({ state }) => state.certainty === 'confirmed')
+          const checks = settled.length > 0 && world.next() < 0.25
+          const choices = checks ? settled : all.filter((choice) => !settled.includes(choice))
           recoveryIds = choices.length
             ? await recover(world, runId, pick(world.next, choices))
             : null
@@ -466,13 +521,15 @@ describe('purchase-order-sequence', () => {
     'create_order confirmed',
     'order_note confirmed',
     'create_order_line confirmed',
-    'create_order_line refused',
+    'create_order_line create_not_made',
     'create_order_line order_status_changed',
     'issue_order confirmed',
+    'issue_order order_status_changed',
     'create_stock confirmed',
+    'create_stock order_line_differs',
     'create_stock order_line_received',
+    'create_stock order_settings_changed',
     'create_stock order_status_changed',
-    'link_stock_barcode confirmed',
     'complete_order confirmed',
   ]
 

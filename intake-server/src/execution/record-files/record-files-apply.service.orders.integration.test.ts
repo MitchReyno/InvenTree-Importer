@@ -60,4 +60,24 @@ describe('what an order’s file says', () => {
       2,
     )
   })
+
+  test('an order InvenTree already had is told as that, with no time it was sent', async (t) => {
+    const f = await orderEffectsFixture(t)
+    await f.addTagged()
+    const run = await reserveWithFiles(f.base, {
+      operations: [f.stock('a')],
+      purchaseOrder: f.order(),
+    })
+    await f.apply(run.runId)
+    await run.send()
+    const file = (await run.files()).find(({ recordModel }) => recordModel === 'purchaseorder')!
+    const [{ fileBytes }] = await selectFileBytes(f.fixture.db.pool, file.id)
+    const { changes } = JSON.parse(fileBytes.toString('utf8')) as Document
+    const told = changes.map((change) => [change.kind, change.outcome, 'sent_at' in change])
+    assert.deepEqual(told, [
+      ['create_order', 'already_done', false],
+      ['create_order_line', 'written', true],
+      ['issue_order', 'written', true],
+    ])
+  })
 })

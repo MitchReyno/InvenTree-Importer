@@ -305,7 +305,9 @@ async function settleByStatus(
     await assess(status === to || status === 'complete' ? 'matches' : 'missing_or_changed')
     return 'settled'
   }
-  if (!sentIntent && supplier !== orderSupplierPk(plan, attributedCreatePks(states))) {
+  // One already done was done to the right order, whatever its supplier is now.
+  const sending = !sentIntent || (status === from && when === 'before_write')
+  if (sending && supplier !== orderSupplierPk(plan, attributedCreatePks(states))) {
     await recordConflict(work, read.intentId, 'order_differs')
     return 'settled'
   }

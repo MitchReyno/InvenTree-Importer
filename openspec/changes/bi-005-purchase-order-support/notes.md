@@ -200,3 +200,21 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Departure:** `apply-purchase-order` has only its server side in the register, since a flow's page side must arrive with its test. PR-F adds it.
 - **Limit for PR-F:** a later round that only links stock to an order an earlier round made doesn't name the order when InvenTree deleted it. The lot says that its Part, or a location it needs, has gone. PR-F owns the pages' words for orders.
 - **Accepted:** an issue that did nothing twice, and was left as it is, isn't marked as able to go again, though the next round does plan it. Its lots are.
+
+**PR-E, round 1** (`395a67f8d`, a fresh Claude Opus 5.6 reviewer). One finding blocked. All seven were introduced here and are fixed.
+
+- **Blocking:** checking an order the app made always said it had changed, because InvenTree leaves tags out of a plain read. Later rounds were then blocked. A check now asks for the tags, and compares only the supplier once the order is known to be ours.
+- **A second receipt skipped the reads a first one makes.** It could then be received on a changed line, or complete an order meant to stay open. It now makes them all. One they stop ends with the reason, and its lot can be prepared again.
+- Checking an order or line that was found, not sent, failed each time.
+- A receipt that landed was called someone else's when its order was then deleted.
+- A provenance file and the page said this round made an order it had only found.
+- A create that stopped after its reply named a record left what needed it waiting.
+- Two sentences of the guide were wrong about a lost receipt.
+
+**Own pass before round 2.** Listed every reader of `neverMade`, `saidNotMade`, `createIntentId` and `replyRules`, and looked for what the fixes break.
+
+- **Fixed:** a line, Part or supplier part that a check found changed could never be read again before a second receipt, so that receipt could never end.
+- **Fixed:** a lot freed by a stopped second receipt could be split, which loses the link to what was sent. It is now refused as after "not received".
+- **Fixed in the seeded test:** a run that stopped just as it finished kept the batch. The runner frees it, and the test now does too.
+- The seeded test now checks confirmed steps, renames the order, stops most rounds just before a receipt, and changes InvenTree between choosing a second one and sending it.
+- **Departure:** its seven fixed seeds no longer reach linked stock or a refused line. Longer searches reach linked stock, and each has its own tests.

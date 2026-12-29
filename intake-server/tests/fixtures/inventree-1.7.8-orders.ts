@@ -163,9 +163,14 @@ const orderRead = (row: OrderRow): Json => ({
   ...orderCounts(row),
 })
 
-export async function orderDetail({ client, pk }: Turn): Promise<Answer> {
+/** An order has its tags only when they are asked for (`sequence_order_create.json`). */
+export async function orderDetail({ client, pk, query }: Turn): Promise<Answer> {
   const row = await orderRow(client, pk)
-  return row ? { status: 200, body: orderRead(row) } : notFoundAnswer('PurchaseOrder')
+  if (!row) {
+    return notFoundAnswer('PurchaseOrder')
+  }
+  const tags = query.has('tags') ? { tags: row.tags } : {}
+  return { status: 200, body: { ...orderRead(row), ...tags } }
 }
 
 /** The fields of `PurchaseOrderViewSet.search_fields` (order/api.py) an order here can have. */
@@ -575,6 +580,11 @@ export async function deleteOrderLine(pool: Pool, pk: string) {
 /** Someone changes how many packs a line is for. */
 export async function editOrderLine(pool: Pool, pk: string, quantity: string) {
   await pool.query('UPDATE fake_order_line SET quantity = $2 WHERE pk = $1', [pk, quantity])
+}
+
+/** Someone gives an order another supplier reference. */
+export async function renameOrder(pool: Pool, pk: string, reference: string) {
+  await pool.query('UPDATE fake_order SET supplier_reference = $2 WHERE pk = $1', [pk, reference])
 }
 
 export async function setOrderSetting(pool: Pool, key: FakeOrderSetting, value: boolean | string) {

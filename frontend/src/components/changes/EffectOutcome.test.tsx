@@ -33,6 +33,12 @@ test('a confirmed new record is named and an uncertain one stays unresolved', ()
   ).toBeVisible()
 })
 
+test('a batch’s order is named without saying this round sent it', () => {
+  const effect = { ...result('confirmed'), kind: 'create_order' as const, remote_pks: ['61'] }
+  render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+  expect(screen.getByText('InvenTree has this batch’s new purchase order as #61')).toBeVisible()
+})
+
 const fill = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
   operation_key: id(3),
   part_subject_id: id(2),

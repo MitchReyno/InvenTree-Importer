@@ -34,20 +34,30 @@ export interface ReplyRules {
   ignored?: ReadonlySet<string>
 }
 
-/** An order is known by its supplier, number and date (`orderDifference`); the rest may be edited. */
-const ORDER_DETAILS: ReadonlySet<string> = new Set(['tags', 'description', 'order_currency'])
+/** What a check of an order that may be ours isn't decided by: its tag, supplier, number and date are. */
+const ORDER_DETAILS = ['description', 'order_currency']
+/** What someone may change of an order known to be ours, so only its supplier is compared. */
+const ORDER_EDITABLE = [...ORDER_DETAILS, 'tags', 'supplier_reference', 'creation_date']
 
 export const EXACT_REPLIES: ReplyRules = { real: false, list: false }
 
-/** One decoder per plan version and kind, shared by a create's confirmation and its verification. */
-export function replyRules(version: string, kind: string, verification = false): ReplyRules {
+/**
+ * One decoder per plan version and kind, shared by a create's confirmation and its verification.
+ * `checked` is the state of the step a verification is of.
+ */
+export function replyRules(
+  version: string,
+  kind: string,
+  checked?: { certainty: 'confirmed' | 'unknown' | 'none' },
+): ReplyRules {
   const real = isRealServerVersion(version)
   // A verification reads the record's detail, which is an object even for stock.
-  return {
-    real,
-    list: real && kind === 'create_stock' && !verification,
-    ...(verification && kind === 'create_order' ? { ignored: ORDER_DETAILS } : {}),
+  const rules = { real, list: real && kind === 'create_stock' && !checked }
+  if (!checked || kind !== 'create_order') {
+    return rules
   }
+  const ignored = checked.certainty === 'confirmed' ? ORDER_EDITABLE : ORDER_DETAILS
+  return { ...rules, ignored: new Set(ignored) }
 }
 
 /** InvenTree's content-type label for each model such a create names. */
@@ -109,11 +119,11 @@ export function differingFields(
   rules: ReplyRules = EXACT_REPLIES,
 ) {
   const matches = ([key, expected]: [string, SentFields[string]]) => {
-    if (key === 'tags' && Array.isArray(expected)) {
-      return approvedTagsPresent(expected, row.tags)
-    }
     if (NOT_READ_BACK.has(key) || rules.ignored?.has(key)) {
       return true
+    }
+    if (key === 'tags' && Array.isArray(expected)) {
+      return approvedTagsPresent(expected, row.tags)
     }
     if (key === 'image' && expected === true) {
       return typeof row.image === 'string' && row.image.length > 0

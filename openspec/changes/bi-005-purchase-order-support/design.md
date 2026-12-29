@@ -201,7 +201,7 @@ Every unknown outcome has a way to end, because one left open would block the ba
 | Recovery              | Offered once                                                          | What it does                                                     |
 | --------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `verify_effect`       | Any of them is unknown                                                | Looks by the lot's key and line, or reads the order's status     |
-| `resend_receive`      | A look found no item and an untouched line, and it wasn't sent again  | Looks once more, then sends the same receipt                     |
+| `resend_receive`      | A look found no item and an untouched line, and it wasn't sent again  | Looks once more, reads all that a first receipt does, then sends |
 | `settle_not_received` | The second send did nothing either, five minutes after it             | Looks once more, then records `create_not_made`. Nothing is sent |
 | `resend_order_action` | A read showed the status as it was, and it wasn't sent again          | Reads once more, then sends it                                   |
 | `leave_order_as_is`   | The second send left the status as it was, for an issue or completion | Reads once more, then records `order_left_as_is`                 |

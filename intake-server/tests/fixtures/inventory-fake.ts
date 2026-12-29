@@ -46,6 +46,7 @@ import {
   editOrderLine,
   makeVirtual,
   packSupplierPart,
+  renameOrder,
   setOrderSetting,
   storedOrders,
   type FakeOrderSetting,
@@ -368,6 +369,11 @@ export async function inventoryFake(
     /** Changes how many packs a line is for, as someone doing so in InvenTree would. */
     async editOrderLine(pk: string, quantity: string) {
       await change(() => editOrderLine(pool, pk, quantity))
+    },
+
+    /** Gives an order another supplier reference, as someone editing it in InvenTree would. */
+    async renameOrder(pk: string, reference: string) {
+      await change(() => renameOrder(pool, pk, reference))
     },
 
     /** Receives some of a line, as someone doing so in InvenTree would, with a barcode of their own. */

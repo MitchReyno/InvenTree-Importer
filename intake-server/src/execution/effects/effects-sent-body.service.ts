@@ -44,6 +44,15 @@ export async function sentCreateBody(
   if (!current.createIntentId) {
     throw new Error('unattributed_effect_not_verifiable')
   }
+  if (current.foundDone && 'kind' in step) {
+    // Nothing was sent for it, so the plan says what it must hold.
+    const { attributed } = await attributedPks(pool, runId, plan)
+    const planned = orderCreateBody(plan, step, attributed)
+    if (!planned) {
+      throw new Error('verification_binding_unavailable')
+    }
+    return planned
+  }
   const intent = (await selectSentCreateIntent(pool, current, runId)).rows[0]
   if (!intent || !sha256(intent.request_bytes).equals(intent.request_digest)) {
     throw new Error('verification_binding_unavailable')

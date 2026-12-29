@@ -3,7 +3,7 @@ import { canonical } from '@invimport/contracts/json'
 import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects/effects-state.service.ts'
-import { neverMade } from './effects/state-rules.ts'
+import { neverMade, receivedNothing } from './effects/state-rules.ts'
 import { selectSourceGuardOwner } from './guards.repository.ts'
 import { selectRunPlan } from './runs.repository.ts'
 import { journalledStock } from './stock-outcome.service.ts'
@@ -217,9 +217,16 @@ export function claimsReader(client: Pool | PoolClient) {
   }
 }
 
-/** The runs of one key that made nothing by the operator's word, so what they sent may turn up. */
+/**
+ * The runs of one key that made nothing by the operator's word, or sent a receive that was then
+ * found to have made nothing, so what they sent may turn up.
+ */
 export function saidNotMade<Row extends ClaimRow>({ claims }: ClaimChain<Row>) {
-  return claims.filter((claim) => claim.state?.conflict === 'create_not_made')
+  return claims.filter(
+    ({ state }) =>
+      state?.conflict === 'create_not_made' ||
+      (state !== null && state.createIntentId !== null && receivedNothing(state)),
+  )
 }
 
 export type ClaimsReader = ReturnType<typeof claimsReader>

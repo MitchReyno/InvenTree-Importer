@@ -83,6 +83,25 @@ describe('applying a purchase order', () => {
       assert.isNotNull(createIntentId)
       assert.deepEqual(remotePks, [pk])
       assert.lengthOf((await f.onlyOrder()).lines, 1)
+
+      await run.recover('create_order', 'verify_effect')
+      assert.strictEqual((await run.state('create_order')).verification, 'matches')
+    })
+
+    test('a lost one the operator names is known by its tag', async (t) => {
+      const f = await orderEffectsFixture(t)
+      const run = await f.reserve()
+      await expect(
+        run.apply({ checkpoint: once('intent_committed', 'create', crash) }),
+      ).rejects.toThrow(Crash)
+      const other = await f.addTagged({ tags: [] })
+      const ours = await f.addTagged()
+
+      await run.recover('create_order', { kind: 'name_record', remotePk: other })
+      const { effect_answers: answers } = await run.offer('create_order')
+      assert.deepEqual(answers!.check, { ...answers!.check!, found: 'differs', fields: ['tags'] })
+      await run.recover('create_order', { kind: 'name_record', remotePk: ours })
+      assert.deepEqual(await run.ends('create_order'), ['confirmed'])
     })
 
     test('one interrupted before it was sent waits for the operator, then is ruled out', async (t) => {

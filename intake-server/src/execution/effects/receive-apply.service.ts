@@ -1,18 +1,22 @@
 import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { responsePk } from '#/execution/response.ts'
+import { clock } from '#/time/clock.ts'
 import { recordRow } from './answer-facts.service.ts'
 import { attributedCreatePks, usablePks } from './catalogue-body.ts'
 import type { SupportedCreateBody } from './effects-body.service.ts'
+import { notMadeFrom } from './create-answers.ts'
 import {
   closeInterruptedWrites,
   latestSend,
   recordSupportedAssessment,
+  type Precondition,
 } from './effects-journal.service.ts'
 import type { EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import { freshState, recordConflict } from './order-apply.service.ts'
+import { orderReadyForStock } from './order-gate.service.ts'
 import { orderLinePk, orderPk, receiveWire } from './order-bodies.ts'
 import { orderRecovery } from './order-recovery.ts'
 import { orderRequests, type OrderWork } from './order-requests.service.ts'
@@ -93,7 +97,26 @@ export async function recoverReceive(
     await recordConflict(work, fresh.own.orderFacts!.unchangedBy!, 'create_not_made')
     return 'continue'
   }
+  const ready = await orderReadyForStock(work, fresh.states)
+  if (ready.state !== 'expected') {
+    return endUnsent(work, fresh.own, ready)
+  }
   await sendAndLook(work, await sentReceive(work, fresh.own), 'after_resend')
+  return 'continue'
+}
+
+/**
+ * Ends a lost receive that made nothing and can't be sent again as approved. It waits as long as
+ * "not received" does, since the first send may still land, and the lot can then be planned again.
+ */
+async function endUnsent(work: Work, own: SupportedState, stopped: Precondition): Promise<Next> {
+  const { sentAt } = own.orderFacts!
+  const waited = sentAt !== null && clock.wallNow() >= notMadeFrom({ sentAt })
+  // Something received since the look may be this lot's own, which only another look can tell.
+  if (stopped.state !== 'conflict' || stopped.reason === 'order_line_received' || !waited) {
+    return 'stop'
+  }
+  await recordConflict(work, stopped.intentId, stopped.reason)
   return 'continue'
 }
 
@@ -174,8 +197,14 @@ async function settleByOwner(
   }
   // Its amount can have changed since: someone may have used some.
   if (namedPk(row.purchase_order) !== order) {
-    await recordConflict(work, scanIntentId, 'attribution_key_taken')
-    return 'settled'
+    const own = await leftByOrder(work, order, row, when)
+    if (own === null) {
+      return 'unread'
+    }
+    if (!own) {
+      await recordConflict(work, scanIntentId, 'attribution_key_taken')
+      return 'settled'
+    }
   }
   const { pool, runId } = context
   await recordSupportedAssessment(
@@ -188,6 +217,26 @@ async function settleByOwner(
     pk,
   )
   return 'settled'
+}
+
+/**
+ * Whether an item on no order is this lot's, left by an order deleted since: InvenTree keeps the
+ * item and clears its order. Null when the order couldn't be read.
+ */
+async function leftByOrder(
+  work: Work,
+  order: string,
+  row: Record<string, unknown>,
+  when: string,
+): Promise<boolean | null> {
+  const { states } = await freshState(work)
+  const { part, partOperationKey } = work.step
+  const planned = part ?? (partOperationKey ? attributedCreatePks(states)(partOperationKey) : null)
+  if (row.purchase_order !== null || planned === null || namedPk(row.part) !== planned) {
+    return false
+  }
+  const read = await orderRequests(work).order(order, when, 'verify')
+  return read?.gone || read?.value ? read.gone : null
 }
 
 function namedPk(value: unknown) {

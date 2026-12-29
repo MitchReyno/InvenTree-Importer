@@ -398,7 +398,7 @@ async function inspectKnownEffect(
       fieldsMatch(
         responseObject(result.bytes),
         body,
-        replyRules(context.plan.version, kind, true),
+        replyRules(context.plan.version, kind, current),
       ) &&
       !older(responseObject(result.bytes))
         ? 'matches'

@@ -7,6 +7,8 @@ import { recordFileTargets, type RecordSteps } from './targets.ts'
 
 export type StepOutcome =
   | { outcome: 'written' | 'kept_as_found'; pk: string }
+  /** The record was there, or the order already moved on, so nothing was sent. */
+  | { outcome: 'already_done'; pk: string }
   /** InvenTree refused it, naming these fields. */
   | { outcome: 'refused'; fields: string[] }
   /** The operator said it made nothing; the app didn't see that. */
@@ -37,7 +39,7 @@ export function stepOutcome(state: SupportedState): StepOutcome {
     return { outcome: 'refused', fields: [...state.refusedFields].sort() }
   }
   if (state.certainty === 'confirmed') {
-    return { outcome: 'written', pk: onlyPk(state) }
+    return { outcome: state.foundDone ? 'already_done' : 'written', pk: onlyPk(state) }
   }
   if (state.certainty === 'unknown') {
     throw new Error('record_file_step_unsettled')
@@ -73,7 +75,7 @@ export function resolvedPk(record: CatalogueTarget, states: StatesByKey) {
     return record.pk
   }
   const made = stepOutcome(stateOf(states, record.operationKey))
-  return made.outcome === 'written' ? made.pk : null
+  return made.outcome === 'written' || made.outcome === 'already_done' ? made.pk : null
 }
 
 /** A record the round wrote to, with its ID. */

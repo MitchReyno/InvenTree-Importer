@@ -16,14 +16,14 @@ Approval reserves one claim for each lot (`executor_operation`), new Part (`exec
 
 Only the last claim of a chain can be live. It is released once both hold:
 
-- **Its step was never made** (`neverMade` in `effects/state-rules.ts`): InvenTree refused it, the operator said nothing was made, or it was never sent and never will be. This is final.
+- **Its step was never made** (`neverMade` in `effects/state-rules.ts`): InvenTree refused it, the operator said nothing was made, a lost receipt was found to have made nothing, or it was never sent and never will be. This is final.
 - **Its run is over.** The run no longer holds the source, and knows what became of every step.
 
 Nothing about a release is stored. What was made, kept or deleted since stays claimed, and so does a step that waits to be resumed. The operator resumes that one in its own round. Runs from before effects plans keep every claim.
 
 ## What guards a released claim
 
-A refusal and a step never sent are certain. The operator's word isn't, because the record can be there or land later. Each guard counts every earlier round that got that answer (`saidNotMade`).
+A refusal and a step never sent are certain. The operator's word isn't, because the record can be there or land later. Nor is a lost receipt that made nothing. Each guard counts every earlier round that ended either way (`saidNotMade`).
 
 | Released            | Guard                                                                                                                                                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

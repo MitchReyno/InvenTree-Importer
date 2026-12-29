@@ -10,6 +10,8 @@ import {
 
 const real = replyRules('bench-effects-plan/4', 'create_part')
 
+const CHECKED = { certainty: 'confirmed' } as const
+
 describe('effects-evidence', () => {
   test('every readable PK is kept once, whatever stands beside it', () => {
     assert.deepEqual(attributedPks([{ pk: 5 }, null, { pk: 'x' }, { pk: '6' }, [], { pk: 5 }]), [
@@ -21,12 +23,12 @@ describe('effects-evidence', () => {
   })
 
   test('only a /4 or /5 stock create answers with a list, and its verification does not', () => {
-    const rules = (version: string, kind: string, verification?: boolean) =>
-      Object.values(replyRules(version, kind, verification))
+    const rules = (version: string, kind: string, checked?: { certainty: 'confirmed' }) =>
+      Object.values(replyRules(version, kind, checked))
 
     assert.deepEqual(rules('bench-effects-plan/4', 'create_stock'), [true, true])
     assert.deepEqual(rules('bench-effects-plan/5', 'create_stock'), [true, true])
-    assert.deepEqual(rules('bench-effects-plan/4', 'create_stock', true), [true, false])
+    assert.deepEqual(rules('bench-effects-plan/4', 'create_stock', CHECKED), [true, false])
     assert.deepEqual(rules('bench-effects-plan/4', 'create_part'), [true, false])
     assert.deepEqual(rules('bench-effects-plan/3', 'create_stock'), [false, false])
   })
@@ -86,7 +88,7 @@ describe('effects-evidence', () => {
   })
 
   test('a location is no difference on an item sent with none, as its Part may have a default', () => {
-    const rules = replyRules('bench-effects-plan/4', 'create_stock', true)
+    const rules = replyRules('bench-effects-plan/4', 'create_stock', CHECKED)
     const unplaced = { part: '5', location: null }
 
     assert.isTrue(fieldsMatch({ part: 5, location: 12 }, unplaced, rules))
@@ -95,6 +97,33 @@ describe('effects-evidence', () => {
     assert.deepEqual(differingFields({ part: 5 }, unplaced, rules), ['location'])
     assert.isFalse(fieldsMatch({ part: 5, location: 12 }, { part: '5', location: '43' }, rules))
     assert.isFalse(fieldsMatch({ part: 5, location: 12 }, unplaced), 'earlier plans compare it')
+  })
+
+  test('an order known to be ours may be edited, and one that may be ours is told by its tag', () => {
+    const version = 'bench-effects-plan/5'
+    const sent = {
+      supplier: '602',
+      supplier_reference: 'SO-1',
+      creation_date: '2026-12-01',
+      description: 'Bags',
+      tags: ['bench-order-1'],
+    }
+    const plain = { supplier: 602, supplier_reference: 'SO-1', creation_date: '2026-12-01' }
+    const differs = (row: object, certainty: 'confirmed' | 'unknown') =>
+      differingFields(
+        { ...plain, ...row },
+        sent,
+        replyRules(version, 'create_order', { certainty }),
+      )
+
+    assert.deepEqual(differs({}, 'confirmed'), [])
+    assert.deepEqual(differs({ supplier_reference: 'SO-2', creation_date: null }, 'confirmed'), [])
+    assert.deepEqual(differs({ supplier: 603 }, 'confirmed'), ['supplier'])
+    assert.deepEqual(differs({ tags: sent.tags, description: 'Boxes' }, 'unknown'), [])
+    assert.deepEqual(differs({ tags: [] }, 'unknown'), ['tags'])
+    assert.deepEqual(differs({ tags: sent.tags, supplier_reference: 'SO-2' }, 'unknown'), [
+      'supplier_reference',
+    ])
   })
 
   test('a checkbox’s value is compared as InvenTree stores it, only for /4', () => {

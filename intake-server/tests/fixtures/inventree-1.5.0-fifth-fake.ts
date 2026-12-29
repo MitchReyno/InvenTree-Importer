@@ -326,7 +326,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
     `sequence_order_lookup.json, ${ORDERS}`,
     orderList,
   ),
-  reads('order/po', `sequence_order_create.json, ${ORDERS}`, orderDetail),
+  reads('order/po', `sequence_order_create.json, ${ORDERS}`, orderDetail, TAGS),
   creates('order/po', `sequence_order_create*.json, ${ORDERS}`, createOrder),
   acts('issue', 'sequence_order_issue.json', orderAction('issue')),
   acts('complete', 'sequence_order_complete.json', orderAction('complete')),

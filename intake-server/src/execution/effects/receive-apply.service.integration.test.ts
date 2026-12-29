@@ -164,6 +164,42 @@ describe('receiving a lot on its order', () => {
     }
   })
 
+  test('a lost one is not sent again once InvenTree is not as it was approved', async (t) => {
+    const changes: [string, (f: Awaited<ReturnType<typeof receiving>>) => unknown][] = [
+      ['order_line_differs', async ({ f, line }) => f.fake.editOrderLine(await line(), '40')],
+      [
+        'order_settings_changed',
+        ({ f }) => f.fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', true),
+      ],
+    ]
+    for (const [reason, change] of changes) {
+      const round = await receiving(t)
+      const { f, run, beforeReceive } = round
+      await expect(run.apply({ checkpoint: beforeReceive(crash) })).rejects.toThrow(Crash)
+      await run.recover('stock', 'verify_effect')
+      await change(round)
+
+      await run.recover('stock', 'resend_receive')
+      assert.deepEqual(await run.ends('stock'), ['unknown'], 'the first may still land')
+      await onceWaited(() => run.recover('stock', 'resend_receive'))
+      assert.deepEqual(await run.ends('stock'), [reason])
+      assert.strictEqual(await receives(f), 0)
+      assert.strictEqual((await f.snapshot(run.runId)).state, 'settled_incomplete')
+    }
+  })
+
+  test('one that landed is this lot’s though its order was deleted since', async (t) => {
+    const { f, run, order, line, beforeReceive } = await receiving(t)
+    await expect(run.apply({ checkpoint: beforeReceive(crash) })).rejects.toThrow(Crash)
+    const { barcode } = f.stock('a')
+    const receipt = { order: await order(), line: await line(), location: '43', quantity: '17' }
+    await f.fake.receiveByHand({ ...receipt, barcode })
+    await f.fake.deleteOrder(receipt.order)
+
+    await run.recover('stock', 'verify_effect')
+    assert.deepEqual(await run.ends('stock'), ['confirmed'])
+  })
+
   test('an order or line deleted before the receive rules it out', async (t) => {
     for (const gone of ['order', 'line'] as const) {
       const { f, run, order, line, afterIssue } = await receiving(t)
@@ -236,5 +272,17 @@ describe('receiving a lot on its order', () => {
       [17, 23],
     )
     assert.lengthOf(await f.requests('POST', '/api/order/po/'), 1)
+  })
+
+  test('checking what a round made finds it as it was made', async (t) => {
+    const f = await orderEffectsFixture(t)
+    const run = await f.reserve({ note: 'Two bags', finishes: true })
+    await run.apply()
+    const steps = ['create_order', 'order_note', 'line', 'issue_order', 'stock', 'complete_order']
+    for (const step of steps as (keyof typeof f.keys)[]) {
+      await run.recover(step, 'verify_effect')
+      assert.strictEqual((await run.state(step)).verification, 'matches', step)
+    }
+    assert.strictEqual((await f.snapshot(run.runId)).state, 'settled_complete')
   })
 })

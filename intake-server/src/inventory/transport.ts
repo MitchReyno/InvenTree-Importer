@@ -1249,7 +1249,8 @@ export function inventoryTransport(
         inventoryPath(
           SUPPORTED_PATHS[kind as keyof typeof SUPPORTED_PATHS],
           pk,
-          kind === 'create_part',
+          // InvenTree leaves tags out of a plain read of either.
+          kind === 'create_part' || kind === 'create_order',
         ),
         'GET',
       )

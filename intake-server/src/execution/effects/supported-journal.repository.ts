@@ -123,6 +123,7 @@ export function selectSupportedCreateAttempts(client: Pool | PoolClient, runId: 
       .select({
         id: supportedIntents.id,
         operationKey: supportedIntents.operationKey,
+        kind: supportedIntents.kind,
         requestBytes: supportedIntents.requestBytes,
         requestDigest: supportedIntents.requestDigest,
         createdAt: supportedIntents.createdAt,

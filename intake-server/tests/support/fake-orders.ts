@@ -95,7 +95,10 @@ export function fakeOrders({ records, store }: Store) {
       switch (asked.kind) {
         case 'get_order': {
           const row = held('create_order', asked.pk)
-          return row ? { status: 200, body: shown(row) } : gone('PurchaseOrder')
+          // A plain read has no tags (`sequence_order_create.json`).
+          return row
+            ? { status: 200, body: shown({ ...row, tags: undefined }) }
+            : gone('PurchaseOrder')
         }
         case 'get_order_setting':
           return { status: 200, body: { key: asked.setting, value: settings[asked.setting] } }
