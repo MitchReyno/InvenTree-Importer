@@ -108,17 +108,21 @@ export function selectAckedSeqText(client: PoolClient, jobId: string) {
 /** The proposals that items of these lineages under a key like one of these call stale, and why. */
 export function selectToldStale(
   client: PoolClient,
-  lineageIds: readonly string[],
+  batchId: string,
+  lotIds: readonly string[],
   keys: readonly string[],
 ) {
   return client.query<{ id: string; reason: string }>(
     `SELECT change->>'proposal_id' AS id, change->>'reason' AS reason
      FROM public.agent_session_inbox i
      CROSS JOIN LATERAL jsonb_array_elements(i.payload->'changes') change
-     WHERE i.session_lineage_id=ANY($1::uuid[]) AND i.idempotency_key LIKE ANY($2::text[])
+     WHERE i.session_lineage_id IN (
+         SELECT j.id FROM public.processing_job j WHERE j.batch_id=$1
+           AND (j.stage='examine' OR (j.stage='research' AND j.subject_id=ANY($2::uuid[]))))
+       AND i.idempotency_key LIKE ANY($3::text[])
        AND change->>'kind'='proposal' AND change->>'state'='stale'
      ORDER BY i.session_lineage_id, i.seq`,
-    [[...lineageIds], [...keys]],
+    [batchId, [...lotIds], [...keys]],
   )
 }
 

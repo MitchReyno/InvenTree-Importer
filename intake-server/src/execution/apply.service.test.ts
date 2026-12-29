@@ -10,9 +10,11 @@ import {
   STOCK_PLAN,
   stockLine,
 } from '#test/support/fake-executor.ts'
+import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import type { AnswerInstead, StockRequest } from '#test/support/fake-stock-server.ts'
 import { executeRun, requireRunProfile, type ApplyDependencies } from './apply.service.ts'
 import { cancelRun, selectRecovery, snapshot } from './authority.service.ts'
+import { retainSupportedIndex } from './effects/effects-index.service.ts'
 import { stockBytes } from './plan.ts'
 
 useSystemClock()
@@ -265,6 +267,15 @@ describe('apply.service', () => {
       await expect(apply({ profile })).rejects.toThrow(unable)
       assert.lengthOf(server.requests, 0)
     })
+  })
+
+  test('a plan with a purchase order is refused before anything is sent', async (t) => {
+    const { plan } = orderPlan(orderOf({ lots: [orderLot(1), orderLot(2)] }))
+    const { client, deps, server, tables } = await executorRun(t, { plan })
+    await retainSupportedIndex(client, RUN.runId, plan)
+    await expect(executeRun(deps, RUN.runId)).rejects.toThrow('order_apply_unavailable')
+    assert.isEmpty(server.requests)
+    assert.isEmpty(tables.executor_supported_intent!)
   })
 
   test('a runner must be for the run’s own deployment', async (t) => {

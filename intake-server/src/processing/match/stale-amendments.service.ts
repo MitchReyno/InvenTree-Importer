@@ -5,12 +5,7 @@ import { batchRevision } from '#/capture/reads.service.ts'
 import { restingOnRemoved } from '#/processing/brief/brief-removal.service.ts'
 import { notifyRevision, staleChanges } from '#/processing/currentness.service.ts'
 import type { StaleReason } from '#/processing/model.ts'
-import {
-  leadJobOfBatch,
-  researchJobOfLot,
-  researchJobsOfLots,
-  staleReasons,
-} from '#/processing/reads.service.ts'
+import { leadJobOfBatch, researchJobOfLot, staleReasons } from '#/processing/reads.service.ts'
 import { staleAmendments } from './amendment-currentness.service.ts'
 import { amendedFields, identityProposals } from './identity.service.ts'
 import { selectSearchedAmendments } from './searches.repository.ts'
@@ -172,10 +167,7 @@ export async function droppedAmendments(
     return []
   }
   const searched = await selectSearchedAmendments(client, lotIds)
-  const lead = await leadJobOfBatch(client, batchId)
-  const research = await researchJobsOfLots(client, lotIds)
-  const lineages = [...lead.rows, ...research.rows].map(({ id }) => id)
-  const told = await toldStale(client, lineages, Object.values(TOLD))
+  const told = await toldStale(client, batchId, lotIds, Object.values(TOLD))
   const ids = new Set([...searched.rows.map(({ id }) => id), ...told.keys()])
   const stale = await staleAmendments(client, [...ids])
   if (!stale.length) {

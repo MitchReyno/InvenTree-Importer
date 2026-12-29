@@ -54,7 +54,12 @@ None.
 
 - **Merge with #1606 (answer notices):** no interaction. An amendment's evidence never includes a quantity, and an answer's notices are separate items from a drop's.
 
-- **Round 14 (`49f7f8677`):** nothing meets the bar; two others. Fixed (Introduced, a test only): the queue test for finished work kept an identity in Match that its case didn't have, so it couldn't fail. Declined: `finishedIn` doesn't ask whether a departed pin rests on a moved Match outcome. Publishing refuses an amendment that rests on the lot's `research/1` or `images/1` (`restsOnLotOutput`), so none can, and asking it of a replaced identity could repeat finished work.
+- **Round 14 (`49f7f8677`):** nothing meets the bar; two others. Fixed (Introduced, a test only): the queue test for finished work kept an identity in Match that its case didn't have, so it missed a rule that ignores the amendments the identity still holds. Declined: `finishedIn` doesn't ask whether a departed pin rests on a moved Match outcome. Publishing refuses an amendment that rests on the lot's `research/1` or `images/1` (`restsOnLotOutput`), so none can.
+
+- **Round 15 (`796c09224`):** nothing meets the bar. Two claims in round 14's note said too much and are corrected above.
+
+- **CI on `796c09224`, Introduced and fixed:** a brief asked for the lead's job, its lots' Research jobs and what they were told in three statements, which took the browser's reads over their query limit. `toldStale` now finds the jobs itself, in one joined read listed in `table-ownership.json`. The unit tests also ran too little of `stale-amendments.service.ts`, so telling the sessions has one now.
+  - **Readers of `toldStale`** (search: `git grep -i toldStale`): only `droppedAmendments`.
 
 ## Open items
 

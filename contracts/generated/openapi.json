@@ -5723,7 +5723,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ManualScope"
+                "$ref": "#/components/schemas/ManualPrepareScope"
               }
             }
           }
@@ -8389,6 +8389,9 @@
                 "type": "boolean"
               }
             }
+          },
+          "purchase_order": {
+            "$ref": "#/components/schemas/CapturePurchaseOrder"
           }
         }
       },
@@ -23437,6 +23440,26 @@
             "type": "string"
           },
           {
+            "const": "create_order",
+            "type": "string"
+          },
+          {
+            "const": "order_note",
+            "type": "string"
+          },
+          {
+            "const": "create_order_line",
+            "type": "string"
+          },
+          {
+            "const": "issue_order",
+            "type": "string"
+          },
+          {
+            "const": "complete_order",
+            "type": "string"
+          },
+          {
             "const": "link_stock_barcode",
             "type": "string"
           },
@@ -24125,6 +24148,34 @@
           }
         }
       },
+      "ManualPrepareScope": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_batch_revision",
+          "selected_lot_ids"
+        ],
+        "properties": {
+          "expected_batch_revision": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "selected_lot_ids": {
+            "minItems": 1,
+            "maxItems": 10,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+              "type": "string"
+            }
+          },
+          "finishes_order": {
+            "type": "boolean"
+          }
+        }
+      },
       "ManualIssue": {
         "additionalProperties": false,
         "type": "object",
@@ -24223,6 +24274,26 @@
                     }
                   }
                 ]
+              }
+            }
+          },
+          "existing_order": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "pk",
+              "label"
+            ],
+            "properties": {
+              "pk": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "label": {
+                "minLength": 1,
+                "maxLength": 256,
+                "type": "string"
               }
             }
           }
@@ -24605,7 +24676,7 @@
             "type": "string"
           },
           "supported_effects": {
-            "maxItems": 420,
+            "maxItems": 434,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectPreview"
@@ -24691,6 +24762,9 @@
                 }
               }
             }
+          },
+          "order_plan": {
+            "$ref": "#/components/schemas/ManualOrderPlan"
           },
           "effects": {
             "minItems": 1,
@@ -25804,7 +25878,7 @@
                 "type": "integer"
               },
               "unattached": {
-                "maxItems": 420,
+                "maxItems": 434,
                 "type": "array",
                 "items": {
                   "additionalProperties": false,
@@ -25884,7 +25958,7 @@
             }
           },
           "supported_effects": {
-            "maxItems": 420,
+            "maxItems": 434,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SupportedEffectResult"
@@ -26354,6 +26428,412 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "CapturePurchaseOrder": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "draft_id",
+          "receiving",
+          "missing_sku"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "receiving": {
+            "anyOf": [
+              {
+                "const": "receive",
+                "type": "string"
+              },
+              {
+                "const": "link",
+                "type": "string"
+              }
+            ]
+          },
+          "missing_sku": {
+            "anyOf": [
+              {
+                "const": "link",
+                "type": "string"
+              },
+              {
+                "const": "ask",
+                "type": "string"
+              },
+              {
+                "const": "placeholder",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "ManualOrderPlan": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "existing",
+          "supplier_label",
+          "number",
+          "purchase_date",
+          "description",
+          "currency",
+          "note",
+          "receiving",
+          "lots",
+          "finishes",
+          "warnings"
+        ],
+        "properties": {
+          "existing": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "pk",
+                  "label"
+                ],
+                "properties": {
+                  "pk": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  },
+                  "label": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "supplier_label": {
+            "minLength": 1,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "minLength": 1,
+                "maxLength": 256,
+                "type": "string"
+              }
+            ]
+          },
+          "purchase_date": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            ]
+          },
+          "description": {
+            "minLength": 1,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "minLength": 1,
+                "maxLength": 8192,
+                "type": "string"
+              }
+            ]
+          },
+          "receiving": {
+            "anyOf": [
+              {
+                "const": "receive",
+                "type": "string"
+              },
+              {
+                "const": "link",
+                "type": "string"
+              }
+            ]
+          },
+          "lots": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "lot_id",
+                "added",
+                "line"
+              ],
+              "properties": {
+                "lot_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "added": {
+                  "anyOf": [
+                    {
+                      "const": "received",
+                      "type": "string"
+                    },
+                    {
+                      "const": "linked",
+                      "type": "string"
+                    },
+                    {
+                      "const": "off_order",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "line": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "state",
+                        "supplier_part",
+                        "packs",
+                        "pack_size",
+                        "price"
+                      ],
+                      "properties": {
+                        "state": {
+                          "anyOf": [
+                            {
+                              "const": "new",
+                              "type": "string"
+                            },
+                            {
+                              "const": "exists",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "supplier_part": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "pk",
+                            "number",
+                            "placeholder"
+                          ],
+                          "properties": {
+                            "pk": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "number": {
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "type": "string"
+                            },
+                            "placeholder": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "packs": {
+                          "pattern": "^(0|[1-9][0-9]{0,14})(\\.[0-9]{1,10})?$",
+                          "type": "string"
+                        },
+                        "pack_size": {
+                          "pattern": "^(0|[1-9][0-9]{0,14})(\\.[0-9]{1,10})?$",
+                          "type": "string"
+                        },
+                        "price": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "amount",
+                                "currency"
+                              ],
+                              "properties": {
+                                "amount": {
+                                  "pattern": "^(0|[1-9][0-9]{0,12})(\\.[0-9]{1,18})?$",
+                                  "type": "string"
+                                },
+                                "currency": {
+                                  "pattern": "^[A-Z]{3}$",
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "no_line_because": {
+                  "anyOf": [
+                    {
+                      "const": "no_supplier_part",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_complete",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "finishes": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "offered",
+              "chosen",
+              "outstanding"
+            ],
+            "properties": {
+              "offered": {
+                "type": "boolean"
+              },
+              "chosen": {
+                "type": "boolean"
+              },
+              "outstanding": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "warnings": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "lot_id"
+              ],
+              "properties": {
+                "code": {
+                  "anyOf": [
+                    {
+                      "const": "order_no_number",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_dated_today",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_zero_price_dropped",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_uses_part_packaging",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_other_supplier",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_lot_without_line",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_closes_early",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_already_complete",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_line_left_over",
+                      "type": "string"
+                    },
+                    {
+                      "const": "order_found",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "message": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "lot_id": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
           }
         }
       },

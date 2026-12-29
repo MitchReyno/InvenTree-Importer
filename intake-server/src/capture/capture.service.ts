@@ -73,6 +73,7 @@ import {
   type CaptureLotContextDto,
   type CaptureLotStockDto,
   type CaptureListQueryDto,
+  type CaptureSettingsIntentDto,
   type CaptureSnapshotDto,
   type CaptureObservationDto,
   type CaptureCreationNoticeDto,
@@ -1710,6 +1711,26 @@ function lotCorrections(
 const changedValues = (changes: ReturnType<typeof lotCorrections>) =>
   changes.some((change) => change.field === 'quantity') ? (['quantity'] as const) : []
 
+/** What InvenTree showed of the order a settings save stops using. */
+export interface LeftOrder {
+  pk: string
+  /** Cancelled or deleted there, so nothing more can go on it. */
+  ended: boolean
+}
+
+/** Review's rules for the settings a purchase order is made with. */
+export interface OrderSettingsHook {
+  /** Reads the order the save would stop using, before anything is locked. Null when none was read. */
+  before(batchId: string, settings: CaptureSettingsIntentDto): Promise<LeftOrder | null>
+  /** Refuses a save the batch's order rules out. */
+  allow(
+    client: PoolClient,
+    before: CaptureSnapshotDto,
+    settings: CaptureSettingsIntentDto,
+    left: LeftOrder | null,
+  ): Promise<void>
+}
+
 /** Work another module does inside an operator's edit, before it publishes. */
 export interface CaptureHooks {
   afterEdit(
@@ -1732,6 +1753,8 @@ export interface CaptureHooks {
     capture: CaptureSnapshotDto,
     fieldBasis: FieldBasisDto,
   ): Promise<void>
+  /** Left out until a purchase order can be asked for, which refuses a save that asks for one. */
+  orderSettings?: OrderSettingsHook
 }
 
 export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
@@ -1863,8 +1886,16 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
       })
     },
     async edit(id: string, key: string, input: CaptureEditDto) {
+      const { change } = input
+      const settings = change.kind === 'batch_settings' ? change.intent : null
+      const left = settings && ((await hooks?.orderSettings?.before(id, settings)) ?? null)
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
+        if (settings && hooks?.orderSettings) {
+          await hooks.orderSettings.allow(c, locked.snapshot, settings, left)
+        } else if (settings?.purchase_order) {
+          fail('purchase_order_unavailable', 409)
+        }
         return applyEdit(c, id, key, locked, input, input.field_basis ? IDENTITY_FIELDS : [])
       })
     },

@@ -248,6 +248,7 @@
         "manual_list_read_result",
         "manual_match_finding_page",
         "manual_match_validation",
+        "manual_order_reading",
         "manual_preparation",
         "manual_preparation_issue_page",
         "manual_preparation_lot",
@@ -2104,6 +2105,14 @@
       "access": "read",
       "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
       "reason": "Reads the batch a lineage belongs to with its scope, stream and archived flag, so an inbox append is refused for another account or an archived batch."
+    },
+    {
+      "file": "src/agents/tools/inbox.repository.ts",
+      "fingerprint": "e49429ae6bdaa829",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session_inbox": "agents", "processing_job": "processing" },
+      "reason": "Reads what the batch's Examine lead and these lots' Research were told went stale, finding their jobs in the same statement so the browser's reads stay within their query limit."
     },
     {
       "file": "src/agents/tools/inbox.repository.ts",

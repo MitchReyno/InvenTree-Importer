@@ -3,12 +3,36 @@ import type { MatchIdentityDto, ResearchIdentityV1Dto } from '@invimport/contrac
 import { testId } from '@invimport/contracts/testing'
 import { fakePool, type Route } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { fakeDependents, LEAD, LOT, RESEARCH } from '#test/support/fake-dependents.ts'
+import { BATCH } from '#test/support/fake-lot-group.ts'
 import { PROPOSAL } from '#test/support/match-results.ts'
 import { sealed } from '#/processing/model.ts'
-import { droppedAmendments, droppedBy, withoutStaleAmendments } from './stale-amendments.service.ts'
+import {
+  droppedAmendments,
+  droppedBy,
+  tellStaleAmendments,
+  withoutStaleAmendments,
+} from './stale-amendments.service.ts'
+
+useSystemClock()
 
 const [STALE, MOVED, CURRENT] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
 const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
+
+const NOTE = { kind: 'note', note_id: testId('5', 1), text_sha256: 'a'.repeat(64) } as const
+
+/** What Research read more of on the lot's label. */
+const amendment = (lot: string): ResearchIdentityV1Dto => ({
+  schema_version: 'research-identity/1',
+  subject_id: lot,
+  summary: 'Read more of the label.',
+  sources: [NOTE],
+  relies_on: { fields: ['identity'], sources: [NOTE] },
+  resolution: 'resolved',
+  mpn: 'LM317T',
+  mpn_evidence: { confidence: 'high', sources: [NOTE] },
+})
 
 /** STALE has a stale row; MOVED relies on an output whose Match outcome its lot moved on from. */
 function client(routes: readonly Route[] = []) {
@@ -51,30 +75,17 @@ describe('stale-amendments.service', () => {
   })
 
   test('a brief lists a drop only Research was told of, under an earlier identity, with the reason told', async () => {
-    const [batch, lot, research] = [4, 5, 6].map((n) => testId('7', n)) as [string, string, string]
-    const note = { kind: 'note', note_id: testId('5', 1), text_sha256: 'a'.repeat(64) } as const
-    const value: ResearchIdentityV1Dto = {
-      schema_version: 'research-identity/1',
-      subject_id: lot,
-      summary: 'Read more of the label.',
-      sources: [note],
-      relies_on: { fields: ['identity'], sources: [note] },
-      resolution: 'resolved',
-      mpn: 'LM317T',
-      mpn_evidence: { confidence: 'high', sources: [note] },
-    }
+    const [batch, lot] = [4, 5].map((n) => testId('7', n)) as [string, string]
+    const value = amendment(lot)
     const { bytes, digest } = sealed(value)
     const brief = client([
       // `selectSearchedAmendments`: the lot's identity has changed base since
       { match: 'SELECT m.lot_id, merged.id', reply: () => [] },
-      // `selectLeadJobOfBatch`: no photo had been added at the drop
-      { match: "AND stage='examine' LIMIT 1", reply: () => [] },
-      { match: 'subject_id=ANY($1::uuid[])', reply: () => [{ id: research }] },
       // `selectToldStale`
       {
         match: "SELECT change->>'proposal_id' AS id",
-        reply: ([lineages]) =>
-          (lineages as string[]).includes(research)
+        reply: ([of, lots]) =>
+          of === batch && (lots as string[]).includes(lot)
             ? [{ id: STALE, reason: 'source_superseded' }]
             : [],
       },
@@ -89,5 +100,51 @@ describe('stale-amendments.service', () => {
     assert.deepEqual(await droppedAmendments(brief, batch, [lot]), [
       { lotId: lot, proposalId: STALE, reason: 'source_superseded', value },
     ])
+  })
+  test('a drop is told once to each session that can propose an identity, with why', async () => {
+    const { bytes } = sealed(amendment(LOT))
+    const fake = fakeDependents(
+      [{ id: STALE, by: RESEARCH, on: [], kind: 'research-identity/1' }],
+      {
+        routes: [
+          // `selectResearchJobOfLot` and `selectLeadJobOfBatch`
+          { match: "stage='research' LIMIT 1", reply: () => [{ id: RESEARCH }] },
+          { match: "stage='examine' LIMIT 1", reply: () => [{ id: LEAD }] },
+          // No evidence was deleted; an observation left the lot
+          { match: 'from "media_evidence_removal"', reply: () => [] },
+          // `selectStaleReasons`
+          {
+            match: 'SELECT proposal_id AS id, reason',
+            reply: () => [{ id: STALE, reason: 'evidence_removed' }],
+          },
+          {
+            match: 'SELECT value_bytes FROM public.processing_proposal',
+            reply: () => [{ value_bytes: bytes }],
+          },
+        ],
+      },
+    )
+    const on = await fake.pool.connect()
+    const lot = { batchId: BATCH, lotId: LOT, from: 2n, to: 3n }
+
+    assert.isFalse(await tellStaleAmendments(on, lot, []))
+    assert.isTrue(await tellStaleAmendments(on, lot, [STALE]))
+    assert.isFalse(await tellStaleAmendments(on, lot, [STALE]))
+
+    for (const lineage of [RESEARCH, LEAD]) {
+      const items = fake.items(lineage)
+      assert.lengthOf(items, 1)
+      assert.include(String(items[0]!.reason), 'or an observation it relied on left the lot')
+      assert.deepEqual(items[0]!.changes, [
+        { kind: 'identity', lot_id: LOT, from: '2', to: '3', fields: ['mpn'] },
+        {
+          kind: 'proposal',
+          proposal_id: STALE,
+          proposal_kind: 'research-identity/1',
+          state: 'stale',
+          reason: 'evidence_removed',
+        },
+      ])
+    }
   })
 })

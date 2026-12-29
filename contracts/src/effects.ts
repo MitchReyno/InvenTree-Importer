@@ -85,6 +85,11 @@ export const SupportedEffectKind = Type.Union(
       'add_manufacturer_part',
       'add_supplier_part',
       'manufacturer_datasheet',
+      'create_order',
+      'order_note',
+      'create_order_line',
+      'issue_order',
+      'complete_order',
       'link_stock_barcode',
       'stock_tags',
       'stock_note',
@@ -94,9 +99,9 @@ export const SupportedEffectKind = Type.Union(
 )
 /**
  * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
- * attachments of each of its ten stock lines.
+ * attachments of each of its ten stock lines, and its purchase order's four steps and ten lines.
  */
-export const MAX_SUPPORTED_EFFECTS = 420
+export const MAX_SUPPORTED_EFFECTS = 434
 /** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
 export const MAX_PART_FILES = 2
 /**

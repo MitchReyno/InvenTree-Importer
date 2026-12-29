@@ -32,7 +32,7 @@ export async function catalogueBatch(
   version: 'fourth' | 'fifth' = 'fifth',
   designated = false,
 ) {
-  const fixture = await manualFixture({ media: true, [version]: true, designated })
+  const fixture = await manualFixture({ media: true, [version]: true, designated, orders: true })
   testCleanup(t).after(() => fixture.dispose())
   const { fake } = fixture
   await fake.seedMatch({ categories: [{ pk: COMPONENTS, name: 'Components' }] })

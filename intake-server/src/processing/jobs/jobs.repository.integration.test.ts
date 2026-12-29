@@ -11,7 +11,6 @@ import {
   selectJobStages,
   selectLeadJobOfBatch,
   selectResearchJobOfLot,
-  selectResearchJobsOfLots,
   selectUnclaimedJobs,
 } from './jobs.repository.ts'
 
@@ -47,11 +46,8 @@ describe('jobs.repository', () => {
 
       const ofLot = await selectResearchJobOfLot(client, a.id)
       assert.deepEqual(ofLot.rows, [{ id: research }])
-      const ofLots = async (lots: string[]) =>
-        (await selectResearchJobsOfLots(client, lots)).rows.map((row) => row.id).sort()
-      assert.deepEqual(await ofLots([a.id, b.id]), [research, other].sort())
-      assert.deepEqual(await ofLots([b.id]), [other])
-      assert.deepEqual(await ofLots([]), [])
+      const ofOther = await selectResearchJobOfLot(client, b.id)
+      assert.deepEqual(ofOther.rows, [{ id: other }])
       assert.deepEqual((await selectLeadJobOfBatch(client, batch.id)).rows, [])
 
       assert.deepEqual(await selectJobStages(client, [images]), [{ id: images, stage: 'images' }])

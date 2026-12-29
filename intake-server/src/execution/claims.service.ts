@@ -11,6 +11,7 @@ import {
   selectLotClaims,
   selectPartClaims,
   selectRecordClaims,
+  selectRecordClaimsOfKind,
   selectUploadClaims,
   type ClaimRow,
   type ClaimSource,
@@ -201,6 +202,11 @@ export function claimsReader(client: Pool | PoolClient) {
     /** The claims on each of these drafts that has any, by draft. */
     async records(source: ClaimSource, draftIds: readonly string[]) {
       const rows = draftIds.length ? await selectRecordClaims(client, source, draftIds) : []
+      return chains<RecordClaimRow>(rows, (row) => row.draftId)
+    },
+    /** The claims on each purchase order this source's rounds made, or tried to, by draft. */
+    async orders(source: ClaimSource) {
+      const rows = await selectRecordClaimsOfKind(client, source, 'purchase_order')
       return chains<RecordClaimRow>(rows, (row) => row.draftId)
     },
     /** The claims to upload this file, one chain for each Part and retained version, by its key. */

@@ -229,13 +229,6 @@ export function selectResearchJobOfLot(client: PoolClient, lotId: string) {
   )
 }
 
-export function selectResearchJobsOfLots(client: PoolClient, lotIds: readonly string[]) {
-  return client.query<{ id: string }>(
-    "SELECT id FROM public.processing_job WHERE subject_id=ANY($1::uuid[]) AND stage='research'",
-    [[...lotIds]],
-  )
-}
-
 export function selectJobCurrentAttempt(client: PoolClient, lineageId: string) {
   return client.query<{ attempt_id: string }>(
     'SELECT current_attempt_id AS attempt_id FROM public.processing_job WHERE id=$1',

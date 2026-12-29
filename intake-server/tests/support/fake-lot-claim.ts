@@ -135,14 +135,6 @@ export function fakeLotClaim({
       ...routes,
       // `selectSearchedAmendments`: Research never amended these lots
       { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
-      // `selectResearchJobsOfLots`, and `selectToldStale`: no drop was told
-      {
-        match: 'SELECT id FROM public.processing_job WHERE subject_id=ANY($1::uuid[])',
-        reply: ([lots]) =>
-          (lots as string[]).flatMap((lot) =>
-            work.find('processing_job', { subject_id: lot, stage: 'research' }),
-          ),
-      },
       // `selectLeadJobOfBatch`
       {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",

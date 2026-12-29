@@ -162,6 +162,9 @@ function createdRecord(effect: SupportedEffectResultDto) {
   if (effect.kind === 'create_company') {
     return 'supplier'
   }
+  if (effect.kind === 'create_order') {
+    return 'purchase order'
+  }
   return catalogueNoun(effect)
 }
 
@@ -223,6 +226,8 @@ const UPDATE_KINDS: ReadonlySet<SupportedEffectResultDto['kind']> = new Set([
   'parameter_change',
   'part_image',
   'stock_tags',
+  'issue_order',
+  'complete_order',
 ])
 
 /**

@@ -194,14 +194,18 @@ export async function revisionSent(client: PoolClient, lineageId: string, idempo
   return false
 }
 
-/** What items of these lineages keyed `<prefix>:<id>` called stale, with the reason told. */
+/**
+ * What items keyed `<prefix>:<id>` called stale, with the reason told, to the batch's lead or to
+ * these lots' Research.
+ */
 export async function toldStale(
   client: PoolClient,
-  lineageIds: readonly string[],
+  batchId: string,
+  lotIds: readonly string[],
   prefixes: readonly string[],
 ) {
   const keys = prefixes.map((prefix) => `${prefix}:%`)
-  const { rows } = await selectToldStale(client, lineageIds, keys)
+  const { rows } = await selectToldStale(client, batchId, lotIds, keys)
   return new Map(rows.map(({ id, reason }) => [id, reason as StaleReason]))
 }
 

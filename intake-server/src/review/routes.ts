@@ -8,6 +8,7 @@ import {
   schemas,
   type CaptureListQueryDto,
   type ManualRunCommandDto,
+  type ManualPrepareScopeDto,
   type ManualScopeDto,
 } from '@invimport/contracts'
 import { pathId, commandKey } from '#/api/request.ts'
@@ -54,10 +55,10 @@ export function registerManual(
   attachmentRead: ManualAttachmentRead | undefined,
   processing: ProcessingConfig,
   /**
-   * Match's InvenTree reads, for the validation preparation runs before approval, and the reader
-   * of the operator's confirmed key-parameter fills.
+   * Match's InvenTree reads, for the validation preparation runs before approval, its purchase
+   * order reads, and the reader of the operator's confirmed key-parameter fills.
    */
-  match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'>,
+  match: Pick<MatchGateDeps, 'reader' | 'orders' | 'confirmedFills'>,
   /**
    * What a new approval, start or recovery must pass first in sign-in mode. Development-key mode
    * says `undefined`, so forgetting it doesn't compile.
@@ -72,6 +73,7 @@ export function registerManual(
   const repository = manualService(pool, config, read, attachmentRead, {
     processing,
     reader: match.reader,
+    orders: match.orders,
     confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
   })
   const configured = bootstrap(config).status === 'configured'
@@ -124,9 +126,14 @@ export function registerManual(
       { schema: { body: schemas.ManualScope, response: { 200: schemas.ManualReviewResult } } },
       (request) => repository.review(pathId(request), commandKey(request), request.body),
     )
-    scope.post<{ Body: ManualScopeDto }>(
+    scope.post<{ Body: ManualPrepareScopeDto }>(
       '/api/v1/batches/:id/preparations',
-      { schema: { body: schemas.ManualScope, response: { 200: schemas.ManualPreparationResult } } },
+      {
+        schema: {
+          body: schemas.ManualPrepareScope,
+          response: { 200: schemas.ManualPreparationResult },
+        },
+      },
       (request) => repository.prepare(pathId(request), commandKey(request), request.body),
     )
     scope.post<{ Body: ApprovalInput }>(
