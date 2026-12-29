@@ -1070,15 +1070,26 @@ describe('identity work beside stale outputs', () => {
     }
   })
 
-  for (const restarted of [true, false]) {
+  for (const [restarted, dropping] of [
+    [true, false],
+    [true, true],
+    [false, false],
+  ]) {
     const session = restarted ? 'began with it' : 'gave it'
-    test(`Examine naming a lot the operator corrected while an amendment waits to be dropped keeps the output of the session that ${session}, tells both sessions, and restarts only one that began with it`, async (t) => {
+    const when = dropping
+      ? 'the search dropping an amendment runs'
+      : 'an amendment waits to be dropped'
+    test(`Examine naming a lot the operator corrected while ${when} keeps the output of the session that ${session}, tells both sessions, and restarts only one that began with it`, async (t) => {
       const lot = await researchedTwice(t, { restarted, corrected: true })
       const output = await lot.finish()
       assert.strictEqual(output.ok, true, JSON.stringify(output))
       const { attempt } = await lot.now()
 
       await staleAmendments(lot)
+      if (dropping) {
+        await lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] })
+        assert.deepEqual(decodeIdentity(await lot.row()).amendments, [lot.steady])
+      }
       await lot.publishIdentity('LM358')
       await lot.settle()
       const next = await lot.recover()
@@ -1086,6 +1097,7 @@ describe('identity work beside stale outputs', () => {
       const identity = decodeIdentity(await lot.row())
       assert.deepEqual([identity.kind, identity.amendments], ['operator', [lot.steady]])
       assert.isNull(await lot.staleReason(String(output.id)))
+      assert.isNull(await lot.staleReason(lot.steady))
       for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
         assert.deepEqual(
           (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1)),
@@ -1562,6 +1574,7 @@ describe('identity work beside stale outputs', () => {
             const started = await attempts()
             let causes = 0
             let examined = 0
+            let output: string | undefined
             const stale = async (pins: readonly string[]) =>
               (await Promise.all(pins.map(lot.staleReason))).some((reason) => reason !== null)
             /** Whether the lot's session can take a turn: it hasn't failed or let the lot go. */
@@ -1592,6 +1605,7 @@ describe('identity work beside stale outputs', () => {
                 if ((await live()) && (await lot.gate('research')) === 'allowed') {
                   const stored = await lot.finish()
                   assert.strictEqual(stored.ok, true, JSON.stringify(stored))
+                  output = String(stored.id)
                 }
               },
               amend: async () => {
@@ -1632,6 +1646,10 @@ describe('identity work beside stale outputs', () => {
               assert.isFalse(await stale(last.pins), `${last.state} on a dropped amendment`)
             }
             assert.isAtMost((await attempts()) - started, causes)
+            // Nothing here changes what these rest on.
+            for (const id of [lot.steady, ...(output ? [output] : [])]) {
+              assert.isNull(await lot.staleReason(id), 'current work was lost')
+            }
             const dropped = (await lot.staleReason(lot.amendment)) === null ? [] : [lot.amendment]
             for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
               const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))

@@ -48,6 +48,8 @@ None.
   - **Readers checked** (search: `git grep droppedAmendments`, `git grep dropped_amendment`): only the brief calls it, for Examine and Research. Its entries all pass `withoutRemovedMedia` on every read, so a value from deleted evidence stays withheld.
   - **Sequences:** each random case now drops its database before the next, so a deep run no longer fills the shared test server.
 
+- **Round 12 (`cbd29eaf5`), both Introduced and fixed:** when Examine named a corrected lot between Check again dropping an amendment and that search settling, work that began with the amendment no longer counted as resting on the correction, and its outputs and the other amendment were marked stale. `workRestsOn` now also takes amendments the lot's searches have carried on its current identity. Only `onLeadIdentity` reads it (search: `git grep workRestsOn`). The random sequence now also checks that no output or amendment that nothing changed goes stale. The main spec still said every other notice wakes a session, which the lead's context-only item doesn't; the delta says so.
+
 ## Open items
 
 - [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.
