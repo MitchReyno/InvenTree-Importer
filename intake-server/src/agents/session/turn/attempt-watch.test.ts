@@ -1,10 +1,12 @@
 import { check, fc } from '@invimport/test-kit/sequence'
+import { EventEmitter } from 'node:events'
 import { setImmediate as nextTurn } from 'node:timers/promises'
+import type { Pool, PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
-import { manualClock, withClock } from '#test/support/clocks.ts'
-import { startLogCapture } from '#test/support/logs.ts'
+import { manualClock, useClock, withClock } from '#test/support/clocks.ts'
+import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 import { sleep } from '#/time/clock.ts'
-import { watchAttempt } from './attempt-watch.ts'
+import { readAttempt, watchAttempt } from './attempt-watch.ts'
 
 // The agent sessions spec's limits, stated here so changing the code's fails.
 const LASTING_FAILURE_MS = 60_000
@@ -113,6 +115,51 @@ describe('attempt-watch', () => {
       assert.isAtMost(seen.at, LONGEST_CANCEL_MS)
       assert.isDefined(seen.stops[0]?.error)
       assert.deepEqual(seen.events, ['session_attempt_read_retrying', 'session_attempt_unreadable'])
+    })
+  }
+
+  for (const [name, stalls, before] of [
+    ['one stalled connection', 1, 2 * (STEP_MS + LONGEST_READ_MS)],
+    ['connections that all stall', Infinity, LONGEST_CANCEL_MS],
+  ] as const) {
+    test(`a cancel stops the turn through ${name}, each given up in its turn`, async (t) => {
+      const time = manualClock()
+      useClock(t, time.clock)
+      captureLogs(t)
+      let opened = 0
+      let held = 0
+      let mostHeld = 0
+      const connect = async () => {
+        opened += 1
+        held += 1
+        mostHeld = Math.max(mostHeld, held)
+        const stalled = opened <= stalls
+        return Object.assign(new EventEmitter(), {
+          query: () =>
+            stalled ? new Promise(() => {}) : Promise.resolve({ rows: [['cancelled']] }),
+          release: () => {
+            held -= 1
+          },
+        }) as unknown as PoolClient
+      }
+      const pool = { connect } as unknown as Pool
+      const turn = new AbortController()
+      const watching = watchAttempt(
+        'attempt-1',
+        () => readAttempt(pool, 'attempt-1'),
+        turn.signal,
+        () => turn.abort(),
+      )
+      while (!turn.signal.aborted && time.clock.now() < 2 * LONGEST_CANCEL_MS) {
+        await nextTurn()
+        time.advance(STEP_MS)
+        await nextTurn()
+      }
+      assert.isTrue(turn.signal.aborted)
+      await watching
+      assert.isAtMost(time.clock.now(), before)
+      assert.isAbove(opened, 1)
+      assert.deepEqual([held, mostHeld], [0, 1])
     })
   }
 
