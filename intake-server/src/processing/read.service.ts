@@ -634,7 +634,10 @@ export async function processingSummary(
   }
 }
 
-/** Inbox observations reuse the destination's exact currentness and supersession policy. */
+/**
+ * Inbox observations reuse the destination's exact currentness and supersession policy. The
+ * questions are the agents' own; `appQuestionCount` counts Match's and the fields'.
+ */
 export async function inboxProcessing(
   client: PoolClient,
   config: ProcessingConfig,
@@ -647,7 +650,6 @@ export async function inboxProcessing(
   const summary = await processingSummary(client, config, capture)
   const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
-    // TODO(#1448): leaves out the batch's match and field questions.
     open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),
     active_jobs: jobs.filter((job) => job.state === 'running' || job.state === 'queued').length,
     steps: countSteps(jobs),
