@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { legacyContextFromIntent, validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import { batchContextFromIntent, validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { captureNote, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -89,7 +89,7 @@ describe('effects plan', () => {
       {
         id: testId('a', 6),
         subject_id: null,
-        value: legacyContextFromIntent(snapshot.settings_intent.value),
+        value: batchContextFromIntent(snapshot.settings_intent.value),
         ...saved,
       },
     ]

@@ -102,7 +102,7 @@ const capture = {
   id: id(1),
   revision: '7',
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   notes: [],
   parts: [
     { id: partA, label: 'A', revision: '1', choice: { mode: 'create', spec: specA } },
@@ -483,10 +483,10 @@ test('locations waiting on evidence groups are a decision with a reason', () => 
   assert.strictEqual(waiting?.decision?.code, 'location_groups_unavailable')
 })
 
-test('an AI lot taking the batch quantity shows its estimate and needs it accepted', () => {
+test('an AI lot given no quantity shows its estimate and needs it accepted', () => {
   const estimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102)
         ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent', estimated_quantity: '12' }
@@ -511,7 +511,7 @@ test('an AI lot taking the batch quantity shows its estimate and needs it accept
 test('an AI lot with no estimate asks for an exact quantity, not to accept one', () => {
   const unestimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102) ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent' } : item,
     ),
@@ -689,19 +689,19 @@ test('a batch at the subject limit with every Part full stays within the contrac
   validate('BatchRecords', result)
 })
 
-test('a stock item that takes the batch quantity shows it', () => {
+test('a stock item whose lot was given no quantity shows none', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
-      defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+      defaults: { location: { mode: 'unset' } },
       lots: [{ ...capture.lots[0], quantity: { mode: 'inherit' } }],
     } as unknown as CaptureSnapshotDto,
     processing: undefined,
     lotGroups: null,
   })
   const stock = result.records.find((record) => record.type === 'stock_item')!
-  assert.strictEqual(stock.fields.find((field) => field.name === 'quantity')?.value, '10')
+  assert.isNull(stock.fields.find((field) => field.name === 'quantity')!.value)
 })
 
 test('a Part’s field also shows the step when a proposal about one of its lots matches', () => {

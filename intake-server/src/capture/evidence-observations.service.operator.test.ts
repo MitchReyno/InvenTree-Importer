@@ -154,19 +154,18 @@ describe('evidence-observations.service', () => {
       assert.deepEqual([find(bag)!.same_item_as, find(again)!.same_item_as], [null, bag])
     })
 
-    test('for a lot inheriting the batch’s quantity gives it its own count', async () => {
+    test('gives no count to a lot the operator gave none', async () => {
       const { edit, observe, tables } = fakeLead()
       const [bag, again] = [observe(1, FIRST), observe(2, FIRST)]
       for (const lot of tables.capture_lot!) {
         Object.assign(lot, { origin: 'operator', agent_session_id: null })
       }
       await edit({ kind: 'lot', id: FIRST, quantity: { mode: 'inherit' } })
-      await edit({ kind: 'defaults', quantity: { mode: 'set', value: '2' } })
 
       const after = (await edit(mark(again, bag))) as { lots: { id: string; quantity: unknown }[] }
 
       const { quantity } = after.lots.find((found) => found.id === FIRST)!
-      assert.deepEqual(quantity, { mode: 'set', value: '1' })
+      assert.deepEqual(quantity, { mode: 'inherit' })
     })
 
     test('leaves a quantity the operator chose for themselves', async () => {

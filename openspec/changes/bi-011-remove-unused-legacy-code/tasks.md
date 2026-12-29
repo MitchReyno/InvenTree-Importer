@@ -50,7 +50,7 @@ A RED test must fail before the change. A test that already passes is a characte
 | PR-G   | The `/6` pipeline                                      | 7     | Where `/6` leaves server and contracts   | PR-E, PR-F                                                        | `main`; `refactor/bi-011-remove-unused-legacy-code-input-6`; `refactor(bi-011-remove-unused-legacy-code): remove the /6 pipeline`                                           | Migration test; known-issue rechecks               |
 | PR-H   | Review and media-input forks                           | 8     | Review and media only; can start now     | None                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-review-bytes`; `refactor(bi-011-remove-unused-legacy-code): give review and media documents one version`                 | Review and preparation files                       |
 | PR-I   | Capture snapshot omissions                             | 9     | Same files as #1138                      | #1138                                                             | `main`; `refactor/bi-011-remove-unused-legacy-code-capture-bytes`; `refactor(bi-011-remove-unused-legacy-code): always write capture snapshot fields`                       | Capture files                                      |
-| PR-J   | Pre-intent change kinds                                | 10    | Capture only, small                      | PR-I                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-capture-kinds`; `refactor(bi-011-remove-unused-legacy-code): remove the pre-intent capture change kinds`                 | Capture files                                      |
+| PR-J   | Pre-intent change kinds                                | 10    | Capture only, small                      | PR-I                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-change-kinds`; `refactor(bi-011-remove-unused-legacy-code): remove the pre-intent capture change kinds`                  | Capture files                                      |
 | PR-K   | Cutover machinery                                      | 11    | Mostly tests; schema and grants          | BI-042 PR-Z                                                       | `main`; `refactor/bi-011-remove-unused-legacy-code-cutover`; `refactor(bi-011-remove-unused-legacy-code): remove the effects cutover and activation`                        | Restricted-role designation test                   |
 | PR-L   | Effects before `/4`                                    | 12    | Large fixture move                       | PR-K                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-effects`; `refactor(bi-011-remove-unused-legacy-code): keep only effects plan 4 and later`                               | Apply flows on `/4`; migration test                |
 | PR-M   | `documentary-crop/1`                                   | 13    | Decoder and contracts; can start now     | None                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-crop-recipe`; `refactor(bi-011-remove-unused-legacy-code): remove the unproduced crop recipe`                            | Decoder tests                                      |
@@ -229,17 +229,19 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 ## 10. Pre-intent capture change kinds
 
-- PR delivery: PR-J. Prerequisites: PR-I merged. Wipe: none.
+- PR delivery: PR-J. Prerequisites: PR-I merged. Wipe: batches.
 
-- Outcome: the `settings` and `defaults` capture change kinds go if every field they write has another current writer; otherwise they stay and `notes.md` names the field. The batch-level `capture_context` row stays (Q8).
+- Outcome: the `settings` and `defaults` capture change kinds go, with the batch-wide default quantity, the one field they write that has no other writer. The batch-level `capture_context` row stays (Q8).
+
+- Spec obligations: `capture-records` "Capture selection modes and history" (delta written).
 
 - Traps: design D7.
 
-- [ ] 10.1 Derive; map each field of both kinds to its current writer.
+- [x] 10.1 Derive; map each field of both kinds to its current writer.
 
-- [ ] 10.2 RED: an edit of kind `settings` is refused as an unknown kind. Move test callers to the current writers; remove the kinds.
+- [x] 10.2 RED: an edit of kind `settings` is refused as an unknown kind. Move test callers to the current writers; remove the kinds and the default quantity.
 
-- [ ] 10.3 Run the common gates.
+- [x] 10.3 Run the common gates.
 
 ## 11. Effects cutover and activation
 

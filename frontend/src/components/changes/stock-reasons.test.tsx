@@ -23,7 +23,7 @@ const batch = {
   archived: false,
   parts: [],
   observations: [],
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [{ ...OPERATOR_LOT, id: LOT, label: 'Packet A', part_subject_id: testId('d', 1) }],
   catalogue_drafts: [],
 } as unknown as CaptureSnapshotDto

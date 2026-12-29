@@ -8,7 +8,7 @@ import { SharedTagsChoice } from './SharedTagsChoice'
 const intent = (manual: string[], auto: boolean) =>
   ({
     id: '10000000-0000-4000-8000-000000000001',
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     notes: [],
     observations: [],
     settings_intent: {

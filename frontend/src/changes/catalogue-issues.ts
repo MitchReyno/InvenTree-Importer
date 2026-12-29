@@ -39,6 +39,7 @@ const PART_ISSUES: ReadonlySet<string> = new Set([
 
 /** Codes a draft's issue has too; with a lot and no draft, they are about its Part, or a supplier it names. */
 const SHARED_ISSUES: ReadonlySet<string> = new Set([
+  'catalogue_record_exists',
   'inventory_read_unavailable',
   'target_choice_changed',
   'prior_record_spec_changed',

@@ -158,18 +158,16 @@ export function carriedStock(
 
 /**
  * Retains stock defaults, checked against the batch's as they stand: each default it changes must
- * still hold its base, and an unchanged one writes nothing. With `complete`, as Batch settings
- * send them, an omitted default is unset.
+ * still hold its base, and an unchanged one writes nothing. An omitted default is unset.
  */
 export async function applyStockDefaults(
   c: PoolClient,
   owner: Owner,
   edit: CaptureStockDefaultsEditDto,
   version: string,
-  { complete }: { complete: boolean },
 ) {
   const current = stockDefaults(await readStockDetails(c, owner.batchId))
-  const write = planned(() => planStockDefaultsEdit(current, edit, { complete }))
+  const write = planned(() => planStockDefaultsEdit(current, edit))
   await insert(c, owner, null, write, version)
 }
 

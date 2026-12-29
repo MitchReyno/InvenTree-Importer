@@ -1,4 +1,4 @@
-import type { BriefView } from '#/processing/brief-view'
+import { briefLotLabel, type BriefView } from '#/processing/brief-view'
 import { STALE_REASON } from '#/processing/examine-fields'
 import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 
@@ -41,8 +41,7 @@ export function BriefDropped({ view, lotId }: { view: BriefView; lotId: string |
     return null
   }
 
-  const lotLabel = (id: string) =>
-    view.lots.find((lot) => lot.lot_id === id)?.label ?? (id === lotId ? 'This lot' : 'A lot')
+  const lotLabel = briefLotLabel(view, lotId)
 
   return (
     <BriefSection>

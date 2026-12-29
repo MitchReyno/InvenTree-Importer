@@ -40,7 +40,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   updated_at: '2026-11-03T00:00:00Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],
@@ -1071,7 +1071,6 @@ function countingCatalogue() {
 const batchWithSavedChoices: CaptureSnapshotDto = {
   ...batch,
   defaults: {
-    quantity: { mode: 'unknown' },
     location: {
       mode: 'set',
       value: {
@@ -1187,10 +1186,7 @@ test('opening Default location and Parent location shares one location candidate
   const { candidates, client } = countingCatalogue()
   const batchWithLocationDraft: CaptureSnapshotDto = {
     ...batch,
-    defaults: {
-      quantity: { mode: 'unknown' },
-      location: { mode: 'unset' },
-    },
+    defaults: { location: { mode: 'unset' } },
     settings_intent: {
       version: '1',
       actor_id: batch.actor_id,
