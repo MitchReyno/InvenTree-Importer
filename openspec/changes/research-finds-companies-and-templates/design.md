@@ -51,11 +51,13 @@ Links of a parent category aren't used: `assessCatalogue` needs the exact catego
 
 InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing keeps only the exact category's links, and then reads the category, whatever the list gave. If InvenTree no longer has it, the answer says so. Read after the list, it covers a category deleted at any point before; `observeCatalogueClashes` relies on the same order. A list too long to read then counts as not searched only if the category is there.
 
+A listing is a third kind of request, stored in a `category` column of its own. Like a search it ends with matches and a total and saves nothing; only a read by `pk` ends with an observation. Task 2's migration changes the table's checks to match: exactly one of `query`, `pk` and `category` is set, `category` only for links, and links may have 100 matches where other kinds keep 25. More links than 100 can't be read in full, so the listing counts as not made.
+
 Rejected: saving all of a category's links at once. A category can have 100, and most go unused.
 
 ### D5. "Couldn't look" is never "doesn't exist"
 
-A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. When a search already listed the record, the proposal names it instead, whatever kept its reference back: a failed read, a full batch or no lookups left. Only InvenTree's own 404 for that record says it has none: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
+A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused, unless the batch has gained the record meanwhile, with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. When a search already listed the record, the proposal names it instead, whatever kept its reference back: a failed read, a full batch or no lookups left. Only InvenTree's own 404 for that record says it has none: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
 
 ## State, authority and failure behavior
 

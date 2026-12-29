@@ -103,13 +103,19 @@ Research's instructions SHALL say to search InvenTree for a category, company or
 
 ### Requirement: Research carries on without InvenTree
 
-When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a search SHALL return the batch's own records of that kind and say InvenTree wasn't searched, and a read by ID SHALL say it isn't known whether InvenTree has the record. Neither SHALL say that InvenTree has no such record. The session SHALL NOT wait for InvenTree to return. A proposal for a new record SHALL be accepted whether or not InvenTree was searched.
+When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a search SHALL return the batch's own records of that kind and say InvenTree wasn't searched, and a read by ID that leaves the batch without the record SHALL say it isn't known whether InvenTree has it. Neither SHALL say that InvenTree has no such record. The session SHALL NOT wait for InvenTree to return. A proposal for a new record SHALL be accepted whether or not InvenTree was searched.
 
 #### Scenario: InvenTree unreachable
 
 - **GIVEN** InvenTree is unreachable
 - **WHEN** Research searches for "diode" and then proposes "Diodes" as a new category
 - **THEN** the search answers within its bound, saying InvenTree wasn't searched, and the proposal is accepted
+
+#### Scenario: Another session reads the record first
+
+- **GIVEN** a read by ID that InvenTree doesn't answer in time, while another session reads the same company into the batch
+- **WHEN** the first read ends
+- **THEN** its answer is the reference the batch now holds
 
 #### Scenario: A match that can't be read
 

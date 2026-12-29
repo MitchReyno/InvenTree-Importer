@@ -42,12 +42,12 @@ export const stageGuides: Record<SessionProfileId, Record<BriefStageDto, string>
   },
   'shared-vm-agent/4': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: 'daf0dec22e90a2bd5932ca464162681ff59fc037b737c8c7f77dc27bdba4c2ba',
+    research: '3b1c205ebaa78645deb1c070c731ad1cf01f9393ba9aeac8ccc0415bec751a74',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
   'native-agent/3': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '328108b3404c85069a6d4efc6cb4e0cf70b533e84b111b245d415689afddc654',
+    research: 'bc80e64168c7a18c9f02ce277e2bf45644a8d72d22af7d95c51120d110d9bbfe',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
 }
