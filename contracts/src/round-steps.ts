@@ -65,7 +65,23 @@ export const PlannedRound = object({
   confirmed_since: Type.Optional(Type.Literal(true)),
 })
 
+/** As in `roundStep`, less the outcomes of a record no round has sent, or that none made. */
+const recordOutcome = choice(['made', 'gone', 'kept', 'unknown'])
+
+/** The round that has a new record of the batch, once InvenTree may have the record. */
+export const RecordRound = object({
+  ...RoundRef.properties,
+  outcome: recordOutcome,
+  /** Its number in InvenTree, unless the round doesn't know it. */
+  pk: Type.Optional(PositivePk),
+  /** The batch no longer has it as that round was approved to make it, so a round that needs it is refused. */
+  changed_since: Type.Optional(Type.Literal(true)),
+  /** The name it was made with, when the batch has another now. */
+  made_as: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+})
+
 export type LotRoundDto = Static<typeof LotRound>
+export type RecordRoundDto = Static<typeof RecordRound>
 export type PlannedRoundDto = Static<typeof PlannedRound>
 export type RoundOutcomeDto = LotRoundDto['outcome']
 

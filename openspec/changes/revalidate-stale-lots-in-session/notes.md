@@ -620,6 +620,8 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-29T23:45+11:00, impact check for round 2.** Every reader of a request's bytes goes through `decodeRequest`, and only `operatorKeysOf` looks one up by identity. `restartIdentity` has four callers: the two with a sealed input pass its revision, and the two for a stage no session claimed pin the current identity already. Each fix, taken out, fails its test.
 
+- **2026-12-29T23:57+11:00, merged `main` with #1576.** It keeps an operator's correction on an existing Part by reading its identifiers with `operatorKeysOf`, so it depends on the round 1 fix to that function. Its tests pass on the merged code; one now gives each republished identity its own summary.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

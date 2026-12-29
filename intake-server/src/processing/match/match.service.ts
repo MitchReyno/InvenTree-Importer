@@ -118,9 +118,8 @@ async function identityNow(
   if (!lot) {
     return undefined
   }
-  // An operator's correction of an Examine lot stands while its draft confirms the identifiers.
-  // TODO(#1316): the draft is gone once the lot is on an existing Part, so the correction is lost.
-  if (row && correctionStands(snapshot, lot, row)) {
+  // An operator's correction of an Examine lot stands over Examine's identity.
+  if (row && (await correctionStands(client, snapshot, lot, row))) {
     return correctedIdentity(client, snapshot, lot, row)
   }
   if (operatorLot(lot)) {

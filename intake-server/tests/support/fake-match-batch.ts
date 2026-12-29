@@ -241,7 +241,7 @@ export function fakeMatchBatch() {
       },
       // `selectRequestOf`, `selectRequestBytes`, `selectSearchResult` and `selectOpenQuestionRequest`
       {
-        match: "::jsonb->'identity'=$2::jsonb",
+        match: "::jsonb->'identity')-'notes'=$2::jsonb",
         reply: ([lot_id, identity]) =>
           claim
             .find('processing_match_search', { lot_id })

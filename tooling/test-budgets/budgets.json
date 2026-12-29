@@ -7,26 +7,51 @@
     "feature": 15
   },
   "runSpeed": {
-    "minimumFileSeconds": 0.05,
-    "minimumFiles": 20,
-    "referenceMedianSeconds": {
-      "intake-server": 0.73
-    },
-    "kinds": {
-      "intake-server": ["unit"]
+    "minimumFiles": 5,
+    "groups": {
+      "frontend": [
+        "frontend unit",
+        "frontend unit-dom",
+        "frontend feature",
+        "frontend component",
+        "frontend scripts"
+      ],
+      "contracts": ["contracts contract", "media-decoder unit", "test-kit test:unit"],
+      "intake-server": ["intake-server unit"]
     }
   },
   "elapsedSeconds": {
-    "contracts test:unit": 90,
+    "contracts test:unit": {
+      "atReferenceSpeed": 85,
+      "ceiling": 120
+    },
     "media-decoder test:unit": 33,
     "test-kit test:unit": 10,
-    "intake-server test:unit": { "atReferenceSpeed": 500, "ceiling": 800 },
-    "frontend unit": { "atReferenceSpeed": 12, "ceiling": 36 },
-    "frontend unit-dom": { "atReferenceSpeed": 34, "ceiling": 102 },
-    "frontend policy": { "atReferenceSpeed": 6, "ceiling": 18 },
+    "intake-server test:unit": {
+      "atReferenceSpeed": 500,
+      "ceiling": 800
+    },
+    "frontend unit": {
+      "atReferenceSpeed": 12,
+      "ceiling": 36
+    },
+    "frontend unit-dom": {
+      "atReferenceSpeed": 34,
+      "ceiling": 102
+    },
+    "frontend policy": {
+      "atReferenceSpeed": 6,
+      "ceiling": 18
+    },
     "frontend scripts": 5,
-    "frontend component": 516,
-    "frontend feature": 107
+    "frontend component": {
+      "atReferenceSpeed": 580,
+      "ceiling": 1000
+    },
+    "frontend feature": {
+      "atReferenceSpeed": 58,
+      "ceiling": 190
+    }
   },
   "enforced": [
     "file:intake-server:unit",
@@ -42,6 +67,8 @@
     "elapsed:intake-server test:unit",
     "elapsed:frontend unit",
     "elapsed:frontend unit-dom",
-    "elapsed:frontend policy"
+    "elapsed:frontend policy",
+    "elapsed:frontend component",
+    "elapsed:frontend feature"
   ]
 }
