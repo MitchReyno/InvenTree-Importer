@@ -324,7 +324,7 @@ describe('live', () => {
         const activeApiQueries = async () => {
           const rows = await fixture.db.pool.query<{ wait_event_type: string | null }>(
             `SELECT wait_event_type FROM pg_stat_activity
-             WHERE datname = current_database() AND usename = $1 AND state = 'active'`,
+             WHERE datname = current_database() AND usename = $1 AND state <> 'idle'`,
             [fixture.api.name],
           )
           return rows.rows

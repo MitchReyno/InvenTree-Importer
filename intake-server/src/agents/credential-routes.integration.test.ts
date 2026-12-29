@@ -824,12 +824,12 @@ describe('credential-routes', () => {
       const { app } = server(
         t,
         async () => {
-          await delay(400)
+          await delay(1_500)
           return { provider: 'codex', outcome: 'denied' }
         },
         fixture.config,
         fixture.api.pool,
-        { requestTimeout: 250, connectionTimeout: 250 },
+        { requestTimeout: 1_000, connectionTimeout: 1_000 },
       )
       const headers = await commandHeaders(app)
       await app.listen({ host: '127.0.0.1', port: 0 })

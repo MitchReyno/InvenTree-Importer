@@ -825,6 +825,7 @@ test('relay peer start timeout defaults to 15 s, honours INTAKE_TEST_RELAY_PEER_
         INTAKE_TEST_RELAY_PEER_START_MS: '0',
       },
       encoding: 'utf8',
+      timeout: 10_000,
     },
   )
   assert.notEqual(invalid.status, 0)
