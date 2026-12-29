@@ -932,6 +932,51 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(await unchanged(), 'clear')
   })
 
+  test('Examine republishing over a correction of a shared Part still replaces work sealed with its own identity', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const refs = await catalogue(batch)
+    const maker = 'Lite-On'
+    const led = await ledLot(batch)
+    const other = await ledLot(batch, '16 mhz crystal')
+    await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: maker })
+    await publishIdentity(batch, other, { mpn: 'LTST-C191KGKT', manufacturer: maker })
+    await settleClear(fixture)
+    const research = await researcher(batch)
+    const output = await research.publish(undefined, ['identity'])
+
+    // The Part has the first lot's own MPN, so nothing of its goes stale, but the other lot's
+    // differs, which corrects both.
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id, other.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    assert.strictEqual(
+      revisionOf(await matchOf(fixture, batchId), led.lot.id).identity.kind,
+      'operator',
+    )
+    assert.lengthOf(research.manifest.pinned_proposal_ids, 1)
+    assert.isNull(await staleReason(batch, output))
+
+    await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: maker })
+
+    assert.strictEqual(await staleReason(batch, output), 'source_superseded')
+    const attempts = await fixture.db.pool.query<{ state: string }>(
+      'SELECT state FROM processing_attempt WHERE id=$1',
+      [research.attemptId],
+    )
+    assert.strictEqual(attempts.rows[0].state, 'superseded')
+  })
+
   test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch

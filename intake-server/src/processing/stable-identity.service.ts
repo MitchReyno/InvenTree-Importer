@@ -144,10 +144,8 @@ export async function onLeadIdentity(
 
   if (corrected && !corrected.changed) {
     // The lot is still what the operator said, so work resting on that alone goes on.
-    for (const stage of SUCCESSOR_STAGES) {
-      const job = unended.get(stage)
-      const untouched = job !== undefined && !dependents.has(job)
-      if (untouched && (await workRestsOn(client, snapshot.id, lotId, stage, corrected.identity))) {
+    for (const stage of unended.keys()) {
+      if (await workRestsOn(client, snapshot.id, lotId, stage, corrected.identity)) {
         released.delete(stage)
         unended.delete(stage)
       }

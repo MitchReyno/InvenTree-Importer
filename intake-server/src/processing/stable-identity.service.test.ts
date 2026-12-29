@@ -12,7 +12,7 @@ import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import { lotInput, SEALED } from '#test/support/fake-lot-work.ts'
+import { lotInput } from '#test/support/fake-lot-work.ts'
 import { matchResult, partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { identityContent } from './match/identity.service.ts'
 import { coveredOf, decisionModes, outcomeRecord } from './match/outcome.ts'
@@ -86,12 +86,10 @@ function onExistingPart(snapshot: CaptureSnapshotDto): CaptureSnapshotDto {
 
 /**
  * After Examine's identity found nothing, the operator corrected it, and chose to fill in what the
- * Part it then found lacks. The lot's Research was sealed with that or, when `early`, before it.
+ * Part it then found lacks. The correction staled what rested on Examine's identity, and the lot's
+ * Research was sealed after the decision.
  */
-function correct(
-  { conclude, examine, find }: ReturnType<typeof fakeLotClaim>,
-  { early }: { early: boolean },
-) {
+function correct({ conclude, examine, find, tables }: ReturnType<typeof fakeLotClaim>) {
   examine(LOT, EARLIER)
   const { keys } = matchResult()
   const said = identityContent(OPERATOR, { amendments: [], notes: [] }, keys)
@@ -115,14 +113,18 @@ function correct(
     question_id: testId('5', 1),
   })
 
-  const input = early
-    ? lotInput(LOT, undefined, { ...SEALED, identity_revision: '1' }, [EARLIER])
-    : lotInput(LOT, undefined, {
-        outcome: { revision: '3', basis },
-        mode: { stage: 'research', mode: 'gaps', fields: ['datasheet'] },
-        binding,
-        identity_revision: '2',
-      })
+  tables.processing_proposal_stale!.push(
+    ...[EARLIER, FOUND, CROPS].map((proposal_id) => ({
+      proposal_id,
+      reason: 'operator_correction',
+    })),
+  )
+  const input = lotInput(LOT, undefined, {
+    outcome: { revision: '3', basis },
+    mode: { stage: 'research', mode: 'gaps', fields: ['datasheet'] },
+    binding,
+    identity_revision: '2',
+  })
   Object.assign(find('processing_input', { id: LOTS[0]!.input })[0]!, {
     manifest_bytes: input.bytes,
     manifest_digest: input.digest,
@@ -131,10 +133,9 @@ function correct(
 
 /**
  * A lot whose Research a group is running: on an identity Examine published before, or, when
- * `corrected`, on the Part Match found for what the operator said the lot is. `early` Research was
- * sealed before that correction.
+ * `corrected`, on the Part Match found for what the operator said the lot is.
  */
-async function world({ started = true, corrected = false, early = false } = {}) {
+async function world({ started = true, corrected = false } = {}) {
   const state = {
     /** Which proposals rest on each, by the one they rest on. */
     resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
@@ -260,7 +261,7 @@ async function world({ started = true, corrected = false, early = false } = {}) 
     ],
   })
   if (corrected) {
-    correct(fake, { early })
+    correct(fake)
   } else {
     fake.examine(LOT, EARLIER)
   }
@@ -384,41 +385,19 @@ describe('stable-identity.service', () => {
     })
   })
 
-  describe('an identity published over an operator’s correction that stands', () => {
-    test('leaves work resting on the correction alone, and Match searches the correction again', async () => {
-      const { facts, find, members, publish, searches, stale, toldOf } = await world({
-        corrected: true,
-      })
-      facts.resting = {}
+  test('an identity published over an operator’s correction that stands leaves the work on it, and Match searches the correction again', async () => {
+    const { find, members, publish, searches, stale, toldOf } = await world({ corrected: true })
+    const before = stale()
 
-      assert.strictEqual(await publish(), 'searching')
+    assert.strictEqual(await publish(), 'searching')
 
-      assert.strictEqual(members()[0], 'active')
-      assert.deepEqual(stale(), [EARLIER])
-      assert.deepEqual(toldOf(RESEARCH), [])
-      assert.lengthOf(searches(), 1)
-      assert.deepInclude(searches()[0], { reason: 'operator', identity: OPERATOR })
-      const [match] = find('processing_match', { lot_id: LOT })
-      assert.strictEqual(match!.identity_revision, '2', 'the lot is what it was')
-    })
-
-    test('stops work that published something resting on the identity before', async () => {
-      const { members, publish, stale } = await world({ corrected: true })
-
-      await publish()
-
-      assert.strictEqual(members()[0], 'released')
-      assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
-    })
-
-    test('stops work sealed before the correction', async () => {
-      const { facts, members, publish } = await world({ corrected: true, early: true })
-      facts.resting = {}
-
-      await publish()
-
-      assert.strictEqual(members()[0], 'released')
-    })
+    assert.strictEqual(members()[0], 'active')
+    assert.deepEqual(stale(), before)
+    assert.deepEqual(toldOf(RESEARCH), [])
+    assert.lengthOf(searches(), 1)
+    assert.deepInclude(searches()[0], { reason: 'operator', identity: OPERATOR })
+    const [match] = find('processing_match', { lot_id: LOT })
+    assert.strictEqual(match!.identity_revision, '2', 'the lot is what it was')
   })
 
   test('an identity on earlier observations is stale at once, and one on none is let be', async () => {
