@@ -40,7 +40,7 @@ describe('catalogue drafts through review, preparation and apply', () => {
   })
 
   test('Records reads what a round made as existing, and the rest of the batch as new', async (t) => {
-    const { capture, fixture, ids, prepared, applied, sent } = await catalogueBatch(t)
+    const { capture, fixture, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
     const records = async () => {
       const { status, value } = await fixture.http(`/batches/${capture.batch.id}/records`)
       assert.strictEqual(status, 200, JSON.stringify(value))
@@ -81,6 +81,21 @@ describe('catalogue drafts through review, preparation and apply', () => {
     for (const key of unmade) {
       assert.strictEqual(after.get(key)?.state, 'new', key)
     }
+    assert.isEmpty([...after.values()].filter((record) => record.made_by?.changed_since))
+
+    // Records says what preparing the next lot would refuse.
+    await edit({
+      kind: 'catalogue_draft',
+      op: 'update',
+      draft_id: ids.memory,
+      update: { kind: 'category', set: { name: 'RAM' }, base: { name: 'Memory' } },
+    })
+    const renamed = (await records()).get(made[0]!)!
+    assert.deepInclude(renamed.made_by, { changed_since: true, made_as: 'Memory' })
+    assert.include(
+      (await issues([capture.b.id])).map(({ code }) => code),
+      'prior_record_spec_changed',
+    )
   })
 
   test('two rounds prepared before either is applied make each record once', async (t) => {

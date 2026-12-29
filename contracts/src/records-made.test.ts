@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { inInvenTree, madeRecords } from './records-made.ts'
+import type { CapturePartSpecDto } from './capture-catalogue.ts'
 import type { RecordRoundDto } from './round-steps.ts'
 import { testId } from './testing/ids.ts'
 
@@ -42,5 +43,45 @@ describe('records-made', () => {
     ] as const) {
       assert.deepEqual(made.read(other), { state: 'new' })
     }
+  })
+
+  test('a Part, or what was made with it, that has changed since says so', () => {
+    const company = { observation_id: testId('d', 1), pk: '5' }
+    const approved = {
+      name: 'NE555',
+      category: { observation_id: testId('d', 2), pk: '9' },
+      tags: [],
+      parameters: [{ template: { observation_id: testId('d', 3), pk: '11' }, value: '5 V' }],
+      manufacturer: { company, mpn: 'NE555P' },
+      supplier: null,
+    } as unknown as CapturePartSpecDto
+    const own = { subject_id: PART, approved, round: round('made', '7') }
+    const parameter = { kind: 'parameter', subject_id: PART, template: '11' } as const
+    const made = madeRecords([
+      { ...own, kind: 'part' },
+      { ...own, kind: 'manufacturer_part' },
+      { ...own, ...parameter },
+    ])
+    const changes = (spec: CapturePartSpecDto, complete = true) =>
+      [
+        { kind: 'part', subject_id: PART } as const,
+        { kind: 'manufacturer_part', subject_id: PART } as const,
+        parameter,
+      ].map((record) => {
+        const { made_by } = made.read(record, { spec, complete })
+        return made_by!.made_as ?? made_by!.changed_since ?? false
+      })
+
+    assert.deepEqual(changes(approved), [false, false, false])
+    assert.deepEqual(changes({ ...approved, name: 'LM555' }), ['NE555', false, false])
+    const revalued = {
+      ...approved,
+      parameters: [{ ...approved.parameters[0]!, value: '12 V' }],
+    }
+    assert.deepEqual(changes(revalued), [true, false, true])
+    // Without the agents' values, one the Part lacks may only be unread.
+    const unread = { ...approved, manufacturer: null, parameters: [] }
+    assert.isFalse(changes(unread, false)[0])
+    assert.strictEqual(changes({ ...unread, name: 'LM555' }, false)[0], 'NE555')
   })
 })

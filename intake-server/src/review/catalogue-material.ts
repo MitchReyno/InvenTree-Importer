@@ -62,7 +62,8 @@ export function draftIssue(
   return { ...issue(code, message, lotId), catalogue: { draft_id: draftId, kind, existing } }
 }
 
-function plannedRecord({ draft_id: draftId, kind, value }: Draft): CatalogueRecord {
+/** A draft as a plan holds it. */
+export function plannedRecord({ draft_id: draftId, kind, value }: Draft): CatalogueRecord {
   switch (kind) {
     case 'category':
       return {

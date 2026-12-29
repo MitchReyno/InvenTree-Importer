@@ -9389,6 +9389,9 @@ export interface components {
                 outcome: "made" | "gone" | "kept" | "unknown";
                 /** Format: int64 */
                 pk?: string;
+                /** @constant */
+                changed_since?: true;
+                made_as?: string;
             };
             asked?: {
                 field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";

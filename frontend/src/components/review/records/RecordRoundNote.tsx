@@ -1,5 +1,5 @@
 import type { RecordRoundDto } from '@invimport/contracts'
-import { recordRoundText } from '#/records/record-round'
+import { recordRoundText, recordRoundWarns } from '#/records/record-round'
 import { RoundText } from '#/components/changes/RoundText'
 import { Banner, Paragraph } from '#/components/ui'
 
@@ -18,9 +18,9 @@ export function RecordRoundNote({ batchId, round }: Props) {
       {recordRoundText(round)}
     </RoundText>
   )
-  return round.outcome === 'made' || round.outcome === 'kept' ? (
-    <Paragraph>{text}</Paragraph>
-  ) : (
+  return recordRoundWarns(round) ? (
     <Banner tone="warn">{text}</Banner>
+  ) : (
+    <Paragraph>{text}</Paragraph>
   )
 }

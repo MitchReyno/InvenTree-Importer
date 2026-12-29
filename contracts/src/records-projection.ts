@@ -1306,6 +1306,7 @@ export function projectRecords({
     if (part.choice.mode === 'create') {
       const own = part.choice.spec
       const spec = shownSpecs.get(part.id) ?? own
+      const shownPart = { spec, complete: true }
 
       // Confirm all still writes a provisional value, so only an accepted one counts as filling.
       const accepted = addedTo(own, specs.get(part.id) ?? own)
@@ -1338,7 +1339,13 @@ export function projectRecords({
         key: `part:${part.id}`,
         type: 'part',
         label: spec.name,
-        ...made.read({ kind: 'part', subject_id: part.id }),
+        ...made.read(
+          { kind: 'part', subject_id: part.id },
+          {
+            spec: specs.get(part.id) ?? own,
+            complete: Boolean(match && processing && partLeadLot(capture, part.id)),
+          },
+        ),
         target: { kind: 'part', part_subject_id: part.id },
         part_ids: [part.id],
         fields: [
@@ -1366,7 +1373,7 @@ export function projectRecords({
           key: `manufacturer_part:${part.id}`,
           type: 'manufacturer_part',
           label: clip(`${spec.manufacturer.mpn} · ${spec.name}`),
-          ...made.read({ kind: 'manufacturer_part', subject_id: part.id }),
+          ...made.read({ kind: 'manufacturer_part', subject_id: part.id }, shownPart),
           target: { kind: 'manufacturer_part', part_subject_id: part.id },
           part_ids: [part.id],
           fields: [
@@ -1384,7 +1391,7 @@ export function projectRecords({
           key: `supplier_part:${part.id}`,
           type: 'supplier_part',
           label: clip(`${spec.supplier.sku} · ${spec.name}`),
-          ...made.read({ kind: 'supplier_part', subject_id: part.id }),
+          ...made.read({ kind: 'supplier_part', subject_id: part.id }, shownPart),
           target: { kind: 'supplier_part', part_subject_id: part.id },
           part_ids: [part.id],
           fields: [
@@ -1407,11 +1414,10 @@ export function projectRecords({
             key: `parameter:${part.id}:draft:${template.draft_id}`,
             type: 'parameter',
             label: shown,
-            ...made.read({
-              kind: 'parameter',
-              subject_id: part.id,
-              template: template.draft_id,
-            }),
+            ...made.read(
+              { kind: 'parameter', subject_id: part.id, template: template.draft_id },
+              shownPart,
+            ),
             target: {
               kind: 'parameter',
               part_subject_id: part.id,
@@ -1426,7 +1432,10 @@ export function projectRecords({
           key: `parameter:${part.id}:${template.pk}`,
           type: 'parameter',
           label: shown,
-          ...made.read({ kind: 'parameter', subject_id: part.id, template: template.pk }),
+          ...made.read(
+            { kind: 'parameter', subject_id: part.id, template: template.pk },
+            shownPart,
+          ),
           target: { kind: 'parameter', part_subject_id: part.id, template_pk: template.pk },
           part_ids: [part.id],
           fields: [

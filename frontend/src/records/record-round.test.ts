@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recordRoundText } from './record-round'
+import { recordRoundText, recordRoundWarns } from './record-round'
 
 const round = { round_number: '2', run_id: null }
 
@@ -8,6 +8,15 @@ describe('recordRoundText', () => {
     expect(recordRoundText({ ...round, outcome: 'made', pk: '47' })).toBe(
       'Round 2 made this in InvenTree as number 47. Later rounds use it as it is, so change it there, not here.',
     )
+  })
+
+  it('says one changed here since stops preparing, by the name it was made with', () => {
+    const changed = { ...round, outcome: 'made', pk: '47', changed_since: true } as const
+    expect(recordRoundText({ ...changed, made_as: 'Memory' })).toBe(
+      'Round 2 made this in InvenTree as “Memory”, number 47. It has been changed here since, so preparing stops until you change it back.',
+    )
+    expect(recordRoundWarns(changed)).toBe(true)
+    expect(recordRoundWarns({ ...round, outcome: 'made' })).toBe(false)
   })
 
   it('says a record was kept, deleted or is unconfirmed, and never that it was made', () => {

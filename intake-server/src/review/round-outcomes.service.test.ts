@@ -19,7 +19,6 @@ import { PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   batchLotRounds,
-  batchMadeRecords,
   lotRounds,
   preparedAgain,
   type LotRounds,
@@ -99,6 +98,23 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 }
 
 describe('round-outcomes.service', () => {
+  test('stock goes when its Part is deleted, and its lot stays claimed', async () => {
+    const run = await newRecordsRun({ version: 5, makes: 'stock' }, undefined, {
+      routes: batchRoutes(),
+    })
+    await run.apply()
+    const client = run.client as unknown as PoolClient
+    const key = run.plan.operations[0]!.contributionKey
+    const chains = await claimsReader(client).lots(run.plan.targetId, [key])
+    const { state } = chains.get(key)!.last
+    const said = async () => (await lotRounds(client, reader, chains)).get(key)
+    assert.deepInclude(await said(), { outcome: 'made', live: true })
+
+    // As `withDeletedTargets` marks it once InvenTree has said the Part is deleted.
+    state!.parentDeleted = true
+    assert.deepInclude(await said(), { outcome: 'gone', live: true })
+  })
+
   test('a refused lot gives its round and reason, and can go again until a round takes it', async () => {
     const { again, claimAgain, lot } = await refusedRound()
     const one = { round_number: '1', run_id: RUN.runId }
@@ -196,92 +212,5 @@ describe('round-outcomes.service', () => {
     assert.strictEqual(value.outcome, 'made')
     assert.notProperty(value, 'confirmed_since')
     assert.deepInclude(round!.claimed_by, { ...one, live: true })
-  })
-
-  describe('new records', () => {
-    const LOCATION = testId('6', 601)
-
-    /** A run of a new location, supplier and Part, and what is said of each it made. */
-    async function newRecords(instead?: Parameters<typeof newRecordsRun>[1]) {
-      const run = await newRecordsRun({ version: 5 }, instead, { routes: batchRoutes() })
-      const { plan } = run
-      const [draft] = plan.locations!
-      const config = { ...reader, targetId: plan.targetId }
-      const subject = plan.parts[0]!.subjectId
-      const read = (partIds = [subject], draftIds = [draft!.draftId]) =>
-        batchMadeRecords(run.client as unknown as PoolClient, config, plan.originalSourceKey, {
-          partIds,
-          draftIds,
-        })
-      return { ...run, config, draft: draft!.draftId, read, subject }
-    }
-
-    test('each is named by what the round made, with its number, and none before it is sent', async () => {
-      const { apply, draft, keys, read, states, subject } = await newRecords()
-      assert.isEmpty(await read())
-
-      await apply()
-
-      const made = await states()
-      const round = (key: string) => ({
-        round_number: '1',
-        run_id: RUN.runId,
-        outcome: 'made' as const,
-        pk: made.find((state) => state.operationKey === key)!.remotePks[0],
-      })
-      const own = { subject_id: subject }
-      assert.deepEqual(await read(), [
-        { ...own, kind: 'part', round: round(keys.createPart) },
-        { ...own, kind: 'manufacturer_part', round: round(keys.manufacturer) },
-        { ...own, kind: 'supplier_part', round: round(keys.supplier) },
-        { ...own, kind: 'parameter', template: '11', round: round(keys.parameter) },
-        { kind: 'draft', subject_id: draft, round: round(keys.createLocation) },
-      ])
-      assert.isEmpty(await read([], []))
-      assert.isEmpty(await read([LOCATION], [LOCATION]))
-    })
-
-    test('what InvenTree refused is left out, though its Part was made', async () => {
-      const { apply, read } = await newRecords(([method, kind]) =>
-        method === 'sendSupported' && kind === 'supplier'
-          ? { status: 400, body: { SKU: ['Not allowed'] } }
-          : undefined,
-      )
-      await apply()
-      const kinds = (await read()).map(({ kind }) => kind)
-      assert.include(kinds, 'part')
-      assert.include(kinds, 'manufacturer_part')
-      assert.notInclude(kinds, 'supplier_part')
-    })
-
-    test('what was made with a Part goes when the Part is deleted', async () => {
-      const { apply, client, config, plan, subject } = await newRecords()
-      await apply()
-      const claims = claimsReader(client)
-      /** The claims once InvenTree has said the Part is deleted (`withDeletedTargets`). */
-      const parts: typeof claims.parts = async (...args) => {
-        const chains = await claims.parts(...args)
-        for (const { live } of chains.values()) {
-          live!.states = live!.states.map((state) => ({
-            ...state,
-            recordDeleted: state.kind === 'create_part',
-            parentDeleted: state.kind !== 'create_part' && state.certainty === 'confirmed',
-          }))
-        }
-        return chains
-      }
-      const made = await batchMadeRecords(
-        client as unknown as PoolClient,
-        config,
-        plan.originalSourceKey,
-        { partIds: [subject], draftIds: [] },
-        { ...claims, parts },
-      )
-      assert.sameMembers(
-        made.map(({ kind }) => kind),
-        ['part', 'manufacturer_part', 'supplier_part', 'parameter'],
-      )
-      assert.isTrue(made.every(({ round }) => round.outcome === 'gone'))
-    })
   })
 })

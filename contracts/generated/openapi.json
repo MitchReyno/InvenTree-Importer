@@ -18825,6 +18825,15 @@
                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                 "format": "int64",
                 "type": "string"
+              },
+              "changed_since": {
+                "const": true,
+                "type": "boolean"
+              },
+              "made_as": {
+                "minLength": 1,
+                "maxLength": 512,
+                "type": "string"
               }
             }
           },
