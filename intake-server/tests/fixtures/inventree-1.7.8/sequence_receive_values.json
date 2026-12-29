@@ -5,15 +5,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 35,
+              "line_item": 86,
               "quantity": 2,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000003",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -22,12 +22,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 36,
-            "part": 11,
+            "pk": 78,
+            "part": 20,
             "quantity": 100.0,
             "serial": "",
             "batch": "",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -40,20 +40,20 @@
             "owner": null,
             "packaging": null,
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "OK",
             "status_custom_key": 10,
-            "supplier_part": 16,
+            "supplier_part": 31,
             "SKU": "OR-1-PACK",
             "MPN": null,
             "barcode_hash": "2a16ef6ba8d36212e015988ff97f6cdd",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": 0.02,
             "purchase_price_currency": "AUD",
             "allocated": 0.0,
@@ -62,7 +62,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 11,
+              "pk": 20,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,
@@ -97,15 +97,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 34,
+              "line_item": 85,
               "quantity": 5,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000004",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -114,12 +114,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 37,
-            "part": 11,
+            "pk": 79,
+            "part": 20,
             "quantity": 5.0,
             "serial": "",
             "batch": "",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -132,20 +132,20 @@
             "owner": null,
             "packaging": null,
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "OK",
             "status_custom_key": 10,
-            "supplier_part": 15,
+            "supplier_part": 30,
             "SKU": "OR-1",
             "MPN": null,
             "barcode_hash": "ea4276113a542cebc780f50ce4ff9bb5",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": null,
             "purchase_price_currency": "USD",
             "allocated": 0.0,
@@ -154,7 +154,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 11,
+              "pk": 20,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,
@@ -192,8 +192,8 @@
         "path": "/api/order/po-line/",
         "token": "writer",
         "body": {
-          "order": 19,
-          "part": 17,
+          "order": 61,
+          "part": 32,
           "quantity": 4,
           "reference": "bench-line-ef2d127de37b942baad06145e54b0c61",
           "merge_items": false,
@@ -205,17 +205,17 @@
       "response": {
         "status": 201,
         "body": {
-          "pk": 39,
+          "pk": 90,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 19,
+          "order": 61,
           "project_code": null,
           "quantity": 4.0,
           "reference": "bench-line-ef2d127de37b942baad06145e54b0c61",
           "target_date": null,
           "order_detail": {
-            "pk": 19,
+            "pk": 61,
             "created_by": {
               "pk": 3,
               "username": "intake-writer",
@@ -247,7 +247,7 @@
             "project_code_label": null,
             "responsible_detail": null,
             "complete_date": null,
-            "supplier": 10,
+            "supplier": 20,
             "supplier_reference": "OR-1001",
             "supplier_name": "Order recording supplier",
             "total_price": 4.623457,
@@ -256,11 +256,11 @@
             "receiving_company": null,
             "delivery_address": null,
             "delivery_address_detail": null,
-            "updated_at": "2026-12-29 12:28"
+            "updated_at": "2026-12-29 12:41"
           },
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 17,
+          "part": 32,
           "build_order": null,
           "discount": 0.0,
           "overdue": null,
@@ -273,7 +273,7 @@
           "sku": "OR-2",
           "mpn": null,
           "ipn": "",
-          "internal_part": 12,
+          "internal_part": 21,
           "internal_part_name": "Order recording part 2",
           "build_order_detail": null,
           "destination_detail": null
@@ -283,15 +283,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 39,
+              "line_item": 90,
               "quantity": 4,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000005",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -300,12 +300,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 38,
-            "part": 12,
+            "pk": 80,
+            "part": 21,
             "quantity": 4.0,
             "serial": "",
             "batch": "",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -318,20 +318,20 @@
             "owner": null,
             "packaging": "Reel",
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "OK",
             "status_custom_key": 10,
-            "supplier_part": 17,
+            "supplier_part": 32,
             "SKU": "OR-2",
             "MPN": null,
             "barcode_hash": "83db9616f3d3e9eebd145103465eee5c",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": null,
             "purchase_price_currency": "USD",
             "allocated": 0.0,
@@ -340,7 +340,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 12,
+              "pk": 21,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,
@@ -378,8 +378,8 @@
         "path": "/api/order/po-line/",
         "token": "writer",
         "body": {
-          "order": 19,
-          "part": 19,
+          "order": 61,
+          "part": 34,
           "quantity": 1,
           "reference": "bench-line-e7f6c011776e8db7cd330b54174fd76f",
           "merge_items": false,
@@ -389,17 +389,17 @@
       "response": {
         "status": 201,
         "body": {
-          "pk": 40,
+          "pk": 91,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 19,
+          "order": 61,
           "project_code": null,
           "quantity": 1.0,
           "reference": "bench-line-e7f6c011776e8db7cd330b54174fd76f",
           "target_date": null,
           "order_detail": {
-            "pk": 19,
+            "pk": 61,
             "created_by": {
               "pk": 3,
               "username": "intake-writer",
@@ -431,7 +431,7 @@
             "project_code_label": null,
             "responsible_detail": null,
             "complete_date": null,
-            "supplier": 10,
+            "supplier": 20,
             "supplier_reference": "OR-1001",
             "supplier_name": "Order recording supplier",
             "total_price": 4.623457,
@@ -440,11 +440,11 @@
             "receiving_company": null,
             "delivery_address": null,
             "delivery_address_detail": null,
-            "updated_at": "2026-12-29 12:28"
+            "updated_at": "2026-12-29 12:41"
           },
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 19,
+          "part": 34,
           "build_order": null,
           "discount": 0.0,
           "overdue": null,
@@ -457,7 +457,7 @@
           "sku": "OR-V",
           "mpn": null,
           "ipn": "",
-          "internal_part": 13,
+          "internal_part": 22,
           "internal_part_name": "Order recording virtual part",
           "build_order_detail": null,
           "destination_detail": null
@@ -467,15 +467,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 40,
+              "line_item": 91,
               "quantity": 1,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000006",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -488,24 +488,24 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po-line/40/",
+        "path": "/api/order/po-line/91/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 40,
+          "pk": 91,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 19,
+          "order": 61,
           "project_code": null,
           "quantity": 1.0,
           "reference": "bench-line-e7f6c011776e8db7cd330b54174fd76f",
           "target_date": null,
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 19,
+          "part": 34,
           "build_order": null,
           "discount": 0.0,
           "overdue": false,
@@ -518,7 +518,7 @@
           "sku": "OR-V",
           "mpn": null,
           "ipn": "",
-          "internal_part": 13,
+          "internal_part": 22,
           "internal_part_name": "Order recording virtual part",
           "build_order_detail": null,
           "destination_detail": null
@@ -528,15 +528,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 41,
+              "line_item": 92,
               "quantity": 2,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
-              "location": 6,
+              "location": 9,
               "status": 10001
             }
           ]
@@ -546,12 +546,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 39,
-            "part": 11,
+            "pk": 81,
+            "part": 20,
             "quantity": 2.0,
             "serial": "",
             "batch": "",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -564,20 +564,20 @@
             "owner": null,
             "packaging": null,
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "Order recording",
             "status_custom_key": 10001,
-            "supplier_part": 15,
+            "supplier_part": 30,
             "SKU": "OR-1",
             "MPN": null,
             "barcode_hash": "8d4890070b99a71f1f4df6182d7e3e50",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": null,
             "purchase_price_currency": "USD",
             "allocated": 0.0,
@@ -586,7 +586,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 11,
+              "pk": 20,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,
@@ -621,15 +621,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 43,
+              "line_item": 94,
               "quantity": 1,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000009",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -638,12 +638,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 41,
-            "part": 11,
+            "pk": 83,
+            "part": 20,
             "quantity": 1.0,
             "serial": "",
             "batch": "",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -656,20 +656,20 @@
             "owner": null,
             "packaging": null,
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "OK",
             "status_custom_key": 10,
-            "supplier_part": 15,
+            "supplier_part": 30,
             "SKU": "OR-1",
             "MPN": null,
             "barcode_hash": "eb9e282b7b216c472b458ae7e659aff1",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": 1.300137,
             "purchase_price_currency": "USD",
             "allocated": 0.0,
@@ -678,7 +678,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 11,
+              "pk": 20,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,

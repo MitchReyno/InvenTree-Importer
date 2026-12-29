@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { objectBody, recordingsOf, type RecordedStep } from '#test/support/inventree-recordings.ts'
+import { readsAsHtml, storedText } from './stored-text.ts'
 
 describe('inventree-1.7.8-order-recordings', () => {
   // What purchase orders rest on, as a running server answered. A re-recording that changes one of
@@ -10,6 +11,7 @@ describe('inventree-1.7.8-order-recordings', () => {
 
   const PENDING = 10
   const PLACED = 20
+  const ON_HOLD = 25
   const COMPLETE = 30
   const CANCELLED = 40
 
@@ -57,35 +59,68 @@ describe('inventree-1.7.8-order-recordings', () => {
   test('a refused order names its field, and a tag that is too long is a server error', () => {
     assert.deepEqual(
       statusesOf('sequence_order_create_refused'),
-      [400, 400, 400, 400, 400, 400, 500, 403, 400],
+      [400, 400, 400, 400, 400, 400, 400, 400, 400, 500, 403, 400],
     )
     const { steps } = sequenceNamed('sequence_order_create_refused')
-    const [html, number] = steps
-    assert.deepEqual(objectBody(html!), { description: ['Remove HTML tags from this value'] })
-    assert.deepEqual(objectBody(number!), {
-      supplier_reference: ['Remove HTML tags from this value'],
-    })
-    assert.deepEqual(Object.keys(objectBody(steps.at(-1)!)), ['responsible'])
+    const fields = steps
+      .filter(({ response }) => response.status === 400)
+      .map((step) => Object.keys(objectBody(step)))
+    assert.deepEqual(fields, [
+      ['description'],
+      ...Array.from({ length: 4 }, () => ['supplier_reference']),
+      ['reference'],
+      ['supplier_reference'],
+      ['supplier'],
+      ['order_currency'],
+      ['responsible'],
+    ])
+    for (const step of steps.slice(0, 5)) {
+      const text = sentTo(step).description ?? sentTo(step).supplier_reference
+      assert.isTrue(readsAsHtml(text as string) || storedText(text as string) !== text)
+      assert.deepEqual(Object.values(objectBody(step)), [['Remove HTML tags from this value']])
+    }
   })
 
   test('a tag finds its order exactly, apart from letter case, and a search finds any part', () => {
     const counts = sequenceNamed('sequence_order_lookup').steps.map((step) => rowsOf(step).length)
-    assert.deepEqual(counts, [1, 1, 0, 1, 1, 1, 0])
+    assert.deepEqual(counts, [1, 1, 0, 1, 1, 3, 0])
   })
 
-  test("InvenTree's duplicate of an order doesn't copy its tag, and two orders can share one", () => {
-    const { copy, copyTags, found, second, both } = stepsOf('sequence_order_duplicate', [
-      'copy',
-      'copyTags',
-      'found',
-      'second',
-      'both',
-    ])
+  test("a duplicate has the order's tag and supplier number only when the request sends them", () => {
+    const { copy, copyTags, found, filled, both, sameNumber } = stepsOf(
+      'sequence_order_duplicate',
+      ['copy', 'copyTags', 'found', 'filled', 'both', 'sameNumber'],
+    )
     assert.strictEqual(copy.response.status, 201)
     assert.deepEqual(objectBody(copyTags).tags, [])
     assert.strictEqual(rowsOf(found).length, 1)
-    assert.strictEqual(second.response.status, 201)
+    assert.strictEqual(filled.response.status, 201)
     assert.strictEqual(rowsOf(both).length, 2)
+    const numbers = rowsOf(sameNumber).map((row) => row.supplier_reference)
+    assert.deepEqual(numbers, ['OR-1001', 'OR-1001'])
+  })
+
+  test("an order's date stays as made, and an edited line needs its order and part", () => {
+    const steps = stepsOf('sequence_order_edit', [
+      'order',
+      'redate',
+      'orderAfter',
+      'line',
+      'partial',
+      'edit',
+      'lineAfter',
+    ])
+    assert.notStrictEqual(sentTo(steps.redate).creation_date, sentTo(steps.order).creation_date)
+    assert.strictEqual(steps.redate.response.status, 200)
+    assert.strictEqual(
+      objectBody(steps.orderAfter).creation_date,
+      sentTo(steps.order).creation_date,
+    )
+    assert.strictEqual(steps.partial.response.status, 400)
+    assert.strictEqual(steps.edit.response.status, 200)
+    assert.strictEqual(objectBody(steps.line).purchase_price, 0.25)
+    // Its supplier part has no price breaks, so there is nothing to reprice it from.
+    assert.strictEqual(objectBody(steps.lineAfter).purchase_price, 0.25)
   })
 
   test('lines of one supplier part stay apart only when merging is refused', () => {
@@ -120,7 +155,9 @@ describe('inventree-1.7.8-order-recordings', () => {
       [400, 400, 400, 400, 403],
     )
     const kept = new Map(rowsOf(listed!).map((row) => [row.reference, row]))
-    for (const step of refused) {
+    // The three lines there before, and the two that were taken.
+    assert.strictEqual(kept.size, 5)
+    for (const step of refused.slice(0, 4)) {
       assert.isFalse(kept.has(sentTo(step).reference))
     }
     assert.strictEqual(sentTo(price!).purchase_price, '0.1234567')
@@ -130,10 +167,14 @@ describe('inventree-1.7.8-order-recordings', () => {
     assert.strictEqual(kept.get(sentTo(quantity!).reference)?.quantity, 1.12346)
   })
 
-  test('an order is issued once, and nothing is received before that', () => {
+  test('an order is issued once, and nothing is received or completed before that', () => {
     assert.deepEqual(statusesOf('sequence_order_issue'), [400, 400, 403, 201, 200, 400])
     const again = sequenceNamed('sequence_order_issue').steps.at(-1)!
     assert.strictEqual(objectBody(again).state, PLACED)
+    const [complete, after] = sequenceNamed('sequence_order_complete_pending').steps
+    assert.strictEqual(complete!.response.status, 400)
+    assert.strictEqual(objectBody(complete!).state, PENDING)
+    assert.strictEqual(objectBody(after!).status, PENDING)
   })
 
   test('a receive makes the item with its key, and the same key is refused without a second item', () => {
@@ -209,14 +250,21 @@ describe('inventree-1.7.8-order-recordings', () => {
     assert.strictEqual(objectBody(steps.virtualAfter).received, 1)
     const custom = received(steps.custom)
     assert.deepEqual([custom.status, custom.status_custom_key], [10, 10001])
-    assert.strictEqual(received(steps.converted).purchase_price_currency, 'USD')
+    const converted = received(steps.converted)
+    assert.deepEqual(
+      [converted.purchase_price, converted.purchase_price_currency],
+      [1.300137, 'USD'],
+    )
   })
 
   test('a receive InvenTree refuses names the item and its field', () => {
-    for (const step of sequenceNamed('sequence_receive_refused').steps) {
+    const fields = sequenceNamed('sequence_receive_refused').steps.map((step) => {
       assert.strictEqual(step.response.status, 400)
-      assert.deepEqual(Object.keys(objectBody(step)), ['items'])
-    }
+      const { items } = objectBody(step) as { items: Record<string, object> }
+      assert.deepEqual(Object.keys(items), ['0'])
+      return Object.keys(items['0']!)
+    })
+    assert.deepEqual(fields, [['status'], ['batch_code'], ['quantity'], ['location']])
   })
 
   test('a completed order takes no line or receive, but still takes stock that names it', () => {
@@ -227,6 +275,8 @@ describe('inventree-1.7.8-order-recordings', () => {
       'complete',
       'read',
       'again',
+      'issue',
+      'hold',
       'line',
       'lines',
       'receive',
@@ -241,6 +291,10 @@ describe('inventree-1.7.8-order-recordings', () => {
     assert.deepEqual(steps.complete.response, { status: 201, body: { accept_incomplete: false } })
     assert.strictEqual(objectBody(steps.read).status, COMPLETE)
     assert.strictEqual(objectBody(steps.again).state, COMPLETE)
+    for (const step of [steps.issue, steps.hold]) {
+      assert.strictEqual(step.response.status, 400)
+      assert.strictEqual(objectBody(step).state, COMPLETE)
+    }
     assert.strictEqual(steps.line.response.status, 400)
     const kept = rowsOf(steps.lines).map(({ reference }) => reference)
     assert.notInclude(kept, sentTo(steps.line).reference)
@@ -266,21 +320,25 @@ describe('inventree-1.7.8-order-recordings', () => {
       statusesOf('sequence_order_hold_and_cancel'),
       [201, 200, 201, 201, 200, 400, 201],
     )
-    const cancelled = sequenceNamed('sequence_order_hold_and_cancel').steps[4]!
-    assert.strictEqual(objectBody(cancelled).status, CANCELLED)
+    const { steps } = sequenceNamed('sequence_order_hold_and_cancel')
+    assert.deepEqual(
+      [steps[1], steps[2], steps[4]].map((step) => objectBody(step!).status),
+      [ON_HOLD, PLACED, CANCELLED],
+    )
   })
 
-  test('stock can name a Pending order, and counts pieces only when it says so', () => {
+  test('stock can name an order without raising its lines, and counts pieces only when it says so', () => {
     const steps = stepsOf('sequence_stock_create_on_order', [
+      'line',
       'part',
       'noPart',
       'packUnsaid',
       'pack',
       'missing',
       'order',
-      'line',
       'lines',
     ])
+    assert.strictEqual(sentTo(steps.part).supplier_part, sentTo(steps.line).part)
     assert.strictEqual(received(steps.part).purchase_order, sentTo(steps.part).purchase_order)
     assert.strictEqual(received(steps.noPart).supplier_part, null)
     assert.deepEqual(Object.keys(objectBody(steps.packUnsaid)), ['use_pack_size'])
@@ -308,6 +366,13 @@ describe('inventree-1.7.8-order-recordings', () => {
       rowsOf(caseNamed('order_attachment_list')).map(({ pk }) => pk),
       [file.pk],
     )
-    assert.deepEqual(new Set(statusesOf('sequence_order_settings')), new Set([200]))
+    const settings = sequenceNamed('sequence_order_settings').steps
+    for (const token of ['reader', 'writer']) {
+      const read = settings.filter(({ request }) => request.token === token)
+      assert.deepEqual(
+        read.map(({ response }) => response.status),
+        [200, 200, 200, 200],
+      )
+    }
   })
 })

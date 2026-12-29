@@ -5,15 +5,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 33,
+              "line_item": 84,
               "quantity": 10,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000001",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -30,7 +30,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/complete/",
+        "path": "/api/order/po/61/complete/",
         "token": "writer",
         "body": {}
       },
@@ -46,7 +46,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/issue/",
+        "path": "/api/order/po/61/issue/",
         "token": "reader",
         "body": {}
       },
@@ -60,14 +60,14 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/issue/",
+        "path": "/api/order/po/61/issue/",
         "token": "writer",
         "body": {}
       },
       "response": {
         "status": 201,
         "body": {
-          "pk": 19,
+          "pk": 61,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -103,9 +103,9 @@
             "bench-order-7692c3ad3540bb803c020b3a"
           ],
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_detail": {
-            "pk": 10,
+            "pk": 20,
             "active": true,
             "name": "Order recording supplier",
             "description": "",
@@ -123,20 +123,20 @@
           "receiving_company_detail": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/19/",
+        "path": "/api/order/po/61/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 19,
+          "pk": 61,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -168,7 +168,7 @@
           "project_code_label": null,
           "responsible_detail": null,
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_reference": "OR-1001",
           "supplier_name": "Order recording supplier",
           "total_price": 4.623457,
@@ -177,14 +177,14 @@
           "receiving_company": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/issue/",
+        "path": "/api/order/po/61/issue/",
         "token": "writer",
         "body": {}
       },

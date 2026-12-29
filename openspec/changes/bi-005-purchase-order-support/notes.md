@@ -6,34 +6,45 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 **As the plan read it from the source**
 
-| Fact                                                                                                                | Recording                                         |
-| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| An order keeps its supplier number, date, currency and tag, and InvenTree numbers it                                | `sequence_order_create`                           |
-| A tag finds its order exactly, apart from letter case                                                               | `sequence_order_lookup`                           |
-| Lines of one supplier part merge unless told not to. The merged line keeps the first one's reference                | `sequence_order_line_merged`                      |
-| Issue and complete are refused when repeated, and the refusal gives the status                                      | `sequence_order_issue`, `sequence_order_complete` |
-| A receive needs a Placed order and a location                                                                       | `sequence_order_issue`, `sequence_receive`        |
-| The same key is refused, and nothing more is received                                                               | `sequence_receive`                                |
-| **Two receives with one key at the same moment make one item**                                                      | `sequence_receive_twice_at_once`                  |
-| A line can be received past its quantity under another key                                                          | `sequence_receive`                                |
-| A receive counts packs, drops a zero price, uses the supplier part's packaging and makes nothing for a virtual Part | `sequence_receive_values`                         |
-| Automatic completion ends the order with its last receive                                                           | `sequence_order_auto_complete`                    |
-| Stock can name an order without changing its lines                                                                  | `sequence_stock_create_on_order`                  |
-| Both tokens can read the settings                                                                                   | `sequence_order_settings`                         |
+| Fact                                                                                                                | Recording                                                                            |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| An order keeps its supplier number, date, currency and tag, and InvenTree numbers it                                | `sequence_order_create`                                                              |
+| A tag finds its order exactly, apart from letter case                                                               | `sequence_order_lookup`                                                              |
+| Lines of one supplier part merge unless told not to. The merged line keeps the first one's reference                | `sequence_order_line_merged`                                                         |
+| Issue and complete are refused when repeated or in the wrong state, and the refusal gives the status                | `sequence_order_issue`, `sequence_order_complete`, `sequence_order_complete_pending` |
+| A completed order can't be issued or held again                                                                     | `sequence_order_complete`                                                            |
+| Two orders can share a supplier number                                                                              | `sequence_order_duplicate`                                                           |
+| An order's date can't be changed. The edit is answered 200 and ignored                                              | `sequence_order_edit`                                                                |
+| A receive needs a Placed order and a location                                                                       | `sequence_order_issue`, `sequence_receive`                                           |
+| The same key is refused, and nothing more is received                                                               | `sequence_receive`                                                                   |
+| **Two receives with one key at the same moment make one item**                                                      | `sequence_receive_twice_at_once`                                                     |
+| A line can be received past its quantity under another key                                                          | `sequence_receive`                                                                   |
+| A receive counts packs, drops a zero price, uses the supplier part's packaging and makes nothing for a virtual Part | `sequence_receive_values`                                                            |
+| Automatic completion ends the order with its last receive                                                           | `sequence_order_auto_complete`                                                       |
+| Stock can name an order without raising the received count of its line                                              | `sequence_stock_create_on_order`                                                     |
+| Both tokens can read the settings                                                                                   | `sequence_order_settings`                                                            |
 
 **New, and now in the plan**
 
-| Fact                                                                                                 | What changed                                                       |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| An HTML tag in an order's description or supplier number is refused. A `<` that makes no tag is kept | D3: left out of the title, and an order number with one is stopped |
-| InvenTree's own duplicate doesn't copy the tag                                                       | D2: two orders share a tag only by hand                            |
-| A cancelled order still takes a line                                                                 | D4: the app reads the order first                                  |
-| Asking for a deleted order's lines answers 400, and its own read 404                                 | D4: the order is read before its lines                             |
-| A create echoes a quantity it then rounds to 5 decimals                                              | D4: a line is compared by a read                                   |
-| A line with no price gets InvenTree's default currency                                               | D4: that currency isn't compared                                   |
-| A lost race for a barcode is worded differently, under `non_field_errors`                            | D5 gives both wordings                                             |
-| A received line can't be deleted, even by an admin                                                   | None. The app never deletes one                                    |
-| A tag over 100 characters gets a 500, as BI-085 found                                                | None. The app's tag has 36 characters                              |
+| Fact                                                                                                                                                                    | What changed                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Text read as HTML is refused in an order's description and supplier number: a tag, an entity, `<` before a letter, a no-break space. Other uses of `<` and `&` are kept | D3: uses `storedText` and `readsAsHtml`, and stops a number that can't be sent |
+| A duplicate has the tag and number only when the request sends them. InvenTree's page does send them                                                                    | D2: a duplicate made there shares both                                         |
+| An edit of a line must name its order and supplier part                                                                                                                 | D4: one more reason not to edit lines                                          |
+| A cancelled order still takes a line                                                                                                                                    | D4: the app reads the order first                                              |
+| Asking for a deleted order's lines answers 400, and its own read 404                                                                                                    | D4: the order is read before its lines                                         |
+| A create echoes a quantity it then rounds to 5 decimals                                                                                                                 | D4: a line is compared by a read                                               |
+| A line with no price gets InvenTree's default currency                                                                                                                  | D4: that currency isn't compared                                               |
+| A lost race for a barcode is worded differently, under `non_field_errors`                                                                                               | D5 gives both wordings                                                         |
+| A received line can't be deleted, even by an admin                                                                                                                      | None. The app never deletes one                                                |
+| A tag over 100 characters gets a 500, as BI-085 found                                                                                                                   | None. The app's tag has 36 characters                                          |
+
+**Read from the source only**
+
+- InvenTree's Duplicate form fills in the order's fields and tags (`PurchaseOrderDetail.tsx`, `PurchaseOrderForms.tsx` and `ApiForm.tsx`). The recorded request was built to match, and not captured from a browser.
+- An edit of a line that leaves out `auto_pricing` reprices it when its supplier part has price breaks (`order/api.py` `perform_update`). The recorded one had none, and kept its price.
+- `PURCHASEORDER_EDIT_COMPLETED_ORDERS`, off by default, lets a completed order take lines. It was off throughout.
+- A deleted order's number is used again, since the next number follows the highest one there is.
 
 **Not shown**
 
@@ -56,3 +67,15 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - InvenTree rounds a quantity and a price without saying so, which could make a correct line look edited. It can't: Capture refuses a price over 6 decimals, and D9 stops a pack that doesn't divide exactly.
 - An HTML tag in the supplier number was read from the source and not recorded. Recorded it, along with a plain `<`, which is kept.
 - The local writer holds every role. Read each request's permission in the source and compared it with `WRITE_ROLES`.
+
+**Round 1 (`60727dfe3`, Claude Opus 5.6).** Five blocking findings, all right, and four minor ones. Every case was recorded again in one run, so all files come from one state of the server.
+
+- The notes said a duplicate never copies the tag. InvenTree's page does copy it. Recorded and corrected.
+- The linked stock creates ran before the order had a line, so they couldn't show that its line stays as it was. The line now comes first.
+- One file joined two runs, with two orders holding one number. No number is now held by two orders in any file.
+- A test named the refused field and didn't check it. This and the other weak checks are now exact.
+- The design said everything not recorded was marked, and it wasn't. Most of those cases are now recorded, and the rest are listed above.
+- Minor: D3 had lost the rule for stored text, completing a Pending order was refused for its lines and not its state, and the setting that unlocks completed orders wasn't named. All fixed.
+- Found while recording: D4 said any edit overwrites a line's price. It does only with price breaks.
+
+**Own pass before round 2.** Read every changed statement against the new files. Checked by script that no order number is held by two orders across them, and that the refused texts are those `storedText` or `readsAsHtml` catches.

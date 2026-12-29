@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. An HTML tag in the description, and in the supplier number; a number in use; a supplier number of 65 characters; a company that is no supplier; an unknown currency; a tag of 101 characters; the reader; and, last, while a responsible person is required.",
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. An HTML tag in the description; then, in the supplier number, an HTML tag, an entity, a < before a letter, and a no-break space; a number in use; a supplier number of 65 characters; a company that is no supplier; an unknown currency; a tag of 101 characters; the reader; and, last, while a responsible person is required.",
   "name": "sequence_order_create_refused",
   "steps": [
     {
@@ -8,7 +8,7 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 10,
+          "supplier": 20,
           "description": "Tags <b>x</b> & \"quotes\" < 5",
           "supplier_reference": "A&B <1>"
         }
@@ -28,7 +28,7 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 13,
+          "supplier": 20,
           "supplier_reference": "<b>1001</b>"
         }
       },
@@ -47,7 +47,64 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 10,
+          "supplier": 20,
+          "supplier_reference": "R&amp;D 1001"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "supplier_reference": [
+            "Remove HTML tags from this value"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 20,
+          "supplier_reference": "A <B 5"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "supplier_reference": [
+            "Remove HTML tags from this value"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 20,
+          "supplier_reference": "A 1001"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "supplier_reference": [
+            "Remove HTML tags from this value"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/",
+        "token": "writer",
+        "body": {
+          "supplier": 20,
           "reference": "PO-0001"
         }
       },
@@ -66,7 +123,7 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 10,
+          "supplier": 20,
           "supplier_reference": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         }
       },
@@ -85,14 +142,14 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 12
+          "supplier": 22
         }
       },
       "response": {
         "status": 400,
         "body": {
           "supplier": [
-            "Invalid pk \"12\" - object does not exist."
+            "Invalid pk \"22\" - object does not exist."
           ]
         }
       }
@@ -103,7 +160,7 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 10,
+          "supplier": 20,
           "order_currency": "XXX"
         }
       },
@@ -122,7 +179,7 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 10,
+          "supplier": 20,
           "tags": [
             "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
           ]
@@ -145,7 +202,7 @@
         "path": "/api/order/po/",
         "token": "reader",
         "body": {
-          "supplier": 10
+          "supplier": 20
         }
       },
       "response": {
@@ -161,7 +218,7 @@
         "path": "/api/order/po/",
         "token": "writer",
         "body": {
-          "supplier": 10
+          "supplier": 20
         }
       },
       "response": {

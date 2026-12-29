@@ -8,8 +8,8 @@
         "path": "/api/order/po-line/",
         "token": "writer",
         "body": {
-          "order": 20,
-          "part": 15,
+          "order": 62,
+          "part": 30,
           "quantity": 1,
           "reference": "first",
           "merge_items": false,
@@ -19,17 +19,17 @@
       "response": {
         "status": 201,
         "body": {
-          "pk": 38,
+          "pk": 89,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 20,
+          "order": 62,
           "project_code": null,
           "quantity": 1.0,
           "reference": "first",
           "target_date": null,
           "order_detail": {
-            "pk": 20,
+            "pk": 62,
             "created_by": {
               "pk": 3,
               "username": "intake-writer",
@@ -61,7 +61,7 @@
             "project_code_label": null,
             "responsible_detail": null,
             "complete_date": null,
-            "supplier": 10,
+            "supplier": 20,
             "supplier_reference": "",
             "supplier_name": "Order recording supplier",
             "total_price": 0.0,
@@ -70,11 +70,11 @@
             "receiving_company": null,
             "delivery_address": null,
             "delivery_address_detail": null,
-            "updated_at": "2026-12-29 12:28"
+            "updated_at": "2026-12-29 12:41"
           },
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 15,
+          "part": 30,
           "build_order": null,
           "discount": 0.0,
           "overdue": null,
@@ -87,7 +87,7 @@
           "sku": "OR-1",
           "mpn": null,
           "ipn": "",
-          "internal_part": 11,
+          "internal_part": 20,
           "internal_part_name": "Order recording part 1",
           "build_order_detail": null,
           "destination_detail": null
@@ -100,8 +100,8 @@
         "path": "/api/order/po-line/",
         "token": "writer",
         "body": {
-          "order": 20,
-          "part": 15,
+          "order": 62,
+          "part": 30,
           "quantity": 2,
           "reference": "second"
         }
@@ -109,17 +109,17 @@
       "response": {
         "status": 201,
         "body": {
-          "pk": 38,
+          "pk": 89,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 20,
+          "order": 62,
           "project_code": null,
           "quantity": 3.0,
           "reference": "first",
           "target_date": null,
           "order_detail": {
-            "pk": 20,
+            "pk": 62,
             "created_by": {
               "pk": 3,
               "username": "intake-writer",
@@ -151,7 +151,7 @@
             "project_code_label": null,
             "responsible_detail": null,
             "complete_date": null,
-            "supplier": 10,
+            "supplier": 20,
             "supplier_reference": "",
             "supplier_name": "Order recording supplier",
             "total_price": 0.0,
@@ -160,11 +160,11 @@
             "receiving_company": null,
             "delivery_address": null,
             "delivery_address_detail": null,
-            "updated_at": "2026-12-29 12:28"
+            "updated_at": "2026-12-29 12:41"
           },
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 15,
+          "part": 30,
           "build_order": null,
           "discount": 0.0,
           "overdue": null,
@@ -177,7 +177,7 @@
           "sku": "OR-1",
           "mpn": null,
           "ipn": "",
-          "internal_part": 11,
+          "internal_part": 20,
           "internal_part_name": "Order recording part 1",
           "build_order_detail": null,
           "destination_detail": null

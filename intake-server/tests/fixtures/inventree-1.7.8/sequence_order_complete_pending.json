@@ -1,0 +1,77 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Complete a Pending order that has no lines, and read it.",
+  "name": "sequence_order_complete_pending",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/70/complete/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Transition 'complete_order' is not available from state '10'.",
+          "transition": "complete_order",
+          "state": 10,
+          "blocking_reason": null
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/70/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 70,
+          "created_by": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "creation_date": "2026-12-29",
+          "issue_date": null,
+          "start_date": null,
+          "target_date": null,
+          "description": "",
+          "line_items": 0,
+          "completed_lines": 0,
+          "link": "",
+          "project_code": null,
+          "reference": "PO-0009",
+          "responsible": null,
+          "contact": null,
+          "address": null,
+          "status": 10,
+          "status_text": "Pending",
+          "status_custom_key": null,
+          "barcode_hash": "",
+          "overdue": false,
+          "address_detail": null,
+          "contact_detail": null,
+          "project_code_detail": null,
+          "project_code_label": null,
+          "responsible_detail": null,
+          "complete_date": null,
+          "supplier": 20,
+          "supplier_reference": "",
+          "supplier_name": "Order recording supplier",
+          "total_price": 0.0,
+          "order_currency": null,
+          "destination": null,
+          "receiving_company": null,
+          "delivery_address": null,
+          "delivery_address_detail": null,
+          "updated_at": "2026-12-29 12:41"
+        }
+      }
+    }
+  ]
+}

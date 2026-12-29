@@ -5,12 +5,12 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 33,
+              "line_item": 84,
               "quantity": 10,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000001"
             }
@@ -29,15 +29,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "reader",
         "body": {
           "items": [
             {
-              "line_item": 33,
+              "line_item": 84,
               "quantity": 10,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000001",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -52,15 +52,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 33,
+              "line_item": 84,
               "quantity": 10,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000001",
-              "location": 6,
+              "location": 9,
               "status": 10,
               "batch_code": "B-1",
               "packaging": "Tube",
@@ -73,12 +73,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 34,
-            "part": 11,
+            "pk": 76,
+            "part": 20,
             "quantity": 10.0,
             "serial": "",
             "batch": "B-1",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -91,20 +91,20 @@
             "owner": null,
             "packaging": "Tube",
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "OK",
             "status_custom_key": 10,
-            "supplier_part": 15,
+            "supplier_part": 30,
             "SKU": "OR-1",
             "MPN": null,
             "barcode_hash": "a27e7ec510a443df3da3736d694abce2",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": 0.25,
             "purchase_price_currency": "AUD",
             "allocated": 0.0,
@@ -113,7 +113,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 11,
+              "pk": 20,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,
@@ -148,24 +148,24 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po-line/33/",
+        "path": "/api/order/po-line/84/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 33,
+          "pk": 84,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 19,
+          "order": 61,
           "project_code": null,
           "quantity": 10.0,
           "reference": "bench-line-6b86b273ff34fce19d6b804eff5a3f57",
           "target_date": null,
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 15,
+          "part": 30,
           "build_order": null,
           "discount": 0.0,
           "overdue": false,
@@ -178,7 +178,7 @@
           "sku": "OR-1",
           "mpn": null,
           "ipn": "",
-          "internal_part": 11,
+          "internal_part": 20,
           "internal_part_name": "Order recording part 1",
           "build_order_detail": null,
           "destination_detail": null
@@ -188,18 +188,18 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/stock/34/",
+        "path": "/api/stock/76/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 34,
-          "part": 11,
+          "pk": 76,
+          "part": 20,
           "quantity": 10.0,
           "serial": "",
           "batch": "B-1",
-          "location": 6,
+          "location": 9,
           "belongs_to": null,
           "build": null,
           "consumed_by": null,
@@ -212,20 +212,20 @@
           "owner": null,
           "packaging": "Tube",
           "parent": null,
-          "purchase_order": 19,
+          "purchase_order": 61,
           "purchase_order_reference": "PO-0001",
           "sales_order": null,
           "sales_order_reference": null,
           "status": 10,
           "status_text": "OK",
           "status_custom_key": 10,
-          "supplier_part": 15,
+          "supplier_part": 30,
           "SKU": "OR-1",
           "MPN": null,
           "barcode_hash": "a27e7ec510a443df3da3736d694abce2",
-          "creation_date": "2026-12-29 12:28",
+          "creation_date": "2026-12-29 12:41",
           "stocktake_date": null,
-          "updated": "2026-12-29 12:28",
+          "updated": "2026-12-29 12:41",
           "purchase_price": 0.25,
           "purchase_price_currency": "AUD",
           "allocated": 0.0,
@@ -234,7 +234,7 @@
           "child_items": 0,
           "stale": false,
           "part_detail": {
-            "pk": 11,
+            "pk": 20,
             "IPN": "",
             "barcode_hash": "",
             "category_default_location": null,
@@ -278,15 +278,15 @@
         "status": 200,
         "body": {
           "stockitem": {
-            "pk": 34,
-            "api_url": "/api/stock/34/",
+            "pk": 76,
+            "api_url": "/api/stock/76/",
             "instance": {
-              "pk": 34,
-              "part": 11,
+              "pk": 76,
+              "part": 20,
               "quantity": 10.0,
               "serial": "",
               "batch": "B-1",
-              "location": 6,
+              "location": 9,
               "belongs_to": null,
               "build": null,
               "consumed_by": null,
@@ -299,20 +299,20 @@
               "owner": null,
               "packaging": "Tube",
               "parent": null,
-              "purchase_order": 19,
+              "purchase_order": 61,
               "purchase_order_reference": "PO-0001",
               "sales_order": null,
               "sales_order_reference": null,
               "status": 10,
               "status_text": "OK",
               "status_custom_key": 10,
-              "supplier_part": 15,
+              "supplier_part": 30,
               "SKU": "OR-1",
               "MPN": null,
               "barcode_hash": "a27e7ec510a443df3da3736d694abce2",
-              "creation_date": "2026-12-29 12:28",
+              "creation_date": "2026-12-29 12:41",
               "stocktake_date": null,
-              "updated": "2026-12-29 12:28",
+              "updated": "2026-12-29 12:41",
               "purchase_price": 0.25,
               "purchase_price_currency": "AUD",
               "allocated": null,
@@ -321,7 +321,7 @@
               "child_items": null,
               "stale": null,
               "part_detail": {
-                "pk": 11,
+                "pk": 20,
                 "IPN": "",
                 "barcode_hash": "",
                 "category_default_location": null,
@@ -350,7 +350,7 @@
                 "pricing_max": null
               }
             },
-            "web_url": "/web/stock/item/34"
+            "web_url": "/web/stock/item/76"
           },
           "success": "Match found for barcode data",
           "plugin": "InvenTreeBarcode",
@@ -362,15 +362,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 33,
+              "line_item": 84,
               "quantity": 10,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000001",
-              "location": 6,
+              "location": 9,
               "status": 10,
               "batch_code": "B-1",
               "packaging": "Tube",
@@ -395,24 +395,24 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po-line/33/",
+        "path": "/api/order/po-line/84/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 33,
+          "pk": 84,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 19,
+          "order": 61,
           "project_code": null,
           "quantity": 10.0,
           "reference": "bench-line-6b86b273ff34fce19d6b804eff5a3f57",
           "target_date": null,
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 15,
+          "part": 30,
           "build_order": null,
           "discount": 0.0,
           "overdue": false,
@@ -425,7 +425,7 @@
           "sku": "OR-1",
           "mpn": null,
           "ipn": "",
-          "internal_part": 11,
+          "internal_part": 20,
           "internal_part_name": "Order recording part 1",
           "build_order_detail": null,
           "destination_detail": null
@@ -435,15 +435,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 33,
+              "line_item": 84,
               "quantity": 3,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000002",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -452,12 +452,12 @@
         "status": 201,
         "body": [
           {
-            "pk": 35,
-            "part": 11,
+            "pk": 77,
+            "part": 20,
             "quantity": 3.0,
             "serial": "",
             "batch": "",
-            "location": 6,
+            "location": 9,
             "belongs_to": null,
             "build": null,
             "consumed_by": null,
@@ -470,20 +470,20 @@
             "owner": null,
             "packaging": null,
             "parent": null,
-            "purchase_order": 19,
+            "purchase_order": 61,
             "purchase_order_reference": "PO-0001",
             "sales_order": null,
             "sales_order_reference": null,
             "status": 10,
             "status_text": "OK",
             "status_custom_key": 10,
-            "supplier_part": 15,
+            "supplier_part": 30,
             "SKU": "OR-1",
             "MPN": null,
             "barcode_hash": "a8e095c5a049fcd3cd9f628aca4ee99d",
-            "creation_date": "2026-12-29 12:28",
+            "creation_date": "2026-12-29 12:41",
             "stocktake_date": null,
-            "updated": "2026-12-29 12:28",
+            "updated": "2026-12-29 12:41",
             "purchase_price": 0.25,
             "purchase_price_currency": "AUD",
             "allocated": 0.0,
@@ -492,7 +492,7 @@
             "child_items": 0,
             "stale": false,
             "part_detail": {
-              "pk": 11,
+              "pk": 20,
               "IPN": "",
               "barcode_hash": "",
               "category_default_location": null,
@@ -527,24 +527,24 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po-line/33/",
+        "path": "/api/order/po-line/84/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 33,
+          "pk": 84,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 19,
+          "order": 61,
           "project_code": null,
           "quantity": 10.0,
           "reference": "bench-line-6b86b273ff34fce19d6b804eff5a3f57",
           "target_date": null,
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 15,
+          "part": 30,
           "build_order": null,
           "discount": 0.0,
           "overdue": false,
@@ -557,7 +557,7 @@
           "sku": "OR-1",
           "mpn": null,
           "ipn": "",
-          "internal_part": 11,
+          "internal_part": 20,
           "internal_part_name": "Order recording part 1",
           "build_order_detail": null,
           "destination_detail": null

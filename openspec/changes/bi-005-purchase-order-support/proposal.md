@@ -26,12 +26,12 @@ The operator turns on **Create a purchase order** for a batch. The round then ma
 
 **The Python importer** (`backend/src/invimport/inventree/stockimport.py`). It finds an order by supplier and `supplier_reference`, or makes one, adds a line per input line, creates the stock directly and then sets `purchase_order` on it. It sends `received` on the line, which InvenTree 1.7 marks read-only (`docs/InvenTree API.yaml`). It never issues, receives or completes the order. So its orders are expected to stay Pending with nothing received; this is read from the code, not observed. Its zip of the import's files goes on the order.
 
-**InvenTree 1.7.8,** read from its source at that tag and recorded from the local server on 2026-12-29:
+**InvenTree 1.7.8,** read from its source at that tag and recorded from the local server on 2026-12-29. The [notes](notes.md#what-178-does) list what was read only:
 
 - `POST /api/order/po/` gives the next number when none is sent, and takes `supplier_reference`, `creation_date`, `description` and `tags`. Only the number is unique. An exact `tag_name` filter finds an order by its tag.
 - `POST /api/order/po-line/` adds to an existing line of the same supplier part unless `merge_items` is false. A line names a supplier part, so it needs a supplier part number, and its quantity and price are per pack.
 - `POST /api/order/po/<pk>/receive/` is the only request that raises a line's received count. It creates the stock with its barcode in one transaction, and refuses a barcode already in use. The order must be Placed.
-- `PURCHASEORDER_AUTO_COMPLETE`, on by default, completes an order as soon as every line it has is received. A completed order takes no more lines and can't be reopened. It still takes stock that names it.
+- `PURCHASEORDER_AUTO_COMPLETE`, on by default, completes an order as soon as every line it has is received. A completed order can't be reopened, and takes no more lines unless `PURCHASEORDER_EDIT_COMPLETED_ORDERS` is on. It still takes stock that names it.
 - A direct stock create takes `purchase_order`, but never changes a line's received count.
 
 ## Scope and non-goals

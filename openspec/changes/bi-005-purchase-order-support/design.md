@@ -4,7 +4,7 @@
 
 Read [proposal.md](proposal.md) first. The executor sends one journalled request at a time, never repeats a create it can't prove absent, and derives every step from an approved plan ([effect rules](../../../intake-server/src/execution/effects.md)). This change adds new steps to that plan and one new way of creating stock. It is complex: it touches eight capabilities and external writes, but no new process, store or dependency.
 
-InvenTree facts below were read from its source at tag 1.7.8, then recorded from the local server on 2026-12-29 ([notes](notes.md#what-178-does)). Where one could not be recorded, the text says so.
+InvenTree facts below were read from its source at tag 1.7.8, then recorded from the local server on 2026-12-29 ([notes](notes.md#what-178-does)). The notes list those read from the source only.
 
 ## Goals and constraints
 
@@ -32,7 +32,7 @@ InvenTree gives the number. The app sends none, because the next number can't be
 - **Rejected: finding it by `supplier_reference`.** It isn't unique, and someone else's order can have the same one.
 - **Trade-off.** Each order adds one tag to InvenTree's list.
 
-InvenTree's own duplicate of an order doesn't copy its tag, so two orders share one only when someone adds it by hand.
+Someone who duplicates the order on InvenTree's page copies its tag and number too, because the page fills them into the form. That matters only while the order's ID isn't known, and stops as `order_not_unique`.
 
 ### D3. What the order holds
 
@@ -45,7 +45,7 @@ InvenTree's own duplicate of an order doesn't copy its tag, so two orders share 
 | `order_currency`     | The batch's default currency, if set                                    |
 | `tags`               | The tag of D2                                                           |
 
-Order notes become one note on the order, as a stock item's do, because 1.7 has no `notes` field on an order. InvenTree fixes `creation_date` once the order exists, so preparation says when an order will be dated the day it is made. InvenTree refuses an HTML tag in the description or the order number. The app leaves one out of the title, and stops a number that has one with `order_number_unusable`.
+Order notes become one note on the order, as a stock item's do, because 1.7 has no `notes` field on an order. InvenTree fixes `creation_date` once the order exists, so preparation says when an order will be dated the day it is made. Text is planned as InvenTree stores it, by the rule catalogue records follow (`storedText`). InvenTree refuses text it reads as HTML, such as a tag or `&amp;` (`readsAsHtml`). A title like that is left out, and the description is then `Bench Intake`. A number like that stops with `order_number_unusable`.
 
 After the order is made, its supplier, number and date can no longer be changed in the app. Capture shows them as text with a link to the order. A number kept from before that is longer than InvenTree's 64 characters blocks preparation with `order_number_unusable` too.
 
@@ -75,7 +75,7 @@ The check for anything received covers every order the batch made, including a c
 
 A 400 to a line isn't proof that nothing was stored: InvenTree saves the line and then the order, in two steps. No refusal recorded had stored one, but the source allows it. So after a refusal or a lost reply the app reads the lines again. Found and equal to the plan, the line is confirmed. Found but different, because someone edited it, it settles as `order_line_differs` and rules out only its lot. Not found after a refusal, it was refused. Not found after a lost reply, it is unknown, and takes the operator's answer as other creates do.
 
-**Rejected: updating a line that differs.** It is rare, and a `PATCH` without `auto_pricing` overwrites the price.
+**Rejected: updating a line that differs.** It is rare. An edit must name the line's order and supplier part again, and one that leaves out `auto_pricing` reprices the line from the supplier part's price breaks.
 
 ### D5. Receiving
 

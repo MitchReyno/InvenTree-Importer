@@ -16,7 +16,7 @@
           "previous": null,
           "results": [
             {
-              "pk": 19,
+              "pk": 61,
               "created_by": {
                 "pk": 3,
                 "username": "intake-writer",
@@ -48,7 +48,7 @@
               "project_code_label": null,
               "responsible_detail": null,
               "complete_date": null,
-              "supplier": 10,
+              "supplier": 20,
               "supplier_reference": "OR-1001",
               "supplier_name": "Order recording supplier",
               "total_price": 0.0,
@@ -57,7 +57,7 @@
               "receiving_company": null,
               "delivery_address": null,
               "delivery_address_detail": null,
-              "updated_at": "2026-12-29 12:28"
+              "updated_at": "2026-12-29 12:41"
             }
           ]
         }
@@ -77,7 +77,7 @@
           "previous": null,
           "results": [
             {
-              "pk": 19,
+              "pk": 61,
               "created_by": {
                 "pk": 3,
                 "username": "intake-writer",
@@ -109,7 +109,7 @@
               "project_code_label": null,
               "responsible_detail": null,
               "complete_date": null,
-              "supplier": 10,
+              "supplier": 20,
               "supplier_reference": "OR-1001",
               "supplier_name": "Order recording supplier",
               "total_price": 0.0,
@@ -118,7 +118,7 @@
               "receiving_company": null,
               "delivery_address": null,
               "delivery_address_detail": null,
-              "updated_at": "2026-12-29 12:28"
+              "updated_at": "2026-12-29 12:41"
             }
           ]
         }
@@ -143,7 +143,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/?supplier=10&search=OR-1001&limit=25&offset=0",
+        "path": "/api/order/po/?supplier=20&search=OR-1001&limit=25&offset=0",
         "token": "writer"
       },
       "response": {
@@ -154,7 +154,7 @@
           "previous": null,
           "results": [
             {
-              "pk": 19,
+              "pk": 61,
               "created_by": {
                 "pk": 3,
                 "username": "intake-writer",
@@ -186,7 +186,7 @@
               "project_code_label": null,
               "responsible_detail": null,
               "complete_date": null,
-              "supplier": 10,
+              "supplier": 20,
               "supplier_reference": "OR-1001",
               "supplier_name": "Order recording supplier",
               "total_price": 0.0,
@@ -195,7 +195,7 @@
               "receiving_company": null,
               "delivery_address": null,
               "delivery_address_detail": null,
-              "updated_at": "2026-12-29 12:28"
+              "updated_at": "2026-12-29 12:41"
             }
           ]
         }
@@ -204,7 +204,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/?supplier=10&search=or-1001&limit=25&offset=0",
+        "path": "/api/order/po/?supplier=20&search=or-1001&limit=25&offset=0",
         "token": "writer"
       },
       "response": {
@@ -215,7 +215,7 @@
           "previous": null,
           "results": [
             {
-              "pk": 19,
+              "pk": 61,
               "created_by": {
                 "pk": 3,
                 "username": "intake-writer",
@@ -247,7 +247,7 @@
               "project_code_label": null,
               "responsible_detail": null,
               "complete_date": null,
-              "supplier": 10,
+              "supplier": 20,
               "supplier_reference": "OR-1001",
               "supplier_name": "Order recording supplier",
               "total_price": 0.0,
@@ -256,7 +256,7 @@
               "receiving_company": null,
               "delivery_address": null,
               "delivery_address_detail": null,
-              "updated_at": "2026-12-29 12:28"
+              "updated_at": "2026-12-29 12:41"
             }
           ]
         }
@@ -265,18 +265,106 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/?supplier=10&search=1001&limit=25&offset=0",
+        "path": "/api/order/po/?supplier=20&search=1001&limit=25&offset=0",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "count": 1,
+          "count": 3,
           "next": null,
           "previous": null,
           "results": [
             {
-              "pk": 19,
+              "pk": 65,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-12-29",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0005",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "A<1001>",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": null,
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            },
+            {
+              "pk": 64,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-12-29",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0004",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "A <1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": null,
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            },
+            {
+              "pk": 61,
               "created_by": {
                 "pk": 3,
                 "username": "intake-writer",
@@ -308,7 +396,7 @@
               "project_code_label": null,
               "responsible_detail": null,
               "complete_date": null,
-              "supplier": 10,
+              "supplier": 20,
               "supplier_reference": "OR-1001",
               "supplier_name": "Order recording supplier",
               "total_price": 0.0,
@@ -317,7 +405,7 @@
               "receiving_company": null,
               "delivery_address": null,
               "delivery_address_detail": null,
-              "updated_at": "2026-12-29 12:28"
+              "updated_at": "2026-12-29 12:41"
             }
           ]
         }
@@ -326,7 +414,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/?supplier=10&search=OR-9999&limit=25&offset=0",
+        "path": "/api/order/po/?supplier=20&search=OR-9999&limit=25&offset=0",
         "token": "writer"
       },
       "response": {

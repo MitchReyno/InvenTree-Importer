@@ -7,7 +7,7 @@
     "token": "writer",
     "body": {
       "model_type": "purchaseorder",
-      "model_id": 27,
+      "model_id": 74,
       "title": "Order notes",
       "content": "<p>Order recording</p>"
     }
@@ -15,15 +15,15 @@
   "response": {
     "status": 201,
     "body": {
-      "pk": 3,
+      "pk": 6,
       "template": false,
       "model_type": "order.purchaseorder",
-      "model_id": 27,
+      "model_id": 74,
       "primary": true,
       "title": "Order notes",
       "description": "",
       "content": "<p>Order recording</p>",
-      "updated": "2026-12-29 12:28",
+      "updated": "2026-12-29 12:41",
       "updated_by": 3,
       "updated_by_detail": {
         "pk": 3,

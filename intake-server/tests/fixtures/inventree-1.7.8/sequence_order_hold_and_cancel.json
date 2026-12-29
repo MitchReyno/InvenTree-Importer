@@ -5,14 +5,14 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/26/hold/",
+        "path": "/api/order/po/73/hold/",
         "token": "writer",
         "body": {}
       },
       "response": {
         "status": 201,
         "body": {
-          "pk": 26,
+          "pk": 73,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -29,7 +29,7 @@
           "completed_lines": 0,
           "link": "",
           "project_code": null,
-          "reference": "PO-0007",
+          "reference": "PO-0012",
           "responsible": null,
           "contact": null,
           "address": null,
@@ -46,9 +46,9 @@
           "parameters": [],
           "tags": [],
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_detail": {
-            "pk": 10,
+            "pk": 20,
             "active": true,
             "name": "Order recording supplier",
             "description": "",
@@ -66,20 +66,20 @@
           "receiving_company_detail": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/26/",
+        "path": "/api/order/po/73/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 26,
+          "pk": 73,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -96,7 +96,7 @@
           "completed_lines": 0,
           "link": "",
           "project_code": null,
-          "reference": "PO-0007",
+          "reference": "PO-0012",
           "responsible": null,
           "contact": null,
           "address": null,
@@ -111,7 +111,7 @@
           "project_code_label": null,
           "responsible_detail": null,
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_reference": "",
           "supplier_name": "Order recording supplier",
           "total_price": 0.0,
@@ -120,21 +120,21 @@
           "receiving_company": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/26/issue/",
+        "path": "/api/order/po/73/issue/",
         "token": "writer",
         "body": {}
       },
       "response": {
         "status": 201,
         "body": {
-          "pk": 26,
+          "pk": 73,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -151,7 +151,7 @@
           "completed_lines": 0,
           "link": "",
           "project_code": null,
-          "reference": "PO-0007",
+          "reference": "PO-0012",
           "responsible": null,
           "contact": null,
           "address": null,
@@ -168,9 +168,9 @@
           "parameters": [],
           "tags": [],
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_detail": {
-            "pk": 10,
+            "pk": 20,
             "active": true,
             "name": "Order recording supplier",
             "description": "",
@@ -188,21 +188,21 @@
           "receiving_company_detail": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/26/cancel/",
+        "path": "/api/order/po/73/cancel/",
         "token": "writer",
         "body": {}
       },
       "response": {
         "status": 201,
         "body": {
-          "pk": 26,
+          "pk": 73,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -219,7 +219,7 @@
           "completed_lines": 0,
           "link": "",
           "project_code": null,
-          "reference": "PO-0007",
+          "reference": "PO-0012",
           "responsible": null,
           "contact": null,
           "address": null,
@@ -236,9 +236,9 @@
           "parameters": [],
           "tags": [],
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_detail": {
-            "pk": 10,
+            "pk": 20,
             "active": true,
             "name": "Order recording supplier",
             "description": "",
@@ -256,20 +256,20 @@
           "receiving_company_detail": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "GET",
-        "path": "/api/order/po/26/",
+        "path": "/api/order/po/73/",
         "token": "writer"
       },
       "response": {
         "status": 200,
         "body": {
-          "pk": 26,
+          "pk": 73,
           "created_by": {
             "pk": 3,
             "username": "intake-writer",
@@ -286,7 +286,7 @@
           "completed_lines": 0,
           "link": "",
           "project_code": null,
-          "reference": "PO-0007",
+          "reference": "PO-0012",
           "responsible": null,
           "contact": null,
           "address": null,
@@ -301,7 +301,7 @@
           "project_code_label": null,
           "responsible_detail": null,
           "complete_date": null,
-          "supplier": 10,
+          "supplier": 20,
           "supplier_reference": "",
           "supplier_name": "Order recording supplier",
           "total_price": 0.0,
@@ -310,14 +310,14 @@
           "receiving_company": null,
           "delivery_address": null,
           "delivery_address_detail": null,
-          "updated_at": "2026-12-29 12:28"
+          "updated_at": "2026-12-29 12:41"
         }
       }
     },
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/26/issue/",
+        "path": "/api/order/po/73/issue/",
         "token": "writer",
         "body": {}
       },
@@ -337,8 +337,8 @@
         "path": "/api/order/po-line/",
         "token": "writer",
         "body": {
-          "order": 26,
-          "part": 15,
+          "order": 73,
+          "part": 30,
           "quantity": 1,
           "reference": "bench-line-8527a891e224136950ff32ca212b45bc",
           "merge_items": false,
@@ -348,17 +348,17 @@
       "response": {
         "status": 201,
         "body": {
-          "pk": 47,
+          "pk": 98,
           "line": "",
           "link": "",
           "notes": "",
-          "order": 26,
+          "order": 73,
           "project_code": null,
           "quantity": 1.0,
           "reference": "bench-line-8527a891e224136950ff32ca212b45bc",
           "target_date": null,
           "order_detail": {
-            "pk": 26,
+            "pk": 73,
             "created_by": {
               "pk": 3,
               "username": "intake-writer",
@@ -375,7 +375,7 @@
             "completed_lines": null,
             "link": "",
             "project_code": null,
-            "reference": "PO-0007",
+            "reference": "PO-0012",
             "responsible": null,
             "contact": null,
             "address": null,
@@ -390,7 +390,7 @@
             "project_code_label": null,
             "responsible_detail": null,
             "complete_date": null,
-            "supplier": 10,
+            "supplier": 20,
             "supplier_reference": "",
             "supplier_name": "Order recording supplier",
             "total_price": 0.0,
@@ -399,11 +399,11 @@
             "receiving_company": null,
             "delivery_address": null,
             "delivery_address_detail": null,
-            "updated_at": "2026-12-29 12:28"
+            "updated_at": "2026-12-29 12:41"
           },
           "project_code_label": null,
           "project_code_detail": null,
-          "part": 15,
+          "part": 30,
           "build_order": null,
           "discount": 0.0,
           "overdue": null,
@@ -416,7 +416,7 @@
           "sku": "OR-1",
           "mpn": null,
           "ipn": "",
-          "internal_part": 11,
+          "internal_part": 20,
           "internal_part_name": "Order recording part 1",
           "build_order_detail": null,
           "destination_detail": null

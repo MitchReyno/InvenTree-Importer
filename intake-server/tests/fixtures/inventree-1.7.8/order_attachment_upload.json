@@ -5,13 +5,13 @@
     "method": "POST",
     "path": "/api/attachment/",
     "token": "writer",
-    "body": "<multipart: model_type=purchaseorder, model_id=27, comment=Order recording, attachment=order-recording.zip>"
+    "body": "<multipart: model_type=purchaseorder, model_id=74, comment=Order recording, attachment=order-recording.zip>"
   },
   "response": {
     "status": 201,
     "body": {
-      "pk": 3,
-      "attachment": "/media/attachments/purchaseorder/27/order-recording.zip",
+      "pk": 6,
+      "attachment": "/media/attachments/purchaseorder/74/order-recording.zip",
       "thumbnail": null,
       "filename": "order-recording.zip",
       "link": null,
@@ -28,7 +28,7 @@
       },
       "file_size": 22,
       "model_type": "purchaseorder",
-      "model_id": 27,
+      "model_id": 74,
       "tags": []
     }
   }

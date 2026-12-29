@@ -3,7 +3,7 @@
   "name": "order_attachment_list",
   "request": {
     "method": "GET",
-    "path": "/api/attachment/?model_type=purchaseorder&model_id=27&limit=25&offset=0",
+    "path": "/api/attachment/?model_type=purchaseorder&model_id=74&limit=25&offset=0",
     "token": "writer"
   },
   "response": {
@@ -14,8 +14,8 @@
       "previous": null,
       "results": [
         {
-          "pk": 3,
-          "attachment": "/media/attachments/purchaseorder/27/order-recording.zip",
+          "pk": 6,
+          "attachment": "/media/attachments/purchaseorder/74/order-recording.zip",
           "thumbnail": null,
           "filename": "order-recording.zip",
           "link": null,
@@ -32,7 +32,7 @@
           },
           "file_size": 22,
           "model_type": "purchaseorder",
-          "model_id": 27
+          "model_id": 74
         }
       ]
     }

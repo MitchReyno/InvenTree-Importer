@@ -5,15 +5,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 41,
+              "line_item": 92,
               "quantity": 2,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
-              "location": 6,
+              "location": 9,
               "status": 12345
             }
           ]
@@ -35,15 +35,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 41,
+              "line_item": 92,
               "quantity": 2,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
-              "location": 6,
+              "location": 9,
               "batch_code": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             }
           ]
@@ -65,15 +65,15 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 41,
+              "line_item": 92,
               "quantity": 0,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
-              "location": 6
+              "location": 9
             }
           ]
         }
@@ -94,12 +94,12 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/order/po/19/receive/",
+        "path": "/api/order/po/61/receive/",
         "token": "writer",
         "body": {
           "items": [
             {
-              "line_item": 41,
+              "line_item": 92,
               "quantity": 2,
               "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000007",
               "location": 99999999
