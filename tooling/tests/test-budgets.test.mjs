@@ -530,7 +530,7 @@ test('the command writes every file and test, and fails only for a collected fil
   assert.match(short.stderr, /not in the reports: test-kit: no node:test JUnit report/)
   assert.equal(read().unreported.length, 1)
 
-  // An earlier step's failure skips the one that writes the list; the timings are still kept.
+  // When the step that writes the list fails, the timings are still kept.
   const unlisted = command(
     ...reports,
     '--collection',
@@ -967,6 +967,11 @@ function judge(files, elapsed) {
   return evaluate(files, elapsed, CHECKED_IN.budgets, CHECKED_IN.allow, CHECKED_IN.reference)
 }
 
+/** The scripts run's time on a runner of this speed. */
+function scriptsAt(speed) {
+  return { 'frontend scripts': CHECKED_IN.reference['frontend scripts'] * speed }
+}
+
 function failedGates(files, elapsed) {
   return judge(files, elapsed).violations.filter((line) => line.includes(' s elapsed '))
 }
@@ -989,7 +994,6 @@ const FRONTEND_RUNS = [
       'frontend unit': 9.36,
       'frontend unit-dom': 36.7,
       'frontend policy': 4.67,
-      'frontend scripts': 2.7,
       'frontend feature': 68.7,
     },
   ],
@@ -999,7 +1003,6 @@ const FRONTEND_RUNS = [
       'frontend unit': 15.7,
       'frontend unit-dom': 65.2,
       'frontend policy': 8.73,
-      'frontend scripts': 4.6,
       'frontend feature': 129.8,
     },
   ],
@@ -1007,7 +1010,10 @@ const FRONTEND_RUNS = [
 
 test('no enforced frontend gate fails for the runner’s speed alone', () => {
   for (const [speed, elapsed] of FRONTEND_RUNS) {
-    assert.deepEqual(failedGates(frontendOtherFiles(speed), elapsed), [])
+    assert.deepEqual(
+      failedGates(frontendOtherFiles(speed), { ...elapsed, ...scriptsAt(speed) }),
+      [],
+    )
   }
   for (const [speed, seconds] of [
     [0.98, 436],
@@ -1021,7 +1027,7 @@ test('no enforced frontend gate fails for the runner’s speed alone', () => {
 test('a frontend project that is really slower fails its own gate, on a fast runner and a slow one', () => {
   for (const [speed, elapsed] of FRONTEND_RUNS) {
     for (const gate of [...FRONTEND_OTHER, 'frontend policy']) {
-      const slowGate = { ...elapsed, [gate]: elapsed[gate] * 2.3 }
+      const slowGate = { ...elapsed, ...scriptsAt(speed), [gate]: elapsed[gate] * 2.3 }
       // Its cases, or only its import and setup, which no file's time includes.
       for (const files of [frontendOtherFiles(speed, { [gate]: 2.3 }), frontendOtherFiles(speed)]) {
         const failed = failedGates(files, slowGate)
@@ -1034,7 +1040,7 @@ test('a frontend project that is really slower fails its own gate, on a fast run
 
 test('every frontend file slower at once fails, because the scripts run is mostly start-up', () => {
   const [speed, elapsed] = FRONTEND_RUNS[0]
-  const slow = { ...slowed(elapsed, 1.6), 'frontend scripts': elapsed['frontend scripts'] }
+  const slow = { ...slowed(elapsed, 1.6), ...scriptsAt(speed) }
   assert.deepEqual(
     failedGates(frontendOtherFiles(speed * 1.6), slow).map((line) => line.split(':')[0]),
     ['frontend unit-dom', 'frontend feature'],
@@ -1047,7 +1053,7 @@ test('one frontend file that is really slower fails, and slow feature files do n
     const files = frontendOtherFiles(speed, changed)
     const slow = files.find((file) => file.project === 'unit')
     const given = files.map((file) => (file === slow ? { ...file, seconds: 6 } : file))
-    assert.deepEqual(judge(given, elapsed).violations, [
+    assert.deepEqual(judge(given, { ...elapsed, ...scriptsAt(speed) }).violations, [
       `${slow.file}: 6.00 s over the unit budget of 2.6 s × 1.50 for this run's speed`,
     ])
   }
