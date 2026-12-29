@@ -22,7 +22,7 @@ This is the second of four changes agreed on 2026-12-18. [`bi-070-confidence-and
 - Needs [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/) (archived 2026-12-20): the levels, the sources summary, a lot's facts apart from its identity, `alternatives`, `why` and "could not determine".
 - [`bi-050-match-provisional-answers`](../../bi-050-match-provisional-answers/) (BI-050) stays a separate change (DF-4). It should build its provisional Match answers on this change's provisional mechanism; [notes.md](notes.md) carries that follow-up.
 - [`bi-048-match-with-examine`](../../bi-048-match-with-examine/) (BI-048) is independent.
-- [`bi-072-notify-sessions-of-overrides`](../../bi-072-notify-sessions-of-overrides/) (BI-072) comes next. It tells the session that gave a value when the operator's answer or edit replaces it; this change does not.
+- [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/) (BI-072) comes next. It tells the session that gave a value when the operator's answer or edit replaces it; this change does not.
 - [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) (BI-068) exists partly because a field hold makes a lot ready later than its batch.
 
 ## Current behavior and evidence

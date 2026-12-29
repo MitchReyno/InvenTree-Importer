@@ -62,11 +62,11 @@ A full plan for this change was drafted in #1009 and stopped after two review ro
 5. **Proof of delivery.** The group's control cursor cannot prove that a session never saw a lot.
 6. **Recovery.** Recovery was planned on a connection that cannot requeue a lot, and it treated a lost provider conversation as an interruption.
 
-Findings 3 to 5 are about delivering new work to a running session and knowing it arrived. That is the delivery [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) builds, which is why this change comes after it.
+Findings 3 to 5 are about delivering new work to a running session and knowing it arrived. That is the delivery [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) builds, which is why this change comes after it.
 
 ## Relation to other work
 
-- Needs [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/): both change how lots stay in running sessions.
+- Needs [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/): both change how lots stay in running sessions.
 - The direct fix's quiet period and slot check stay in place. A join is tried first for a late lot, and the claim's wait covers the rest.
 
 ## Open decisions

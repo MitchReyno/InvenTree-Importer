@@ -21,7 +21,7 @@ Processing › Overview SHALL show:
 - progress per step from retained step state, never a single percentage, as one bar with each step's count linking to its step page;
 - a table of lots with each step's state for that lot, linking to that step for the lot, in place of a separate list repeating the step states;
 - every agent session for the batch, with its step, subject, state and latest status line;
-- Needs you: everything the batch header counts as needing the operator, agent questions first and oldest first, each tagged with the tab that owns it and, for a question, its step and the assumption in use;
+- Needs you: everything the batch header counts as needing the operator, agent questions first (those marked as blocking approval, then the oldest), then the problems agents flagged, each tagged with the tab that owns it and, for a question, its step and the assumption in use;
 - an instruction field for the whole batch;
 - recent activity.
 
