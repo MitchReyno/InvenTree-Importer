@@ -38,7 +38,7 @@ const [LINE_READ] = (
 export const PENDING = 10
 export const PLACED = 20
 const ON_HOLD = 25
-const COMPLETE = 30
+export const COMPLETE = 30
 const CANCELLED = 40
 const STATUS_TEXT: Record<number, string> = {
   [PENDING]: 'Pending',

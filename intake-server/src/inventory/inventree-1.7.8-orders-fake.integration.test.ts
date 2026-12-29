@@ -424,8 +424,20 @@ describe('inventree-1.7.8-orders-fake', () => {
     await fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', true)
     await receive(closed.pk, receipt(closed.lines[0]!))
     assert.strictEqual(await statusOf(closed.pk), 20)
-    await receive(closed.pk, receipt(closed.lines[1]!))
+    const last = receipt(closed.lines[1]!)
+    await receive(closed.pk, last)
     assert.strictEqual(await statusOf(closed.pk), 30)
+    // A repeat that raced the last receipt loaded the order before it was complete.
+    await fake.fault('order_receive_raced')
+    const raced = stepsOf('sequence_receive_twice_at_once')[1]!.response
+    assert.deepEqual((await receive(closed.pk, last)).body, raced.body)
+    const pending = await placedOrder([{}], false)
+    const early = receipt(pending.lines[0]!, { barcode: last.items[0]!.barcode })
+    assert.notDeepEqual((await receive(pending.pk, early)).body, raced.body)
+    // A virtual part's barcode is never stored, so it can't be taken.
+    const virtual = await placedOrder([{ part: VIRTUAL }])
+    const taken = receipt(virtual.lines[0]!, { barcode: last.items[0]!.barcode })
+    assert.deepEqual(await receive(virtual.pk, taken), { status: 201, body: [] })
     const setting = await send('GET', '/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/')
     assert.deepEqual(setting.body, { key: 'PURCHASEORDER_AUTO_COMPLETE', value: true })
   })

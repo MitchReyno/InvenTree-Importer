@@ -21,6 +21,7 @@ import {
 import { statusNamed, stockDetails, storeStockDetails } from './inventree-1.5.0-stock-details.ts'
 import { supplierPartRow, type SupplierPartRow } from './inventree-1.7.8-order-links.ts'
 import {
+  COMPLETE,
   decimalText,
   lineRow,
   moveOrder,
@@ -113,7 +114,9 @@ async function receivedPrice(client: Client, line: LineRow, pack: number): Promi
  * quantity is in the supplier part's packs, and the item's in pieces.
  *
  * `order_receive_raced` words that refusal as InvenTree does when the first receipt lands between its
- * two checks (`sequence_receive_twice_at_once.json`), which requests taking turns can't show.
+ * two checks (`sequence_receive_twice_at_once.json`), which requests taking turns can't show. It
+ * loaded the order before that receipt, so one that completed the order isn't seen, and a virtual
+ * part's barcode is never stored (`receive_line_items`, order/models.py; neither is recorded).
  */
 export async function receiveOrder({
   client,
@@ -151,16 +154,16 @@ export async function receiveOrder({
   if (!line || 'refused' in item.details || Object.keys(refused).length === 1) {
     return { status: 400, body: { items: { 0: refused } } }
   }
-  if (order.status !== PLACED) {
+  if (order.status !== PLACED && !(raced && order.status === COMPLETE)) {
     const reason = "Lines can only be received against an order marked as 'PLACED'"
     return { status: 400, body: { non_field_errors: [reason] } }
-  }
-  if (raced) {
-    return { status: 400, body: RACED }
   }
   const part = await supplierPartRow(client, line.supplier_part)
   if (line.purchase_order !== order.pk || !part) {
     return unmodelledAnswer('receive_line')
+  }
+  if (raced && !part.virtual) {
+    return { status: 400, body: RACED }
   }
   const price = await receivedPrice(client, line, part.pack)
   if (!price) {

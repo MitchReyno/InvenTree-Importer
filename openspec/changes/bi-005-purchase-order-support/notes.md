@@ -105,3 +105,5 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - The fake could word a refused barcode in only one of InvenTree's two ways. The `order_receive_raced` fault gives the other, and task 5 now names both.
 - Minor: an import in two parts, a comment on the order of a list, and a date in year 0.
 - Not changed: a description with half of a surrogate pair passes the check all stored text shares. Normal input can't hold one.
+
+**Round 2 (`9b6757744`, the same reviewer).** Nothing blocks. With the new fault, a repeat of the receipt that completed an order was refused for the order's status. InvenTree loaded the order before that receipt, so it refuses the barcode instead. Fixed, with a test. The commit's impact record says a fault clears itself after one request. It doesn't; each test clears it first.
