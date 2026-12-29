@@ -147,8 +147,27 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:56+11:00, impact check before round 18.** The guide digests were computed again. Read the delta's failure rules against every lookup state.
 
+- **Round 18**, Codex gpt-6.3-astra on `d728a1966`: 1 blocking, 1 not.
+  - An operator's identity answer took the first company of that name, whatever its case (Pre-existing, and easier to reach now). It asks when more than one has it.
+  - The state table lacked task 2's `category` column. Added.
+
+- **2026-12-30T06:01+11:00, impact check before round 19.** Searched the frontend, contracts and server for every place that finds a company by name (`model === 'company'`, `toLowerCase() ===`, `companiesFor`, `likelyMatch`, `companiesAgree`, `sameCompanyName`). Two choose one for a record: `makerFromMatch` and `manufacturerNamed`. Both now need exactly one. `likelyMatch` only suggests, and the operator confirms.
+
+- **Round 19**, Codex gpt-6.3-astra on `03f55b21d`: 1 blocking, 2 not.
+  - An open page never took a record another session read, as a read doesn't raise the batch's revision, so an identity answer could miss the second company. The page takes such records now, also over unsaved edits. A read during the save is #1615.
+  - A lookup test's match lacked fields (Pre-existing), and the tasks named a migration that has merged. Both fixed.
+
+- **2026-12-30T06:11+11:00, impact check before round 20.** Every reader of the page's batch gets the added records: pickers list them, drafts follow field values and don't reset, and the saved snapshot keeps them. The batch stays the same object when nothing was read. The page's own reads use the same function.
+
+- **Round 20**, Codex gpt-6.3-astra on `cc88a63f3`: 2 blocking, 1 not. All three came from round 19's page change, or were ways its copy can still lag.
+  - Rounds 18 to 20 are one class: the page decides which company a name means from its own copy of the batch. Another patch there can't end it, so round 19's page change is gone, and #1615 covers the whole class.
+
+- **2026-12-30T08:05+11:00.** #1615 is fixed first, on its own branch from main (#1617): the server checks the name under its lock. This branch is rebased on it, and its own changes for rounds 18 to 20 are dropped, code, tests and delta.
+  - Impact check before round 21: no page file for identity answers differs from that branch. The one other place that finds a company by name is "Use Research's part" (#1616).
+
 ## Open items
 
+- \#1616 (Pre-existing, and easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
 - \#1608 (Pre-existing): a proposal that cites a category or company the batch hasn't read is accepted, though Records doesn't use it.
 - \#1609 (Pre-existing): Records uses the first of Research's outputs for a Part and hides that another disagrees.

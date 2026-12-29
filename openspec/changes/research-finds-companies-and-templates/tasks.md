@@ -43,7 +43,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm contracts:check`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, the lookup's unit files, and `pnpm db:intake test:files` for the exchange, sequence, stage policy and grants files. Flow test: `processing-stages` through `serve.service.integration.test.ts`.
 
-- Risks and decisions: another open PR holds migration 0115, so check the number and the pack digests again before merging.
+- Risks and decisions: this uses migration 0116. Check the number and the pack digests again before merging.
 
 - [x] 1.1 Confirm the callers of the lookup, the readers of its answer and which tests pin the digests.
 
