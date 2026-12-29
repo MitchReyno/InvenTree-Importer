@@ -247,6 +247,10 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 12.** The company search joins two reads and already drops a company both have, so only a repeat within one read is refused.
 
+- **Round 12**, Codex gpt-6.3-astra on `f15d11d18`: 1 blocking, 1 not. Both fixed. Joining a company search's two reads hid a repeat in the second. Each page InvenTree gives is now checked before anything is done with it. The listing's reader already refused a repeat, so its check and a test the reader couldn't reach were removed.
+
+- **2026-12-30, impact check before round 13.** Every list read by `inventree.service.ts`: categories, templates and both company pages go through `unrepeated`, and links through `proveCompleteList`.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

@@ -56,8 +56,11 @@ const foundTemplate = (template: ListedTemplate): FoundTemplate => ({
   model_type: template.model_type,
 })
 
-/** A list that repeats a record has lost another, so it can't be given as the whole answer. */
-function unrepeated(found: Found): Found {
+/**
+ * One page as InvenTree gave it. A page that repeats a record has lost another, so it can't be given
+ * as the whole answer. `linkedTemplates` checks its own.
+ */
+function unrepeated<Page extends Found>(found: Page): Page {
   if (new Set(found.matches.map(({ pk }) => pk)).size < found.matches.length) {
     throw new Error('lookup_list_repeats_a_record')
   }
@@ -84,7 +87,7 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
       manufacturer: row.is_manufacturer,
       supplier: row.is_supplier,
     }))
-    return { matches, total: page.count }
+    return unrepeated({ matches, total: page.count })
   }
 
   async function readTemplate(pk: string): Promise<RecordFacts | 'not_found' | 'unusable'> {
@@ -118,7 +121,7 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
             ]
           : [],
       )
-      return { matches, total: found.coverage.total }
+      return unrepeated({ matches, total: found.coverage.total })
     },
     /**
      * InvenTree needs every word of a search (`SEARCH_ORDER_FILTER`, `CompanyList`,
@@ -156,7 +159,7 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
       ) {
         throw new Error('template_search_unavailable')
       }
-      return { matches: page.rows.map(foundTemplate), total: page.count }
+      return unrepeated({ matches: page.rows.map(foundTemplate), total: page.count })
     },
   }
 
@@ -232,18 +235,17 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
       template: foundTemplate(row.template),
       inherited: row.category !== category,
     }))
-    return unrepeated({
+    return {
       matches: [
         ...matches.filter(({ inherited }) => !inherited),
         ...matches.filter(({ inherited }) => inherited),
       ],
       total: listed.count,
-    })
+    }
   }
 
   return {
-    search: async (kind: CatalogueSearchKindDto, query: string) =>
-      unrepeated(await searches[kind](query)),
+    search: (kind: CatalogueSearchKindDto, query: string) => searches[kind](query),
     read: (kind: VocabularyKindDto, pk: string) => reads[kind](pk),
     links,
   }
