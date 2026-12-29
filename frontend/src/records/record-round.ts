@@ -2,7 +2,7 @@ import type { RecordRoundDto } from '@invimport/contracts'
 
 /** Whether the note on a record's round asks for something, or only says where it came from. */
 export const recordRoundWarns = ({ outcome, changed_since }: RecordRoundDto) =>
-  changed_since === true || outcome === 'gone' || outcome === 'unknown'
+  changed_since === true || outcome !== 'made'
 
 /** What the round that has a new record did with it. */
 export function recordRoundText(made: RecordRoundDto) {
@@ -19,7 +19,8 @@ export function recordRoundText(made: RecordRoundDto) {
     case 'made':
       return `${round} made this in InvenTree${named}. ${next}`
     case 'kept':
-      return `You kept the one ${round.toLowerCase()} left in InvenTree${named}.`
+      // It is kept only when it was read and found to differ.
+      return `${round} couldn’t confirm it made this. You kept ${made.pk === undefined ? 'the record' : `number ${made.pk}`} in InvenTree as it is, and it differs from what’s shown here.`
     case 'gone':
       return `${round} sent this to InvenTree, and it, or the Part it was for, has been deleted there since.`
     case 'unknown':
