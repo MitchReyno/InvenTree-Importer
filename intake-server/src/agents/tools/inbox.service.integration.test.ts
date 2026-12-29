@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import type { Pool, PoolClient } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
@@ -133,46 +133,48 @@ describe('acknowledging a steered turn’s items', () => {
           kind: 'chat',
           payload: { text: key },
         })
-      const settled = await runSessionTurn(
-        {
-          pool: dropping.pool,
-          config: fixture.config,
-          host: {
-            codexExecutable: 'unused',
-            claudeExecutable: 'unused',
-            stateRoot,
-            env: {},
-          },
-          toolUrl: url,
-          drivers: {
-            'synthetic-session/1': async (turn) => {
-              const items: string[] = []
-              for (const key of ['first', 'second']) {
-                items.push((await submit(key)).item_id)
-              }
-              for (const item of items) {
+      const settled = await ownedTask(own, (signal) =>
+        runSessionTurn(
+          {
+            pool: dropping.pool,
+            config: fixture.config,
+            host: {
+              codexExecutable: 'unused',
+              claudeExecutable: 'unused',
+              stateRoot,
+              env: {},
+            },
+            toolUrl: url,
+            drivers: {
+              'synthetic-session/1': async (turn) => {
+                const items: string[] = []
+                for (const key of ['first', 'second']) {
+                  items.push((await submit(key)).item_id)
+                }
+                for (const item of items) {
+                  dropping.drop()
+                  assert.isUndefined(await turn.nextDelivery())
+                  const next = await turn.nextDelivery()
+                  assert.include(next?.text, item)
+                  given.push(item)
+                  turn.onDelivered(next!.seq)
+                }
+                assert.isUndefined(await turn.nextDelivery())
+
+                // The agent reads an item for itself between a failed read and the next.
+                const { seq } = await submit('third')
                 dropping.drop()
                 assert.isUndefined(await turn.nextDelivery())
-                const next = await turn.nextDelivery()
-                assert.include(next?.text, item)
-                given.push(item)
-                turn.onDelivered(next!.seq)
-              }
-              assert.isUndefined(await turn.nextDelivery())
-
-              // The agent reads an item for itself between a failed read and the next.
-              const { seq } = await submit('third')
-              dropping.drop()
-              assert.isUndefined(await turn.nextDelivery())
-              await transaction(fixture.runner.pool, (client) =>
-                acknowledgeSessionInbox(client, lead.job, lead.attempt, BigInt(seq)),
-              )
-              assert.isUndefined(await turn.nextDelivery())
+                await transaction(fixture.runner.pool, (client) =>
+                  acknowledgeSessionInbox(client, lead.job, lead.attempt, BigInt(seq)),
+                )
+                assert.isUndefined(await turn.nextDelivery())
+              },
             },
           },
-        },
-        lead.attempt,
-        new AbortController().signal,
+          lead.attempt,
+          signal,
+        ),
       )
       assert.lengthOf(given, 2)
       assert.notStrictEqual(settled, 'failed')

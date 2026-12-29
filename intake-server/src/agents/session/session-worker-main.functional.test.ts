@@ -297,7 +297,11 @@ describe('session-worker', () => {
 
       // A table gone from under the worker is no brief failure.
       await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
-      await until(() => worker.exitCode !== null, 'the worker stops')
+      // Its last output can arrive after it has exited.
+      await until(
+        () => worker.exitCode !== null && records('session_agent_stopped').length > 0,
+        'the worker stops',
+      )
       const [stopped] = records('session_agent_stopped')
       assert.strictEqual(stopped?.code, 'session_agent_failed', output)
     },
