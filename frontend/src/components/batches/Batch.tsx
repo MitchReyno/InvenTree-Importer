@@ -485,6 +485,11 @@ export function Batch({
         editIntent.current = null
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
+      } else if (refusal.kind === 'manufacturer_ambiguous') {
+        // Nothing was applied: the answer stays, and its form offers the companies this reads.
+        editIntent.current = null
+        setError(refusal.message)
+        await readObservations()
       } else if (refusal.kind === 'refused') {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key,
         // unless an earlier send of this one may still have been saved.
@@ -508,6 +513,15 @@ export function Batch({
       await retrySavedValues()
     }
     return false
+  }
+
+  /** Takes the records the batch has read since, which no revision tells of. */
+  async function readObservations() {
+    const latest = await client.read(id).catch(() => undefined)
+    if (latest) {
+      const { observations } = latest
+      setAccepted((current) => current && { ...current, batch: { ...current.batch, observations } })
+    }
   }
 
   async function observe(

@@ -29,6 +29,13 @@ export class FieldQuestionChangedError extends CaptureError {
   }
 }
 
+/** An identity answer refused because several companies the batch has read have the name it gave. */
+export class ManufacturerAmbiguousError extends CaptureError {
+  constructor(public readonly companies: readonly { pk: string; name: string }[]) {
+    super(409, 'manufacturer_ambiguous')
+  }
+}
+
 export function fail(code: string, status = 422, fields?: readonly string[]): never {
   throw new CaptureError(status, code, fields)
 }

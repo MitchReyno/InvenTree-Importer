@@ -1,9 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
-import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import {
+  manufacturersNamed,
+  type CaptureSnapshotDto,
+  type FieldQuestionDto,
+} from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
-import { Input, Label } from '#/forms'
+import { ChoicePicker, Input, Label } from '#/forms'
 import { categoryChoices } from '#/records/catalogue-drafts'
 import {
   forgetSent,
@@ -87,12 +91,14 @@ export function useIdentityAnswer({
   const prefilled: Draft = {
     mpn: answering?.identity?.mpn ?? '',
     manufacturer: answering?.identity?.manufacturer ?? '',
+    manufacturerPk: '',
     name: lot?.label ?? '',
     categoryId:
       categories.find((category) => category.value === answering?.categoryId)?.value ?? '',
   }
   // Until the operator changes it, the form holds the agent's values, asked about or not.
   const draft: Draft = { ...prefilled, ...answer?.edits }
+  const makers = manufacturersNamed(batch, draft.manufacturer)
   const edited = (Object.keys(draft) as (keyof Draft)[]).some(
     (name) => draft[name] !== prefilled[name],
   )
@@ -124,6 +130,10 @@ export function useIdentityAnswer({
 
   const edit = (edits: OpenAnswer['edits']) => change({ edits })
 
+  // A company was chosen for the name it was offered for.
+  const giveMaker = (manufacturer: string) =>
+    change({ makerSet: true, edits: { manufacturer, manufacturerPk: '' } })
+
   const close = () => {
     forgetSent(key)
     setUnsent(null)
@@ -150,7 +160,18 @@ export function useIdentityAnswer({
       const [change, then] = planned.edits
       last = !then
       // Only the edit that sets the identity answers the question.
-      return { change, ...(last ? { field_basis: { lot_id: lotId, basis } } : {}) }
+      return {
+        change,
+        ...(last
+          ? {
+              field_basis: {
+                lot_id: lotId,
+                basis,
+                manufacturer_name: planned.manufacturerName,
+              },
+            }
+          : {}),
+      }
     }
 
     const step = async (on: CaptureSnapshotDto, after?: string) => {
@@ -223,7 +244,9 @@ export function useIdentityAnswer({
           onChoose={() => {
             edit({
               mpn: option.value,
-              ...(answer?.makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
+              ...(answer?.makerSet
+                ? {}
+                : { manufacturer: option.manufacturer ?? '', manufacturerPk: '' }),
             })
           }}
         />
@@ -233,7 +256,7 @@ export function useIdentityAnswer({
           key={`maker:${option.id}`}
           option={option}
           disabled={off}
-          onChoose={() => change({ makerSet: true, edits: { manufacturer: option.value } })}
+          onChoose={() => giveMaker(option.value)}
         />
       ))}
       {!open && (
@@ -260,11 +283,20 @@ export function useIdentityAnswer({
               value={draft.manufacturer}
               maxLength={256}
               disabled={off}
-              onChange={(event) =>
-                change({ makerSet: true, edits: { manufacturer: event.target.value } })
-              }
+              onChange={(event) => giveMaker(event.target.value)}
             />
           </Label>
+          {makers.length > 1 && (
+            <ChoicePicker
+              label="Which manufacturer"
+              noun="manufacturers"
+              placeholder="Choose a manufacturer…"
+              choices={makers.map(({ pk, label }) => ({ value: pk, label: `${label} (#${pk})` }))}
+              value={draft.manufacturerPk}
+              disabled={off}
+              onChange={(manufacturerPk) => change({ makerSet: true, edits: { manufacturerPk } })}
+            />
+          )}
           {kind !== 'set_mpn' && (
             <>
               <Label>

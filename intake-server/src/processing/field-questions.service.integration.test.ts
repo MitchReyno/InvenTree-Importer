@@ -303,7 +303,7 @@ describe('field questions', () => {
     const start = async (basis: string) =>
       fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batchId)).revision,
-        field_basis: { lot_id: led.lot.id, basis },
+        field_basis: { lot_id: led.lot.id, basis, manufacturer_name: null },
         change: {
           kind: 'start_part',
           label: 'Red LED',
@@ -480,7 +480,7 @@ describe('field questions', () => {
     const edit = async (change: object, basis?: string) =>
       fixture.http(`/batches/${batch.batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batch.batchId)).revision,
-        ...(basis ? { field_basis: { lot_id: led.lot.id, basis } } : {}),
+        ...(basis ? { field_basis: { lot_id: led.lot.id, basis, manufacturer_name: null } } : {}),
         change,
       })
     const identityAsked = async () =>

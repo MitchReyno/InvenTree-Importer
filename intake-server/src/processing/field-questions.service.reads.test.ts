@@ -81,7 +81,7 @@ describe('field questions service reads', () => {
     assert.instanceOf(refused, FieldQuestionChangedError)
     assert.deepEqual((refused as FieldQuestionChangedError).questions, [])
 
-    const basis = { lot_id: TEST_IDS.lot, basis: 'a'.repeat(64) }
+    const basis = { lot_id: TEST_IDS.lot, basis: 'a'.repeat(64), manufacturer_name: null }
     const edit = await refusal(hooks.checkFieldBasis(reader.client, counted(), basis))
     assert.instanceOf(edit, FieldQuestionChangedError)
   })

@@ -11,7 +11,7 @@ import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
-import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
+import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
 import {
   category as inInventree,
   categoryCatalogue,
@@ -143,7 +143,7 @@ describe('useIdentityAnswer', () => {
         },
         lot_ids: [lotId],
       },
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
     )
   })
 
@@ -168,7 +168,11 @@ describe('useIdentityAnswer', () => {
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
     await user.click(confirm)
     expect(save).toHaveBeenCalledOnce()
-    expect(save.mock.calls[0][1]).toEqual({ lot_id: lotId, basis: newer })
+    expect(save.mock.calls[0][1]).toEqual({
+      lot_id: lotId,
+      basis: newer,
+      manufacturer_name: 'Lite-On',
+    })
   })
 
   it('is unsaved from the first change until its answer is saved', async () => {
@@ -336,7 +340,7 @@ describe('useIdentityAnswer', () => {
           category: identityRef(IDENTITY_IDS.category, 'category', '81'),
         }),
       }),
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
     )
   })
 
@@ -393,7 +397,7 @@ describe('useIdentityAnswer', () => {
           },
         }),
       }),
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' },
       '10',
     ])
     expect(report).toHaveBeenLastCalledWith(false)
@@ -426,7 +430,7 @@ describe('useIdentityAnswer', () => {
     // The manufacturer is saved, so only the start is sent again.
     expect(next.save).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'start_part' }),
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' },
     )
     expect(within(next.lines).queryByRole('textbox')).toBeNull()
   })
@@ -455,7 +459,39 @@ describe('useIdentityAnswer', () => {
         target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
         operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT', base: null },
       },
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
+    )
+  })
+  it('asks which of two like-named manufacturers it is, and sends the one chosen', async () => {
+    const user = userEvent.setup()
+    const started = identityBatch({ mode: 'create', spec: { manufacturer: null } })
+    const known = started.observations.find((item) => item.model === 'company')!
+    const other = { ...known, id: identityId(903), pk: '62', label: 'LITE-ON' }
+    const { save, lines } = show({ ...started, observations: [...started.observations, other] })
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    const confirm = within(lines).getByRole('button', { name: 'Confirm identity' })
+    await user.click(confirm)
+    expect(within(lines).getByRole('alert')).toHaveTextContent('Lite-On (#61), LITE-ON (#62)')
+    expect(save).not.toHaveBeenCalled()
+
+    await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)', lines)
+    // Another name drops the choice made for this one.
+    const maker = within(lines).getByRole('textbox', { name: 'Manufacturer' })
+    await user.type(maker, 'x')
+    expect(within(lines).queryByRole('combobox', { name: 'Which manufacturer' })).toBeNull()
+    await user.type(maker, '{Backspace}')
+    await user.click(confirm)
+    expect(save).not.toHaveBeenCalled()
+
+    await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)', lines)
+    await user.click(confirm)
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        operation: expect.objectContaining({
+          company: identityRef(identityId(903), 'company', '62'),
+        }),
+      }),
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: null },
     )
   })
 })

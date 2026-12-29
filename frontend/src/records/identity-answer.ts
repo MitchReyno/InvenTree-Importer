@@ -1,4 +1,5 @@
 import type { CaptureEditDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { severalManufacturers } from '#/capture/command-refusal'
 import { categoryChoices, manufacturerNamed } from './catalogue-drafts'
 
 type Change = CaptureEditDto['change']
@@ -8,6 +9,8 @@ type Category = CapturePartSpecDto['category']
 export type IdentityAnswer = {
   mpn: string
   manufacturer: string
+  /** The company the operator chose, when several have that name. */
+  manufacturerPk?: string
   /** For a lot with no Part, or a Part with no spec: the new Part's name and category choice. */
   name?: string
   categoryId?: string
@@ -35,7 +38,8 @@ export function identityAnswerKind(batch: CaptureSnapshotDto, lotId: string) {
  * one edit (a draft's `then` takes only a record change), so a new manufacturer is drafted first
  * and the start is planned again once the batch holds the draft. Only the edit setting the identity
  * answers the question, so only it carries the basis. A `set_mpn` is made from the manufacturer the
- * Part had in `seen`, so one saved since is refused.
+ * Part had in `seen`, so one saved since is refused. `manufacturerName` is what the server checks
+ * the company against, and null when the operator chose the company itself.
  */
 export function identityAnswerEdits(
   batch: CaptureSnapshotDto,
@@ -44,7 +48,7 @@ export function identityAnswerEdits(
   newId: () => string,
   /** The batch the operator answered on, when the edits are planned on a later one. */
   seen: CaptureSnapshotDto = batch,
-): { edits: Change[] } | { problem: string } {
+): { edits: Change[]; manufacturerName: string | null } | { problem: string } {
   const mpn = answer.mpn.trim()
   const name = answer.manufacturer.trim()
   if (!mpn || !name) {
@@ -54,12 +58,18 @@ export function identityAnswerEdits(
   if (!lot) {
     return { problem: 'This lot is no longer in the batch.' }
   }
-  const maker = manufacturerNamed(batch, name, newId)
-  const draft = maker.create ? [maker.create] : []
   const kind = identityAnswerKind(batch, lotId)
   if (!kind) {
     return { problem: 'This lot’s Part is an existing InvenTree Part; change it in Review.' }
   }
+  const maker = manufacturerNamed(batch, name, newId, answer.manufacturerPk)
+  if ('several' in maker) {
+    return {
+      problem: severalManufacturers(maker.several.map(({ pk, label }) => ({ pk, name: label }))),
+    }
+  }
+  const draft = maker.create ? [maker.create] : []
+  const manufacturerName = maker.chosen ? null : name
   if (kind === 'set_mpn') {
     const part = batch.parts.find((item) => item.id === lot.part_subject_id)!
     const read = seen.parts.find((item) => item.id === part.id)?.choice
@@ -79,6 +89,7 @@ export function identityAnswerEdits(
           ? { ...maker.create, then: setMpn }
           : setMpn,
       ],
+      manufacturerName,
     }
   }
   const category = categoryChoices(batch).find((item) => item.value === answer.categoryId)
@@ -101,5 +112,6 @@ export function identityAnswerEdits(
         ? { kind: 'start_part', label: partName, spec, lot_ids: [lotId] }
         : { kind: 'part', id: lot.part_subject_id!, choice: { mode: 'create', spec } },
     ],
+    manufacturerName,
   }
 }
