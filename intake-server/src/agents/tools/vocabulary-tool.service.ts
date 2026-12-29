@@ -1,8 +1,10 @@
 import type { PoolClient } from 'pg'
-import type {
-  BriefVocabularyEntryDto,
-  CategoryLookupDto,
-  SessionReadVocabularyArgsDto,
+import {
+  CATALOGUE_LOOKUP_KINDS,
+  type BriefVocabularyEntryDto,
+  type CatalogueLookupDto,
+  type CatalogueLookupKindDto,
+  type SessionReadVocabularyArgsDto,
 } from '@invimport/contracts'
 import { observationsInTransaction } from '#/capture/capture.service.ts'
 import { storableText } from '#/db/storable-text.ts'
@@ -10,7 +12,8 @@ import {
   requestLookup,
   settledLookup,
   type SettledLookup,
-} from '#/agents/category-lookup/ask.service.ts'
+} from '#/agents/catalogue-lookup/ask.service.ts'
+import type { FoundCategory, FoundCompany } from '#/agents/catalogue-lookup/lookup-model.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import type { SessionPrincipal } from './capability.service.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
@@ -18,33 +21,46 @@ import { ok, validated, withSession } from './session-envelope.service.ts'
 import type { SessionToolContext, SessionToolOutput } from './session-tool-context.ts'
 import { readVocabulary } from './stage-reads.service.ts'
 
-/** The text to search InvenTree for, or null when the call asks for no InvenTree search. */
-function categoryQuery({ kind, search, page_token }: SessionReadVocabularyArgsDto) {
-  if (kind !== 'category' || search === undefined || page_token !== undefined) {
+const isLookupKind = (kind: string | undefined): kind is CatalogueLookupKindDto =>
+  (CATALOGUE_LOOKUP_KINDS as readonly (string | undefined)[]).includes(kind)
+
+/** The search to make of InvenTree, or null when the call asks for none. */
+function inventreeSearch({ kind, search, page_token }: SessionReadVocabularyArgsDto) {
+  if (!isLookupKind(kind) || search === undefined || page_token !== undefined) {
     return null
   }
   const query = search.trim()
   if (!query || /\p{Cc}/u.test(query) || !storableText(query)) {
-    throw new ToolRefusal('validation_failed', 'Search for a category by plain text.', [
+    throw new ToolRefusal('validation_failed', 'Search by plain text.', [
       { path: '/search', rule: 'schema', reason: 'Give words, without line breaks or tabs.' },
     ])
   }
-  return query
+  return { model: kind, query }
 }
 
-function requireAlone(input: SessionReadVocabularyArgsDto) {
-  if (Object.keys(input).length > 1) {
-    throw new ToolRefusal('validation_failed', 'Send category alone, to read that one category.', [
-      { path: '/category', rule: 'schema', reason: 'Leave out kind, search and page_token.' },
+/** The one record the call asks for by ID, or null when it asks for none. */
+function inventreeRecord({ kind, pk, ...more }: SessionReadVocabularyArgsDto) {
+  if (pk === undefined) {
+    return null
+  }
+  if (!isLookupKind(kind) || Object.keys(more).length > 0) {
+    throw new ToolRefusal('validation_failed', 'To read one record, send its kind and pk alone.', [
+      {
+        path: '/pk',
+        rule: 'schema',
+        reason: `Send kind (${CATALOGUE_LOOKUP_KINDS.join(' or ')}) with it, and leave out search and page_token.`,
+      },
     ])
   }
+  return { model: kind, pk }
 }
 
-/** The batch's categories Research can cite, oldest read first, so the last of one ID is its latest. */
-async function heldCategories(
+/** The batch's records of a kind Research can cite, oldest read first, so the last of one ID is its latest. */
+async function heldRecords(
   client: PoolClient,
   context: SessionToolContext,
   principal: SessionPrincipal,
+  kind: CatalogueLookupKindDto,
 ) {
   const observations = await observationsInTransaction(client, context.config, principal.batchId)
   const entries = new Map(
@@ -54,7 +70,7 @@ async function heldCategories(
     ]),
   )
   return observations.flatMap(({ id, model }) => {
-    const entry = model === 'category' ? entries.get(id) : undefined
+    const entry = model === kind ? entries.get(id) : undefined
     return entry ? [entry] : []
   })
 }
@@ -65,62 +81,73 @@ const oneEntry = (entry: BriefVocabularyEntryDto) => ({
 
 const UNREAD = {
   code: 'tool_unavailable',
-  says: () =>
-    "InvenTree couldn't be read. Carry on: propose the category as new and say in its reason that InvenTree wasn't checked.",
+  says: ({ model }: { model: string }) =>
+    `InvenTree couldn't be read, so it isn't known whether it has this ${model}. Carry on: propose the ${model} as new and say in its reason that InvenTree wasn't checked.`,
 } as const
 
-/** Why a category asked for by ID has no reference to cite, by how its lookup ended. */
+/** Why a record asked for by ID has no reference to cite, by how its lookup ended. */
 const REFUSALS = {
   not_found: {
     code: 'validation_failed',
-    says: (pk: string) => `InvenTree has no category ${pk}. Search for it by name.`,
+    says: ({ model, pk }: { model: string; pk: string }) =>
+      `InvenTree has no ${model} ${pk}. Search for it by name.`,
   },
   parent_only: {
     code: 'validation_failed',
-    says: (pk: string) =>
+    says: ({ pk }: { pk: string }) =>
       `Category ${pk} holds only subcategories, so a Part can't go in it. Choose one under it.`,
   },
   full: {
     code: 'capacity_reached',
-    says: () =>
-      'This batch has no room for another category. Choose one it has, or propose the category as new and name the existing one in its reason.',
+    says: ({ model }: { model: string }) =>
+      `This batch has no room for another ${model}. Choose one it has, or propose the ${model} as new and name the existing one in its reason.`,
   },
   unavailable: UNREAD,
   expired: UNREAD,
-  // Neither ends a lookup without its category, short of a fault.
+  // Neither ends a lookup without its record, short of a fault.
   pending: UNREAD,
   answered: UNREAD,
 } as const
 
 /** What InvenTree answered a search with, each match with its reference when the batch holds it. */
 function searched(
+  model: CatalogueLookupKindDto,
   lookup: SettledLookup,
   held: readonly BriefVocabularyEntryDto[],
-): CategoryLookupDto {
+): CatalogueLookupDto {
   if (lookup.state !== 'answered') {
     return { state: 'not_searched', reason: 'unavailable' }
   }
   const references = new Map(held.map(({ reference }) => [reference.pk, reference]))
-  return {
-    state: 'searched',
-    results: lookup.matches!.map(({ pk, name, path, structural }) => {
-      const reference = structural ? undefined : references.get(pk)
-      return {
-        pk,
-        name,
-        path,
-        ...(structural ? { parent_only: true as const } : {}),
-        ...(reference ? { reference } : {}),
-      }
-    }),
-    total: lookup.total!,
+
+  const cited = (pk: string) => {
+    const reference = references.get(pk)
+    return reference ? { reference } : {}
   }
+
+  const total = lookup.total!
+  if (model === 'company') {
+    const results = (lookup.matches as FoundCompany[]).map(({ pk, name, manufacturer }) => ({
+      pk,
+      name,
+      ...(manufacturer ? {} : { not_manufacturer: true as const }),
+      ...cited(pk),
+    }))
+    return { state: 'searched', kind: model, results, total }
+  }
+  const results = (lookup.matches as FoundCategory[]).map(({ pk, name, path, structural }) => ({
+    pk,
+    name,
+    path,
+    ...(structural ? { parent_only: true as const } : cited(pk)),
+  }))
+  return { state: 'searched', kind: model, results, total }
 }
 
 /**
- * `read_vocabulary`: the batch's catalogue records, and for a category InvenTree's too. The call
- * is checked and its lookup requested in one transaction, waited for outside any, then answered
- * in another that checks the session again.
+ * `read_vocabulary`: the batch's catalogue records, and for the kinds a lookup covers
+ * InvenTree's too. The call is checked and its lookup requested in one transaction, waited for
+ * outside any, then answered in another that checks the session again.
  */
 export async function readVocabularyTool(
   context: SessionToolContext,
@@ -135,31 +162,30 @@ export async function readVocabularyTool(
     if (principal.manifest.stage !== 'research') {
       refuse('tool_not_allowed', 'Only Research sessions look up the catalogue vocabulary.')
     }
-    const { category } = input
-    if (category !== undefined) {
-      requireAlone(input)
-      const held = await heldCategories(client, context, principal)
-      const entry = held.findLast(({ reference }) => reference.pk === category)
+    const record = inventreeRecord(input)
+    if (record) {
+      const held = await heldRecords(client, context, principal, record.model)
+      const entry = held.findLast(({ reference }) => reference.pk === record.pk)
       if (entry) {
         return ok(client, principal, oneEntry(entry))
       }
       lookupId =
-        (await requestLookup(client, context.config, principal, { categoryPk: category })) ??
+        (await requestLookup(client, context.config, principal, record)) ??
         refuse(
           'capacity_reached',
-          'This session has made all its InvenTree lookups. Choose a category the batch has, or propose a new one.',
+          'This session has made all its InvenTree lookups. Choose a record the batch has, or propose a new one and say InvenTree was not checked.',
         )
       return ok(client, principal)
     }
-    const query = categoryQuery(input)
-    if (query !== null) {
-      lookupId = await requestLookup(client, context.config, principal, { query })
+    const search = inventreeSearch(input)
+    if (search) {
+      lookupId = await requestLookup(client, context.config, principal, search)
       limited = lookupId === null
     }
     return ok(client, principal, {
       ...(await readVocabulary(client, context.config, principal.batchId, input)),
       ...(limited
-        ? { categories: { state: 'not_searched' as const, reason: 'limit_reached' as const } }
+        ? { inventree: { state: 'not_searched' as const, reason: 'limit_reached' as const } }
         : {}),
     })
   })
@@ -169,17 +195,19 @@ export async function readVocabularyTool(
 
   const lookup = await settledLookup(context.pool, lookupId)
   return withSession(context, token, { capture: false }, async (client, principal) => {
-    const held = await heldCategories(client, context, principal)
-    if (input.category !== undefined) {
+    // Requested only for a kind a lookup covers.
+    const model = input.kind as CatalogueLookupKindDto
+    const held = await heldRecords(client, context, principal, model)
+    if (input.pk !== undefined) {
       const entry = held.find(({ reference }) => reference.observation_id === lookup.observationId)
       return entry
         ? ok(client, principal, oneEntry(entry))
-        : refuse(REFUSALS[lookup.state].code, REFUSALS[lookup.state].says(input.category))
+        : refuse(REFUSALS[lookup.state].code, REFUSALS[lookup.state].says({ model, pk: input.pk }))
     }
     // Read again: the batch may have gained records while InvenTree was searched.
     return ok(client, principal, {
       ...(await readVocabulary(client, context.config, principal.batchId, input)),
-      categories: searched(lookup, held),
+      inventree: searched(model, lookup, held),
     })
   })
 }

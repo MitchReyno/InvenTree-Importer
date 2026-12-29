@@ -76,7 +76,7 @@ import {
 import { readBriefPage, requireEstimateEvidenceRead } from './brief-read.service.ts'
 import { readGuide } from './stage-reads.service.ts'
 import { readVocabularyTool } from './vocabulary-tool.service.ts'
-import { checkNewCategory } from '#/agents/category-lookup/ask.service.ts'
+import { checkNewCategory } from '#/agents/catalogue-lookup/ask.service.ts'
 import { unsupportedSourceKind } from './source-kinds.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'

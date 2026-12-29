@@ -59,7 +59,7 @@ import {
   BriefSections,
   BriefStage,
   BriefVocabularyEntry,
-  CategoryLookup,
+  CatalogueLookup,
   GUIDE_SECTION_NAME,
   SessionBrief,
   SessionBriefPage,
@@ -903,8 +903,8 @@ export const SessionToolResult = Type.Union([
         next_page_token: Type.Optional(BriefPageToken),
       }),
     ),
-    /** read_vocabulary: what a category search found in InvenTree. */
-    categories: Type.Optional(CategoryLookup),
+    /** read_vocabulary: what the search found in InvenTree. */
+    inventree: Type.Optional(CatalogueLookup),
   }),
   object({
     ok: Type.Literal(false),
