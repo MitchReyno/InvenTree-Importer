@@ -128,6 +128,10 @@ None yet.
   - Task 1's risk still said the base is fetched when the run starts. It is the merge commit's first parent, as the design says.
   - **Impact check.** `rg -n -i "fetched|fetches"` over task 1, PR-A's rows, the design section and the proposal's CI lines found no other statement of the old comparison.
 
+- **2026-12-29T21:20+11:00, PR-A review round 10 (4a54273ae, Codex gpt-6.3-astra):** one blocking finding and one below the bar, both fixed.
+  - Restoring `main`'s entries without its schemas gave a digest that `main` would then refuse. Rounds 2, 9 and 10 share one cause: the test knows only this branch, while the right entry depends on `main`. The first step is now to bring the branch up to date and regenerate, after which everything the other steps use is in the branch.
+  - Below the bar, pre-existing: a stale line number for the server's level check in the design.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

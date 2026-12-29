@@ -71,10 +71,11 @@ export function ledgerRepair(
 
 /** The repair as steps for the contributor whose change made the test fail. */
 export function repairSteps(repair: LedgerRepair, entries: LedgerEntry[]): string {
-  // The test can't see main's ledger, so an entry lost in a conflict has to be ruled out first.
+  // The test sees neither main's ledger nor its schemas, and the steps after the first need both.
   const steps = [
-    `Check that ${LEDGER} starts with every entry main has: git diff origin/main -- ${LEDGER}. ` +
-      'If one is missing or edited, put it back and run this test again, because the steps below will differ.',
+    "Bring this branch up to date with main. Keep main's entries first and unchanged in " +
+      `${LEDGER} and run pnpm contracts:generate. If that changed anything, run this test again ` +
+      'and follow its new steps instead.',
     `Set CLIENT_LEVEL in contracts/src/client-level.ts to ${repair.level}.`,
   ]
   if (repair.entries !== entries) {
