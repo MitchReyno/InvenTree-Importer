@@ -594,7 +594,7 @@ export function ManualWorkspace({
           read={client.issuePage}
         />
       )}
-      {stale && workspace && lastRead !== undefined && (
+      {stale && workspace && lastRead !== undefined && !displayOnly && (
         <Banner tone="warn">
           Saved capture changed in another client. Your review display has not silently changed.
           <br />

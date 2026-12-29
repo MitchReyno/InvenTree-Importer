@@ -1724,7 +1724,7 @@ test('Approve says it is updating even when the cached list is from before its p
   const older = await client.workspace(batchId)
   await prepareA(client)
   const props = { batch, client, navigate: vi.fn() }
-  const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+  render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
     cache,
   })
   const name = 'Approve 1 lot and add to InvenTree'
@@ -1742,6 +1742,15 @@ test('Approve says it is updating even when the cached list is from before its p
   })
   await waitFor(() => expect(approve).toHaveAccessibleDescription('Updating…'))
   await land()
-  await waitFor(() => expect(approve).toBeEnabled())
-  view.unmount()
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
+})
+
+test('a batch drawn from the cache names no other client while its own read is to land', async () => {
+  const client = fakeClient('9007199254740994')
+  render(
+    <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} displayOnly />,
+  )
+  expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeInTheDocument()
+  expect(screen.queryByText(/Saved capture changed in another client/)).not.toBeInTheDocument()
 })
