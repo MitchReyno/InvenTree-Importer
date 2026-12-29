@@ -592,10 +592,14 @@ export async function prepareSelection(
           parts,
           claims,
         )
+        // `companies` holds a refused one as new, but InvenTree may have what its round made.
+        const usable = companies.filter(
+          (company) => !refusedSuppliers.some(({ binding }) => binding === company),
+        )
         const unusable = [
           ...priorDraftIssues(selected.material, parts, { catalogue, refused }),
           ...priorSupplierIssues(selected.material, parts, refusedSuppliers),
-          ...repeatedDraftIssues(selected.material, parts, catalogue, companies),
+          ...repeatedDraftIssues(selected.material, parts, catalogue, usable),
           ...partTextIssues(selected.material, parts, selected.capture.snapshot),
           ...batchRecordTextIssues(selected.material, companies),
           ...draftedValueIssues(selected.material, parts, catalogue),

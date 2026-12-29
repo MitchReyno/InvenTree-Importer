@@ -162,9 +162,10 @@ describe('a new supplier through review, preparation and apply', () => {
       })
       assert.deepEqual([status, value.code], [409, 'prior_record_spec_changed'])
     }
-    // Once only Parts name it, the refusal is on a lot that needs it.
-    const mouser = { draft_id: randomUUID(), name: 'Mouser' }
-    await edit(supplierSettings([mouser, { ...rockby, name: 'Rockby Electronics' }]))
+    // Once only Parts name it, the refusal is on a lot that needs it, and is the only one, though
+    // the batch's own supplier has its name.
+    const twin = { draft_id: randomUUID(), name: 'Rockby Electronic\u200es' }
+    await edit(supplierSettings([twin, { ...rockby, name: 'Rockby Electronics' }]))
     assert.deepEqual(
       (await issues([capture.b.id])).map(({ code, lot_id }) => [code, lot_id]),
       [['prior_record_spec_changed', capture.b.id]],
