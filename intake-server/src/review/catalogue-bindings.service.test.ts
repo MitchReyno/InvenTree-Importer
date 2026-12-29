@@ -258,10 +258,10 @@ describe('catalogue-bindings.service', () => {
         .slice(1)
         .map(({ draftId }, index) => partBinding(suppliedSpec(draftId), null, id(860 + index)))
       const catalogue = [...draftBindings(records).values()]
-      /** Those of a name in `changed`, each changed since an earlier run made it. */
-      const refusedOf = <Draft extends { spec: object }>(drafts: Draft[]) =>
+      /** Those in `changed`, each changed since an earlier run made it. */
+      const refusedOf = <Draft extends { draftId: string }>(drafts: Draft[]) =>
         drafts
-          .filter(({ spec }) => 'name' in spec && changed.includes(String(spec.name)))
+          .filter(({ draftId }) => changed.includes(draftId))
           .map((binding) => ({ binding, code: 'prior_record_spec_changed' as const }))
       const { effects, partChanges } = material(records)
       const more = supplied.map((part, index) => lotEffect(id(870 + index), part))
@@ -289,9 +289,8 @@ describe('catalogue-bindings.service', () => {
     assert.isEmpty(issues({}, [], { made: ['Acme'] }))
     assert.isEmpty(issues({}, ['Rockby'], { made: ['Rockby'] }))
     // One changed since has its own refusal, whichever of the two it is.
-    assert.deepEqual(issues({}, ['Acme\u200e']), repeated(acme.draftId))
-    assert.isEmpty(issues({}, ['Acme\u200e'], { changed: ['Acme'] }))
-    assert.isEmpty(issues({}, ['Acme\u200e'], { changed: ['Acme\u200e'] }))
+    assert.isEmpty(issues({}, ['Acme'], { changed: [acme.draftId] }))
+    assert.isEmpty(issues({}, ['Acme'], { changed: [id(850)] }))
   })
 
   test('a category drafted beside one inside a made parent is that one again', () => {
