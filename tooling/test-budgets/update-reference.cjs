@@ -7,7 +7,7 @@
 //
 // Each report is a job's `test-speed-*` artifact, from a job whose tests passed. Give several, slow
 // and fast, of every job that runs the package's speed groups. A run's times are divided by its speed under the present
-// reference, so the new one is at the same scale: a group that changed no longer sets
+// reference, so the new one is at about the same scale: a group that changed no longer sets
 // the limits of the others.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
@@ -32,7 +32,7 @@ function median(values) {
 /**
  * A run's times by group and file, and by group alone for a whole run's, at the reference's speed.
  * The run's speed is the median of its groups, not the lowest: one group that has become slower or
- * quicker then takes a new reference, and the others keep theirs.
+ * quicker then takes a new reference, and the others about keep theirs.
  */
 function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
   const unfinished = [...(run.failedRuns ?? []), ...(run.missing ?? [])]
