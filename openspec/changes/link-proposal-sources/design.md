@@ -69,7 +69,7 @@ The insert is in the publish transaction. If it fails, the proposal isn't publis
 
 ## Verification strategy
 
-- **Unit:** `proposalLinks` for each proposal schema. The fixture names a different id in every place a source can appear, and the test asserts the exact rows, so a missing link or a wrong relation shows. One more case names the same id as relied on, cited twice and marked.
+- **Unit:** `proposalLinks` for each proposal schema. The fixture names a different id in every place a source can appear, except that an Examine value repeats the `relies_on` entry it names, and the test asserts the exact rows, so a missing link or a wrong relation shows. One more case names the same id as relied on, cited twice and marked.
 - **No place is forgotten:** a test lists every place a source can appear from the proposal contract's own schema, and fails if a fixture leaves one empty. Without it, a new field that no fixture fills would lose its links unnoticed, which today's JSON path would have found.
 - **Agreement with today's SQL (PR-A only):** an integration test publishes the same fixtures and compares the rows, markings included, with what the existing SQL finds in the sealed value. PR-B removes it with that SQL.
 - **Same answers (PR-B):** the existing integration tests of the moved queries pass unchanged. Before a query moves, any of these it lacks is added and passes on the old SQL first: a cycle, a chain of three, a stale proposal in the middle, a source only cited, and a source only marked. Unit fakes that recognise a query by its SQL text change only that text, never their replies or assertions.
