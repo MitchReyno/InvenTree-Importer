@@ -236,3 +236,5 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed:** after an order was deleted, or kept as found, and the batch's settings then changed, preparing said to set them back, which couldn't help. It now says what became of the order and how to start another.
 - **Fixed:** a code comment and the guide misdescribed a step that was sent and then stopped.
 - **For PR-F:** Review and Records still say "already added" of a lot whose lost receipt can't be told apart from one received by hand. It is right to hold the lot.
+
+**PR-E, CI.** Three new unit files were over the speed budget. Nothing in them stands out: each in-memory round costs about 100 ms of query building, and they run up to 15. They are split by topic, with their shared steps in `tests/support/order-changes.ts`.
