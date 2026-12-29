@@ -274,7 +274,8 @@ function supported(
     return false
   }
   return (
-    !UNSUPPORTED_KEYWORDS.test(serialise(schema)) &&
+    // A string's own method, so a form an inherited `toJSON` made `undefined` throws, not passes.
+    serialise(schema).search(UNSUPPORTED_KEYWORDS) === -1 &&
     !usesNodeKeyword(schema as SchemaNode, nodeKeywords)
   )
 }

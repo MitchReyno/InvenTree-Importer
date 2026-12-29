@@ -354,6 +354,26 @@ test('an inherited toJSON hook that adds a keyword leaves the later contract out
   assert.notProperty(rewritten.schemas, 'Second')
 })
 
+test('an inherited toJSON hook that hides a whole contract fails the rewrite', () => {
+  const contract = { type: 'object', $id: 'urn:own', properties: {} }
+  Object.defineProperty(Object.prototype, 'toJSON', {
+    configurable: true,
+    value(this: SchemaNode) {
+      return this === contract ? undefined : this
+    },
+  })
+  let failure: unknown
+  try {
+    sharedValidationSchemas({ Hidden: contract })
+  } catch (error) {
+    failure = error
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'toJSON')
+  }
+  // The caller then compiles every contract from its original schema.
+  assert.instanceOf(failure, TypeError)
+})
+
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {
   const repeated = () => {
     const fragment = { type: 'string', description: 'y'.repeat(240) }
