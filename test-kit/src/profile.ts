@@ -42,6 +42,7 @@ export const CI_COUNTS = {
   'intake/record-files-pass': 8,
   'intake/released-rounds': 2,
   'intake/stale-amendments': 4,
+  'intake/dropped-finished-work': 4,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,

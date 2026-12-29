@@ -52,4 +52,5 @@ From when a merged amendment goes stale until the lot has been matched again wit
 
 - **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
 - **WHEN** the first goes stale and is dropped
-- **THEN** Research starts again on the new identity.
+- **THEN** Research starts again on the new identity, once.
+- **AND** the same holds when its session had failed after finishing, whichever of the drop and the recovery comes first.

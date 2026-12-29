@@ -162,6 +162,21 @@ export function selectLineagesPinningProposals(
   )
 }
 
+/** The proposals an attempt's input for this lot is pinned to, in a group or on its own. */
+export function selectLotInputPins(client: PoolClient, attemptId: string, lotId: string) {
+  return client.query<{ id: string }>(
+    `SELECT jsonb_array_elements_text(
+       convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') AS id
+     FROM public.processing_attempt a
+     LEFT JOIN (public.processing_attempt_lot m
+       JOIN public.processing_job j ON j.id=m.job_id AND j.subject_id=$2)
+       ON m.attempt_id=a.id
+     JOIN public.processing_input i ON i.id=COALESCE(m.input_id, a.input_id)
+     WHERE a.id=$1`,
+    [attemptId, lotId],
+  )
+}
+
 export function insertIdentityBasis(
   client: PoolClient,
   lotId: string,

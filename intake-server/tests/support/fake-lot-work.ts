@@ -171,6 +171,22 @@ export function fakeLotWork({
         match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
         reply: ([, lot]) => (finished.has(lot) ? [{}] : []),
       },
+      // `selectLotInputPins`
+      {
+        match: "'pinned_proposal_ids') AS id",
+        reply: ([attempt, lot]) => {
+          const work = LOTS.find((item) => item.lot === lot)!
+          const [member] = fake.find('processing_attempt_lot', {
+            attempt_id: attempt,
+            job_id: work.job,
+          })
+          const [input] = fake.find('processing_input', { id: member?.input_id })
+          const { pinned_proposal_ids: ids } = JSON.parse(String(input!.manifest_bytes)) as {
+            pinned_proposal_ids: string[]
+          }
+          return ids.map((id) => ({ id }))
+        },
+      },
       // `selectPreviousMembershipFailed`
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
