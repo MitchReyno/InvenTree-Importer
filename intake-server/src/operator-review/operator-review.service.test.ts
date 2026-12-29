@@ -94,6 +94,26 @@ describe('operator-review.service', () => {
       assert.deepEqual(preview.impact, applied.impact)
     })
 
+    test('reads the batch once for each measure, however many lots and preparations it has', async () => {
+      const world = operator()
+      await world.review()
+      for (const lot of LOTS) {
+        const scope = { expected_batch_revision: '1', selected_lot_ids: [lot] }
+        const result = await world.prepare(undefined, lot, scope)
+        assert.strictEqual(result.status, 'prepared')
+      }
+      const read = world.queries.length
+
+      await world.service.bulkEdit(BATCH, 'key', twelve(true))
+
+      // Every shared read asks once whether the batch has a job.
+      const batchReads = world.queries
+        .slice(read)
+        .filter(({ text }) => text.startsWith('select "id" from "processing_job"'))
+      // The lots and the preparations, before and after the change.
+      assert.lengthOf(batchReads, 4)
+    })
+
     test('is applied once under its key', async () => {
       const { revision, service } = operator()
       const applied = await service.bulkEdit(BATCH, 'key', twelve(false))
