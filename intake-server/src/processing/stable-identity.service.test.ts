@@ -11,6 +11,7 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { lotInput } from '#test/support/fake-lot-work.ts'
 import {
   builtOn,
   claimPinnedIdentity,
@@ -50,8 +51,24 @@ function identityOn(version: string, change: object = {}) {
   return proposal as StageProposalDto
 }
 
-/** A lot whose Research a group is running, on an identity Examine published before. */
-async function world({ started = true } = {}) {
+/** The lot on a Part InvenTree has, where the operator's correction keeps what it searched. */
+function onExistingPart(snapshot: CaptureSnapshotDto): CaptureSnapshotDto {
+  const part = testId('9', 1)
+  const choice = { mode: 'set', value: { observation_id: testId('9', 2), pk: '144' } }
+  return {
+    ...snapshot,
+    lots: snapshot.lots.map((lot) =>
+      lot.id === LOT ? { ...lot, origin: 'agent', part_subject_id: part } : lot,
+    ),
+    parts: [{ id: part, choice }],
+  } as unknown as CaptureSnapshotDto
+}
+
+/**
+ * A lot whose Research a group is running: on an identity Examine published before, or, when
+ * `corrected`, on what the operator said the lot is.
+ */
+async function world({ started = true, corrected = false } = {}) {
   const state = {
     /** Which proposals rest on each, by the one they rest on. */
     resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
@@ -176,7 +193,9 @@ async function world({ started = true } = {}) {
       },
     ],
   })
-  fake.examine(LOT, EARLIER)
+  if (!corrected) {
+    fake.examine(LOT, EARLIER)
+  }
   fake.tables.agent_session!.push({
     attempt_id: testId('a', 9),
     session_lineage_id: LEAD,
@@ -217,7 +236,18 @@ async function world({ started = true } = {}) {
         ({ request_bytes }) =>
           strictJson(String(request_bytes)) as { reason: string; identity: object },
       )
-  return { ...fake, attempt, client, publish, searches, session, stale, facts: state, toldOf }
+  return {
+    ...fake,
+    attempt,
+    client,
+    snapshot,
+    publish,
+    searches,
+    session,
+    stale,
+    facts: state,
+    toldOf,
+  }
 }
 
 describe('stable-identity.service', () => {
@@ -282,6 +312,47 @@ describe('stable-identity.service', () => {
         await first.publish()
         assert.lengthOf(first.toldOf(RESEARCH), told, `${turn_child} ${native_session_id}`)
       }
+    })
+  })
+
+  describe('an identity published over an operator’s correction that stands', () => {
+    test('leaves work resting on the correction alone, and Match searches the correction again', async () => {
+      const { facts, members, publish, searches, snapshot, stale, toldOf } = await world({
+        corrected: true,
+      })
+      facts.resting = {}
+
+      assert.strictEqual(await publish(identityOn(VERSION), onExistingPart(snapshot)), 'searching')
+
+      assert.strictEqual(members()[0], 'active')
+      assert.deepEqual(stale(), [EARLIER])
+      assert.deepEqual(toldOf(RESEARCH), [])
+      assert.lengthOf(searches(), 1)
+      assert.deepInclude(searches()[0], {
+        reason: 'operator',
+        identity: { kind: 'operator', revision: '4' },
+      })
+    })
+
+    test('stops work that published something resting on the identity before', async () => {
+      const { members, publish, snapshot, stale } = await world({ corrected: true })
+
+      await publish(identityOn(VERSION), onExistingPart(snapshot))
+
+      assert.strictEqual(members()[0], 'released')
+      assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
+    })
+
+    test('stops work sealed with the identity before', async () => {
+      const { facts, members, publish, snapshot, tables } = await world({ corrected: true })
+      facts.resting = {}
+      const [input] = tables.processing_input!
+      const { bytes, digest } = lotInput(LOT, 'Prefer the datasheet.', undefined, [EARLIER])
+      Object.assign(input!, { manifest_bytes: bytes, manifest_digest: digest })
+
+      await publish(identityOn(VERSION), onExistingPart(snapshot))
+
+      assert.strictEqual(members()[0], 'released')
     })
   })
 

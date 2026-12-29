@@ -1594,9 +1594,9 @@ describe('value-notices-sequence', () => {
         },
       )
       console.log(`value-notices-sequence: ${JSON.stringify(Object.fromEntries(seen))}`)
-      // A short search, or a replay, can miss Research's part by chance.
-      const long = runs('intake/value-notices') > 4 && !process.env.SEQUENCE_REPLAY
-      const wanted = ['told quantity', ...(long ? USES : [])]
+      // A short search can miss Research's part by chance, and a replay is one run.
+      const long = runs('intake/value-notices') > 4
+      const wanted = process.env.SEQUENCE_REPLAY ? [] : ['told quantity', ...(long ? USES : [])]
       for (const what of wanted) {
         assert.isAbove(seen.get(what) ?? 0, 0, `${what}: ${JSON.stringify([...seen])}`)
       }

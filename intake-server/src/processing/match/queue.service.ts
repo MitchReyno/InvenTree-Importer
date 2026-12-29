@@ -82,6 +82,29 @@ async function workOf(client: PoolClient, job: StageJob) {
   }
 }
 
+/**
+ * Whether the stage's current work was sealed with nothing of what the lot is but this identity:
+ * each proposal it is pinned to is one of the identity's.
+ */
+export async function workRestsOn(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  stage: MatchStage,
+  identity: MatchIdentityDto,
+) {
+  const entry = await stageJob(client, batchId, lotId, stage)
+  if (!entry?.work) {
+    return false
+  }
+  const { pinned_proposal_ids: sealed } = decodeSessionInput(
+    entry.work.inputBytes,
+    entry.work.inputDigest,
+  )
+  const pins = pinsOf(identity)
+  return sealed.every((id) => pins.includes(id))
+}
+
 /** Whether the stage's current work is working under this outcome, identity and Capture binding. */
 function workingUnder(
   work: Awaited<ReturnType<typeof workOf>>,
