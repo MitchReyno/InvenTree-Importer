@@ -31,6 +31,7 @@ import {
   selectDeliverableItems,
   selectInboxItem,
   selectItemByKey,
+  selectKeysStarting,
   selectLastSeq,
   selectLineageBatch,
   selectLineageLive,
@@ -191,6 +192,12 @@ export async function revisionSent(client: PoolClient, lineageId: string, idempo
     }
   }
   return false
+}
+
+/** What a lineage's items keyed `<prefix><id>`, whole or in parts, are about, in order. */
+export async function toldAbout(client: PoolClient, lineageId: string, prefix: string) {
+  const { rows } = await selectKeysStarting(client, lineageId, prefix)
+  return [...new Set(rows.map(({ key }) => key.slice(prefix.length).split(':')[0]))]
 }
 
 /** Whether the lineage has a session to tell, or a lot job one will claim. */

@@ -209,6 +209,7 @@ export async function checkMatches(
           fail('match_not_searchable', 409)
         }
         // An amendment's question waits for its answer: Check again searches nothing.
+        // TODO(#1605): also refused while another amendment is stale and not dropped yet.
         if (row && (await openConflict(client, row))) {
           if (several) {
             continue

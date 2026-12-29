@@ -241,6 +241,7 @@ export async function settleFailedGroup(
   }
   for (const member of await attemptMembers(client, attemptId)) {
     if (await finishedIn(client, attemptId, member.lotId)) {
+      // TODO(#1604): no session is left to read a notice the lot has or gets later.
       await leaveGroup(client, group, member.jobId, 'finished', 'ready', { tell: false })
       continue
     }

@@ -57,11 +57,11 @@ Items keyed `context:` never wake a session (`wakingInboxItem`). A running or la
 
 No stored field is added. One gains meaning:
 
-| Field                                                                                                  | Meaning                                                   | Set by                | Cleared by | Read by                                            | Invariant                                              |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | --------------------- | ---------- | -------------------------------------------------- | ------------------------------------------------------ |
-| `agent_session_inbox.idempotency_key` of `dropped_amendment:<id>` and `context:dropped_amendment:<id>` | The session was told that this amendment no longer counts | `tellStaleAmendments` | Never      | `revisionSent`; `wakingInboxItem` reads `context:` | At most one item per amendment in each session lineage |
+| Field                                                                                                  | Meaning                                                   | Set by                | Cleared by | Read by                                                                        | Invariant                                              |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | --------------------- | ---------- | ------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `agent_session_inbox.idempotency_key` of `dropped_amendment:<id>` and `context:dropped_amendment:<id>` | The session was told that this amendment no longer counts | `tellStaleAmendments` | Never      | `revisionSent`; `toldAbout`, for the brief; `wakingInboxItem` reads `context:` | At most one item per amendment in each session lineage |
 
-What was dropped is derived, not stored: the brief lists the stale amendments that any search request on the identity's current base carried (`selectSearchedAmendments`).
+What was dropped is derived, not stored: the brief lists the stale amendments that any search request on the identity's current base carried (`selectSearchedAmendments`), and those its stage's sessions were told of under an earlier one (`toldAbout`).
 
 - **Concurrency:** the drop holds the lot's Match lock, so it is ordered against applying Research's work. An amendment waiting to be applied was built on the identity before the drop. When the drop changes what the identity says it is superseded, and the item tells Research to publish again. When it doesn't, the identity revision is kept and the amendment is still applied. If the amendment's turn comes before the drop it is superseded, since nothing merges into an identity with a stale part; Research is told and publishes it again.
 - **Finished work:** a Research or Images session that began with the dropped amendment can't take another turn, since its pin is stale. It starts again from the new identity even when the search kept the outcome (`finishedIn`). Its output stays current until then. `finishedIn` is the one rule for finished work, so recovering a failed group follows it too.
@@ -84,4 +84,8 @@ None needed. A lot held today by a stale amendment is released by the first swee
 
 - An amendment on a lot whose observations changed loses its value from the brief once any observation's photo in the batch is deleted, even an unrelated one. So does one citing a message, once any evidence in the batch is deleted. [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) tracks keeping a set's earlier members.
 
-- The brief no longer lists a dropped amendment once Examine publishes a new identity or the operator corrects the lot, as the list belongs to one base.
+- A lot's dropped amendments stay listed for as long as it is worked on, even once Examine names it again, since a session that starts later wasn't told. They are few, and marked as context only.
+
+- A lot whose Research finished and then left a failed group has no session to wake, so its notice waits until Match starts Research again. No agent can propose an identity for that lot meanwhile except the lead, which has its own notice. The same holds for every kind of notice and is Pre-existing: [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604).
+
+- Check again is refused while an amendment's question is open if another amendment has gone stale and the sweep hasn't dropped it yet. The next sweep clears it: [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605).

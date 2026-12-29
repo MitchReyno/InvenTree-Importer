@@ -42,8 +42,14 @@ None.
 
 - **Round 10 (`ab7d84f2d`):** nothing against `finishedIn`. A waiting amendment reached before the drop is superseded, while round 8's scenario promised it is always applied (Introduced by the spec; the behaviour is Pre-existing). The coordinator chose on 2026-12-30 to correct the spec rather than keep such work waiting: Research is told and publishes again, so nothing is lost. Also fixed: the tests end a turn through `setSessionState`, and a test type has a name.
 
+- **Round 11 (`6d86b6b74`):** a drop's notice has no reader when Research finished the lot and its group then failed. The coordinator chose on 2026-12-30, from Mitch's decision that every agent that may propose a new identity hears of the drop, to let it wait until Research starts again, if that session gets the drop before it can publish. It didn't when Match started it for a new identity: only an unread notice said so (Introduced, fixed: the brief now lists every amendment its stage was told was dropped, also under an earlier identity, which covers a session that starts after another read the notice). That no notice reaches such a lot is Pre-existing, shown by a test on `main` at `c657c5e95` with a count correction (#1604). Check again's refusal before the sweep is Pre-existing, by reading (#1605).
+  - **Readers checked** (search: `git grep droppedAmendments`, `git grep dropped_amendment`): only the brief calls it, for Examine and Research. Its entries all pass `withoutRemovedMedia` on every read, so a value from deleted evidence stays withheld.
+  - **Sequences:** each random case now drops its database before the next, so a deep run no longer fills the shared test server.
+
 ## Open items
 
+- [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.
+- [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605) (Low, Pre-existing): Check again is refused while a stale amendment waits for the sweep beside another's question.
 - [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.
 - [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) (Pre-existing): a set's earlier observations aren't kept, so the brief withholds some amendments whose evidence is still there. `link-proposal-sources` records a set's version, not its members, so it doesn't lift this.
 - [#1589](https://github.com/MitchReyno/InvenTree-Importer/issues/1589) (Low, Pre-existing): a lot's label and Match keys can still give a brief what was read from a deleted photo.

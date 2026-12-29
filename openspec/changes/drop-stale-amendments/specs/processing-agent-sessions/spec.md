@@ -15,13 +15,20 @@ When a stale amendment no longer counts towards a lot's identity, the lot's Rese
 
 ### Requirement: Briefs list dropped amendments as context only
 
-While the lot keeps the identity the amendment was merged into, the briefs of its Research and of the Examine lead SHALL list the amendment with what it said, marked as context only, including for a Research session that starts after the drop. A proposal citing it SHALL be refused.
+The briefs of the lot's Research and of the Examine lead SHALL list a dropped amendment with what it said, marked as context only, including for a Research session that starts after the drop, and after the identity it was merged into is replaced. A proposal citing it SHALL be refused.
 
 #### Scenario: Citing a dropped amendment
 
 - **GIVEN** a Research session whose brief lists a dropped amendment
 - **WHEN** it publishes a new amendment that cites the dropped one
 - **THEN** the new one is refused as stale.
+
+#### Scenario: The lot has no Research session at the drop
+
+- **GIVEN** a lot whose Research finished and whose session is over, and whose amendment gave the MPN 1N4148W-7-F
+- **WHEN** the amendment is dropped, and Match later starts the lot's Research again, for the same identity or a new one
+- **THEN** no session is started for the drop alone
+- **AND** the new session's brief lists the amendment with 1N4148W-7-F and why it went stale, and its unread notice, before it can publish.
 
 ### Requirement: What a dropped amendment said is given only while its evidence is there
 

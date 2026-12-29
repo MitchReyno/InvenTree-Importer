@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { type MatchIdentityDto, type ResearchIdentityV1Dto } from '@invimport/contracts'
-import { lineageLive, revisionSent } from '#/agents/tools/inbox.service.ts'
+import { lineageLive, revisionSent, toldAbout } from '#/agents/tools/inbox.service.ts'
 import { batchRevision } from '#/capture/reads.service.ts'
 import { restingOnRemoved } from '#/processing/brief/brief-removal.service.ts'
 import { notifyRevision, staleChanges } from '#/processing/currentness.service.ts'
@@ -9,6 +9,9 @@ import { leadJobOfBatch, researchJobOfLot, staleReasons } from '#/processing/rea
 import { staleAmendments } from './amendment-currentness.service.ts'
 import { amendedFields, identityProposals } from './identity.service.ts'
 import { selectSearchedAmendments } from './searches.repository.ts'
+
+/** What a drop's item is keyed by before the amendment, for the session that gets it. */
+const TOLD = { research: 'dropped_amendment', examine: 'context:dropped_amendment' } as const
 
 /** Why an amendment no longer holds, as its sessions are told. */
 const WHY: Record<StaleReason, string> = {
@@ -97,8 +100,8 @@ export async function tellStaleAmendments(
   const [research] = (await researchJobOfLot(client, lot.lotId)).rows
   const [lead] = (await leadJobOfBatch(client, lot.batchId)).rows
   const readers = [
-    ...(research ? [{ lineage: research.id, key: 'dropped_amendment' }] : []),
-    ...(lead ? [{ lineage: lead.id, key: 'context:dropped_amendment' }] : []),
+    ...(research ? [{ lineage: research.id, key: TOLD.research }] : []),
+    ...(lead ? [{ lineage: lead.id, key: TOLD.examine }] : []),
   ]
   const reasons = await reasonsOf(client, stale)
   const deleted = await restingOnRemoved(client, lot.batchId, stale)
@@ -150,25 +153,42 @@ export interface DroppedAmendment {
 }
 
 /**
- * The stale amendments that were merged into these lots' identities as they are based now, dropped
- * already or about to be, in the order they were merged. A new Examine identity or operator
- * correction starts a lot's list afresh.
+ * The stale amendments of these lots that no longer count: those merged into their identities as
+ * they are based now, dropped already or about to be, in the order they were merged, and those this
+ * stage's sessions were told of under an earlier base, which a session that starts now wasn't.
  */
 export async function droppedAmendments(
   client: PoolClient,
+  batchId: string,
   lotIds: readonly string[],
+  stage: 'research' | 'examine',
 ): Promise<DroppedAmendment[]> {
+  if (!lotIds.length) {
+    return []
+  }
   const searched = await selectSearchedAmendments(client, lotIds)
-  const lotOf = new Map(searched.rows.map((row) => [row.id, row.lot_id]))
-  const stale = await staleAmendments(client, [...lotOf.keys()])
+  const ids = new Set(searched.rows.map(({ id }) => id))
+  // A Research brief is of one lot.
+  const jobs =
+    stage === 'examine'
+      ? await leadJobOfBatch(client, batchId)
+      : await researchJobOfLot(client, lotIds[0])
+  for (const { id } of jobs.rows) {
+    const told = await toldAbout(client, id, `${TOLD[stage]}:`)
+    told.forEach((amendment) => ids.add(amendment))
+  }
+  const stale = await staleAmendments(client, [...ids])
   if (!stale.length) {
     return []
   }
   const reasons = await reasonsOf(client, stale)
-  return (await amendmentsOf(client, stale)).map(({ id, value }) => ({
-    lotId: lotOf.get(id)!,
-    proposalId: id,
-    reason: reasons.get(id)!,
-    value,
-  }))
+  const amendments = await amendmentsOf(client, stale)
+  return amendments
+    .filter(({ value }) => lotIds.includes(value.subject_id))
+    .map(({ id, value }) => ({
+      lotId: value.subject_id,
+      proposalId: id,
+      reason: reasons.get(id)!,
+      value,
+    }))
 }

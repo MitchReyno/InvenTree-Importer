@@ -112,6 +112,16 @@ export function selectAckedSeqText(client: PoolClient, jobId: string) {
   )
 }
 
+/** The keys of a lineage's items that start with this prefix. */
+export function selectKeysStarting(client: PoolClient, lineageId: string, prefix: string) {
+  return client.query<{ key: string }>(
+    `SELECT i.idempotency_key AS key FROM public.agent_session_inbox i
+     WHERE i.session_lineage_id=$1 AND starts_with(i.idempotency_key,$2)
+     ORDER BY i.seq`,
+    [lineageId, prefix],
+  )
+}
+
 export function selectItemByKey(
   client: PoolClient,
   sessionLineageId: string,
