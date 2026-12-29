@@ -76,10 +76,14 @@ const oneEntry = (entry: BriefVocabularyEntryDto) => ({
   vocabulary: { entries: [entry], total: 1 },
 })
 
+/** What to do about a record with no reference to cite, so a match already found isn't lost. */
+const PROPOSE_NEW =
+  'propose it as new. If a search listed the record, name it in your reason, so the operator can choose it. If not, say InvenTree was not checked.'
+
 const UNREAD = {
   code: 'tool_unavailable',
   says: ({ model }: { model: string }) =>
-    `InvenTree couldn't be read, so it isn't known whether it has this ${model}. Carry on: propose the ${model} as new and say in its reason that InvenTree wasn't checked.`,
+    `InvenTree couldn't be read, so it isn't known whether it has this ${model}. Carry on: ${PROPOSE_NEW}`,
 } as const
 
 /** Why a record asked for by ID has no reference to cite, by how its lookup ended. */
@@ -97,7 +101,7 @@ const REFUSALS = {
   full: {
     code: 'capacity_reached',
     says: ({ model }: { model: string }) =>
-      `This batch has no room for another ${model}. Choose one it has, or propose the ${model} as new and name the existing one in its reason.`,
+      `This batch has no room for another ${model}. Choose one it has, or ${PROPOSE_NEW}`,
   },
   unavailable: UNREAD,
   expired: UNREAD,
@@ -172,7 +176,7 @@ export async function readVocabularyTool(
         (await requestLookup(client, config, principal, record)) ??
         refuse(
           'capacity_reached',
-          'This session has made all its InvenTree lookups. Choose a record the batch has, or propose a new one and say InvenTree was not checked.',
+          `This session has made all its InvenTree lookups. Choose a record the batch has, or ${PROPOSE_NEW}`,
         )
       return ok(client, principal)
     }

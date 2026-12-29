@@ -111,6 +111,12 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 - **WHEN** Research searches for "diode" and then proposes "Diodes" as a new category
 - **THEN** the search answers within its bound, saying InvenTree wasn't searched, and the proposal is accepted
 
+#### Scenario: A match that can't be read
+
+- **GIVEN** a search that listed a company, in a session that then can't read it into the batch
+- **WHEN** the read fails, the batch is full or the session has no lookups left
+- **THEN** the refusal says to name the listed company in the proposal's reason
+
 #### Scenario: Something else answers for InvenTree
 
 - **GIVEN** a proxy that answers a company's address with its own 404 page

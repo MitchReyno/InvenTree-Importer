@@ -60,7 +60,7 @@ describe('searching InvenTree for a company', () => {
   })
 
   test('a short name with many matches lists those that agree first, and is partial', async () => {
-    const others = Array.from({ length: 60 }, (_, index) => company(100 + index, `Aeon ${index}`))
+    const others = Array.from({ length: 99 }, (_, index) => company(100 + index, `Aeon ${index}`))
     const { search } = companies({
       'ON Semiconductor': { rows: [] },
       on: { rows: [...others, company(5, 'On Electronics')], count: 240 },

@@ -23,7 +23,7 @@ See [proposal.md](proposal.md). BI-087's rules stay: only the web process reads 
 | Lookups per session attempt, all kinds       | 60    | As before. A record the batch holds costs none, so lots of one category share links                                         |
 | Results per search                           | 25    | As before. The agent is told at least how many match. A category's own links may number 100                                 |
 | Wait for one lookup                          | 15 s  | As before. A company search makes two bounded reads                                                                         |
-| InvenTree lookups at once                    | 2     | As before, apart from the operator's pickers                                                                                |
+| InvenTree lookups at once, per web process   | 2     | As before, apart from the operator's pickers. A web process being replaced can overlap the new one                          |
 | Research stops adding records at             | 80    | As before: 20 of the batch's 100 observations stay for the operator                                                         |
 | Research stops adding templates and links at | 60    | A parameter takes two observations, so without this they could use up the room a later lot needs for its category and maker |
 
@@ -55,7 +55,7 @@ Rejected: saving all of a category's links at once. A category can have 100, and
 
 ### D5. "Couldn't look" is never "doesn't exist"
 
-A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. Only InvenTree's own 404 for that record says it has none: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
+A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. When a search already listed the record, the proposal names it instead, whatever kept its reference back: a failed read, a full batch or no lookups left. Only InvenTree's own 404 for that record says it has none: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
 
 ## State, authority and failure behavior
 
