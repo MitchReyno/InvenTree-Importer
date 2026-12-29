@@ -1,14 +1,12 @@
 import { assert, test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from './session-runner.service.ts'
 import { wakePendingSessions } from './session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
   UNKNOWN,
-  matchOf,
-  openQuestion,
   research,
   wake,
   readGroupPage,
@@ -18,7 +16,8 @@ import {
   identifying,
 } from '#test/support/identify-lots.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { inputOf, stageJob } from '#test/support/stage-outputs.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

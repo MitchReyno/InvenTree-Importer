@@ -10,9 +10,10 @@ import {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { valuesInForce } from '#/processing/lot-values.service.ts'
-import type { Batch } from './field-figures.ts'
-import { inputOf, researchOutput, result, revisions, stageJob, tools } from './stage-outputs.ts'
-import { running } from './stage-sessions.ts'
+
+import { researchOutput, result, revisions, stageJob, tools } from './stage-outputs.ts'
+import { running, inputOf } from './stage-sessions.ts'
+import type { Batch } from './lot-pipeline.ts'
 
 export type ValueChange = Extract<RevisionChangeDto, { kind: 'value' }>
 export type ValuesEntry = Extract<BriefEntryDto, { kind: 'values' }>

@@ -7,17 +7,12 @@ import type {
   OperatorReviewDto,
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
-import { type Fixture, selections, recordBatch, record } from '#test/support/record-edits.ts'
+import { selections, recordBatch, record } from '#test/support/record-edits.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('editing a Part’s record', () => {
-  async function capture(fixture: Fixture, batchId: string) {
-    const result = await fixture.http(`/batches/${batchId}`)
-    assert.strictEqual(result.status, 200)
-    return result.value as CaptureSnapshotDto
-  }
-
   function specOf(batch: CaptureSnapshotDto, partId: string) {
     const choice = batch.parts.find((part) => part.id === partId)!.choice
     assert.strictEqual(choice.mode, 'create')
@@ -78,7 +73,7 @@ describe('editing a Part’s record', () => {
       )
       assert.strictEqual(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
       assert.strictEqual(refusedEdit.value.code, 'company_role_incompatible')
-      assert.strictEqual((await capture(fixture, batchId)).revision, batch.revision)
+      assert.strictEqual((await snapshotOf(fixture, batchId)).revision, batch.revision)
     } finally {
       await fixture.dispose()
     }
@@ -99,7 +94,7 @@ describe('editing a Part’s record', () => {
       const refusedEdit = await record(fixture, batchId, batch.revision, target, omitting([]))
       assert.strictEqual(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
       assert.strictEqual(refusedEdit.value.code, 'parameter_category_incompatible')
-      assert.strictEqual((await capture(fixture, batchId)).revision, batch.revision)
+      assert.strictEqual((await snapshotOf(fixture, batchId)).revision, batch.revision)
 
       const excluded = await record(fixture, batchId, batch.revision, target, omitting([partB]))
       assert.strictEqual(excluded.status, 200, JSON.stringify(excluded.value))
@@ -152,13 +147,13 @@ describe('editing a Part’s record', () => {
     const fixture = await manualFixture({ effects: true })
     try {
       const { batchId, partA, a, b, c, refs } = await recordBatch(fixture)
-      const current = await capture(fixture, batchId)
+      const current = await snapshotOf(fixture, batchId)
       const reviewed = await fixture.http(`/batches/${batchId}/reviews`, {
         expected_batch_revision: current.revision,
         selected_lot_ids: [a.id, b.id, c.id],
       })
       assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
-      const latest = await capture(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
 
       const sku = await record(
         fixture,
@@ -253,7 +248,7 @@ describe('editing a Part’s record', () => {
       assert.strictEqual(repeated.status, 200, JSON.stringify(repeated.value))
       assert.strictEqual(repeated.value.revision, saved.revision)
       assert.strictEqual(
-        specOf(await capture(fixture, batchId), partA).parameters[0].value,
+        specOf(await snapshotOf(fixture, batchId), partA).parameters[0].value,
         '6.8 kΩ',
       )
     } finally {

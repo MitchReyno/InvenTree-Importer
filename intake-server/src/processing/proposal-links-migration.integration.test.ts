@@ -9,7 +9,7 @@ import { seedJobRows } from '#test/support/job-rows.ts'
 useSystemClock()
 
 describe('proposal-links-migration', () => {
-  const MIGRATION = '0112_proposal_links.sql'
+  const MIGRATION = '0113_proposal_links.sql'
   const job = {
     stage: 'research',
     profileId: 'synthetic-session/1',

@@ -1,6 +1,6 @@
 # bi-072-notify-sessions-of-overrides
 
-Status: proposed. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the third of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-072](.openspec.yaml).
+Status: delivered. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the third of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-072](.openspec.yaml).
 
 ## Intended outcome
 
@@ -35,13 +35,13 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - **Reliance is too coarse to target readers.** `relies_on.fields` says "identity" or "quantity", not which value. A session that used only the date code cannot be told apart from one that used the MPN.
 - **An observation edit makes the identity stale whatever was edited.** The identity keeps each member observation's revision, so correcting a visible count marks the identity stale and releases the lot, even though `bi-070-confidence-and-sources-on-every-value` moves the quantity out of the identity. That change defers this limit to here.
 - **A session is not told when a lot's fact changes.** After `bi-070-confidence-and-sources-on-every-value`, a fact Examine republishes reaches a working session only through its brief's current view. That change defers this limit to here too.
-- **The lead is not told when the operator settles a field.** Since [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/), an operator's quantity no longer makes Examine's facts stale, so the lead gets no stale notice for it (its design D7), and a field question's answer is stored only as the operator's edit, so the lead is never sent it (its design D6).
+- **The lead is not told when the operator settles a field.** Since [`bi-071-decide-fields-from-confidence`](../2026-12-24-bi-071-decide-fields-from-confidence/), an operator's quantity no longer makes Examine's facts stale, so the lead gets no stale notice for it (its design D7), and a field question's answer is stored only as the operator's edit, so the lead is never sent it (its design D6).
 
 ## Relation to other work
 
-- Needs `bi-070-confidence-and-sources-on-every-value` (a lot's facts recorded apart from its identity) and [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (answers that set an accepted value).
-- Its notice delivery is what [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) builds on: a notice that carries new work to a running or finished session and wakes it.
-- [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) builds on it, replacing the interim release on a reading or region change.
+- Needs `bi-070-confidence-and-sources-on-every-value` (a lot's facts recorded apart from its identity) and [`bi-071-decide-fields-from-confidence`](../2026-12-24-bi-071-decide-fields-from-confidence/) (answers that set an accepted value).
+- Its notice delivery is what [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) builds on: a notice that carries new work to a running or finished session and wakes it.
+- [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) builds on it, replacing the interim release on a reading or region change.
 - A fuller version of per-value reliance was discussed as a "fact ledger": every fact its own record with value, level, sources, origin session and state, and every later stage recording the fact revisions it read. `bi-070-confidence-and-sources-on-every-value` records Examine's fields with their own levels and sources, as one facts record for each lot; this change adds the reading side.
 
 ## Open decisions
@@ -50,5 +50,5 @@ Mitch decided these four, and four more the plan raised, on 2026-12-21. [notes.m
 
 - Which values get per-value reliance beyond identity and quantity (NS-1: quantity, packaging, date code and condition).
 - Whether a notice wakes a finished session or waits for its next turn (NS-2: it wakes after a quiet period).
-- Which observation edits should still make an identity stale, once reliance is per value (NS-3: reading and region, as an interim owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/)).
+- Which observation edits should still make an identity stale, once reliance is per value (NS-3: reading and region, as an interim owned by [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/)).
 - Whether the originating session is told of every override, or only of one that changes the value (NS-4: only one that changes it).

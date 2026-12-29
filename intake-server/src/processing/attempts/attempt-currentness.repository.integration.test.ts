@@ -2,10 +2,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
 import { selectOtherLotFacts } from './attempt-currentness.repository.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

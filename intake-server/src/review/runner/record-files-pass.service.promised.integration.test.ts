@@ -3,7 +3,7 @@ import { PROVENANCE_PROMISES, type ProvenancePromise } from '@invimport/contract
 import { useSystemClock } from '#test/support/clocks.ts'
 import { setArchived } from '#test/support/continuation.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
-import { manualFixture } from '#test/support/manual.ts'
+import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
 import {
   attemptDispatch,
   chooseEffect,
@@ -13,7 +13,6 @@ import {
   startedDispatch,
   writer,
   type Check,
-  type Fixture,
 } from '#test/support/manual-dispatch.ts'
 import {
   appliedRound,
@@ -48,7 +47,7 @@ async function rounds() {
 }
 
 /** A cancelled round that had made one stock item, so it has a file. */
-async function cancelledRound(fixture: Fixture) {
+async function cancelledRound(fixture: ManualFixture) {
   const dispatch = await startedDispatch(fixture, { lots: ['a', 'b'] })
   const made = (await fixture.fake.items()).length
   let cancelled = false

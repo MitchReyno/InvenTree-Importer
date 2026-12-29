@@ -43,6 +43,7 @@ Segmented controls SHALL be used only for different views of the same list (Work
 The batch header SHALL show a "N need you" pill that opens a panel listing every open item in the batch, grouped by the owning tab:
 
 - questions;
+- problems agents flagged;
 - lots changed since review;
 - record decisions;
 - failed or uncertain results.

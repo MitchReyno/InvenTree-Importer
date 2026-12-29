@@ -11,13 +11,8 @@ import {
 import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { openingText } from '#/agents/session/session-runner.service.ts'
 import {
-  sealedInput,
   stageInput,
   ofKind,
-  edit,
-  running,
-  call,
-  withClients,
   largeNotes,
   requeueResearch,
   allPages,
@@ -26,6 +21,8 @@ import {
 } from '#test/support/stage-briefs.ts'
 import { transaction } from '#/db/database.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { edit } from '#test/support/batch-routes.ts'
+import { running, call, withClients, inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -41,7 +38,7 @@ describe('paging a brief within its bounds', () => {
       quantity: { mode: 'set', value: '480' },
     })
     const attemptId = await requeueResearch(fixture, batchId, led.id)
-    const sealed = await sealedInput(fixture, attemptId)
+    const sealed = await inputOf(fixture, attemptId)
     const manifest = stageInput(sealed.manifest)
     // Start pins the lot's stable identity, as Match's queueing does.
     const [identity] = await batch.identities(led.id)
@@ -111,7 +108,7 @@ describe('paging a brief within its bounds', () => {
       text: '\u{1F4C4}'.repeat(8192),
     })
     const attemptId = await requeueResearch(fixture, batchId, led.id)
-    const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
+    const manifest = stageInput((await inputOf(fixture, attemptId)).manifest)
     const alone = manifest.brief.pages.find((page) =>
       page.entries?.some((entry) => entry.kind === 'note' && entry.text.length === 16384),
     )
@@ -129,7 +126,7 @@ describe('paging a brief within its bounds', () => {
       const batch = await formedBatch(t)
       const { fixture } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
-      const manifest = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+      const manifest = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
       const base = await currentBrief(fixture, batch.batchId, manifest)
       // About 400 KiB of notes: past the 256 KiB a retained document parses to by default.
       const notes: BriefEntryDto[] = Array.from({ length: 50 }, (_, index) => ({

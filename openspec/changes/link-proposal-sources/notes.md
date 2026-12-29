@@ -23,7 +23,7 @@ PR-A records what each proposal rests on, in `processing_proposal_link`. Nothing
 - **An empty list of links** can't happen: the contract requires at least one relied-on source, and none of those is a web page.
 - **Statement size:** an insert has at most five parameters a row, and PostgreSQL takes 65,535. The contract caps relied-on sources at 200 and markings at 100. The shortest cited source is about 145 bytes and the tool server takes 1 MiB a call, so at most about 7,500 rows and 38,000 parameters.
 - **Wipe:** the plan `pnpm dev:wipe-batches` makes for a migrated database includes the table, with no conflict.
-- **Migration number:** #1565 also adds an `0112`. The later of the two to merge takes the next number.
+- **Migration number:** #1565 merged first with `0112`, so this one became `0113`.
 
 ### Round 1, at `2291430d`
 
@@ -34,3 +34,10 @@ One reviewer, and no blocking defect in the code. All four findings are fixed:
 - The check of the contract found ids by a list of names. It now finds them by the id's format.
 
 **Impact check of the fixes.** `CREATE TABLE … REFERENCES` already took the same lock later in the migration, so nothing new is blocked, only earlier. The lock can't stop an app that is still running afterwards from publishing without links, so the PR says to stop the app first even when the database holds no proposal. No other migration or test reads the changed text.
+
+### Round 2, at `efd8b55a`
+
+A fresh reviewer found nothing blocking and confirmed the fixes from round 1. Two things followed:
+
+- `main` was merged in, and the migration renumbered from `0112` to `0113`. `research-datasheet.ts` keeps the shared insert with `main`'s imports.
+- The check of the contract compared the objects that name a source, so a second id added to one of them would have been missed. It now compares each field, and the Examine fixtures refer to every kind of source.

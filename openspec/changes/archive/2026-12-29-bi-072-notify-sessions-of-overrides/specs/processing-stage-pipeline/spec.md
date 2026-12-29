@@ -246,3 +246,13 @@ An agent question SHALL name the field or fields it affects and, for each of its
 - **GIVEN** an older question asked on an assumption, and a newer one its session marked as blocking approval
 - **WHEN** Needs you lists them
 - **THEN** the one that holds approval comes first, and each appears once.
+
+### Requirement: Long revisions point to the brief
+
+When a revision's values would make its item larger than the session inbox holds, the item SHALL still name its source, the new brief revision and which fields, readings and proposals changed, and SHALL leave a correction's readings and an answer's steps to the brief, where the session reads them at that revision. Every other change SHALL keep its values in the item, as the brief doesn't hold a value that was replaced. An override or value notice still too long SHALL be split into parts.
+
+#### Scenario: Answer too long to carry
+
+- **GIVEN** Research and Images relying on a lot's identity
+- **WHEN** the operator answers a question about it with text whose values, with the stale proposals, would pass the inbox's bound
+- **THEN** each session receives one item that names the answered fields and the stale proposals, the operator and the new brief revision, without the answer's steps, and the session reads the answer from its brief.

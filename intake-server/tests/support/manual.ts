@@ -116,6 +116,8 @@ function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): Fa
   return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
 }
 
+export type ManualFixture = Awaited<ReturnType<typeof manualFixture>>
+
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
   options: {

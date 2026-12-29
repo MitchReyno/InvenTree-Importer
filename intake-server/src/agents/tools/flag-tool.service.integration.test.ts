@@ -2,11 +2,12 @@ import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { MAX_OPEN_LOT_FLAGS } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import type { Batch } from '#test/support/field-figures.ts'
+
 import { problem, resolve, shownFlags, splitLot, suggestion } from '#test/support/lot-flags.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { result, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

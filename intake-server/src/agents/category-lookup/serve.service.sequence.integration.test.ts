@@ -3,9 +3,10 @@ import { cleanupScope, executedTuples, runs } from '@invimport/test-kit'
 import { researchSession, type LookupRow } from '#test/support/category-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { citations, inputOf, researchOutput, result } from '#test/support/stage-outputs.ts'
+import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
 import { CATEGORY_LOOKUPS_PER_ATTEMPT, RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
+import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 

@@ -117,6 +117,7 @@ export function deliveryLoop(
         await sleep(DELIVERY_POLL_MS, { signal }).catch(() => undefined)
       }
     } catch (error) {
+      // TODO(#1551): one slow inbox read ends the turn, though the next would probably work.
       fail(error)
     }
   })()

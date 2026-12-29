@@ -26,8 +26,7 @@ import {
   type RenderView,
 } from '#/media/figure-renders/figure-renders.service.ts'
 import { runFigureRenderConsumer } from '#/media/figure-renders/figure-render-consumer.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
+import type { Fixture } from './lot-pipeline.ts'
 
 export type Setup = Awaited<ReturnType<typeof figureSession>> & { fixture: Fixture; root: string }
 

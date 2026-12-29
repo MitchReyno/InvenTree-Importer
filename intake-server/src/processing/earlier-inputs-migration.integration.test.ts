@@ -10,8 +10,8 @@ useSystemClock()
 
 describe('earlier-inputs-migration', () => {
   const MIGRATION = '0111_drop_earlier_inputs.sql'
-  /** The one after it, which refuses the proposal the first case keeps. */
-  const NEXT = '0112_proposal_links.sql'
+  /** A later one, which refuses the proposal the first case keeps. */
+  const NEXT = '0113_proposal_links.sql'
   const RETIRED = ['native-agent/2', 'shared-vm-agent/1']
   const KEPT = ['native-agent/3', 'shared-vm-agent/4', 'synthetic-session/1']
   const CURRENT = { schema_version: 'bench-intake-input/7' }

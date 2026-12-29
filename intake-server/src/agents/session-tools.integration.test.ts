@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { Client } from '@modelcontextprotocol/client'
 import {
   HISTORY_HEADER,
   type AgentSessionListDto,
@@ -23,22 +23,13 @@ import {
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
+import { connect } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
 describe('session-tools', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
   type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
-
-  async function connect(url: string, token: string) {
-    const client = new Client({ name: 'session-tools-test', version: '1' })
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
-      }),
-    )
-    return client
-  }
 
   async function call(client: Client, name: string, args: Record<string, unknown>) {
     const result = await client.callTool({ name, arguments: args })

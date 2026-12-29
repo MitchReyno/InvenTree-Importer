@@ -56,7 +56,7 @@ function idFields(schema: Record<string, any>): string[] {
 
 const ROW_IDS = [...new Set(idFields(StageProposal))]
 
-/** Every place an output's contract can name such a row, as `candidates[].sources[]`. */
+/** Every place an output's contract can name such a row, as `candidates[].sources[].note_id`. */
 function placesInContract(schema: Record<string, any>, at = ''): string[] {
   if (schema.anyOf?.some((option: object) => 'type' in option || 'anyOf' in option)) {
     return schema.anyOf.flatMap((option: object) => placesInContract(option, at))
@@ -65,7 +65,7 @@ function placesInContract(schema: Record<string, any>, at = ''): string[] {
     return placesInContract(schema.items, `${at}[]`)
   }
   return Object.entries<Record<string, any>>(schema.properties ?? {}).flatMap(([name, value]) => [
-    ...(ROW_IDS.includes(name) ? [at] : []),
+    ...(ROW_IDS.includes(name) ? [`${at}.${name}`] : []),
     ...placesInContract(value, at ? `${at}.${name}` : name),
   ])
 }
@@ -79,7 +79,7 @@ function placesIn(value: unknown, at = ''): { place: string; id: string }[] {
     return []
   }
   return Object.entries(value).flatMap(([name, item]) => [
-    ...(ROW_IDS.includes(name) ? [{ place: at, id: item as string }] : []),
+    ...(ROW_IDS.includes(name) ? [{ place: `${at}.${name}`, id: item as string }] : []),
     ...placesIn(item, at ? `${at}.${name}` : name),
   ])
 }
@@ -89,16 +89,14 @@ function placesIn(value: unknown, at = ''): { place: string; id: string }[] {
  * a file its output cites when it rests on it, and a catalogue choice names an InvenTree record.
  */
 const unlinked = (place: string) =>
-  place === 'relies_on.values[]' ||
+  place.startsWith('relies_on.values[]') ||
   place.startsWith('images[].recipe') ||
-  place.endsWith('figures[].source') ||
-  /\.(reference|template|category_mapping)$/.test(place)
+  place.includes('figures[].source.') ||
+  /\.(reference|template|category_mapping)\./.test(place)
 
 /** Whether an Examine value's sources are at this place: references to what the output relies on. */
 const refers = (version: string, place: string) =>
-  version.startsWith('examine-') &&
-  !['sources[]', 'match_notes[].sources[]', 'markings[]'].includes(place) &&
-  !place.startsWith('relies_on.')
+  version.startsWith('examine-') && !/^(sources|match_notes|markings|relies_on)\b/.test(place)
 
 describe('provenance', () => {
   test('an Examine output resolves its values’ sources to the entries it relies on, each once', () => {
@@ -301,7 +299,7 @@ describe('provenance', () => {
           .map(({ place, id }) => {
             const relation = place.startsWith('relies_on.')
               ? 'relied'
-              : place === 'markings[]'
+              : place.startsWith('markings[]')
                 ? 'marked'
                 : 'cited'
             return `${relation} ${id}`

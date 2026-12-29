@@ -37,3 +37,22 @@ Needs you SHALL list each open problem on a live lot that is neither excluded no
 - **GIVEN** 40 lots with 8 open problems each, two failed attempts and a run that needs recovery
 - **WHEN** Needs you lists the first 200 items
 - **THEN** both attempts, the run and a problem from every lot are among them
+
+## MODIFIED Requirements
+
+### Requirement: Problems route to their owner
+
+Each problem SHALL carry fix actions that go to the screen owning the fix:
+
+- an inline answer for the lot's open question;
+- Resolve on the lot, for a problem an agent flagged;
+- a value edit on the lot itself;
+- a record decision in Review › Records;
+- a reading in Processing › Examine;
+- a crop in Processing › Images.
+
+#### Scenario: Part not chosen
+
+- **GIVEN** a lot blocked by “Part not chosen”
+- **WHEN** the operator chooses “Answer here”
+- **THEN** the answer is queued to the asking session and the problem updates when the answer is accepted.

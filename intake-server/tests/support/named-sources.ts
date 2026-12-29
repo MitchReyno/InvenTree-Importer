@@ -15,6 +15,12 @@ const file = () => ({
   version_id: next(),
   sha256: digest,
 })
+const observation = () => ({
+  kind: 'evidence_observation' as const,
+  evidence_observation_id: next(),
+  revision: '3',
+})
+const item = () => ({ kind: 'inbox_item' as const, inbox_item_id: next() })
 const page = { kind: 'web_page' as const, url: 'https://example.com/part' }
 const cited = () => [note(), file()]
 const view = () => ({
@@ -44,22 +50,27 @@ function reliance(field: 'identity' | 'quantity', extra: object[] = []) {
     sources: [
       note(),
       file(),
-      { kind: 'evidence_observation', evidence_observation_id: next(), revision: '3' },
+      observation(),
       { kind: 'observation_set', lot_id: next(), version: '9007199254740993' },
-      { kind: 'inbox_item', inbox_item_id: next() },
+      item(),
       { kind: 'proposal', proposal_id: next() },
       ...extra,
     ],
   }
 }
 
-/** An Examine value's sources, and the relied-on entries they refer to. */
+/** An Examine value's sources, one of each kind it may refer to, and the relied-on entries they refer to. */
 function references() {
   const entries: object[] = []
   const refer = () => {
-    const entry = note()
-    entries.push(entry)
-    return [{ kind: entry.kind, note_id: entry.note_id }]
+    const [given, photo, seen, told] = [note(), file(), observation(), item()]
+    entries.push(given, photo, seen, told)
+    return [
+      { kind: given.kind, note_id: given.note_id },
+      { kind: photo.kind, version_id: photo.version_id },
+      { kind: seen.kind, evidence_observation_id: seen.evidence_observation_id },
+      told,
+    ]
   }
   return { entries, refer }
 }

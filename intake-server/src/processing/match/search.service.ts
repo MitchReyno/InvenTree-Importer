@@ -25,6 +25,7 @@ import type {
   MatchCategory,
   MatchManufacturerPart,
   MatchPart,
+  MatchPartDetail,
   MatchReader,
   MatchRecordResult,
 } from '#/inventory/match-reads.ts'
@@ -446,7 +447,7 @@ async function candidate(
   }
   const gaps = detailed(scope, part.pk)
     ? await partGaps(reader, part, supplierPk, deadline)
-    : { missing: [], parameters_known: false, makers: undefined }
+    : undefined
   const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline)
   const locations = detailed(scope, part.pk)
     ? { stock_locations: await stockLocations(reader, part.pk, deadline) }
@@ -462,15 +463,16 @@ async function candidate(
       },
       verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
       matched_by: hit.matched,
-      missing: gaps.missing,
-      parameters_known: gaps.parameters_known,
+      missing: gaps?.missing ?? [],
+      parameters_known: gaps?.parameters_known ?? false,
+      ...(part.purchaseable ? {} : { company_parts_apply: false as const }),
       stock,
       ...locations,
     },
     identity: partIdentity(
       part.pk,
-      [...hit.makers, ...(gaps.makers?.rows ?? [])],
-      gaps.makers?.count,
+      [...hit.makers, ...(gaps?.companyParts?.makers.rows ?? [])],
+      gaps?.companyParts?.makers.count,
     ),
   }
 }
@@ -478,7 +480,7 @@ async function candidate(
 /** What InvenTree lacks for a Part: a datasheet, its image, maker and supplier Parts, key parameters. */
 async function partGaps(
   reader: MatchReader,
-  part: MatchPart,
+  part: MatchPartDetail,
   supplierPk: string | undefined,
   deadline: number,
 ) {
@@ -497,20 +499,38 @@ async function partGaps(
   if (!part.has_image) {
     missing.push({ kind: 'part_image' })
   }
-  // TODO(#1419): InvenTree refuses this list for a Part that isn't purchaseable, which fails the Match.
-  const manufacturer = await rows(
+  // InvenTree refuses these lists for a Part that isn't purchaseable (`limit_choices_to`,
+  // company/models.py), so asking would fail the whole Match.
+  const companyParts = part.purchaseable
+    ? await missingCompanyParts(reader, part.pk, supplierPk, deadline)
+    : undefined
+  missing.push(...(companyParts?.missing ?? []))
+  const parameters = await missingParameters(reader, part, deadline)
+  missing.push(...parameters.missing)
+  return { missing, parameters_known: parameters.known, companyParts }
+}
+
+/** The company parts a purchaseable Part lacks, with the manufacturer Parts it lists. */
+async function missingCompanyParts(
+  reader: MatchReader,
+  part: string,
+  supplierPk: string | undefined,
+  deadline: number,
+) {
+  const missing: MatchMissingDto[] = []
+  const makers = await rows(
     reader.list(
-      { kind: 'list_manufacturer_parts', part: part.pk, limit: SEARCH_PAGE, offset: 0 },
+      { kind: 'list_manufacturer_parts', part, limit: SEARCH_PAGE, offset: 0 },
       budgeted(deadline, clock.now()),
     ),
   )
-  if (!manufacturer.count) {
+  if (!makers.count) {
     missing.push({ kind: 'manufacturer_part' })
   }
   if (supplierPk) {
     const supplier = await rows(
       reader.list(
-        { kind: 'list_supplier_parts', part: part.pk, supplier: supplierPk, limit: 1, offset: 0 },
+        { kind: 'list_supplier_parts', part, supplier: supplierPk, limit: 1, offset: 0 },
         budgeted(deadline, clock.now()),
       ),
     )
@@ -518,9 +538,7 @@ async function partGaps(
       missing.push({ kind: 'supplier_part' })
     }
   }
-  const parameters = await missingParameters(reader, part, deadline)
-  missing.push(...parameters.missing)
-  return { missing, parameters_known: parameters.known, makers: manufacturer }
+  return { missing, makers }
 }
 
 /** The Part's stock with the lot's batch codes, read in full, up to `stockLimit` items. */

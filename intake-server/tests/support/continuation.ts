@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   type AgentSessionListDto,
-  type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
   type SessionContinuationWait,
@@ -21,6 +20,7 @@ import {
 } from '#/agents/session/session-runner.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { runs } from '@invimport/test-kit'
+import { captureRevision } from './batch-routes.ts'
 
 /**
  * Shared by the continuation PG tests (`session-continuation.integration.test.ts` for lead sessions,
@@ -101,10 +101,6 @@ export function recordingScheduler() {
     },
   }
   return { enqueued, scheduler: scheduler as never }
-}
-
-export async function captureRevision(fixture: Pick<Fixture, 'http'>, batchId: string) {
-  return ((await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto).revision
 }
 
 export async function setArchived(

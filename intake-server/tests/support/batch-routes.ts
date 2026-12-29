@@ -1,0 +1,121 @@
+/**
+ * What a test reads and changes through a batch's HTTP routes. Each helper takes any fixture with
+ * an `http` function, so the Processing and manual fixtures share them.
+ */
+import { assert } from 'vitest'
+import {
+  validate,
+  type BatchMatchDto,
+  type CaptureObservationDto,
+  type CaptureSnapshotDto,
+  type ManualIssueDto,
+  type ManualPreviewDto,
+  type MatchQuestionDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
+
+export interface BatchHttp {
+  http(path: string, body?: unknown): Promise<{ status: number; value: unknown }>
+}
+
+/** The batch's Capture snapshot. */
+export async function snapshotOf(fixture: BatchHttp, batchId: string) {
+  const read = await fixture.http(`/batches/${batchId}`)
+  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+  return read.value as CaptureSnapshotDto
+}
+
+export async function captureRevision(fixture: BatchHttp, batchId: string) {
+  return (await snapshotOf(fixture, batchId)).revision
+}
+
+/** A value checked against the Capture snapshot contract. */
+export function captureValue(value: unknown): CaptureSnapshotDto {
+  validate('CaptureSnapshot', value)
+  return value as CaptureSnapshotDto
+}
+
+/** Makes one Capture edit at the batch's current revision, and returns the new snapshot. */
+export async function edit(fixture: BatchHttp, batchId: string, change: Record<string, unknown>) {
+  const response = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: await captureRevision(fixture, batchId),
+    change,
+  })
+  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
+  return response.value as CaptureSnapshotDto
+}
+
+/** Observes an InvenTree record for the batch, as a choice that names it. */
+export async function observe<M extends CaptureObservationDto['model']>(
+  fixture: BatchHttp,
+  batchId: string,
+  model: M,
+  pk: string,
+) {
+  const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
+  assert.strictEqual(response.status, 201, JSON.stringify(response.value))
+  const observed = response.value as CaptureObservationDto
+  return {
+    observation_id: observed.id,
+    target_context_id: observed.target_context_id,
+    model,
+    pk: observed.pk,
+  }
+}
+
+/** The batch's Processing snapshot. */
+export async function processingOf(fixture: BatchHttp, batchId: string) {
+  const read = await fixture.http(`/batches/${batchId}/processing`)
+  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+  return read.value as ProcessingSnapshotDto
+}
+
+export async function matchOf(fixture: BatchHttp, batchId: string) {
+  const read = await fixture.http(`/batches/${batchId}/match`)
+  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+  return read.value as BatchMatchDto
+}
+
+export function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | undefined {
+  return match.questions.find((question) => question.lot_id === lotId && question.state === 'open')
+}
+
+/** Reviews and prepares the lots at the batch's current revision. */
+export async function prepare(fixture: BatchHttp, batchId: string, lotIds: string[]) {
+  const scope = {
+    expected_batch_revision: await captureRevision(fixture, batchId),
+    selected_lot_ids: lotIds,
+  }
+  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
+  assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
+  const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
+  assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
+  return prepared.value as
+    | { status: 'prepared'; preparation: ManualPreviewDto }
+    | { status: 'blocked'; issues: ManualIssueDto[] }
+}
+
+/** `prepare`, for lots nothing blocks. */
+export async function prepared(fixture: BatchHttp, batchId: string, lotIds: string[]) {
+  const result = await prepare(fixture, batchId, lotIds)
+  assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
+  return (result as { preparation: ManualPreviewDto }).preparation
+}
+
+/** The body that approves exactly the preview shown. */
+export function approval(preview: ManualPreviewDto) {
+  return {
+    preparation_id: preview.id,
+    expected_plan_sha256: preview.plan_sha256,
+    expected_review_fingerprint: preview.review_fingerprint,
+    selected_lot_ids: preview.selected_lot_ids,
+    expected_target_revision: preview.target_revision,
+  }
+}
+
+/** Approves the preview, returning the response in the fixture's own type. */
+export function approve<F extends BatchHttp>(fixture: F, preview: ManualPreviewDto) {
+  return fixture.http(`/preparations/${preview.id}/approvals`, approval(preview)) as ReturnType<
+    F['http']
+  >
+}

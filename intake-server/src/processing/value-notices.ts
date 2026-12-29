@@ -75,6 +75,7 @@ export interface DecidedPart {
  * A lot's operator identity, from its Part's choice in Capture and its Match decision. A new-Part
  * decision names no Part, so it gives none, and a decided Part gives what it lists.
  */
+// TODO(#1572): a manufacturer part the operator confirmed for the lot isn't counted.
 export function operatorIdentityOf(
   capture: CaptureSnapshotDto,
   lotId: string,
