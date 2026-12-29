@@ -302,10 +302,11 @@ export async function manualFixture(
       await grantFoundation(db.pool, name)
       await grantAccess(db.pool, name)
       await grantCapture(db.pool, name)
-      // What the web's reads take without Processing served: a batch's jobs and questions, and
-      // its lead's sealed input, which says whether the Match gate applies.
+      // What the web's reads take without Processing served: a batch's jobs and questions, Match's
+      // included, and its lead's sealed input, which says whether the Match gate applies.
       await db.pool.query(
-        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input TO ${name}`,
+        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input,
+           processing_match,processing_match_question TO ${name}`,
       )
       if (options.media) {
         await grantMedia(db.pool, name, 'api')

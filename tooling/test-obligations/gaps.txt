@@ -103,7 +103,6 @@ intake-server/src/execution/sources.repository.ts integration-test
 intake-server/src/execution/supervisor.ts unit-test
 intake-server/src/execution/writer-lock.repository.ts integration-test
 intake-server/src/header/active-sessions.repository.ts integration-test
-intake-server/src/inbox/projection.service.ts integration-test
 intake-server/src/inventory/credential-routes.ts integration-test
 intake-server/src/live/projection-gate.service.ts integration-test
 intake-server/src/live/projection.repository.ts integration-test

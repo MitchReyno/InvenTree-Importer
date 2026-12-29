@@ -3,6 +3,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
+import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { inboxIdentityProjection, inboxProjection } from './projection.service.ts'
 
 useSystemClock()
@@ -14,7 +15,13 @@ function world() {
   const fake = fakeManualBatch()
   const workflow = async () => {
     const processing = fake.config as unknown as ProcessingConfig
-    const { batches } = await inboxProjection(fake.pool, fake.config, ALL, processing)
+    const { batches } = await inboxProjection(
+      fake.pool,
+      fake.config,
+      ALL,
+      processing,
+      fieldQuestionMemory(),
+    )
     assert.lengthOf(batches, 1)
     return batches[0]!.workflow
   }

@@ -103,6 +103,18 @@ function waitsOnChoice(lot: MatchWorkLot | undefined, answerable: ReadonlySet<st
   return (lot?.state === 'question' && answerable.has(lot.lot_id)) || lot?.state === 'held'
 }
 
+/** A batch's open match questions, each with its lot. One about a lot Match no longer lists is gone. */
+export function openMatchQuestions<Lot extends Pick<MatchLotDto, 'lot_id'>>(match: {
+  lots: readonly Lot[]
+  questions: readonly MatchWorkQuestion[]
+}) {
+  const lotById = new Map(match.lots.map((lot) => [lot.lot_id, lot]))
+  return match.questions.flatMap((question) => {
+    const lot = lotById.get(question.lot_id)
+    return question.state === 'open' && lot ? [{ question, lot }] : []
+  })
+}
+
 /**
  * A batch's Match work for the activity popover, from one snapshot of its lots, jobs and Match:
  * each live lot's searches, failed searches, unsettled Match and answerable questions under the
@@ -159,11 +171,7 @@ export function matchWork(sources: {
     }
   }
 
-  for (const question of sources.questions) {
-    const lot = lotById.get(question.lot_id)
-    if (question.state !== 'open' || !lot) {
-      continue
-    }
+  for (const { lot } of openMatchQuestions(sources)) {
     work.open_questions += 1
     // A question kept through a new search, or one that couldn't run, can't be answered until it
     // settles, so the row shows the search, not the question. One asked of an identity or binding
