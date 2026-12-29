@@ -13,6 +13,7 @@ import { wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
+import { fieldsSuperseded } from '#/processing/currentness.service.ts'
 import { selectProposalsOnPastSets } from '#/processing/inputs.repository.ts'
 import { applyPendingIdentityWork } from './identity-work.service.ts'
 import { matchGate } from './gate.service.ts'
@@ -126,13 +127,17 @@ async function identifying(t: TestContext) {
   }
   const evidence = { confidence: 'high', sources: [note] }
   const amend = (rests: Reliance = {}) =>
-    publish('research-identity/1', rests, {
-      resolution: 'resolved',
-      mpn: '1N4148W-7-F',
-      mpn_evidence: evidence,
-      manufacturer: 'Diodes',
-      manufacturer_evidence: evidence,
-    })
+    publish(
+      'research-identity/1',
+      { fields: ['identity', 'research'], ...rests },
+      {
+        resolution: 'resolved',
+        mpn: '1N4148W-7-F',
+        mpn_evidence: evidence,
+        manufacturer: 'Diodes',
+        manufacturer_evidence: evidence,
+      },
+    )
   const research = (rests: Reliance = {}) => publish('research/1', rests, {})
   const noted = (rests: Reliance = {}, names: readonly string[] = [NOTED_KEY]) =>
     publish('research/1', rests, {
@@ -308,13 +313,22 @@ const COUNT_TO_RESEARCH = {
 }
 
 /**
- * Stales an amendment and nothing else, as `fieldsSuperseded` does when the operator answers a
- * question naming a field only it relies on.
+ * An answer to Research's question about its own work (`answerSessionQuestion`): stales what relies
+ * on `research`, as `amend` does and Examine's identity doesn't.
  */
-async function staleAmendment(lot: Pick<Lot, 'fixture' | 'amendment'>, reason = 'answer_received') {
-  await lot.fixture.db.pool.query(
-    'INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,$2)',
-    [lot.amendment, reason],
+async function staleAmendments(lot: Pick<Lot, 'fixture' | 'batchId' | 'lotId' | 'job'>) {
+  await transaction(lot.fixture.db.pool, (client) =>
+    fieldsSuperseded(client, {
+      batchId: lot.batchId,
+      subjectId: lot.lotId,
+      fields: ['research'],
+      reason: 'answer_received',
+      message: 'A question was answered: Which variant is it?',
+      key: `answer:${randomUUID()}`,
+      except: lot.job.job_id,
+      changes: [],
+      context: { origin: { by: 'operator' }, briefRevision: '1' },
+    }),
   )
 }
 
@@ -443,7 +457,7 @@ describe('identity work beside stale outputs', () => {
       // The note's key opened the question; the amendment was merged before it.
       await lot.merge(await lot.noted(), 'question')
       if (stale) {
-        await staleAmendment(lot)
+        await staleAmendments(lot)
       }
       const answered = await answerNewPart(lot)
       assert.strictEqual(answered.status, stale ? 409 : 200, JSON.stringify(answered.value))
@@ -671,7 +685,26 @@ describe('identity work beside stale outputs', () => {
       transaction(lot.fixture.db.pool, (client) => wakingSessionInbox(client, leadJob, leadAttempt))
     const before = decodeIdentity(await lot.row())
     const waking = await wakingLead()
-    await staleAmendment(lot)
+    const packing = syntheticQuestion(lot.lotId)
+    const question = await result(
+      lot.session.ask(lot.researcher, {
+        ...packing,
+        fields: ['research'],
+        steps: packing.steps.filter((step) => step.id === 'packing'),
+      }),
+    )
+    assert.strictEqual(question.ok, true, JSON.stringify(question))
+    const { fixture, batchId } = lot
+    const answered = await fixture.http(`/batches/${batchId}/questions/${question.id}/answers`, {
+      schema_version: 'bench-intake-answer/2',
+      expected_question_revision: '1',
+      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+      attempt_id: lot.job.attempt_id,
+      input_sha256: lot.digest,
+      steps: [{ step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } }],
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(await lot.staleReason(lot.amendment), 'answer_received')
     // Held until Match has searched again without it.
     assert.deepEqual([await lot.gate('research'), await lot.gate('images')], ['held', 'held'])
     await lot.settle()
@@ -733,7 +766,7 @@ describe('identity work beside stale outputs', () => {
 
   test('Check again drops a stale amendment itself', async (t) => {
     const lot = await researched(t)
-    await staleAmendment(lot)
+    await staleAmendments(lot)
     const checked = await lot.fixture.http(`/batches/${lot.batchId}/match/checks`, {
       lot_ids: [lot.lotId],
     })
@@ -800,8 +833,11 @@ describe('identity work beside stale outputs', () => {
 
   test('an amendment stale for evidence that is there is given, and not told as deleted', async (t) => {
     const lot = await researched(t)
-    // `observationRemoved` writes this reason for a move, with nothing deleted.
-    await staleAmendment(lot, 'evidence_removed')
+    // As when a document only the amendment cites is deleted and then restored.
+    await lot.fixture.db.pool.query(
+      `INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'evidence_removed')`,
+      [lot.amendment],
+    )
     await lot.settle()
     const [told] = await toldDropped(lot, lot.job.job_id)
     assert.include(told.payload.reason, 'or an observation it relied on left the lot')
@@ -829,7 +865,7 @@ describe('identity work beside stale outputs', () => {
 
   test('evidence deleted after the drop takes what the amendment said out of the brief', async (t) => {
     const lot = await researched(t)
-    await staleAmendment(lot)
+    await staleAmendments(lot)
     await lot.settle()
     assert.isNotNull((await droppedInBrief(lot, 'lead'))[0].proposal)
     await grantMedia(lot.fixture.db.pool, lot.fixture.api.name, 'api')
@@ -854,16 +890,16 @@ describe('identity work beside stale outputs', () => {
   test('an amendment that goes stale during a search leaves after it settles, and a replacement waiting to be merged is superseded', async (t) => {
     const lot = await researched(t)
     await lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] })
-    await staleAmendment(lot)
+    await staleAmendments(lot)
     await lot.settle()
     assert.notProperty(decodeIdentity(await lot.row()), 'amendments')
 
     await lot.acknowledge()
-    const second = await lot.merge(await lot.amend(), 'clear')
+    await lot.merge(await lot.amend(), 'clear')
     await lot.acknowledge()
     const waiting = await lot.amend({ fields: ['identity'] })
     assert.strictEqual(waiting.ok, true, JSON.stringify(waiting))
-    await staleAmendment({ ...lot, amendment: second })
+    await staleAmendments(lot)
     await lot.settle()
     assert.deepEqual(await lot.applied(), ['superseded'])
     assert.notProperty(decodeIdentity(await lot.row()), 'amendments')
@@ -880,7 +916,8 @@ describe('identity work beside stale outputs', () => {
   // one dropped was told to both sessions once.
   test('in any order of events, only stale amendments leave an identity, each told once', async (t) => {
     const event = fc.oneof(
-      { arbitrary: fc.constant('amend' as const), weight: 3 },
+      { arbitrary: fc.constant('amend' as const), weight: 2 },
+      { arbitrary: fc.constant('steady' as const), weight: 1 },
       { arbitrary: fc.constant('stale' as const), weight: 3 },
       { arbitrary: fc.constant('apply' as const), weight: 2 },
       { arbitrary: fc.constant('settle' as const), weight: 2 },
@@ -942,15 +979,23 @@ describe('identity work beside stale outputs', () => {
             await lot.acknowledge()
             await lot.amend()
           },
+          // One no answer about Research's work can stale.
+          steady: async () => {
+            await lot.acknowledge()
+            await lot.amend({ fields: ['identity'] })
+          },
           note: async () => {
             await lot.acknowledge()
             await lot.noted()
           },
           stale: async () => {
-            const [id] = (await read()).identity.amendments ?? []
-            const current = (await merged()).some((row) => row.id === id && !row.stale)
-            if (id && current) {
-              await staleAmendment({ ...lot, amendment: id })
+            const held = (await read()).identity.amendments ?? []
+            const current = async () =>
+              (await merged()).filter((row) => !row.stale && held.includes(row.id))
+            const before = await current()
+            await staleAmendments(lot)
+            const after = new Set((await current()).map((row) => row.id))
+            for (const { id } of before.filter((row) => !after.has(row.id))) {
               due.add(id)
             }
           },

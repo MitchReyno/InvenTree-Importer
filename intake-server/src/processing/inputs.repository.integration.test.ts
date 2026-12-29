@@ -9,6 +9,7 @@ import { stageJob } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertIdentityBasis,
+  selectProposalsOnSetsHolding,
   observationContentSql,
   selectFailingProposals,
 } from './inputs.repository.ts'
@@ -116,6 +117,38 @@ describe('inputs.repository identity basis', () => {
       assert.strictEqual(await fails(client, proposal), false)
       await correct(`region=jsonb_set(region,'{x}','7')`)
       assert.strictEqual(await fails(client, proposal), true)
+    })
+  })
+
+  test('an identity rests on the observations its lot had, not on one that joined since', async (t) => {
+    const { batch, lot, identity, id } = await identified(t)
+    const [joined] = (await batch.lot('led 0603 red')).evidence_observation_ids!
+    await transaction(batch.fixture.db.pool, async (client) => {
+      const holding = async (observation: string) => {
+        const found = await selectProposalsOnSetsHolding(client, [identity], [observation])
+        return found.rows.map((row) => row.id)
+      }
+      const cites = await client.query(
+        `SELECT 1 FROM processing_proposal WHERE id=$1 AND relies_on->'sources' @>
+           jsonb_build_array(jsonb_build_object('kind','observation_set','lot_id',$2::text))`,
+        [identity, lot.id],
+      )
+      assert.strictEqual(cites.rowCount, 1)
+      await client.query(
+        `INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'lot_regrouped')`,
+        [identity],
+      )
+      await client.query(
+        'DELETE FROM capture_lot_evidence_observation WHERE evidence_observation_id=$1',
+        [joined],
+      )
+      await client.query(
+        `INSERT INTO capture_lot_evidence_observation(batch_id,lot_id,evidence_observation_id,revision)
+         VALUES ($1,$2,$3,1)`,
+        [batch.batchId, lot.id, joined],
+      )
+      assert.deepEqual(await holding(id), [identity])
+      assert.deepEqual(await holding(joined), [])
     })
   })
 
