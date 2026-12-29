@@ -1511,6 +1511,7 @@ export function sessionTools(context: SessionToolContext) {
     }
     await refuseMisplacedValues(client, proposal)
     await requireDeliveredSources(client, principal, proposal)
+    // TODO(#1608): a category or company reference isn't checked against the batch's observations.
     // A lot session publishes nothing for a lot Review retired.
     if (principal.subjectId !== null && (await lotRetired(client, principal.subjectId))) {
       refuse('stale', 'Your lot was retired in Review; there is nothing more to publish for it.')

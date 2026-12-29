@@ -4,7 +4,7 @@ PR-A delivers the plan, the shared lookup and companies. PR-B delivers templates
 
 ## Changes to the plan
 
-None.
+- **2026-12-30T03:58+11:00, task 1:** Records' rule for filling a maker from Match is now stricter, and `review-records` has a delta for it. Reading uncertain companies into a batch made its loose comparison pick the wrong one (round 1).
 
 ## Unexpected challenges
 
@@ -23,6 +23,24 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T03:45+11:00, impact check before the first round.** Search `rg -n "category.?lookup" -i` outside migrations and archived plans: every site is renamed. Readers of `selectAnsweredSearches`: the category mark only, now limited to category searches, so a company search named like a category can't mark it checked or taken. Tried: a maker's name that is only an ending ("Group") or only quotes; a short name with hundreds of matches; the second company read failing after the first answered; a company and a category with the same ID; a pending lookup across the migration. None gave a wrong answer.
 
+- **Round 1**, Codex gpt-6.3-astra on `a32554b18`: 5 blocking, 1 not.
+  - Records filled a maker with any company whose name starts alike, which this change makes easy to reach. Fixed with `sameCompanyName`, and by filling nothing when Research calls the maker new.
+  - The plan said preparation blocks an existing name, and that Records always suggests an uncertain match. Both corrected.
+  - A company name over 256 characters passed into an answer. The search now counts as not made.
+  - Task 2's paired save could stop halfway at the limit. The plan now saves both in one command.
+  - The sequence test joined only the last web process (Pre-existing). It now joins all.
+
+- **2026-12-30T03:58+11:00, impact check before round 2.** `companiesAgree` is also called in Match, lot fields, notices, the sources summary and this lookup. None picks a company for a record, so they keep the loose rule. `sameCompanyName` has one caller. Tried: an ending in either name, punctuation, two companies of one name, one company read twice, an empty name.
+
+- **Round 2**, Codex gpt-6.3-astra on the fixes above, before they were committed: 4 blocking, 1 not.
+  - A supplier-only company Research chose could still be replaced by another company Match agreed with. This was round 1's class again, so the rule is now general: Records fills a maker from Match only when Research gave none.
+  - The design described Records' suggestion and preparation's clash rule wrongly a second time. It now names their code instead of restating it.
+  - A proposal's catalogue references aren't checked when it is published (Pre-existing). Records already refuses to use such a value, so it is not blocking here: filed as #1608.
+  - The sequence test could leave reads running after a failed assertion (Pre-existing). It now always settles them.
+
+- **2026-12-30T04:06+11:00, impact check before round 3.** Followed `own` in `mpnCandidate` through each case: no Research manufacturer, one that applies, one of another target, a supplier only and a new one. Only the first uses Match's maker. A stale proposal isn't read there, so Match's maker returns, as before this change.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
+- \#1608 (Pre-existing): a proposal that cites a category or company the batch hasn't read is accepted, though Records doesn't use it.

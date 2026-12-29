@@ -4,7 +4,7 @@
 
 - Change name: `research-finds-companies-and-templates` (appears in every delivering branch and commit/PR subject).
 - Related changes: see [the proposal](proposal.md#change-identity-and-linked-items). Planned fix for #1545.
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the delta for [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas for [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md) and [`review-records`](specs/review-records/spec.md).
 - Reuse decision: extend BI-087's lookup to more kinds.
 
 ## Completion and commit ordering
@@ -33,7 +33,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Research finds a maker InvenTree has, reads it into the batch and cites it, and says when InvenTree wasn't checked.
 
-- Scope and approach: design D1 to D3 and D5. Rename the lookup and give it a kind; `inventree.service.ts` with the category and company reads; the tool's arguments and answer; the pack, guide and tool description.
+- Scope and approach: design D1 to D3 and D5. Rename the lookup and give it a kind; `inventree.service.ts` with the category and company reads; the tool's arguments and answer; the pack, guide and tool description. Records fills a maker from Match only when one observed company has that name.
 
 - Prerequisites: none.
 
@@ -67,7 +67,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the delta's template scenarios and "Many parameters".
 
-- TDD approach: RED cases for listing a category's links, reading one with its template, a template with no link, a link whose template the batch holds, a stop between the two saves, and the lower limit.
+- TDD approach: RED cases for listing a category's links, reading one with its template, a template with no link, a link whose template the batch holds, a held link without its template, the pair at one below and at the lower limit, and an operator's read between the lookup and the save.
 
 - Verification: as task 1.
 

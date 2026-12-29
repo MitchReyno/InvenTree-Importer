@@ -32,6 +32,8 @@ interface KindReads {
   read: (pk: string) => Promise<ReadRecord>
 }
 
+/** The longest name an observation, and `CatalogueLookup`, keeps. */
+const NAME_MAX = 256
 /** Enough of a short name's matches to put those that agree with the full name first. */
 const WIDER_PAGE = 100
 
@@ -42,7 +44,8 @@ const WIDER_PAGE = 100
 export function inventreeLookups({ catalogue, match }: LookupReaders) {
   async function companyPage(search: string, limit: number) {
     const page = await match.list({ kind: 'list_companies', search, limit, offset: 0 })
-    if (page.kind !== 'found') {
+    // Match reads longer names than a record or an answer may hold.
+    if (page.kind !== 'found' || page.rows.some(({ name }) => [...name].length > NAME_MAX)) {
       throw new Error('company_search_unavailable')
     }
     const matches = page.rows.map(({ pk, name, is_manufacturer: manufacturer }): FoundCompany => ({

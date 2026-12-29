@@ -23,7 +23,7 @@ import {
   type FoundDatasheet,
   type LargeVersions,
 } from './datasheet-advice.ts'
-import { companiesAgree, partNumber } from './identifiers.ts'
+import { partNumber, sameCompanyName } from './identifiers.ts'
 import {
   citedEntry,
   recordSources,
@@ -273,18 +273,19 @@ export function mergedOf(lot: MatchLotDto | undefined) {
   }
 }
 
-/** The observed manufacturer a merged maker names, by Match's company rule. */
+/** The one observed manufacturer a merged maker names, or null when none or several could be it. */
 function observedManufacturer(
   observations: readonly Observation[],
   name: string,
 ): CompanyReference | null {
-  const found = observations.find(
+  const named = observations.filter(
     (item) =>
       item.model === 'company' &&
       (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true &&
-      companiesAgree(item.label, name),
+      sameCompanyName(item.label, name),
   )
-  return found
+  const [found] = named
+  return found && named.every(({ pk }) => pk === found.pk)
     ? {
         observation_id: found.id,
         target_context_id: found.target_context_id,
@@ -780,9 +781,11 @@ function mpnCandidate(
     merged.mpn && mergedMpn
       ? {
           value: merged.mpn.value,
-          company: merged.manufacturer
-            ? observedManufacturer(input.capture.observations, merged.manufacturer.value)
-            : null,
+          // Once Research gives a maker, new or unusable here, another is the operator's choice.
+          company:
+            merged.manufacturer && !own
+              ? observedManufacturer(input.capture.observations, merged.manufacturer.value)
+              : null,
           step: mergedMpn.step,
           proposal_id: mergedMpn.proposal_id,
           via: 'match' as const,

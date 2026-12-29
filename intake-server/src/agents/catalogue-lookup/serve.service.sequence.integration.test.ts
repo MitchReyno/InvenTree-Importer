@@ -77,6 +77,7 @@ async function run(t: T, seed: number, trace: string[]) {
   const { note } = citations(manifest)
 
   let web = session.web()
+  const webs = [web]
   let release = () => {}
   let companies = 0
   let made = 0
@@ -191,6 +192,7 @@ async function run(t: T, seed: number, trace: string[]) {
     // The earlier process may still settle what it had started, as one draining would.
     restart: () => {
       web = session.web()
+      webs.push(web)
     },
     inventree_down: () => {
       session.target.state.down = true
@@ -216,36 +218,46 @@ async function run(t: T, seed: number, trace: string[]) {
     propose: () => propose(pick(NAMES)),
   }
 
-  if (index(3) === 0) {
-    await fill(RESEARCH_OBSERVATION_CAPACITY - 1)
-  }
-  for (let step = 0; step < STEPS; step += 1) {
-    const event = pick(EVENTS)
-    trace.push(event)
-    await steps[event]()
-    await check()
+  /** Ends every wait and joins every read, so none outlives the database. */
+  const settle = async () => {
+    await steps.release()
+    await steps.expire()
+    await Promise.allSettled(calls.map(({ answer }) => answer))
+    await Promise.all(webs.map((server) => server.idle()))
   }
 
-  await steps.release()
-  await steps.expire()
-  const rowsBefore = await lookups()
-  for (const { args, answer } of calls) {
-    const given = await answer
-    if (given.ok && args.pk) {
-      const [entry] = given.vocabulary!.entries
-      const held = (await session.observations()).map(({ id }) => id)
-      assert.include(held, entry.reference.observation_id)
-    } else if (!given.ok) {
-      assert.include(
-        ['validation_failed', 'capacity_reached', 'tool_unavailable'],
-        given.error as string,
-      )
+  try {
+    if (index(3) === 0) {
+      await fill(RESEARCH_OBSERVATION_CAPACITY - 1)
     }
+    for (let step = 0; step < STEPS; step += 1) {
+      const event = pick(EVENTS)
+      trace.push(event)
+      await steps[event]()
+      await check()
+    }
+
+    await settle()
+    const rowsBefore = await lookups()
+    for (const { args, answer } of calls) {
+      const given = await answer
+      if (given.ok && args.pk) {
+        const [entry] = given.vocabulary!.entries
+        const held = (await session.observations()).map(({ id }) => id)
+        assert.include(held, entry.reference.observation_id)
+      } else if (!given.ok) {
+        assert.include(
+          ['validation_failed', 'capacity_reached', 'tool_unavailable'],
+          given.error as string,
+        )
+      }
+    }
+    await check()
+    assert.isAtMost(rowsBefore.length, made)
+    assert.isEmpty((await lookups()).filter(({ state }) => state === 'pending'))
+  } finally {
+    await settle()
   }
-  await web.idle()
-  await check()
-  assert.isAtMost(rowsBefore.length, made)
-  assert.isEmpty((await lookups()).filter(({ state }) => state === 'pending'))
 }
 
 describe('catalogue-lookup-sequence', () => {
