@@ -183,7 +183,12 @@ describe('catalogue-reads.service', () => {
     test('InvenTree already has as a company is named, on a lot whose Part names it', async (t) => {
       useClock(t, manualClock().clock)
       for (const [is_supplier, fields, lot, said] of [
-        [true, forParts, LOT, '“Rockby”: it already has a company of that name. Use it instead.'],
+        [
+          true,
+          forParts,
+          LOT,
+          '“Rockby”: it already has a company of that name with no email. Use it instead.',
+        ],
         [false, forParts, LOT, 'Mark it as a supplier there, then use it instead.'],
         [true, {}, null, 'Use it instead in Batch settings.'],
       ] as const) {

@@ -100,7 +100,7 @@ function clashText(binding: RecordDraft, { lacksRole, label }: Clash) {
   // A company's name is always its draft's, which the issue has named already.
   const held =
     kind === 'supplier' || kind === 'manufacturer'
-      ? 'a company of that name'
+      ? 'a company of that name with no email'
       : `this record${kind === 'category_parameter' ? '' : ` “${shortened(label)}”`}`
   const place = 'kind' in binding || binding.onlyForParts ? '' : ' in Batch settings'
   const use = lacksRole
