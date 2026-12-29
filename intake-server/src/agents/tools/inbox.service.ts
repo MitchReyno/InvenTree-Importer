@@ -298,6 +298,13 @@ export async function wakingSessionInbox(client: PoolClient, lineageId: string, 
   return rows[0]?.waking ?? 0
 }
 
+/** Its pending value notices, which wake the session once they settle. */
+export async function settlingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectPendingCount(client, lineageId, reader, acked)
+  return rows[0]?.settling ?? 0
+}
+
 /**
  * What an acknowledgement changed: nothing, the cursor alone, or also an attempt's applied
  * `match` modes, which are Processing state.

@@ -254,6 +254,28 @@ describe('brief-removal.service', () => {
     assert.deepEqual(kept, [answer(`Photo ${KEPT.evidence}`)])
   })
 
+  test('a dropped amendment stays, without what it said when it or an output it relies on is on removed evidence', async () => {
+    const dropped = (proposal_id: string, relied: string) =>
+      ({
+        kind: 'dropped_amendment',
+        use: 'context_only',
+        lot_id: LOT,
+        proposal_id,
+        stale_reason: 'answer_received',
+        fields: ['mpn'],
+        proposal: {
+          relies_on: { fields: ['identity'], sources: [{ kind: 'proposal', proposal_id: relied }] },
+        },
+      }) as unknown as Extract<BriefEntryDto, { kind: 'dropped_amendment' }>
+    const own = dropped(factsOf(GONE), factsOf(KEPT))
+    const relying = dropped(testId('7', 1), factsOf(GONE))
+    const stays = dropped(testId('7', 2), factsOf(KEPT))
+
+    const { kept } = await delivered([own, relying, stays])
+
+    assert.deepEqual(kept, [{ ...own, proposal: null }, { ...relying, proposal: null }, stays])
+  })
+
   test('a lot’s values go with the facts record they were read from, and the operator’s stay', async () => {
     const values = (from: object) =>
       ({

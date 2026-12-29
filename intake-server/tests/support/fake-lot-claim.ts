@@ -133,6 +133,8 @@ export function fakeLotClaim({
     },
     routes: [
       ...routes,
+      // `selectSearchedAmendments`: Research never amended these lots
+      { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
       // `selectUnclaimedBatchStages`
       {
         match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',

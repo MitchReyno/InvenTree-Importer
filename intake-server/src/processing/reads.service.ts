@@ -23,6 +23,7 @@ import {
   shareJobsNoWait,
   selectJobCurrentAttempt,
   selectLeadJobOfBatch,
+  selectResearchJobOfLot,
   selectJobStages,
   selectBatchJobAttempts,
   selectBatchSessionSummaries,
@@ -33,7 +34,11 @@ import {
   selectLineageBatchId,
 } from './lot-groups.repository.ts'
 import { selectJobSubject } from './jobs/lot-jobs.repository.ts'
-import { selectAnyFreshProposal, selectProposalStaleRow } from './proposal-staleness.repository.ts'
+import {
+  selectAnyFreshProposal,
+  selectProposalStaleRow,
+  selectStaleReasons,
+} from './proposal-staleness.repository.ts'
 import {
   selectProposalSealedValue,
   selectProposalValueBytes,
@@ -246,6 +251,16 @@ export function proposalMatchOfLot(
 
 export function leadJobOfBatch(client: PoolClient, batchId: string) {
   return selectLeadJobOfBatch(client, batchId)
+}
+
+export function researchJobOfLot(client: PoolClient, lotId: string) {
+  return selectResearchJobOfLot(client, lotId)
+}
+
+/** Why each of these proposals went stale; one with no stale row isn't named. */
+export async function staleReasons(client: PoolClient, ids: readonly string[]) {
+  const rows = await selectStaleReasons(client, ids)
+  return new Map(rows.rows.map((row) => [row.id, row.reason]))
 }
 
 export function proposalValueBytes(client: PoolClient, id: string) {

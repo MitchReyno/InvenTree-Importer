@@ -1,6 +1,7 @@
 import type { BriefEntryDto, SessionHistoryBriefDto } from '@invimport/contracts'
 import { briefView } from '#/processing/brief-view'
 import { BriefAsked } from './BriefAsked'
+import { BriefDropped } from './BriefDropped'
 import { BriefFacts } from './BriefFacts'
 import { BriefIdentities } from './BriefIdentities'
 import { BriefMatch } from './BriefMatch'
@@ -46,6 +47,7 @@ export function BriefContent({ item }: { item: SessionHistoryBriefDto }) {
       )}
       <BriefStepGuidance guidance={view.stepGuidance} />
       <BriefIdentities view={view} />
+      <BriefDropped view={view} />
       <BriefValues values={view.values} />
       <BriefObservations
         rows={view.observations}

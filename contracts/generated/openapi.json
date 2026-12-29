@@ -62574,6 +62574,104 @@
                       "$ref": "#/components/schemas/MatchLot"
                     }
                   }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "use",
+                    "lot_id",
+                    "proposal_id",
+                    "stale_reason",
+                    "fields",
+                    "proposal"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dropped_amendment",
+                      "type": "string"
+                    },
+                    "use": {
+                      "const": "context_only",
+                      "type": "string"
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "stale_reason": {
+                      "anyOf": [
+                        {
+                          "const": "source_superseded",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_removed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "answer_received",
+                          "type": "string"
+                        },
+                        {
+                          "const": "operator_correction",
+                          "type": "string"
+                        },
+                        {
+                          "const": "lot_regrouped",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "maxItems": 5,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "aliases",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cross_references",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolution",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
                 }
               ]
             }
@@ -64938,6 +65036,104 @@
                             "$ref": "#/components/schemas/MatchLot"
                           }
                         }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "use",
+                          "lot_id",
+                          "proposal_id",
+                          "stale_reason",
+                          "fields",
+                          "proposal"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "dropped_amendment",
+                            "type": "string"
+                          },
+                          "use": {
+                            "const": "context_only",
+                            "type": "string"
+                          },
+                          "lot_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "proposal_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "stale_reason": {
+                            "anyOf": [
+                              {
+                                "const": "source_superseded",
+                                "type": "string"
+                              },
+                              {
+                                "const": "evidence_removed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "answer_received",
+                                "type": "string"
+                              },
+                              {
+                                "const": "operator_correction",
+                                "type": "string"
+                              },
+                              {
+                                "const": "lot_regrouped",
+                                "type": "string"
+                              },
+                              {
+                                "const": "subject_retired",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "fields": {
+                            "maxItems": 5,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "const": "mpn",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "manufacturer",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "aliases",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "cross_references",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "resolution",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "proposal": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ResearchIdentityV1"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
                       }
                     ]
                   }
@@ -67186,6 +67382,104 @@
                     },
                     "match": {
                       "$ref": "#/components/schemas/MatchLot"
+                    }
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "use",
+                    "lot_id",
+                    "proposal_id",
+                    "stale_reason",
+                    "fields",
+                    "proposal"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dropped_amendment",
+                      "type": "string"
+                    },
+                    "use": {
+                      "const": "context_only",
+                      "type": "string"
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "stale_reason": {
+                      "anyOf": [
+                        {
+                          "const": "source_superseded",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_removed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "answer_received",
+                          "type": "string"
+                        },
+                        {
+                          "const": "operator_correction",
+                          "type": "string"
+                        },
+                        {
+                          "const": "lot_regrouped",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "maxItems": 5,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "aliases",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cross_references",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolution",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }
@@ -69545,6 +69839,104 @@
                     },
                     "match": {
                       "$ref": "#/components/schemas/MatchLot"
+                    }
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "use",
+                    "lot_id",
+                    "proposal_id",
+                    "stale_reason",
+                    "fields",
+                    "proposal"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dropped_amendment",
+                      "type": "string"
+                    },
+                    "use": {
+                      "const": "context_only",
+                      "type": "string"
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "proposal_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "stale_reason": {
+                      "anyOf": [
+                        {
+                          "const": "source_superseded",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_removed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "answer_received",
+                          "type": "string"
+                        },
+                        {
+                          "const": "operator_correction",
+                          "type": "string"
+                        },
+                        {
+                          "const": "lot_regrouped",
+                          "type": "string"
+                        },
+                        {
+                          "const": "subject_retired",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "maxItems": 5,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "aliases",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cross_references",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolution",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }

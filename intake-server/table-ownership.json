@@ -523,14 +523,14 @@
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectPendingCount",
-          "fingerprint": "1d6489d16f2f0919",
+          "function": "selectDeliverableAfter",
+          "fingerprint": "3139e5d27a49476e",
           "count": 1
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectDeliverableAfter",
-          "fingerprint": "3139e5d27a49476e",
+          "function": "selectPendingCount",
+          "fingerprint": "3b8c8e94625b3351",
           "count": 1
         }
       ]
@@ -576,7 +576,7 @@
         {
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingCount",
-          "fingerprint": "1d6489d16f2f0919",
+          "fingerprint": "3b8c8e94625b3351",
           "count": 1
         }
       ]
@@ -586,7 +586,7 @@
         "owner": "agents",
         "file": "src/agents/tools/inbox.repository.ts",
         "name": "wakingInboxItem",
-        "fingerprint": "41e1759231b56d6c"
+        "fingerprint": "0d3d89a85920af32"
       },
       "constants": [],
       "consumers": [
@@ -1112,6 +1112,23 @@
       "producer": {
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
+        "name": "anyFailingSql",
+        "fingerprint": "1b8f9ce2ccacc327"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "11f6b724af0f7749",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
         "name": "citedBy",
         "fingerprint": "c7cf37cdc28ea11b"
       },
@@ -1121,6 +1138,23 @@
           "file": "src/processing/inputs.repository.ts",
           "function": "insertIdentityBasis",
           "fingerprint": "f23729c03bcdc02e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "failingSql",
+        "fingerprint": "522b0607cf2571ec"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "anyFailingSql",
+          "fingerprint": "ceeb3ebf8e0f4ae0",
           "count": 1
         }
       ]
@@ -1160,7 +1194,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "5ab08b49c768d033",
+          "fingerprint": "379170cbaff53d09",
           "count": 1
         },
         {
@@ -1218,7 +1252,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "5ab08b49c768d033",
+          "fingerprint": "379170cbaff53d09",
           "count": 1
         }
       ]
@@ -1358,6 +1392,46 @@
           "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
           "fingerprint": "d24c2efb7f00caf4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/match.repository.ts",
+        "name": "movedOutcomeSql",
+        "fingerprint": "6d684b58a237bee8"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "11f6b724af0f7749",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "selectReliesOnMovedOutcome",
+          "fingerprint": "705675bb607f70d5",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/match.repository.ts",
+        "name": "STALE_AMENDMENT",
+        "fingerprint": "a36d3636868c8337"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "driftedLots",
+          "fingerprint": "7e0c212490d7602d",
           "count": 1
         }
       ]
@@ -2566,22 +2640,6 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "5ab08b49c768d033",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "capture_lot": "capture",
-        "capture_lot_retirement": "capture",
-        "processing_attempt": "processing",
-        "processing_identity_basis": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads each scoped proposal with each proposal it rests on that fails: stale, citing a replaced note, or keeping lots, observations or observation sets that no longer match Capture."
-    },
-    {
-      "file": "src/processing/inputs.repository.ts",
       "fingerprint": "e30a520197de61af",
       "count": 1,
       "access": "read",
@@ -2713,22 +2771,6 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "5a355e3917eff7b5",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "capture_lot": "capture",
-        "capture_lot_evidence_observation": "capture",
-        "capture_selection": "capture",
-        "processing_match": "processing/match",
-        "processing_match_own_part": "processing/match",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing"
-      },
-      "reason": "Reads whether any proposal in the relied-on chain was published under a Match outcome, identity or binding its lot has moved on from, so identity work resting on one is refused."
-    },
-    {
-      "file": "src/processing/match/match.repository.ts",
       "fingerprint": "65f1532947176dd1",
       "count": 1,
       "access": "read",
@@ -2755,7 +2797,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "853f36fd81e3d769",
+      "fingerprint": "7e0c212490d7602d",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2768,7 +2810,7 @@
         "processing_match_own_part": "processing/match",
         "processing_match_question": "processing/match"
       },
-      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval, so the drift page is consistent."
+      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval or a stale amendment, so the drift page is consistent."
     },
     {
       "file": "src/processing/match/match.repository.ts",

@@ -24,10 +24,13 @@ function valueNotice(item: SQL) {
   return sql`(${item}.idempotency_key LIKE 'override:%' OR ${item}.idempotency_key LIKE 'value:%')`
 }
 
+/** An item that wakes no session: it waits for the next turn something else starts. */
+const contextNotice = (item: SQL) => sql`${item}.idempotency_key LIKE 'context:%'`
+
 /**
- * Holds for an inbox item that may wake an idle session: any but a value notice, and a value
- * notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`, so a
- * run of the operator's edits wakes the session once. A lot group reads several lineages, and must
+ * Holds for an inbox item that may wake an idle session: any but a context or value notice, and a
+ * value notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`,
+ * so a run of the operator's edits wakes the session once. A lot group reads several lineages, and must
  * give them all: the item's own alone is only enough to pick out groups that may be woken. `item`
  * names the inbox row in the query. Only the decisions to wake a session apply it; a running
  * session is given every item at once.
@@ -40,13 +43,13 @@ export function wakingInboxItem(
   const together = lineages
     ? sql`newer.session_lineage_id IN ${[...lineages]}`
     : sql`newer.session_lineage_id = ${item}.session_lineage_id`
-  return sql`(NOT ${valueNotice(item)}
+  return sql`(NOT ${contextNotice(item)} AND (NOT ${valueNotice(item)}
     OR ${item}.created_at <= ${periodAgo(maxWaitMs)}
     OR NOT EXISTS (
       SELECT 1 FROM public.agent_session_inbox newer
        WHERE ${together}
          AND ${valueNotice(sql.raw('newer'))}
-         AND newer.created_at > ${periodAgo(quietMs)}))`
+         AND newer.created_at > ${periodAgo(quietMs)})))`
 }
 
 export function selectDeliverableAfter(
@@ -168,9 +171,14 @@ export function selectPendingCount(
   reader: string,
   ackedSeq: bigint,
 ) {
+  const settles = valueNotice(sql.raw('"agent_session_inbox"'))
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select(pendingCounts())
+      .select({
+        ...pendingCounts(),
+        /** Those that wake the session once they settle. */
+        settling: sql`count(*) FILTER (WHERE ${settles})`.mapWith(Number),
+      })
       .from(agentSessionInbox)
       .where(
         and(

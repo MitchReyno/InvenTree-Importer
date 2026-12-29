@@ -1,0 +1,74 @@
+# Design assessment
+
+## Context and grounding
+
+The change touches three existing owners: Match decides a lot's identity, the session inbox tells sessions, and the brief gives a session its context. Each already has the mechanism needed.
+
+## Goals and constraints
+
+See the [proposal](proposal.md). Two constraints shape the design:
+
+- Values from deleted evidence must never reach a session, including evidence deleted after the drop.
+- The Examine lead must not be woken only for this.
+
+## Decisions and alternatives
+
+### DA-1. Match's sweep drops the amendment
+
+`driftedLots` also returns lots whose identity has a stale amendment, and the sweep requests a search for the identity without it. Check again and `correctedIdentity` use the same helper, `withoutStaleAmendments` (`match/stale-amendments.service.ts`).
+
+**Rejected:** dropping in the transaction that marks the amendment stale. An amendment can stop being current with no such write, and those transactions don't hold the locks a search request needs.
+
+The lot is held between the change and the sweep, as it is for a drifted binding.
+
+### DA-2. Sessions are told where the search is requested
+
+`requestSearch` compares the lot's identity before and after, and tells of each stale amendment left out on the same base. Every path that drops one goes through it.
+
+When Examine's identity is stale too there is nothing to search with, so the sweep tells the sessions without a search. Examine's next identity starts without amendments.
+
+If Examine publishes a new identity, or the operator corrects the lot, before the sweep sees the stale amendment, that identity replaces it and no drop is told.
+
+### DA-3. The value is in the brief, not the inbox item
+
+The item says which amendment was dropped, its fields and why. What the amendment said is a `dropped_amendment` brief entry marked `context_only`, for Examine and Research.
+
+The brief filters removed evidence each time it is read, so a value whose evidence is deleted later is withheld too. It also reaches a Research session that starts after the drop. Nothing can cite the entry: a stale proposal is already refused as a source.
+
+**Rejected:** the value in the item. An item is stored once, and would need its own filter for evidence deleted afterwards.
+
+When any evidence behind an amendment is deleted the whole amendment is withheld, not single fields, since its summary and other values may repeat what the evidence showed.
+
+### DA-4. The lead's item waits for its next turn
+
+Items keyed `context:` never wake a session (`wakingInboxItem`). A running or later turn still gets them. Research's item does wake it, since it can publish the amendment again.
+
+## State, authority and failure behavior
+
+No stored field is added. One gains meaning:
+
+| Field                                                                                                  | Meaning                                                   | Set by                | Cleared by | Read by                                            | Invariant                                              |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | --------------------- | ---------- | -------------------------------------------------- | ------------------------------------------------------ |
+| `agent_session_inbox.idempotency_key` of `dropped_amendment:<id>` and `context:dropped_amendment:<id>` | The session was told that this amendment no longer counts | `tellStaleAmendments` | Never      | `revisionSent`; `wakingInboxItem` reads `context:` | At most one item per amendment in each session lineage |
+
+What was dropped is derived, not stored: the brief lists the stale amendments that any search request on the identity's current base carried (`selectSearchedAmendments`).
+
+- **Concurrency:** the drop holds the lot's Match lock, so it is ordered against applying Research's work. An amendment waiting to be applied was built on the identity before the drop and is superseded; the item tells Research to publish again.
+- **Search in flight:** its result is discarded, because the drop requests a later generation.
+- **Restart:** the sweep reads current state, so a missed pass is made up by the next.
+
+## Verification strategy
+
+- Unit: which amendments are stale, what an identity keeps, and what the brief withholds.
+- PostgreSQL: each path that drops one, who is told, waking, both briefs, deleted evidence before and after the drop, a search in flight and a waiting replacement.
+- Sequence: a seeded harness, `intake/stale-amendments`, runs random orders of amend, stale, apply, settle, Check again and note, and checks that only stale amendments leave and that each is told once.
+
+Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
+
+## Migration, rollout and recovery
+
+None needed. A lot held today by a stale amendment is released by the first sweep.
+
+## Risks and open decisions
+
+- The brief no longer lists a dropped amendment once Examine publishes a new identity or the operator corrects the lot, as the list belongs to one base.

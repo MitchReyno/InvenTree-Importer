@@ -27,6 +27,7 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectRequestBytes } from './searches.repository.ts'
+import { withoutStaleAmendments } from './stale-amendments.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
@@ -159,7 +160,8 @@ export async function correctionStands(
 
 /**
  * The identity a search request carries for an Examine lot whose correction stands: the
- * operator's, its revision advancing only when the confirmed identifiers change.
+ * operator's, its revision advancing only when the confirmed identifiers change, without Research's
+ * stale amendments.
  */
 export async function correctedIdentity(
   client: PoolClient,
@@ -174,7 +176,7 @@ export async function correctedIdentity(
   const same = JSON.stringify(sortedKeys(before)) === JSON.stringify(sortedKeys(previous))
   const identity: MatchIdentityDto =
     known.kind === 'operator' && same
-      ? known
+      ? await withoutStaleAmendments(client, known)
       : {
           kind: 'operator',
           revision: known.kind === 'operator' ? (BigInt(known.revision) + 1n).toString() : '1',

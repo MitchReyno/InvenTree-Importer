@@ -197,11 +197,12 @@ export function selectCurrentJobs(client: PoolClient, jobIds: readonly string[])
 }
 
 // Arguments are SQL expressions supplied by this module. Query data remains parameterized.
-function failingSql(batch: string, pins: string, includeStale: string) {
+// `scope` picks the proposals asked about, `p` of attempt `a`.
+function failingSql(scope: string, includeStale: string) {
   return `WITH RECURSIVE scoped(id) AS (
        SELECT p.id FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       WHERE (${batch} IS NULL OR a.batch_id=${batch}) AND (${pins} IS NULL OR p.id = ANY(${pins}))
+       WHERE ${scope}
      ), rests(root, id) AS (
        SELECT id, id FROM scoped
        UNION
@@ -253,7 +254,12 @@ export function groupMemberPinFailuresSql() {
   const pins = `ARRAY(SELECT jsonb_array_elements_text(
     convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')::uuid
     FROM public.processing_input i WHERE i.id=gm.input_id)`
-  return failingSql('NULL::uuid', pins, 'true')
+  return failingSql(`p.id = ANY(${pins})`, 'true')
+}
+
+/** Whether any of these proposals, a SQL array of ids, is no longer current; see `failingSql`. */
+export function anyFailingSql(ids: string) {
+  return `EXISTS (${failingSql(`p.id = ANY(${ids})`, 'true')})`
 }
 
 /** Each proposal in scope with each proposal it rests on that fails; see `failingSql`. */
@@ -264,7 +270,10 @@ export function selectFailingProposals(
   withStale: boolean,
 ) {
   return client.query<{ root: string; id: string }>(
-    failingSql('$1::uuid', '$2::uuid[]', '$3::boolean'),
+    failingSql(
+      '($1::uuid IS NULL OR a.batch_id=$1) AND ($2::uuid[] IS NULL OR p.id = ANY($2))',
+      '$3::boolean',
+    ),
     [batchId, proposalIds, withStale],
   )
 }

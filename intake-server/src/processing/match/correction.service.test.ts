@@ -17,6 +17,17 @@ const MAKER = { observation_id: 'maker', pk: '7' }
 const SHOP = { observation_id: 'shop', pk: '8' }
 const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
 const operator: MatchIdentityDto = { kind: 'operator', revision: '3' }
+const [STALE, CURRENT] = [testId('7', 1), testId('7', 2)]
+const sources = [examineIdentity().sources[0]!]
+/** What Research's amendments say: nothing that adds a key. */
+const AMENDMENT = {
+  schema_version: 'research-identity/1',
+  subject_id: LOT,
+  summary: 'The same part.',
+  sources,
+  relies_on: { fields: ['identity'], sources },
+  resolution: 'resolved',
+}
 
 /** A lot Examine made, on a draft Part with these identifiers or, given none, an existing Part. */
 function captured(spec: object | null, { lot = {} }: { lot?: object } = {}) {
@@ -66,6 +77,13 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
+    // `notCurrent` and `selectReliesOnMovedOutcome`, for the amendments
+    {
+      match: 'WITH RECURSIVE scoped',
+      reply: ([, ids]) =>
+        (ids as string[]).filter((id) => id === STALE).map((id) => ({ root: id, id })),
+    },
+    { match: 'AS moved', reply: () => [{ moved: false }] },
     {
       match: /^select .* from "processing_match" where/,
       reply: () => (row ? [Object.values(row)] : []),
@@ -73,7 +91,11 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     {
       match: 'processing_proposal',
       reply: ([id]) =>
-        id === PROPOSAL ? [{ value_bytes: Buffer.from(canonicalRecord(proposal)) }] : [],
+        id === PROPOSAL
+          ? [{ value_bytes: Buffer.from(canonicalRecord(proposal)) }]
+          : [STALE, CURRENT].includes(String(id))
+            ? [{ value_bytes: Buffer.from(canonicalRecord(AMENDMENT)) }]
+            : [],
     },
     {
       match: 'SELECT request_bytes',
@@ -162,6 +184,12 @@ describe('correction.service', () => {
     })
     const standing = await corrected(operator, [key])
     assert.deepEqual([standing.identity, standing.changed], [operator, false])
+    // A stale amendment leaves it, at the same revision; a current one stays.
+    const amended = await corrected({ ...operator, amendments: [STALE, CURRENT] }, [key])
+    assert.deepEqual(
+      [amended.identity, amended.changed],
+      [{ ...operator, amendments: [CURRENT] }, true],
+    )
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
     assert.deepEqual([moved.identity, moved.changed], [{ kind: 'operator', revision: '4' }, true])
   })

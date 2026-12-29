@@ -1,7 +1,12 @@
 import { evidenceLabelRows } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
+import { amendedFields } from '#/processing/match/identity.service.ts'
 import { readMatchLots } from '#/processing/match/read.service.ts'
+import {
+  droppedAmendments,
+  type DroppedAmendment,
+} from '#/processing/match/stale-amendments.service.ts'
 import { notCurrent } from '#/processing/identity-basis.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import {
@@ -145,6 +150,8 @@ export interface BriefFacts {
   values?: BriefValuesEntry
   /** The Match state of the brief's lot, or of every lot for Examine. */
   matches: MatchLotDto[]
+  /** For Examine and Research, the stale amendments that left those lots' identities. */
+  dropped: DroppedAmendment[]
   /** The target context whose catalogue observations a proposal can cite. */
   targetContextId: string
 }
@@ -323,8 +330,17 @@ export async function readBriefFacts(
       ? await briefValues(client, config, snapshot, scope.lotId)
       : undefined
   const matches = await readMatchLots(client, snapshot.id, scope.lotId)
+  // Images proposes no identity.
+  const dropped =
+    scope.stage === 'images'
+      ? []
+      : await droppedAmendments(
+          client,
+          matches.map((match) => match.lot_id),
+        )
   return {
     matches,
+    dropped,
     instructions,
     questions,
     answers,
@@ -696,7 +712,19 @@ export function projectBrief(
     ],
     asked: askedEntries(questions, facts.answers, scope.stage),
     evidence: evidenceEntries(scope, allObservations, facts.labels),
-    match: facts.matches.map((match) => ({ kind: 'match', match })),
+    match: [
+      ...facts.matches.map((match): BriefEntryDto => ({ kind: 'match', match })),
+      ...facts.dropped.map((amendment): BriefEntryDto => ({
+        kind: 'dropped_amendment',
+        use: 'context_only',
+        lot_id: amendment.lotId,
+        proposal_id: amendment.proposalId,
+        stale_reason: amendment.reason,
+        fields: amendedFields(amendment.value),
+        // What it rests on was deleted, whether it cites that itself or through another output.
+        proposal: amendment.reason === 'evidence_removed' ? null : amendment.value,
+      })),
+    ],
     observations: scopedObservations.map((observation) => ({ kind: 'observation', observation })),
     lots: scope.stage === 'examine' ? lotEntries(snapshot, facts.reexamineReasons) : [],
     parts:

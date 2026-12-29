@@ -16492,6 +16492,16 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
             })[];
         };
         SealedBrief: {
@@ -16934,6 +16944,16 @@ export interface components {
                     /** @constant */
                     kind: "match";
                     match: components["schemas"]["MatchLot"];
+                } | {
+                    /** @constant */
+                    kind: "dropped_amendment";
+                    /** @constant */
+                    use: "context_only";
+                    lot_id: string;
+                    proposal_id: string;
+                    stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                    proposal: components["schemas"]["ResearchIdentityV1"] | null;
                 })[];
             }[];
         };
@@ -17365,6 +17385,16 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
             })[];
         };
         SessionBriefPage: {
@@ -17804,6 +17834,16 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
             })[];
             next_page_token: string | null;
             newer: {

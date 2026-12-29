@@ -65,6 +65,14 @@ function outputsOf(entry: BriefEntryDto): string[] {
   if (entry.kind === 'identity' || entry.kind === 'facts') {
     return [entry.proposal_id]
   }
+  if (entry.kind === 'dropped_amendment') {
+    // With the outputs it relies on, such as Examine's identity, whose evidence is its own too.
+    const relied = entry.proposal?.relies_on.sources ?? []
+    return [
+      entry.proposal_id,
+      ...relied.flatMap((source) => (source.kind === 'proposal' ? [source.proposal_id] : [])),
+    ]
+  }
   return entry.kind === 'values'
     ? entry.values.flatMap(({ from }) => (from?.kind === 'agent' ? [from.proposal_id] : []))
     : []
@@ -122,6 +130,9 @@ function deliverable(
     case 'values':
       // An output resting on removed evidence is withheld whole, and so are the values from it.
       return outputsOf(entry).some((id) => onRemoved.has(id)) ? null : entry
+    case 'dropped_amendment':
+      // Its session is still told what it lost, without what the evidence said.
+      return outputsOf(entry).some((id) => onRemoved.has(id)) ? { ...entry, proposal: null } : entry
     case 'lot':
       return {
         ...entry,
@@ -150,8 +161,9 @@ function deliverable(
 /**
  * A brief's entries without what concerns evidence removed since they were assembled: its
  * evidence, observations and their corrections, notes, keep-out regions, pinned identities and lot
- * values that cite or rely on it, and its observations in lot entries. A sealed brief keeps its bytes; this
- * is applied wherever entries reach a session, as nothing of removed evidence may.
+ * values that cite or rely on it, what a dropped amendment on it said, and its observations in lot
+ * entries. A sealed brief keeps its bytes; this is applied wherever entries reach a session, as
+ * nothing of removed evidence may.
  */
 export async function withoutRemovedMedia(
   client: PoolClient,

@@ -50,6 +50,11 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
+import {
+  staleAmendments,
+  tellStaleAmendments,
+  withoutStaleAmendments,
+} from './stale-amendments.service.ts'
 import { selectBatchQuestion, selectOpenQuestionRequest } from './questions.repository.ts'
 import { updateMatchReopened } from './match.repository.ts'
 
@@ -81,7 +86,10 @@ async function operatorKeysNow(
   return operatorKeys(snapshot, lot)
 }
 
-/** The operator identity's next revision: the same while its keys stay the same. */
+/**
+ * The operator identity's next revision: the same while its keys stay the same, without Research's
+ * stale amendments.
+ */
 async function operatorIdentity(
   client: PoolClient,
   row: MatchRow | undefined,
@@ -96,7 +104,8 @@ async function operatorIdentity(
   const merged = identity.kind === 'operator' ? await keysOfIdentity(client, identity, keys) : keys
   const same = canonicalRecord(before) === canonicalRecord(merged)
   if (identity.kind === 'operator' && same) {
-    return { identity, changed: false }
+    const current = await withoutStaleAmendments(client, identity)
+    return { identity: current, changed: current !== identity }
   }
   const revision = identity.kind === 'operator' ? (BigInt(identity.revision) + 1n).toString() : '1'
   return { identity: { kind: 'operator', revision }, changed: true }
@@ -132,11 +141,12 @@ async function identityNow(
   if (!stable) {
     return undefined
   }
-  // Research's amendments and notes stay merged while Examine's identity is the same one.
+  // Research's amendments and notes stay merged while Examine's identity is the same one, but for
+  // an amendment that went stale.
   const known = row ? decodeIdentity(row) : undefined
   const identity: MatchIdentityDto =
     known?.kind === 'examine' && known.proposal_id === stable
-      ? known
+      ? await withoutStaleAmendments(client, known)
       : { kind: 'examine', proposal_id: stable }
   return { identity, ...(await searchKeysOf(client, identity)), changed: true }
 }
@@ -301,7 +311,8 @@ export type DriftScan = { searched: string[]; pageFilled: boolean }
 /**
  * Requests a search for each lot of this actor, target and context whose Capture binding is no
  * longer the one Match last searched or decided for, whatever path changed it: a relink, a draft's
- * identifiers, a Review move. Its stages wait at the gate until that search settles. A lot asked
+ * identifiers, a Review move. Its stages wait at the gate until that search settles. So is each lot
+ * whose identity has a stale amendment, without it (`withoutStaleAmendments`). A lot asked
  * about as already approved is searched again once that round is over without adding it.
  *
  * With a memory, a lot already looked at is left out while its batch's stream head is unchanged,
@@ -361,6 +372,7 @@ async function requestBatchSearches(
   const capture = await lockCaptureForInputs(client, config, batchId)
   const looks: DriftLook[] = []
   const searched: string[] = []
+  let told = false
   for (const lotId of [...lotIds].sort()) {
     looks.push({ lotId, streamId, head: before.head, lookedAt: before.at })
     const row = await lockMatch(client, lotId)
@@ -368,12 +380,17 @@ async function requestBatchSearches(
       continue
     }
     const drifted = !sameBinding(await currentBinding(client, lotId), row.binding)
-    if (!drifted && !(await contributionReleased(client, config, row))) {
+    const stale = await staleAmendments(client, decodeIdentity(row).amendments)
+    if (!drifted && !stale.length && !(await contributionReleased(client, config, row))) {
       continue
     }
     const now = await identityNow(client, capture.snapshot, lotId, row)
     if (!now) {
-      // Nothing to search with yet (Examine's next identity, say): it waits behind the rest.
+      // Nothing to search with yet (Examine's next identity, say): it waits behind the rest. That
+      // identity starts without the amendments, so its sessions still hear of them.
+      const { identityRevision: at } = row
+      told =
+        (await tellStaleAmendments(client, { batchId, lotId, from: at, to: at }, stale)) || told
       continue
     }
     await requestSearch(client, {
@@ -386,7 +403,7 @@ async function requestBatchSearches(
     })
     searched.push(lotId)
   }
-  if (searched.length) {
+  if (searched.length || told) {
     await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   }
   return { looks, searched }

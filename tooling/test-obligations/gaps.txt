@@ -156,7 +156,6 @@ intake-server/src/processing/match/local-reads.repository.ts integration-test
 intake-server/src/processing/match/outcomes.repository.ts integration-test
 intake-server/src/processing/match/questions.repository.ts integration-test
 intake-server/src/processing/match/routes.ts integration-test
-intake-server/src/processing/match/searches.repository.ts integration-test
 intake-server/src/processing/match/stage-work.repository.ts integration-test
 intake-server/src/processing/match/ui-events-channel.ts integration-test
 intake-server/src/processing/messages.repository.ts integration-test
