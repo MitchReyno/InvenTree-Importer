@@ -9,7 +9,8 @@ import type { DevConfig } from '#/config.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { categoryLookupServer, registerCategoryLookups } from './serve.service.ts'
+import type { LookupReaders } from './inventree.service.ts'
+import { catalogueLookupServer, registerCatalogueLookups } from './serve.service.ts'
 
 useSystemClock()
 
@@ -61,7 +62,7 @@ function table(t: TestContext, pending: Pending[]) {
         }
         return pending
           .filter(({ id }) => !settled.has(id))
-          .map(({ id, query, pk }) => [id, testId('b', 1), query ?? null, pk ?? null])
+          .map(({ id, query, pk }) => [id, testId('b', 1), 'category', query ?? null, pk ?? null])
       },
     },
     {
@@ -77,8 +78,9 @@ function table(t: TestContext, pending: Pending[]) {
   return { pool, settled, outcome, state, events: () => logs.records.map(({ event }) => event) }
 }
 
-const catalogue = (more: Partial<CatalogueReader> = {}) =>
-  ({
+const catalogue = (more: Partial<CatalogueReader> = {}): LookupReaders => ({
+  match: {} as LookupReaders['match'],
+  catalogue: {
     search: async (_model: string, query: string) => ({
       query,
       results: [memory],
@@ -86,19 +88,20 @@ const catalogue = (more: Partial<CatalogueReader> = {}) =>
     }),
     record: async () => ({ status: 'found', record: memory }),
     ...more,
-  }) as unknown as CatalogueReader
+  } as unknown as CatalogueReader,
+})
 
 const [FIRST, SECOND, THIRD] = [1, 2, 3].map((n) => testId('c', n))
 
-describe('answering sessions’ category lookups', () => {
+describe('answering sessions’ catalogue lookups', () => {
   afterEach(() => {
     capture.observe = async (_batch, _key, observation) => observation
     capture.context = async () => {}
   })
 
-  async function answered(t: TestContext, lookup: Pending, reader?: CatalogueReader) {
+  async function answered(t: TestContext, lookup: Pending, reader?: LookupReaders) {
     const held = table(t, [lookup])
-    const server = categoryLookupServer(held.pool, config, reader)
+    const server = catalogueLookupServer(held.pool, config, reader)
     await server.pass()
     await server.idle()
     return held
@@ -157,7 +160,7 @@ describe('answering sessions’ category lookups', () => {
     }
     const held = await answered(t, { id: FIRST, pk: '12' }, catalogue())
     assert.strictEqual(held.outcome(FIRST), 'unavailable')
-    assert.include(held.events(), 'category_lookup_failed')
+    assert.include(held.events(), 'catalogue_lookup_failed')
   })
 
   test('an answer from a target since changed is dropped', async (t) => {
@@ -185,7 +188,7 @@ describe('answering sessions’ category lookups', () => {
         return { results: [], coverage: { loaded: 0, total: 0, truncated: false } } as never
       },
     })
-    const server = categoryLookupServer(held.pool, config, reader)
+    const server = catalogueLookupServer(held.pool, config, reader)
     await server.pass()
     await server.pass()
     await vi.waitFor(() => assert.strictEqual(started, 2))
@@ -201,15 +204,15 @@ describe('answering sessions’ category lookups', () => {
 
   test('failing reads of the table are logged once, and so is their end', async (t) => {
     const held = table(t, [])
-    const server = categoryLookupServer(held.pool, config, catalogue())
+    const server = catalogueLookupServer(held.pool, config, catalogue())
     held.state.broken = true
     await server.pass()
     await server.pass()
     held.state.broken = false
     await server.pass()
     assert.deepEqual(held.events(), [
-      'category_lookup_poll_failed',
-      'category_lookup_poll_recovered',
+      'catalogue_lookup_poll_failed',
+      'catalogue_lookup_poll_recovered',
     ])
   })
 
@@ -217,7 +220,7 @@ describe('answering sessions’ category lookups', () => {
     const held = table(t, [{ id: FIRST, query: 'memory' }])
     const app = Fastify()
     const waits: (() => void)[] = []
-    registerCategoryLookups(app, held.pool, config, catalogue(), {
+    registerCatalogueLookups(app, held.pool, config, catalogue(), {
       ...systemClock,
       after: (_ms, fire) => {
         waits.push(fire)

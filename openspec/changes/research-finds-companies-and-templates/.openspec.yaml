@@ -1,0 +1,15 @@
+schema: bench-intake
+created: 2026-12-30
+x-planning:
+  # Two deliveries on one exchange BI-087 built: companies, then templates with their category links.
+  type: Fix
+  priority: Medium
+  size: M
+  decision: In progress
+  prerequisites: []
+  conditions: None.
+  intent: Research sees only the companies, parameter templates and category links
+    a batch has already read, so in a new batch it proposes ones InvenTree has as
+    new. Let it search InvenTree for them and read a chosen one into the batch, as
+    it does for categories.
+  evidence: "Known issue #1545, left open by BI-087 (#1407, #1523)."

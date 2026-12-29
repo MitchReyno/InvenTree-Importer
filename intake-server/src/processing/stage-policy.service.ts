@@ -6,7 +6,7 @@ import { selectBatchInput, selectLeadInput } from './attempts/attempts.repositor
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
- * `0103`, `0109`, `0110` and `0112` store them. An input seals its stage's, and the claim checks the stored
+ * `0103`, `0109`, `0110`, `0112` and `0116` store them. An input seals its stage's, and the claim checks the stored
  * pack against it.
  */
 export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>> = {
@@ -17,19 +17,19 @@ export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>>
   },
   'shared-vm-agent/4': {
     examine: 'd5eb73860d4f151506fcc7b54cfedb46a5ee35e30afb780a5ae376cb76485b22',
-    research: '50467cf1967da6a672aa05d4b10e7afee1ad21d2d810cc41bb13e399baed3658',
+    research: '9ad212fc82dba96e30d197022574df3d6b7c89e701743b078fb25f1798fba290',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
   'native-agent/3': {
     examine: 'ee633c15fbf97e22eacad1b042547d400908ce7e744f9f4e67d1c55808963458',
-    research: 'ead993e337b6d31134a1df4568514ccc82f0e3f2918f7034142bad7e28cea72b',
+    research: 'ca84f1c9930838ee07c1f039b4c8fb34e5eeca99e2ada20b9991efd0d4a500f4',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
 }
 
 /**
  * Each stage guide's digest by profile: the SHA-256 of the canonical ordered list of its sections'
- * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086` and `0109`) holds only each
+ * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086`, `0109` and `0116`) holds only each
  * section's own digest; this is what pins the whole guide. `read_guide` serves a
  * guide only while its stored sections still give this digest, so a section added, removed or
  * reordered after the profile was sealed is refused, not served.
@@ -42,12 +42,12 @@ export const stageGuides: Record<SessionProfileId, Record<BriefStageDto, string>
   },
   'shared-vm-agent/4': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '691cb467fe6ac552737841a9727e615c053dc05ad2251394b3427ccb2e161626',
+    research: '6d0800f1dfb921ed95f4d6a3e67724ae17260c9427a8d4a1e9e379e74009b250',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
   'native-agent/3': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: 'b9cf753bbfb405bbbef58c063822b4da16d9a09ed9949eeea535811bfb0ed94b',
+    research: '7f25f6bd9980edff5a05a7dc6bedd5a94c35884d9e9d4493d4e64a0c00f139f8',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
 }

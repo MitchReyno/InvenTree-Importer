@@ -30,7 +30,7 @@ export const CI_COUNTS = {
   'intake/field-outcomes': 4,
   'intake/value-notices': 4,
   'intake/check-list-sequence': 12,
-  'intake/category-lookup': 6,
+  'intake/catalogue-lookup': 6,
   'intake/sign-in-refresh': 60,
   'intake/access-checks': 60,
   'intake/claude-turns': 400,
