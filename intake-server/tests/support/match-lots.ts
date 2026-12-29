@@ -3,8 +3,8 @@ import { captureLogs, type CapturedLogs } from './logs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, type TestContext } from 'vitest'
-import type { CaptureSnapshotDto, MatchQuestionDto, StageProfileId } from '@invimport/contracts'
+import { type TestContext } from 'vitest'
+import type { MatchQuestionDto, StageProfileId } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -12,6 +12,7 @@ import type { Pool } from 'pg'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from './processing.ts'
 import type { Fixture } from './lot-pipeline.ts'
+import { edit as editIn } from './batch-routes.ts'
 import { MPN } from './known-parts.ts'
 
 export const YAGEO = '61'
@@ -162,15 +163,7 @@ export function answer(question: MatchQuestionDto, optionId: string) {
 
 /** Binds a Part subject of the batch to the existing InvenTree Part `pk`, as the picker would. */
 export async function existingPart(fixture: Fixture, batchId: string, pk: string) {
-  const edit = async (change: unknown) => {
-    const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-    const response = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: current.revision,
-      change,
-    })
-    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-    return response.value as CaptureSnapshotDto
-  }
+  const edit = (change: Record<string, unknown>) => editIn(fixture, batchId, change)
   const label = `Existing ${pk}`
   const added = await edit({ kind: 'add_part', label })
   const part = added.parts.find((item) => item.label === label)!

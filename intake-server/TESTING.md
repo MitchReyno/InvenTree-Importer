@@ -82,16 +82,18 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 
 - **Never copy a helper**, even a three-line one, and even when splitting a test file. When a second file needs it, move it to the support module that owns its subject, delete the original and import it in both.
 - **One name, one job.** Do not export a name another support module exports. If your helper does something different, name the difference: `processingOf` reads Processing, `snapshotOf` reads Capture.
+  Some older exports still share a name but not a job, such as `observe`, and are listed in [#1555](https://github.com/MitchReyno/InvenTree-Importer/issues/1555). Check which module you import from, and add no more.
 - **A name clash is a reason to share or rename**, never to split a suite or keep a private copy.
 - **Keep Vitest out of a module a `vm-mounted` test loads**, directly or through another: that image has none. Assert with `node:assert/strict` there.
 
-| For                                                             | Use                                                  |
-| --------------------------------------------------------------- | ---------------------------------------------------- |
-| Reading, editing, observing, preparing or approving over HTTP   | `batch-routes.ts`                                    |
-| A session's turn, sealed input, MCP client or tool call         | `stage-sessions.ts`                                  |
-| The session tools called in process, and what a stage publishes | `stage-outputs.ts`                                   |
-| A fixture and its type                                          | `lot-pipeline.ts` (Processing), `manual.ts` (Review) |
-| Part numbers and labels several fakes agree on                  | `known-parts.ts`                                     |
+| For                                                             | Use                                |
+| --------------------------------------------------------------- | ---------------------------------- |
+| Reading, editing, observing, preparing or approving over HTTP   | `batch-routes.ts`                  |
+| A session's turn, sealed input, MCP client or tool call         | `stage-sessions.ts`                |
+| The session tools called in process, and what a stage publishes | `stage-outputs.ts`                 |
+| The Processing fixture; a formed batch, and both their types    | `processing.ts`; `lot-pipeline.ts` |
+| The Review fixture and its type                                 | `manual.ts`                        |
+| Part numbers and labels several fakes agree on                  | `known-parts.ts`                   |
 
 Reviewers treat a copied helper as a finding.
 

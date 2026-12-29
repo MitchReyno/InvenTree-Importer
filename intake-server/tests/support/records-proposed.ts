@@ -17,7 +17,7 @@ import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from './lot-pipeline.ts'
 import { manualFixture } from './manual.ts'
 import { confirmImages, crops } from './stage-images.ts'
-import { edit } from './batch-routes.ts'
+import { edit, observe } from './batch-routes.ts'
 
 /** InvenTree's 1N4148W-7-F, with no image and stock in location 44. */
 export const DIODE_3104: MatchFakeRecords = {
@@ -185,17 +185,13 @@ export async function leadlessLot() {
   const { manual, fixture } = await pipelineFixture({})
   const capture = await manual.seedCapture()
   const batchId = capture.batch.id
-  const observe = async <M extends 'category' | 'company'>(model: M, pk: string) => {
-    const observed = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-    const { id, target_context_id } = observed.value as CaptureObservationDto
-    return { observation_id: id, target_context_id, model, pk }
-  }
+  const observed = <M extends 'category' | 'company'>(model: M, pk: string) =>
+    observe(fixture, batchId, model, pk)
   const spec = {
     name: 'RC0603FR-0710KL',
-    category: await observe('category', '81'),
+    category: await observed('category', '81'),
     parameters: [],
-    manufacturer: { company: await observe('company', '61'), mpn: 'RC0603FR-0710KL' },
+    manufacturer: { company: await observed('company', '61'), mpn: 'RC0603FR-0710KL' },
     supplier: null,
     tags: [],
   }

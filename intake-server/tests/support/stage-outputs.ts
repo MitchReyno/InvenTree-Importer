@@ -1,12 +1,12 @@
 // Shared setup for the suites that publish stage outputs: a Processing batch on PostgreSQL, its stage
-// jobs, and reads of their inputs, outputs and revisions.
+// jobs, and reads of their outputs and revisions.
 import assert from 'node:assert/strict'
 import {
   type ProcessingInputV7Dto,
   type SessionInboxItemDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, type Fixture } from './lot-pipeline.ts'
+import type { Batch, Fixture } from './lot-pipeline.ts'
 import { type StageToolResult } from './stage-sessions.ts'
 
 import { evidenceNotes } from '#/capture/context-input.ts'
@@ -16,8 +16,6 @@ import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-
-type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 export type Result = Omit<StageToolResult, 'images'>
 

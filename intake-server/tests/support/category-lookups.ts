@@ -1,7 +1,7 @@
 import { catalogueReader } from '#/capture/catalogue.ts'
 import { categoryLookupServer } from '#/agents/category-lookup/serve.service.ts'
 import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
-import type { formedBatch } from './lot-pipeline.ts'
+import type { Batch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
 import { result, tools } from './stage-outputs.ts'
 import { running } from './stage-sessions.ts'
@@ -59,7 +59,6 @@ export function inventreeCategories(targetContextId: string) {
   return { asked, reader, state }
 }
 
-type Batch = Awaited<ReturnType<typeof formedBatch>>
 export interface LookupRow {
   id: string
   attempt_id: string
