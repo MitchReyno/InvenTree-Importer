@@ -195,6 +195,17 @@ describe('session-runner deliveries', () => {
     })
   })
 
+  test('a turn that succeeds after its cancel acknowledges nothing', async (t) => {
+    await withQueuedLead(t, async ({ turn, cancel, acked }) => {
+      const settled = await turn(async (given) => {
+        given.onDelivered((await given.nextDelivery())!.seq)
+        await cancel()
+      })
+      assert.strictEqual(settled, 'cancelled')
+      assert.strictEqual(await acked(), 0n)
+    })
+  })
+
   test('one failed read of the attempt’s state leaves the turn running', async (t) => {
     const logs = captureLogs(t)
     await withQueuedLead(t, async ({ turn, failures }) => {
