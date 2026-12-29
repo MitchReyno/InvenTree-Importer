@@ -49,6 +49,12 @@ function ofKind<K extends BriefEntryDto['kind']>(entries: readonly BriefEntryDto
   return entries.filter((entry): entry is Entry<K> => entry.kind === kind)
 }
 
+/** Names a lot by the label the brief lists it under, or by whether it is the brief's own. */
+export function briefLotLabel({ lots }: Pick<BriefView, 'lots'>, ownLotId: string | null) {
+  return (id: string) =>
+    lots.find((lot) => lot.lot_id === id)?.label ?? (id === ownLotId ? 'This lot' : 'A lot')
+}
+
 export function briefView(brief: SessionBriefDto): BriefView {
   const { entries } = brief
   const corrections = ofKind(entries, 'correction')

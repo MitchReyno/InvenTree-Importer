@@ -12,6 +12,7 @@ import App from './App'
 import { snapshots } from './queries/snapshots'
 import { agentSettings } from './test/agent-settings'
 import { appServer, fakeSockets, identity, warmUpBatchRoute } from './test/app-feature'
+import { matchLot, matchOutcome } from './test/match'
 import { builtinModelCatalog } from './test/model-catalog'
 import { render } from './test/render'
 import {
@@ -48,7 +49,7 @@ const given: Dropped = {
     sources: [citedPhoto],
     relies_on: { fields: ['identity', 'research'], sources: [citedPhoto] },
     resolution: 'resolved',
-    mpn: '1N4148W-7-F',
+    mpn: 'ATmega328P-AUR',
     mpn_evidence: { confidence: 'high', sources: [citedPhoto] },
   },
   withheld: null,
@@ -56,21 +57,45 @@ const given: Dropped = {
 /** Another, whose photo was deleted. */
 const withheld: Dropped = {
   ...given,
-  proposal_id: H.observation2,
+  proposal_id: '80000000-0000-4000-8000-000000000088',
   stale_reason: 'evidence_removed',
   fields: ['manufacturer'],
   proposal: null,
   withheld: 'evidence_deleted',
 }
 
-/** A Research brief with both in its Match section, which comes before the identity. */
+const lotMatch: BriefEntryDto = {
+  kind: 'match',
+  match: matchLot({
+    lot_id: H.lot,
+    identity: { kind: 'examine', proposal_id: H.proposal },
+    keys: [{ kind: 'mpn', mpn: 'ATmega328P-AU', manufacturer: 'Microchip' }],
+    outcome: matchOutcome({ lot_id: H.lot }),
+  }),
+}
+const blank = { value: null, from: null, used: 'blank' as const, ref: 'c'.repeat(64) }
+const values: BriefEntryDto = {
+  kind: 'values',
+  lot_id: H.lot,
+  values: [
+    { ...blank, field: 'quantity' },
+    { ...blank, field: 'packaging' },
+    { ...blank, field: 'date_code' },
+    { ...blank, field: 'condition' },
+  ],
+}
+
+/** A Research brief whose lot lost both, each entry in its section and counted there. */
 function briefWithDropped() {
-  const entries = researchBriefEntries()
-  const identityAt = entries.findIndex((entry) => entry.kind === 'identity')
-  const read = historyBrief(entries.toSpliced(identityAt, 0, given, withheld))
-  const sections = read.brief.sections.map((section) =>
-    section.name === 'match' ? { ...section, count: 2 } : section,
+  const entries = researchBriefEntries().flatMap((entry) =>
+    entry.kind === 'identity' ? [lotMatch, given, withheld, entry, values] : [entry],
   )
+  const added: Record<string, number> = { match: 3, identity: 1 }
+  const read = historyBrief(entries)
+  const sections = read.brief.sections.map(({ name, count }) => ({
+    name,
+    count: count + (added[name] ?? 0),
+  }))
   return { ...read, brief: { ...read.brief, sections } }
 }
 
@@ -80,7 +105,7 @@ function researchedServer() {
   const server = appServer()
   server.batch = captureSnapshot({
     id: H.batch,
-    title: 'Diodes',
+    title: 'Spill',
     actor_id: identity.actor_id,
     target_context_id: identity.target_context_id,
     revision: '7',
@@ -130,7 +155,7 @@ test('a session’s brief says what each dropped amendment gave, or that it is l
   const [shown, leftOut, ...others] = within(dropped).getAllByRole('listitem')
   expect(others).toEqual([])
   expect(shown).toBeVisible()
-  expect(shown).toHaveTextContent('Read the reel’s label (MPN 1N4148W-7-F)')
+  expect(shown).toHaveTextContent('Read the reel’s label (MPN ATmega328P-AUR)')
   expect(shown).toHaveTextContent('stale because an answer changed what it relied on')
   expect(leftOut).toHaveTextContent(
     'An amendment to manufacturer. What it said is left out because its evidence was deleted',

@@ -27,7 +27,7 @@ The lot is held between the change and the sweep, as it is for a drifted binding
 
 When Examine's identity is stale too there is nothing to search with, so the sweep tells the sessions without a search. Examine's next identity starts without amendments.
 
-If Examine publishes a new identity, or the operator corrects the lot, before the sweep sees the stale amendment, that identity replaces it and no drop is told.
+If Examine publishes a new identity, or the operator corrects the lot, before the sweep sees the stale amendment, that identity replaces it and no drop is told. An identity from Examine replaces nothing while the operator's correction stands, so a drop is told then.
 
 ### DA-3. The value is in the brief, not the inbox item
 

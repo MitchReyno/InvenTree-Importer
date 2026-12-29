@@ -67,7 +67,7 @@ None.
 
 - **Merge with #1611, #1614 and #1617:** no interaction. The patch was unchanged by `git range-diff`.
 
-- **PR-Z:** the requirement to tell each session of a drop now says what the design already did, that no drop is told when a new identity replaces the old one first.
+- **PR-Z round 1 (`daf3c391f`), all Introduced and fixed:** the sentence added while syncing, that a replaced identity tells no drop, also covered an identity from Examine that replaces nothing because the operator's correction stands. The spec put the unread notice in the brief, and it is in the inbox. The two fixtures were still briefs the server can't give: one had no Match entry or values, the other listed another lot in a Research brief. How a brief names a lot, written twice, is now one function with its own test.
 
 ## Open items
 

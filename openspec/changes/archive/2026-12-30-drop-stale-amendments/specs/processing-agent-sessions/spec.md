@@ -4,7 +4,7 @@
 
 ### Requirement: Sessions that may propose the next identity are told of a dropped amendment
 
-When a stale amendment no longer counts towards a lot's identity, the lot's Research session and the batch's Examine lead SHALL each be told once, naming the amendment, the fields it gave and why it went stale. The item SHALL NOT wake the lead by itself; the lead gets it in its next turn. When Examine publishes a new identity, or the operator corrects the lot, before Match has dropped the amendment, the new identity replaces it and no drop is told.
+When a stale amendment no longer counts towards a lot's identity, the lot's Research session and the batch's Examine lead SHALL each be told once, naming the amendment, the fields it gave and why it went stale. The item SHALL NOT wake the lead by itself; the lead gets it in its next turn. When the identity the amendment was merged into is itself replaced before Match has dropped it, by a new one from Examine or a correction by the operator, no drop is told.
 
 #### Scenario: The operator answers a question an amendment relied on
 
@@ -28,7 +28,7 @@ The briefs of the lot's Research and of the Examine lead SHALL list a dropped am
 - **GIVEN** a lot whose Research finished and whose session is over, and whose amendment gave the MPN 1N4148W-7-F
 - **WHEN** the amendment is dropped, and Match later starts the lot's Research again, for the same identity or a new one
 - **THEN** no session is started for the drop alone
-- **AND** the new session's brief lists the amendment with 1N4148W-7-F and why it went stale, and its unread notice, before it can publish.
+- **AND** the new session's brief lists the amendment with 1N4148W-7-F and why it went stale, and its inbox still has the unread notice, before it can publish.
 
 ### Requirement: What a dropped amendment said is given only while its evidence is there
 
