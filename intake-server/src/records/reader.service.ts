@@ -170,6 +170,7 @@ export async function recordsIn(
   const records = projectRecords({
     capture: snapshot,
     processing,
+    withoutAgents: !processingConfig,
     lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
     // Which cited versions are photos; without media every version counts as a document.
     ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),

@@ -169,6 +169,8 @@ export interface RecordsInput {
   capture: CaptureSnapshotDto
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
+  /** The deployment has no Processing, so a new Part's saved spec is all a plan would hold. */
+  withoutAgents?: boolean
   lotGroups: LotLocationGroups | null
   /** The batch's Match read: merged identities, decisions and targets. */
   match?: BatchMatchDto
@@ -886,6 +888,7 @@ function proposedReason(choice: { choice: string; reason?: string }) {
 export function projectRecords({
   capture,
   processing,
+  withoutAgents = false,
   lotGroups,
   match,
   partImages = [],
@@ -1344,7 +1347,8 @@ export function projectRecords({
           { kind: 'part', subject_id: part.id },
           {
             spec: specs.get(part.id) ?? own,
-            complete: Boolean(match && processing && partLeadLot(capture, part.id)),
+            complete:
+              withoutAgents || Boolean(match && processing && partLeadLot(capture, part.id)),
           },
         ),
         target: { kind: 'part', part_subject_id: part.id },

@@ -4,6 +4,7 @@ import {
   projectRecords,
   validate,
   type BatchRecordDto,
+  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
   type ProcessingSnapshotDto,
@@ -1822,4 +1823,38 @@ test('what a round made exists, without “(new)”, and what it didn’t make i
   const stock = (records: typeof result.records) =>
     records.find((record) => record.key === `stock_item:${lot.id}`)?.state
   assert.deepEqual([stock(projectRecords(input).records), stock(result.records)], ['new', 'exists'])
+})
+
+test('without Processing, any edit of a made Part says it no longer matches', () => {
+  const made = specB as unknown as CapturePartSpecDto
+  const changedBy = (description: string | undefined, withoutAgents: boolean) => {
+    const edited = {
+      ...capture,
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? { ...part, choice: { mode: 'create', spec: { ...made, description } } }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: edited,
+      processing: undefined,
+      withoutAgents,
+      lotGroups: null,
+      madeRecords: [
+        {
+          kind: 'part',
+          subject_id: partB,
+          approved: made,
+          round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '65' },
+        },
+      ],
+    })
+    return records.find((record) => record.key === `part:${partB}`)?.made_by?.changed_since
+  }
+  assert.isTrue(changedBy('Counted again', true))
+  assert.isUndefined(changedBy(made.description, true))
+  // Processing that couldn't be read may hold the description a plan would use.
+  assert.isUndefined(changedBy('Counted again', false))
 })
