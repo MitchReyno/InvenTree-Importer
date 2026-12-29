@@ -73,6 +73,8 @@ None.
 
 - **PR-Z round 3 (`b1acda8da`), Introduced and fixed:** the answer scenario said the lead stays idle without saying that Examine's work didn't rely on the question. Every new scenario was then checked for a missing condition: two more assumed that only the amendment went stale, and now say so.
 
+- **PR-Z round 4 (`f6f7ef1e1`), Introduced and fixed:** two promises in `processing-match` now say that the new match has to let Research run, and one scenario that the waiting amendment itself stays current.
+
 ## Open items
 
 All are in merged behaviour, none was introduced by this change, and each issue owns its fix.

@@ -623,7 +623,7 @@ When an amendment merged into a lot's identity goes stale while the identity it 
 
 ### Requirement: A lot waits until it is matched without its stale amendment
 
-From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Research SHALL then be able to amend the identity again.
+From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Where the new match lets Research run, it SHALL then be able to amend the identity again.
 
 #### Scenario: An amendment waiting to be applied
 
@@ -634,7 +634,7 @@ From when a merged amendment goes stale until the lot has been matched again wit
 #### Scenario: An amendment waiting while what the identity says stays the same
 
 - **GIVEN** a lot with two merged amendments giving the same identifiers, and a third that isn't applied yet
-- **WHEN** the first goes stale and is dropped
+- **WHEN** the first alone goes stale, and is dropped before the third is reached
 - **THEN** the third is still applied, because the identity it was built on says the same.
 
 #### Scenario: A waiting amendment reached before the drop
@@ -647,6 +647,6 @@ From when a merged amendment goes stale until the lot has been matched again wit
 #### Scenario: Research that began with the dropped amendment had finished
 
 - **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
-- **WHEN** the first goes stale and is dropped
+- **WHEN** the first goes stale and is dropped, and the new match lets Research run
 - **THEN** Research starts again on the new identity, once.
 - **AND** the same holds when its session had failed after finishing, whichever of the drop and the recovery comes first.
