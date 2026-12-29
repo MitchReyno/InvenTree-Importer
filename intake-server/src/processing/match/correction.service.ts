@@ -31,19 +31,17 @@ import { selectRequestBytes } from './searches.repository.ts'
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /**
- * Whether an operator's key confirms what the lot is: an MPN with the company they chose or the
- * manufacturer they drafted, or a SKU with its supplier. A draft's bare name confirms nothing.
+ * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the company
+ * they chose or the manufacturer they drafted, and a SKU with its supplier. A draft's bare name
+ * confirms nothing.
  */
-function confirms(key: MatchKeyDto) {
-  return (
-    (key.kind === 'mpn' && (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
-    (key.kind === 'sku' && key.supplier_pk !== undefined)
-  )
-}
-
-/** The identifiers the operator confirmed on an Examine lot's draft Part. */
 export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
-  return operatorKeys(snapshot, lot).filter(confirms)
+  return operatorKeys(snapshot, lot).filter(
+    (key) =>
+      (key.kind === 'mpn' &&
+        (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
+      (key.kind === 'sku' && key.supplier_pk !== undefined),
+  )
 }
 
 /**
@@ -130,7 +128,8 @@ export async function confirmsMergedIdentity(
 
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
- * Part, which has no draft, those the correction was searched with.
+ * Part, which has no draft, those the correction was searched with. A lot last searched without
+ * evidence corrected nothing: its keys may be ones Examine gave before the evidence left it.
  */
 async function correctionKeys(
   client: PoolClient,
@@ -142,7 +141,7 @@ async function correctionKeys(
   if (part?.choice.mode !== 'set') {
     return confirmedIdentifiers(snapshot, lot)
   }
-  return (await operatorKeysOf(client, row.lotId, decodeIdentity(row))).filter(confirms)
+  return row.binding.operator ? [] : operatorKeysOf(client, row.lotId, decodeIdentity(row))
 }
 
 /** Whether an Examine lot's identity is an operator correction that still stands. */

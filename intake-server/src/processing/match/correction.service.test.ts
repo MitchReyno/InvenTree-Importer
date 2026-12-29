@@ -122,9 +122,9 @@ describe('correction.service', () => {
     })
     // A lapsed correction was searched with nothing, and Examine's identity corrects nothing.
     assert.isFalse(await correctionStands(client(row, []), ...at, row))
-    // A lot searched by its bare name, before evidence made it Examine's, confirmed nothing.
-    const named: MatchKeyDto = { kind: 'mpn', mpn: 'Op-amp' }
-    assert.isFalse(await correctionStands(client(row, [named]), ...at, row))
+    // Last searched without evidence, so its keys corrected nothing Examine said.
+    const unseen = { ...row, binding: { ...row.binding, operator: true } }
+    assert.isFalse(await correctionStands(client(unseen, [key]), ...at, unseen))
     const examined = matchRow(examine)
     assert.isFalse(await correctionStands(client(examined, [key]), ...at, examined))
   })

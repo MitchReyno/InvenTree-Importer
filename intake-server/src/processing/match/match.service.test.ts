@@ -148,9 +148,10 @@ describe('match.service', () => {
     })
 
     test('it stands on an existing Part too, by what it was searched with', async () => {
-      const { check, lotRow, relink, requested } = world()
+      const { bindingOf, check, lotRow, matchOf, relink, requested } = world()
       Object.assign(lotRow(FIRST), { origin: 'agent', agent_session_id: testId('a', 6) })
       relink(FIRST, EXISTING)
+      matchOf(FIRST).binding = bindingOf(FIRST)
 
       await check([FIRST])
 

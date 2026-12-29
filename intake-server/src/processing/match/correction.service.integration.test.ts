@@ -12,7 +12,7 @@ import { matchGate } from '#/processing/match/gate.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { catalogue, ledLot } from '#test/support/field-figures.ts'
+import { catalogue, ledLot, type Batch, type Led } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { result, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -66,6 +66,29 @@ describe('the operator correcting an identity in Records', () => {
       [lotId],
     )
     return { ...rows.rows[0].binding, drifted: rows.rows[0].drifted }
+  }
+
+  /** Examine publishes what the lot is, on its observations as Capture has them now. */
+  async function publishIdentity(batch: Batch, led: Led, mpn: string) {
+    const lead = await running(batch.fixture, batch.leadAttempt)
+    const published = await result(
+      tools(batch).propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: led.sources },
+          markings: [
+            { observation_id: led.reading.evidence_observation_id, text: ['LED 0603 red'] },
+          ],
+          candidates: [
+            { mpn, manufacturer: 'Lite-On', confidence: 'high', sources: [led.reading] },
+          ],
+        },
+      }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
   }
 
   /** What a lot's Match row and stage work are: confirming its own Part changes neither. */
@@ -729,32 +752,7 @@ describe('the operator correcting an identity in Records', () => {
         },
       ],
     })
-    const examined = async () => {
-      const lead = await running(fixture, batch.leadAttempt)
-      const published = await result(
-        tools(batch).propose(lead, {
-          proposal: {
-            schema_version: 'examine-identity/2',
-            subject_id: lotId,
-            summary: 'Red LEDs.',
-            sources: [led.note],
-            relies_on: { fields: ['identity'], sources: led.sources },
-            markings: [
-              { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
-            ],
-            candidates: [
-              {
-                mpn: 'LTST-C191KRKT',
-                manufacturer: 'Lite-On',
-                confidence: 'high',
-                sources: [led.reading],
-              },
-            ],
-          },
-        }),
-      )
-      assert.strictEqual(published.ok, true, JSON.stringify(published))
-    }
+    const examined = () => publishIdentity(batch, led, 'LTST-C191KRKT')
     const mpns = (lot: ReturnType<typeof revisionOf>) =>
       lot.keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
     const openQuestions = async () =>
@@ -813,5 +811,97 @@ describe('the operator correcting an identity in Records', () => {
     await examined()
     await settleMatch(fixture, reader)
     assert.isTrue((await stands()) > checked)
+  })
+
+  test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const first = await ledLot(batch)
+    const refs = await catalogue(batch)
+    const reader = await fakeReader(t, fixture)
+    const observation = first.reading.evidence_observation_id
+    const part = randomUUID()
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at)
+     VALUES ($1,$2,$3,$4,'part','3104','Red LED',now())`,
+      [part, batchId, fixture.config.targetId, fixture.config.targetContextId],
+    )
+    await edit(fixture, batchId, {
+      kind: 'add_lot',
+      label: 'Red LEDs',
+      note: '',
+      part_subject_id: null,
+    })
+    const added = (await snapshot(fixture, batchId)).lots.find((lot) => lot.label === 'Red LEDs')!
+    /** Moves the observation to a lot, and gives what an identity of the operator's lot rests on. */
+    const moveTo = async (lotId: string) => {
+      await edit(fixture, batchId, {
+        kind: 'observation_move',
+        observation_id: observation,
+        lot_id: lotId,
+      })
+      const after = await snapshot(fixture, batchId)
+      const lot = after.lots.find((item) => item.id === added.id)!
+      const moved = after.evidence_observations!.find((item) => item.id === observation)!
+      return {
+        ...first,
+        lot,
+        sources: [
+          first.note,
+          { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! },
+          { ...first.reading, revision: moved.revision },
+        ],
+      } as Led
+    }
+    const settled = async () => {
+      await requestDriftedSearches(fixture.api.pool, fixture.config)
+      await settleMatch(fixture, reader)
+      return revisionOf(await matchOf(fixture, batchId), added.id)
+    }
+
+    await publishIdentity(batch, await moveTo(added.id), 'LTST-C191KRKT')
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [added.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    const subject = (await snapshot(fixture, batchId)).lots.find(
+      (lot) => lot.id === added.id,
+    )!.part_subject_id
+    await edit(fixture, batchId, {
+      kind: 'part',
+      id: subject,
+      choice: {
+        mode: 'set',
+        value: {
+          observation_id: part,
+          target_context_id: fixture.config.targetContextId,
+          model: 'part',
+          pk: '3104',
+        },
+      },
+    })
+    assert.strictEqual((await settled()).identity.kind, 'examine')
+
+    // Its last observation leaves: Match searches it as the operator's, with Examine's keys.
+    await moveTo(first.lot.id)
+    const alone = await settled()
+    assert.strictEqual(alone.identity.kind, 'operator')
+    assert.include(JSON.stringify(alone.keys), 'LTST-C191KRKT')
+
+    // It comes back, and Examine now reads another MPN.
+    await publishIdentity(batch, await moveTo(added.id), 'LTST-C191KGKT')
+    const again = await settled()
+    assert.strictEqual(again.identity.kind, 'examine')
+    assert.include(JSON.stringify(again.keys), 'LTST-C191KGKT')
+    assert.notInclude(JSON.stringify(again.keys), 'LTST-C191KRKT')
   })
 })
