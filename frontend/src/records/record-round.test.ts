@@ -26,7 +26,7 @@ describe('recordRoundText', () => {
     expect(said).toEqual([
       'Round 2 couldn’t confirm it made this. You kept the record in InvenTree as it is, and it differs from what’s shown here.',
       'Round 2 sent this to InvenTree, and it, or the Part it was for, has been deleted there since.',
-      'Round 2 may have made this in InvenTree, but hasn’t confirmed it. Check that round before preparing again.',
+      'Round 2 may have made this in InvenTree, but hasn’t confirmed it. Check that round first.',
     ])
     expect(recordRoundText({ ...round, outcome: 'kept', pk: '47' })).toContain(
       'You kept number 47 in InvenTree as it is',

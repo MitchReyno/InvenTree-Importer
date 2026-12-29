@@ -12,9 +12,12 @@ useSystemClock()
 
 const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
 
-/** A run of a new location, supplier and Part, and what is said of each once it is applied. */
-async function newRecords(instead?: Parameters<typeof newRecordsRun>[1]) {
-  const run = await newRecordsRun({ version: 5 }, instead, {
+/** A run of a new location, supplier and Part, and what is said of each. */
+async function newRecords(
+  records: Parameters<typeof newRecordsRun>[0],
+  instead?: Parameters<typeof newRecordsRun>[1],
+) {
+  const run = await newRecordsRun({ version: 5, ...records }, instead, {
     routes: [
       { match: /from "manual_run"/, reply: () => [[RUN.runId, '1', new Date(0)]] },
       { match: /select "executor_run"."id" from "executor_run"/, reply: () => [[RUN.runId]] },
@@ -46,14 +49,23 @@ async function newRecords(instead?: Parameters<typeof newRecordsRun>[1]) {
   return { ...run, batch, client, location: location!, part: part!, read }
 }
 
+async function applyAll() {
+  const run = await newRecords({ photographed: false })
+  const before = await run.read()
+  await run.apply()
+  return { ...run, before }
+}
+
+let applied: ReturnType<typeof applyAll> | undefined
+/** One applied run for every test that only reads it, since applying one takes a second. */
+const appliedRecords = () => (applied ??= applyAll())
+
 const kinds = (made: readonly MadeRecord[]) => made.map(({ kind }) => kind)
 
 describe('made-records.service', () => {
   test('each is named by what the round made, with its number, and none before it is sent', async () => {
-    const { apply, keys, location, part, read, states } = await newRecords()
-    assert.isEmpty(await read())
-
-    await apply()
+    const { before, keys, location, part, read, states } = await appliedRecords()
+    assert.isEmpty(before)
 
     const made = await states()
     const round = (key: string) => ({
@@ -73,8 +85,7 @@ describe('made-records.service', () => {
   })
 
   test('a draft changed since says so, with the name it was made by', async () => {
-    const { apply, batch, location, read } = await newRecords()
-    await apply()
+    const { batch, location, read } = await appliedRecords()
     const draft = async (snapshot = batch()) =>
       (await read(snapshot)).find(({ kind }) => kind === 'draft')!.round
     assert.notProperty(await draft(), 'changed_since')
@@ -85,7 +96,7 @@ describe('made-records.service', () => {
   })
 
   test('what InvenTree refused is left out, though its Part was made', async () => {
-    const { apply, read } = await newRecords(([method, kind]) =>
+    const { apply, read } = await newRecords({ makes: 'each' }, ([method, kind]) =>
       method === 'sendSupported' && kind === 'supplier'
         ? { status: 400, body: { SKU: ['Not allowed'] } }
         : undefined,
@@ -97,8 +108,7 @@ describe('made-records.service', () => {
   })
 
   test('what was made with a Part goes when the Part is deleted', async () => {
-    const { apply, batch, client, read } = await newRecords()
-    await apply()
+    const { batch, client, read } = await appliedRecords()
     const claims = claimsReader(client)
     /** The claims once InvenTree has said the Part is deleted (`withDeletedTargets`). */
     const parts: typeof claims.parts = async (...args) => {

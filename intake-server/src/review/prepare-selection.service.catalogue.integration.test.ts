@@ -1,12 +1,13 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import type { BatchRecordsDto } from '@invimport/contracts'
-import { assert, describe, test } from 'vitest'
+import { RECORD_PROMISES, type BatchRecordsDto, type RecordPromise } from '@invimport/contracts'
+import { assert, describe, test, type TestContext } from 'vitest'
 import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 
 useSystemClock()
 
-describe('catalogue drafts through review, preparation and apply', () => {
-  test('a /5 deployment prepares and applies them, and a later round uses what it made', async (t) => {
+/** A test of each promise Records makes about what a round made. */
+const KEPT: Record<RecordPromise, (t: TestContext) => Promise<void>> = {
+  async made_used(t) {
     const { capture, prepared, applied, sent } = await catalogueBatch(t)
     const preview = await prepared()
     assert.deepEqual(
@@ -37,7 +38,34 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.lengthOf(await sent('/api/part/category/'), 1)
     const [, second] = await sent('/api/part/')
     assert.strictEqual(second!.category, first!.category)
-  })
+  },
+
+  async made_unlike(t) {
+    const { capture, ids, edit, prepared, applied, issues } = await catalogueBatch(t)
+    await applied(await prepared())
+    const rename = (from: string, to: string) =>
+      edit({
+        kind: 'catalogue_draft',
+        op: 'update',
+        draft_id: ids.memory,
+        update: { kind: 'category', set: { name: to }, base: { name: from } },
+      })
+
+    await rename('Memory', 'RAM')
+    assert.deepEqual(
+      (await issues([capture.b.id])).map(({ code, catalogue }) => [code, catalogue?.draft_id]),
+      [['prior_record_spec_changed', ids.memory]],
+    )
+
+    await rename('RAM', 'Memory')
+    await prepared([capture.b.id])
+  },
+}
+
+describe('catalogue drafts through review, preparation and apply', () => {
+  for (const [key, promise] of Object.entries(RECORD_PROMISES)) {
+    test(promise, KEPT[key as RecordPromise])
+  }
 
   test('Records reads what a round made as existing, and the rest of the batch as new', async (t) => {
     const { capture, fixture, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
@@ -115,8 +143,8 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.lengthOf(await sent('/api/part/category/'), 1)
   })
 
-  test('a later round finds what the first made renamed, changed here or deleted', async (t) => {
-    const { capture, fake, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
+  test('a later round finds what the first made renamed or deleted in InvenTree', async (t) => {
+    const { capture, fake, ids, prepared, applied, issues, sent } = await catalogueBatch(t)
     await applied(await prepared())
     const pk = String((await sent('/api/part/'))[0]!.category)
     const found = async () =>
@@ -125,17 +153,6 @@ describe('catalogue drafts through review, preparation and apply', () => {
     // Its name in InvenTree is theirs to change; a retained preparation still reads back.
     await fake.renameCatalogue('category', pk, 'Memories')
     await prepared([capture.b.id])
-
-    const rename = (from: string, to: string) =>
-      edit({
-        kind: 'catalogue_draft',
-        op: 'update',
-        draft_id: ids.memory,
-        update: { kind: 'category', set: { name: to }, base: { name: from } },
-      })
-    await rename('Memory', 'RAM')
-    assert.deepEqual(await found(), [['prior_record_spec_changed', ids.memory]])
-    await rename('RAM', 'Memory')
 
     await fake.deleteCatalogue('category', pk)
     assert.deepEqual(await found(), [['inventory_read_unavailable', ids.memory]])
