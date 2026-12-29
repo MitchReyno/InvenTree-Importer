@@ -71,25 +71,31 @@ When they have all finished, passed or not, the **Test speed** job runs `tooling
 Then it fails if an enforced budget was exceeded, or if a selected job left no timings. It is not a required check.
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
-  Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
-- Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. Each frontend project runs on its own.
-  CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
-  The `test:unit` runs and the unit, unit-dom and policy projects fail Test speed over their gates; the scripts, component and feature runs report only.
+  Neither includes imports or setup before the first case; a Vitest file's includes its `beforeEach` and `afterEach` hooks. Vitest reports no start time for a case that skips itself while it runs, so that case cannot start or end its file's span.
+- Import and setup cost shows in the **elapsed gates**: CI times each frontend project whole, in a run of its own.
+  CI also times each Node package's `test:unit` run whole. By default these runs measure [coverage](#coverage), and their gates were measured with it on.
+  They all fail Test speed over their gates, except the scripts project, which reports only.
 - A gate in `budgets.json` is one of two kinds:
-  - **A number** is the limit on any runner, about twice the run's time when it was measured, and at least 10 s where it is enforced. Contracts, the media decoder, the test kit and the report-only frontend runs use one.
-  - **`atReferenceSpeed` and `ceiling`** scale. The limit is `atReferenceSpeed` times the speed factor of the run's own job, below, and never more than `ceiling`. The frontend's three enforced gates and the intake server's use this.
-    `atReferenceSpeed` leaves room above what the run takes divided by its factor. In CI runs of 24 December 2026, a frontend project had to become 1.5 to 2.7 times slower than the rest of its run to fail. When the factor is unknown only the ceiling applies, and the summary says so.
+  - **A number** is the limit on any runner, about twice the run's time when it was measured, and at least 10 s where it is enforced. The media decoder, the test kit and the frontend's scripts use one.
+  - **`atReferenceSpeed` and `ceiling`** scale. The limit is `atReferenceSpeed` times the speed factor of the run's own job, below, and never more than `ceiling`. Every other gate uses this.
+    `atReferenceSpeed` leaves room above what the run takes divided by its factor. When the factor is unknown only the ceiling applies, and the summary says so.
 - The report shows each job's spread by kind and its slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
   Both are enforced in every package that has the kind, where a file over its budget fails Test speed. Other kinds report only.
 - A feature test has a budget of its own: 15 s per test. Passing tests took up to 9.8 s on CI runners nearly three times slower than the reference, with coverage on.
   It is enforced and does not scale with the run's speed, so a feature test that waits on real time shows rather than slowing the suite unseen.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
-- A slow runner raises every file's time together, so the frontend's and the intake server's file budgets and enforced elapsed gates scale with their own job's speed, never below 1. The other Node packages' do not.
-  A change that slows most files' cases raises the factor as a slow runner does, and passes until an enforced run reaches its ceiling; the component and feature gates report only. Slower imports or setup do not raise it, because no file's time includes them, so the elapsed gates still catch those.
-- **The frontend's factor** is the median, over the files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there, so files added or removed leave it alone. A run needs 20 of them, and its summary says so when it has fewer.
-  Refresh the reference when a tooling test says too few are left: download several CI runs' `test-speed-frontend` and `test-speed-frontend-component` artifacts, and run `node tooling/test-budgets/update-reference.cjs frontend <speed.json>...`. It keeps the budgets and gates as strict as they were.
-- **The intake server's factor** is the median time of its unit files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), with at least 20 such files. Its slower tiers do not count, so they cannot loosen a budget.
+- A slow runner raises every file's time together, so the frontend's, contracts' and the intake server's file budgets and enforced elapsed gates scale with their own job's speed. A fast runner shortens the gates, but never a file budget.
+- **The speed factor** is worked out per job from the package's groups in `runSpeed.groups` in `budgets.json`, and is the lowest of them. A group is one of:
+  - **A package's files of one kind or project.** Its speed is the median, over its files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there. New files do not count, and a few that change speed or are removed move it little. A group with fewer than five of them is not used.
+  - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up.
+- Only finished work counts, because a run or file that stops early has a short time. A file that failed or skipped every case is left out, and so is a whole run whose command failed.
+- Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
+  **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and can pass until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
+- Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which can lower the factor for its job. The summary shows each group's speed.
+  Download several CI runs' `test-speed-*` artifacts, from jobs whose tests passed, slow and fast, of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the reference at about the same scale: one changed group takes its new times, and the others move only by the usual variation between groups.
+  After renaming test files, rename them in `reference.json` as well. A refresh needs five matching files in each group.
+  In a job that runs one group, making all of it quicker also shortens its gate. A refresh cannot tell that from a quicker runner, so it changes nothing.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Hang limits
