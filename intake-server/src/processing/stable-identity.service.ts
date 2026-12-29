@@ -10,6 +10,7 @@ import {
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
+import { workRestsOn } from './match/stage-work.service.ts'
 import { decodeIdentity, lockMatch, readMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
@@ -77,7 +78,8 @@ async function markStale(
  * The Examine lead session published an identity for a lot. Caller holds the capture lock and the
  * lot's subject head. When the identity relies on the lot's current observation set it is stable:
  * it requests a Match search and its successors' earlier work stops; Match queues them once the
- * search settles. An identity relying on an older set is stale at once.
+ * search settles. Work resting only on an operator's correction that still stands goes on. An
+ * identity relying on an older set is stale at once.
  */
 export async function onLeadIdentity(
   client: PoolClient,
@@ -131,6 +133,25 @@ export async function onLeadIdentity(
   const dependents = new Map<string, string[]>()
   await cascadeAll(client, retired, 'source_superseded', revisedBy, dependents)
 
+  // An operator's correction stands over Examine's republished identity while the draft keeps
+  // the identifiers they confirmed, or the lot is on an existing Part.
+  const lot = snapshot.lots.find((item) => item.id === lotId)
+  const row = await lockMatch(client, lotId)
+  const corrected =
+    lot && row && (await correctionStands(client, snapshot, lot, row))
+      ? await correctedIdentity(client, snapshot, lot, row)
+      : undefined
+
+  if (corrected && !corrected.changed) {
+    // The lot is still what the operator said, so work resting on that alone goes on.
+    for (const stage of unended.keys()) {
+      if (await workRestsOn(client, snapshot.id, lotId, stage, corrected.identity)) {
+        released.delete(stage)
+        unended.delete(stage)
+      }
+    }
+  }
+
   for (const stage of SUCCESSOR_STAGES) {
     const releasedJob = released.get(stage)
     if (releasedJob) {
@@ -174,12 +195,7 @@ export async function onLeadIdentity(
       revisedBy,
     )
   }
-  // An operator's correction stands over Examine's republished identity while the draft keeps
-  // the identifiers they confirmed, or the lot is on an existing Part.
-  const lot = snapshot.lots.find((item) => item.id === lotId)
-  const row = await lockMatch(client, lotId)
-  if (lot && row && (await correctionStands(client, snapshot, lot, row))) {
-    const corrected = await correctedIdentity(client, snapshot, lot, row)
+  if (corrected) {
     await requestSearch(client, {
       batchId: snapshot.id,
       lotId,
