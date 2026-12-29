@@ -65,13 +65,9 @@ async function withQueuedLead(
   const stateRoot = await mkdtemp(join(tmpdir(), 'turn-delivery-'))
   own(() => rm(stateRoot, { recursive: true, force: true }))
   await withSessions(async ({ fixture, capture, url }) => {
-    const lead = await leadSession(fixture, capture)
+    const lead = await leadSession(fixture, capture, { state: 'queued' })
     const { pool } = fixture.db
     const batchId = capture.batch.id
-    await pool.query("UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1", [
-      lead.attempt,
-    ])
-    await pool.query("UPDATE processing_attempt SET state='queued' WHERE id=$1", [lead.attempt])
     const sequences: bigint[] = []
     for (const text of ['first', 'second', 'third']) {
       const { seq } = await submitSessionInbox(fixture.api.pool, {
