@@ -112,7 +112,7 @@ describe('a new supplier through review, preparation and apply', () => {
     const found = async () =>
       (await issues()).map(({ code, lot_id, message }) => [code, lot_id, message])
     const said = (use: string) =>
-      `InvenTree would refuse the new supplier “Rockby”: it already has this company “Rockby”. Mark it as a supplier there, then use it instead${use}.`
+      `InvenTree would refuse the new supplier “Rockby”: it already has a company of that name. Mark it as a supplier there, then use it instead${use}.`
     const exists = 'catalogue_record_exists'
     assert.deepEqual(await found(), [[exists, null, said(' in Batch settings')]])
 

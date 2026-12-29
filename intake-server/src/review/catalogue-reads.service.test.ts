@@ -219,7 +219,7 @@ describe('catalogue-reads.service', () => {
     test('InvenTree already has as a company is named, on a lot whose Part names it', async (t) => {
       useClock(t, manualClock().clock)
       for (const [is_supplier, fields, lot, said] of [
-        [true, forParts, LOT, 'this company “Rockby”. Use it instead.'],
+        [true, forParts, LOT, '“Rockby”: it already has a company of that name. Use it instead.'],
         [false, forParts, LOT, 'Mark it as a supplier there, then use it instead.'],
         [true, {}, null, 'Use it instead in Batch settings.'],
       ] as const) {
@@ -230,6 +230,15 @@ describe('catalogue-reads.service', () => {
         )
         assert.include(issues[0]!.message, said)
       }
+    })
+
+    test('with the longest name still fits an issue’s message', async (t) => {
+      useClock(t, manualClock().clock)
+      const name = 'R'.repeat(100)
+      const binding = supplierBinding({ spec: { ...supplierBinding().spec, name } })
+      const { issues } = await check([{ ...company, name, is_supplier: false }], binding)
+      // `observed` holds each issue to its contract, whose message has at most 256 characters.
+      assert.include(issues[0]!.message, 'Mark it as a supplier there')
     })
 
     test('is planned once the whole list was read without it, and only then', async (t) => {

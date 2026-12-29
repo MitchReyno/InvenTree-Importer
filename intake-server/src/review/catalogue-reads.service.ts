@@ -96,13 +96,16 @@ function uncheckedText(binding: RecordDraft, reason: 'unknown' | 'too_many') {
 
 function clashText(binding: RecordDraft, { lacksRole, label }: Clash) {
   const kind = 'kind' in binding ? binding.kind : 'supplier'
-  const record = kind === 'supplier' ? 'this company' : 'this record'
-  const named = kind === 'category_parameter' ? '' : ` “${shortened(label)}”`
+  // A company's name is always its draft's, which the issue has named already.
+  const held =
+    kind === 'supplier' || kind === 'manufacturer'
+      ? 'a company of that name'
+      : `this record${kind === 'category_parameter' ? '' : ` “${shortened(label)}”`}`
   const place = 'kind' in binding || binding.onlyForParts ? '' : ' in Batch settings'
   const use = lacksRole
     ? `Mark it as a ${kind} there, then use it instead${place}.`
     : `Use it instead${place}.`
-  return `InvenTree would refuse ${draftName(binding)}: it already has ${record}${named}. ${use}`
+  return `InvenTree would refuse ${draftName(binding)}: it already has ${held}. ${use}`
 }
 
 /** What a preparation is to create, and from which lots. */
