@@ -197,8 +197,15 @@ describe('order-request', () => {
             orderBatchLot(4, { excluded }),
             orderBatchLot(5),
             orderBatchLot(6, { excluded }),
+            ...[7, 8, 9].map((n) => orderBatchLot(n)),
           ],
-          context: [lotSupplier(5, { mode: 'set', value: reference })],
+          context: [
+            lotSupplier(5, { mode: 'set', value: reference }),
+            lotSupplier(7, { mode: 'clear' }),
+            // Its supplier may still turn out to be the order's.
+            lotSupplier(8, { mode: 'unknown' }),
+            lotSupplier(9, { mode: 'unset' }),
+          ],
         },
       )
       const added = new Set([testId('2', 6)])
@@ -213,6 +220,9 @@ describe('order-request', () => {
         ['Lot 4', 'gone'],
         ['Lot 5', 'gone'],
         ['Lot 6', 'added'],
+        ['Lot 7', 'gone'],
+        ['Lot 8', 'remaining'],
+        ['Lot 9', 'remaining'],
       ])
     })
   })

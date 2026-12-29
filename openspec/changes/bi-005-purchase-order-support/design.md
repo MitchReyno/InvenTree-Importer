@@ -163,7 +163,7 @@ A supplier part can name a supplier drafted in the batch, by its create, as a ma
 - **How long it is kept:** a settings save drops a new supplier only when neither the settings nor a Part names it. Two of one name stop the preparation, since InvenTree keeps one company per name.
 - **What waits for it:** the batch's own supplier is still made before any of the round's stock. One that only Parts name is made only when a selected lot's Part needs it, and only those lots wait for it. The plan marks it `onlyForParts`, so a plan without one keeps its bytes. If an earlier round's can't be used again, preparation says so on a lot that needs it, where the batch's own stops the whole request.
 
-A lot is on the order only when it follows the batch's supplier or names the same one. A merge of lots from two suppliers has an unknown one, and is left off like a lot from elsewhere. Preparation names each, and says how to put it on.
+A lot is on the order only when it follows the batch's supplier or names the same one. A merge of lots from two suppliers has an unknown one, and is left off like a lot from elsewhere. Preparation names each, and says how to put it on. While it waits for a later round it still counts as one to add, so the order isn't finished without it.
 
 ### D9. Packs
 

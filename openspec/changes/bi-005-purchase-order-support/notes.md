@@ -184,3 +184,9 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed, minor:** a number over 100 characters, kept from before this change, was searched for first, and the message blamed the reading. It now says the number can't be used.
 - **Fixed, small:** a round with no lot on the order said that no order existed. What Research found counted as the supplier's number, though nothing says whose it is. The batch's orders were compared in the order the database gave them.
 - **Checked before round 2:** the other values planned once for several lots. A new Part's placeholder and an addition chosen in Records are looked up by the Part, not by the lot's proposal. Nothing else in Review or apply reads a lot's own supplier. Search also reads the batch's, and only when it is set.
+
+**Round 2 (`affa261c8`, the same reviewer).** Nothing blocks, and every round 1 finding is resolved.
+
+- **Fixed, minor, from the round 1 fix:** a lot left for later whose supplier is unknown no longer counted as one still to add. So the order was offered as finished, and nothing warned that it would close without the lot. Whether a lot is on the order now and whether it could still be are now told apart. A lot marked No supplier, or with another one, is the only kind that never comes back.
+- **Fixed, small:** two comments still named only lots of another supplier.
+- **For task 5:** no integration test prepares a second round of an order that exists, because nothing makes one yet.

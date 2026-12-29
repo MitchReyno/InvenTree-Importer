@@ -92,7 +92,7 @@ export interface PurchaseOrderPlan {
   finishes: boolean
   /** New Parts given a made-up number, so their lots can have lines. */
   placeholders: { subjectId: string; sku: string }[]
-  /** The lots on this order, in the plan's stock order. One of another supplier isn't here. */
+  /** In the plan's stock order, without any lot not known to be from the order's supplier. */
   lots: OrderLot[]
 }
 

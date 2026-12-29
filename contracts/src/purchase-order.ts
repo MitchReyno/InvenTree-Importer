@@ -52,7 +52,7 @@ export const OrderRef = object({ pk: PositivePk, label: text })
 /** One lot of a round with an order: its line, or why it has none. */
 export const ManualOrderLot = object({
   lot_id: Id,
-  /** `off_order` for a lot bought from another supplier. */
+  /** `off_order` for a lot not known to be from the order's supplier. */
   added: Type.Union([Type.Literal('received'), Type.Literal('linked'), Type.Literal('off_order')]),
   line: nullable(
     object({

@@ -109,13 +109,21 @@ export function orderNoteIssues({ note }: Pick<OrderAsk, 'note'>) {
     : []
 }
 
-/** Whether the lot was bought on the batch's order: it follows the batch's supplier or names it. */
+/** Whether the lot was bought from the order's supplier, or null while its own is unknown. */
 function boughtOnOrder(snapshot: CaptureSnapshotDto, lotId: string, supplierPk: string | null) {
   const own = snapshot.context.find(({ subject_id: subject }) => subject === lotId)?.value.supplier
-  if (own === undefined || own.mode === 'inherit') {
-    return true
+  switch (own?.mode) {
+    case undefined:
+    case 'inherit':
+      return true
+    case 'set':
+      return own.value.pk === supplierPk
+    case 'clear':
+      return false
+    case 'unknown':
+    case 'unset':
+      return null
   }
-  return own.mode === 'set' && own.value.pk === supplierPk
 }
 
 interface OrderLotFacts {
@@ -140,7 +148,7 @@ export function requestedLots(
     return {
       lotId: lot.id,
       label: lot.label,
-      onOrder: ask !== null && boughtOnOrder(snapshot, lot.id, ask.supplierPk),
+      onOrder: ask !== null && boughtOnOrder(snapshot, lot.id, ask.supplierPk) === true,
       part: resolvedPartPk(resolvedTarget(effect, parts)),
       partSubjectId: lot.part_subject_id!,
       key: lineKeyOf(snapshot, lot),
@@ -163,8 +171,9 @@ export function otherLots(
       return 'added'
     }
     const leaves = lot.retired || lot.excluded
-    const onOrder = ask !== null && boughtOnOrder(snapshot, lot.id, ask.supplierPk)
-    return leaves || !onOrder ? 'gone' : 'remaining'
+    // One whose supplier is still unknown may yet go on the order.
+    const elsewhere = ask === null || boughtOnOrder(snapshot, lot.id, ask.supplierPk) === false
+    return leaves || elsewhere ? 'gone' : 'remaining'
   }
 
   return snapshot.lots

@@ -180,7 +180,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.5 Add the outcomes, released claims and provenance for each new kind, and update `effects.md` and `claims.md`.
 
-- [ ] 5.6 Verify the scenarios, and add the new flow to the register.
+- [ ] 5.6 Verify the scenarios, with a second round prepared and applied on the order the first one made, and add the new flow to the register.
 
 ## 6. Pages
 
