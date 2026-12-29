@@ -14,7 +14,7 @@ A queued Research or Images lot SHALL join a session of its batch and stage that
 
 ### Requirement: Which sessions can take a late lot
 
-A session can take a late lot only when it was sealed with the provider, sign-in method, model, effort, instructions, description style, web settings and Match mode the lot would be, has served fewer lots than its room allows, counting those done or gone, and has never held that lot. The lot's step instructions SHALL be those saved when it was queued. A finished session SHALL also need the finished-session setting to allow it. A lot queued by Start fresh, after its session failed, or after leaving a session before a turn introduced it, SHALL get a new session.
+A session can take a late lot only when it was sealed with the provider, sign-in method, model, effort, instructions, description style, web settings and Match mode the lot would be, has served fewer lots than its room allows, counting those done or gone, and has never held that lot. The lot's step instructions SHALL be those saved when it was queued. A finished session SHALL also need the finished-session setting to allow it.
 
 #### Scenario: Settings changed since the session was formed
 
@@ -27,6 +27,10 @@ A session can take a late lot only when it was sealed with the provider, sign-in
 - **GIVEN** a lot queued before the operator changed the Research step instructions, and a finished session sealed after the change
 - **WHEN** the lot is claimed
 - **THEN** it doesn't join that session, and its own session follows the instructions it was queued with.
+
+### Requirement: Some queued lots always get a new session
+
+A lot queued by Start fresh, after its session failed, or after leaving a session before a turn introduced it, SHALL get a new session.
 
 #### Scenario: Start fresh gets a new session
 
