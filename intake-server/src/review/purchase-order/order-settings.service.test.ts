@@ -1,6 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { found, orderedCapture, orderedRound } from '#test/support/ordered-capture.ts'
+import { foundOrder, orderedCapture, orderedRound } from '#test/support/ordered-capture.ts'
 
 useSystemClock()
 
@@ -10,7 +10,7 @@ const MOVED = { code: 'order_already_made' }
 
 describe('order-settings.service', () => {
   test('until a round asks for the order, its settings are free to change', async () => {
-    const { asked, save, setting, ELEMENT14 } = orderedCapture(found('placed'))
+    const { asked, save, setting, ELEMENT14 } = orderedCapture(foundOrder('placed'))
     const { snapshot } = await save()
     assert.deepEqual(snapshot!.settings_intent!.value.purchase_order, setting)
     assert.strictEqual((await save(NUMBERED, ELEMENT14)).code, 'saved')

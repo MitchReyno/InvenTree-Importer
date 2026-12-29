@@ -21,6 +21,9 @@ import { orderedSettings, orderSetting } from './order-settings.ts'
 
 const MAKER = testId('8', 23)
 
+/** What became of a round's create of its order. */
+type Made = 'waiting' | 'unknown' | 'made' | 'refused'
+
 /** A batch whose settings can ask for an order, over the real save and the real claims on one. */
 export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
   const world = fakeManualBatch()
@@ -65,7 +68,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
   }
 
   /** Approves a round that makes the order, and journals what became of its create. */
-  const order = async (made: 'waiting' | 'unknown' | 'made' | 'refused') => {
+  const order = async (made: Made) => {
     const { deploymentId, targetId, contextId, epoch, continuity, sourceId, originalSourceKey } =
       STOCK_PLAN
     const operations = orderPlan(undefined).plan.operations.map((line) => ({
@@ -114,14 +117,11 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
 }
 
 /** What InvenTree shows of an order of this status. */
-export const found = (status: HeldOrder['status']) =>
+export const foundOrder = (status: HeldOrder['status']) =>
   ({ kind: 'found', value: heldOrder({ status }) }) as const
 
 /** A batch that asked for an order, with what became of it and what InvenTree now shows of it. */
-export async function orderedRound(
-  made: Parameters<ReturnType<typeof orderedCapture>['order']>[0],
-  shown?: Parameters<typeof orderedCapture>[0],
-) {
+export async function orderedRound(made: Made, shown?: MatchRecordResult<HeldOrder>) {
   const batch = orderedCapture(shown)
   const { code } = await batch.save()
   if (code !== 'saved') {

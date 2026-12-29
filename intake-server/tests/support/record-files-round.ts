@@ -149,7 +149,7 @@ export async function recordFilesRound({
 export const going = () => new AbortController().signal
 export type FilesRound = Awaited<ReturnType<typeof recordFilesRound>>
 /** One pass of the runner over the round's files. */
-export const sendFiles = (
+export const sendRoundFiles = (
   { pass }: FilesRound,
   changes: Partial<FilesRound['pass']> = {},
   stop = going(),

@@ -9,7 +9,7 @@ import {
   going,
   latestDispatch,
   recordFilesRound,
-  sendFiles,
+  sendRoundFiles,
   type FilesRound,
 } from '#test/support/record-files-round.ts'
 import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
@@ -51,13 +51,13 @@ describe('record-files-pass.service', () => {
   test('a settled round’s files are sent once, without being asked for', async () => {
     const round = await recordFilesRound()
 
-    assert.isTrue(await sendFiles(round))
+    assert.isTrue(await sendRoundFiles(round))
 
     assert.deepEqual(ends(round), ['done'])
     assert.deepInclude(round.requests()[0], { actor_id: null, dispatch_sequence: 1n })
     assert.isTrue((await round.reasons()).every(([, reason]) => reason === null))
     assert.isAbove(round.events().length, 1)
-    assert.isFalse(await sendFiles(round), 'nothing more is due')
+    assert.isFalse(await sendRoundFiles(round), 'nothing more is due')
     assert.lengthOf(round.uploads(), 2)
   })
 
@@ -66,10 +66,10 @@ describe('record-files-pass.service', () => {
     round.faults.instead = ([method]) =>
       method === 'sendRecordFile' ? { status: 400, body: {} } : undefined
 
-    await sendFiles(round)
+    await sendRoundFiles(round)
 
     assert.deepEqual(ends(round), ['failed'])
-    assert.isFalse(await sendFiles(round))
+    assert.isFalse(await sendRoundFiles(round))
   })
 
   describe('nothing is sent', () => {
@@ -77,7 +77,7 @@ describe('record-files-pass.service', () => {
       const round = await recordFilesRound()
       round.queueNext()
 
-      assert.isFalse(await sendFiles(round))
+      assert.isFalse(await sendRoundFiles(round))
       assert.lengthOf(round.requests(), 0)
     })
 
@@ -87,7 +87,7 @@ describe('record-files-pass.service', () => {
         dispatch: { state: 'interrupted' },
       })
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['not_settled'])
       assert.lengthOf(round.started, 0)
@@ -96,11 +96,11 @@ describe('record-files-pass.service', () => {
     test('for a cancelled round, until the operator asks', async () => {
       const round = await recordFilesRound()
       await cancelRun(round.client, RUN.runId, RUN.actorId)
-      await sendFiles(round)
+      await sendRoundFiles(round)
       assert.deepEqual(ends(round), ['cancelled'])
 
       await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
-      await sendFiles(round)
+      await sendRoundFiles(round)
       assert.deepEqual(ends(round), ['cancelled', 'done'])
     })
 
@@ -109,7 +109,7 @@ describe('record-files-pass.service', () => {
       await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
       await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['stopped'])
       assert.lengthOf(round.started, 0)
@@ -117,10 +117,10 @@ describe('record-files-pass.service', () => {
 
     test('when every file is attached already', async () => {
       const round = await recordFilesRound()
-      await sendFiles(round)
+      await sendRoundFiles(round)
       await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['done', 'done'])
       assert.lengthOf(round.started, 1)
@@ -132,7 +132,7 @@ describe('record-files-pass.service', () => {
         throw new Error('apply_runner_profile_refused')
       }
 
-      await sendFiles(round, { checkWriter })
+      await sendRoundFiles(round, { checkWriter })
 
       assert.deepEqual(ends(round), ['unavailable'])
       assert.lengthOf(round.started, 0)
@@ -142,7 +142,7 @@ describe('record-files-pass.service', () => {
   test('a round cancelled during the writer check is not sent', async () => {
     const round = await recordFilesRound()
 
-    await sendFiles(round, {
+    await sendRoundFiles(round, {
       checkWriter: () => cancelRun(round.client, RUN.runId, RUN.actorId).then(() => undefined),
     })
 
@@ -155,17 +155,17 @@ describe('record-files-pass.service', () => {
     const round = await recordFilesRound()
     round.tables.executor_approval![0]!.plan_bytes = Buffer.from('{}')
 
-    assert.isTrue(await sendFiles(round))
+    assert.isTrue(await sendRoundFiles(round))
 
     assert.deepEqual(ends(round), ['unavailable'])
     assert.include(JSON.stringify(logs), 'manual_record_files_refused')
-    assert.isFalse(await sendFiles(round))
+    assert.isFalse(await sendRoundFiles(round))
   })
 
   describe('a request left sending by a runner that died', () => {
     async function killed() {
       const round = await recordFilesRound()
-      await sendFiles(round, {
+      await sendRoundFiles(round, {
         start: async () => {
           // The runner dies here: nothing after its claim is written.
           round.tables.manual_run![0]!.stream_id = 'gone'
@@ -181,10 +181,10 @@ describe('record-files-pass.service', () => {
     test('is ended, and its files are sent only when asked', async () => {
       const round = await killed()
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['interrupted'])
-      assert.isFalse(await sendFiles(round))
+      assert.isFalse(await sendRoundFiles(round))
     })
 
     test('says nothing of a step resumed since, whose files are sent', async () => {
@@ -192,8 +192,8 @@ describe('record-files-pass.service', () => {
       round.queueNext()
       round.dispatches()[1]!.state = 'finished'
 
-      await sendFiles(round)
-      await sendFiles(round)
+      await sendRoundFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['interrupted', 'done'])
       assert.strictEqual(round.requests()[1]!.dispatch_sequence, 2n)
@@ -209,13 +209,13 @@ describe('record-files-pass.service', () => {
         return child.start()
       }
 
-      await sendFiles(round, { start })
+      await sendRoundFiles(round, { start })
 
       assert.strictEqual(child.stops(), 1)
       assert.deepEqual(ends(round), ['queued'])
 
       round.dispatches()[1]!.state = 'finished'
-      await sendFiles(round)
+      await sendRoundFiles(round)
       assert.deepEqual(ends(round), ['done'])
       assert.strictEqual(round.requests()[0]!.dispatch_sequence, 2n)
     })
@@ -235,7 +235,7 @@ describe('record-files-pass.service', () => {
           return child.start()
         }
 
-        await sendFiles(round, { start, stopping: () => stopping }, turn.signal)
+        await sendRoundFiles(round, { start, stopping: () => stopping }, turn.signal)
 
         assert.strictEqual(child.stops(), 1)
         assert.deepEqual(ends(round), ['queued'])
@@ -246,7 +246,7 @@ describe('record-files-pass.service', () => {
       for (const stop of [AbortSignal.abort(), going()]) {
         const round = await recordFilesRound()
 
-        await sendFiles(round, { stopping: () => !stop.aborted }, stop)
+        await sendRoundFiles(round, { stopping: () => !stop.aborted }, stop)
 
         assert.lengthOf(round.started, 0)
         assert.deepEqual(ends(round), ['queued'])
@@ -261,10 +261,10 @@ describe('record-files-pass.service', () => {
         return child.start()
       }
 
-      await sendFiles(round, { start })
+      await sendRoundFiles(round, { start })
 
       assert.deepEqual(ends(round), ['stopped'])
-      assert.isFalse(await sendFiles(round))
+      assert.isFalse(await sendRoundFiles(round))
     })
   })
 
@@ -274,10 +274,10 @@ describe('record-files-pass.service', () => {
     round.queueNext().state = 'finished'
     await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
-    await sendFiles(round)
+    await sendRoundFiles(round)
 
     assert.deepEqual(ends(round), ['stopped'])
-    assert.isFalse(await sendFiles(round))
+    assert.isFalse(await sendRoundFiles(round))
   })
 
   describe('a step resumed after a stop still gets its files', () => {
@@ -286,12 +286,12 @@ describe('record-files-pass.service', () => {
       await press(round, stopRecordFiles)
       round.queueNext().state = 'finished'
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
       assert.deepEqual(ends(round), ['stopped'])
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['stopped', 'done'])
-      assert.isFalse(await sendFiles(round))
+      assert.isFalse(await sendRoundFiles(round))
     })
 
     test('unless the operator stops those as well', async () => {
@@ -305,10 +305,10 @@ describe('record-files-pass.service', () => {
       assert.isFalse((await read()).can_stop)
       next.state = 'finished'
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['stopped'])
-      assert.isFalse(await sendFiles(round))
+      assert.isFalse(await sendRoundFiles(round))
       assert.lengthOf(round.started, 0)
     })
 
@@ -320,7 +320,7 @@ describe('record-files-pass.service', () => {
         await land()
         return child
       }
-      await sendFiles(round, { start })
+      await sendRoundFiles(round, { start })
     }
 
     test('unless it was stopped as the last file was sent', async () => {
@@ -331,7 +331,7 @@ describe('record-files-pass.service', () => {
       })
       round.dispatches()[1]!.state = 'finished'
 
-      assert.isFalse(await sendFiles(round))
+      assert.isFalse(await sendRoundFiles(round))
       assert.deepEqual(ends(round), ['stopped'])
     })
 
@@ -374,7 +374,7 @@ describe('record-files-pass.service', () => {
           turn.abort()
           return child.start()
         }
-        await sendFiles(round, { start }, turn.signal)
+        await sendRoundFiles(round, { start }, turn.signal)
       } else {
         if (before === 'queued') {
           await requestFiles(round.client, RUN.runId, null, 1n)
@@ -382,7 +382,7 @@ describe('record-files-pass.service', () => {
         await cancelAndAsk()
       }
 
-      await sendFiles(round)
+      await sendRoundFiles(round)
 
       assert.deepEqual(ends(round), ['done'])
       assert.strictEqual(round.requests()[0]!.actor_id, RUN.actorId)
@@ -396,7 +396,7 @@ describe('record-files-pass.service', () => {
       stop: async () => undefined,
     })
 
-    await sendFiles(round, { start })
+    await sendRoundFiles(round, { start })
 
     assert.deepEqual(ends(round), ['interrupted'])
   })

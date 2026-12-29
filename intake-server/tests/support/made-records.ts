@@ -5,14 +5,13 @@ import { claimsReader } from '#/execution/claims.service.ts'
 import { batchMadeRecords } from '#/review/made-records.service.ts'
 import { newRecordsRun } from './effects-run.ts'
 import { RUN } from './fake-executor.ts'
+import type { Instead } from './fake-inventory.ts'
+import type { NewRecords } from './new-records-plan.ts'
 
 const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
 
 /** A run of a new location, supplier and Part, and what is said of each. */
-export async function newRecordsBatch(
-  records: Parameters<typeof newRecordsRun>[0],
-  instead?: Parameters<typeof newRecordsRun>[1],
-) {
+export async function newRecordsBatch(records: NewRecords, instead?: Instead) {
   const run = await newRecordsRun({ version: 5, ...records }, instead, {
     routes: [
       { match: /from "manual_run"/, reply: () => [[RUN.runId, '1', new Date(0)]] },
@@ -29,7 +28,14 @@ export async function newRecordsBatch(
     ({
       ...captureSnapshot(),
       source_id: plan.originalSourceKey,
-      parts: [{ id: part!.subjectId, choice: { mode: 'create', spec: part!.spec } }],
+      parts: [
+        {
+          id: part!.subjectId,
+          label: 'Part',
+          revision: '1',
+          choice: { mode: 'create', spec: part!.spec },
+        },
+      ],
       settings_intent: { value: {}, default_location_draft: location!.draftId },
       reference_drafts: [
         {

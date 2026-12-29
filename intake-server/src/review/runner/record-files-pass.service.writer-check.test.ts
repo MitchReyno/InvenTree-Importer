@@ -10,7 +10,7 @@ import {
   ends,
   latestDispatch,
   recordFilesRound,
-  sendFiles,
+  sendRoundFiles,
 } from '#test/support/record-files-round.ts'
 import { manualRunSnapshot } from '#/review/runs.service.ts'
 
@@ -35,15 +35,15 @@ describe('record-files-pass.service', () => {
         const checkWriter = failing(new Error(reason))
         assert.notProperty(await read(), 'waiting_on')
 
-        await expect(sendFiles(round, { checkWriter })).rejects.toThrow(reason)
+        await expect(sendRoundFiles(round, { checkWriter })).rejects.toThrow(reason)
         assert.deepInclude(await read(), { state: 'queued', waiting_on: reason, can_stop: true })
         assert.lengthOf(round.started, 0)
 
         const events = round.events().length
-        await expect(sendFiles(round, { checkWriter })).rejects.toThrow(reason)
+        await expect(sendRoundFiles(round, { checkWriter })).rejects.toThrow(reason)
         assert.lengthOf(round.events(), events, 'the same reason moves nothing')
 
-        await sendFiles(round)
+        await sendRoundFiles(round)
         assert.deepInclude(await read(), { state: 'ended', ended: 'done' })
         assert.notProperty(await read(), 'waiting_on')
       })
@@ -90,12 +90,12 @@ describe('record-files-pass.service', () => {
       }
       const designated = { config, checkWriter: undefined }
 
-      await expect(sendFiles(round, designated)).rejects.toThrow('server_version_unsupported')
+      await expect(sendRoundFiles(round, designated)).rejects.toThrow('server_version_unsupported')
       assert.deepEqual(asked, ['/api/'])
       assert.lengthOf(round.started, 0)
 
       running = { version: '1.7.8', apiVersion: 570 }
-      await sendFiles(round, designated)
+      await sendRoundFiles(round, designated)
       assert.deepEqual(ends(round), ['done'])
     })
 
@@ -103,7 +103,7 @@ describe('record-files-pass.service', () => {
       const round = await recordFilesRound()
       const checkWriter = failing(Object.assign(new Error('lost'), { code: 'ECONNREFUSED' }))
 
-      await expect(sendFiles(round, { checkWriter })).rejects.toThrow('lost')
+      await expect(sendRoundFiles(round, { checkWriter })).rejects.toThrow('lost')
 
       assert.lengthOf(round.requests(), 0)
     })
@@ -111,10 +111,10 @@ describe('record-files-pass.service', () => {
     test('is forgotten when the operator stops the files', async () => {
       const round = await recordFilesRound()
       const checkWriter = failing(new Error('server_version_unsupported'))
-      await expect(sendFiles(round, { checkWriter })).rejects.toThrow()
+      await expect(sendRoundFiles(round, { checkWriter })).rejects.toThrow()
       await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
-      await sendFiles(round, { checkWriter })
+      await sendRoundFiles(round, { checkWriter })
 
       assert.deepInclude(round.requests()[0], { end_code: 'stopped', wait_code: null })
     })
@@ -125,7 +125,7 @@ describe('record-files-pass.service', () => {
     await requestFiles(round.client, RUN.runId, RUN.actorId, 1n)
     await stopFiles(round.client, RUN.runId, latestDispatch(round))
 
-    await sendFiles(round, {
+    await sendRoundFiles(round, {
       checkWriter: async () => {
         throw new Error('writer_identity_unreadable')
       },
