@@ -50,7 +50,7 @@ export function normalizeContextTags(context: CaptureLotContextDto): CaptureLotC
   }
 }
 
-/** The batch supplier's pending new-supplier draft, kept apart from the legacy context value. */
+/** The batch supplier's pending new-supplier draft, which the batch context can only call unknown. */
 export function supplierDraftName(batch: Snapshot) {
   const supplier = batch.settings_intent?.value.supplier
   if (!supplier || supplier.absent || supplier.selection.mode !== 'draft') {

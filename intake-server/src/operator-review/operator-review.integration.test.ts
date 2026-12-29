@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -144,18 +145,21 @@ describe('operator-review', () => {
         model: 'location',
         pk: '44',
       })
-      const defaultChange = await edit(fixture, batchId, {
-        kind: 'defaults',
-        location: {
-          mode: 'set',
-          value: {
-            observation_id: location.value.id,
-            target_context_id: location.value.target_context_id,
-            model: 'location',
-            pk: '44',
+      const defaultChange = await edit(
+        fixture,
+        batchId,
+        settingsSave(await snapshotOf(fixture, batchId), {
+          default_location: {
+            mode: 'set',
+            value: {
+              observation_id: location.value.id,
+              target_context_id: location.value.target_context_id,
+              model: 'location',
+              pk: '44',
+            },
           },
-        },
-      })
+        }),
+      )
       assert.strictEqual(defaultChange.status, 200)
       current = await operator(fixture, batchId)
       assert.strictEqual(lotState(current, a.id), 'changed_after_review', 'A inherits the default')

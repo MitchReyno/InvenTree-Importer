@@ -14,13 +14,10 @@ describe('display', () => {
   } as const
 
   it('reads a quantity or a record, with what a lot inherits', () => {
-    const defaults: Snapshot['defaults'] = {
-      quantity: { mode: 'set', value: '5' },
-      location: { mode: 'set', value: place },
-    }
+    const defaults: Snapshot['defaults'] = { location: { mode: 'set', value: place } }
     const read = captureSnapshot({ defaults })
 
-    expect(display({ mode: 'inherit' }, read, 'quantity')).toBe('Inherited · 5 pieces · Human')
+    expect(display({ mode: 'inherit' }, read, 'quantity')).toBe('Not given')
     expect(display({ mode: 'inherit' }, read, 'location')).toBe(
       'Inherited · Retained observation (#43) · Human choice',
     )
@@ -36,7 +33,7 @@ describe('display', () => {
       display({ mode: 'set', value: place }, { ...read, observations: [seen] }, 'location'),
     ).toBe('Bin 43 (#43) · Human choice')
     expect(display({ mode: 'unknown' }, read, 'quantity')).toBe('Explicitly unknown')
-    expect(display({ mode: 'inherit' }, captureSnapshot(), 'quantity')).toBe(
+    expect(display({ mode: 'inherit' }, captureSnapshot(), 'location')).toBe(
       'Inherited · Not selected',
     )
   })

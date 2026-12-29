@@ -45,7 +45,7 @@ const batchBase: CaptureSnapshotDto = {
   revision: '7',
   updated_at: '2026-11-03T00:00:00Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [],
   parts: [],
   notes: [],

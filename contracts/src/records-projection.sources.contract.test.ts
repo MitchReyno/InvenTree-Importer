@@ -58,7 +58,7 @@ function capture(lotExtra: object = {}): CaptureSnapshotDto {
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref(913) } },
+    defaults: { location: { mode: 'set', value: ref(913) } },
     parts: [{ id: part, label: 'Regulator', revision: '1', choice: { mode: 'unset' } }],
     lots: [
       {

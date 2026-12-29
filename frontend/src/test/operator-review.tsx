@@ -65,7 +65,7 @@ export const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T12:00:00Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [
     {
       id: partId,

@@ -57,10 +57,6 @@
   "actor_id": "0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e04",
   "target_context_id": "0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03",
   "defaults": {
-    "quantity": {
-      "mode": "set",
-      "value": "9999999999999.999999"
-    },
     "location": {
       "mode": "unknown"
     }

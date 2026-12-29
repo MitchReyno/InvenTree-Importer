@@ -32,7 +32,7 @@ const batch = {
   ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   revision: '3',
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [{ id: partId, label: 'Resistor', revision: '1', choice: { mode: 'create', spec } }],
   lots: [],
   observations: [category],

@@ -1,94 +1,55 @@
-import { captureIntentFromLegacy } from '@invimport/contracts'
+import { emptySettingsIntent } from '@invimport/contracts'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { testId, settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
 import { orderSetting } from '#test/support/order-settings.ts'
 import { FIRST, SHELF, set, type Change, capture } from '#test/support/fake-capture.ts'
+import { BATCH } from '#test/support/fake-manual-run.ts'
 
 useSystemClock()
 
 describe('capture.service', () => {
   describe('batch settings', () => {
-    test('of the older form set the defaults, the title and a note', async () => {
-      const { edit } = capture()
-
-      const after = await edit({
-        kind: 'settings',
-        title: 'Drawer 4',
-        quantity: set('5'),
-        location: SHELF,
-        note: 'From the shed.',
-        note_subject_id: FIRST,
-        context: {
-          supplier: { mode: 'unset' },
-          purchase_date: set('2026-01-02'),
-          tags: { mode: 'unset' },
-        },
-      })
-
-      assert.strictEqual(after.title, 'Drawer 4')
-      assert.deepEqual(after.defaults, { quantity: set('5'), location: SHELF })
-      assert.deepInclude(after.notes.at(-1), { subject_id: FIRST, text: 'From the shed.' })
-      assert.deepEqual(after.context![0]!.value.purchase_date, set('2026-01-02'))
-    })
-
-    test('need text for a note, and cannot inherit a default', async () => {
-      const { refusal } = capture()
-
-      assert.strictEqual(
-        await refusal({ kind: 'settings', note_subject_id: FIRST }),
-        'note_text_required',
-      )
-      for (const kind of ['settings', 'defaults'] as const) {
-        assert.strictEqual(
-          await refusal({ kind, quantity: { mode: 'inherit' } }),
-          'default_cannot_inherit',
-        )
-      }
-    })
-  })
-
-  describe('batch settings with intent', () => {
     const settings = (change: object = {}): Change => ({
       kind: 'batch_settings',
       title: 'Drawer 4',
       default_location: SHELF,
-      intent: captureIntentFromLegacy(undefined),
+      intent: emptySettingsIntent(),
       notes: { batch: null, order: null },
       drafts: [],
       ...change,
     })
 
-    test('replace the older form, which can no longer write what they hold', async () => {
-      const { edit, refusal, tables } = capture()
+    test('keep the title, place and dates, writing only what changed', async () => {
+      const { edit, tables } = capture()
+      const intent = emptySettingsIntent()
+      intent.order.purchase_date = { mode: 'manual', value: '2026-01-02' }
 
-      const after = await edit(settings())
-      assert.deepEqual(after.defaults.location, SHELF)
-      const kept = () => tables.capture_selection!.filter((row) => row.subject_id === null).length
+      const after = await edit(settings({ intent }))
+      assert.strictEqual(after.title, 'Drawer 4')
+      assert.deepEqual(after.defaults, { location: SHELF })
+      assert.deepEqual(after.context[0]!.value.purchase_date, set('2026-01-02'))
+
+      const kept = () => [
+        tables.capture_selection!.filter((row) => row.subject_id === null).length,
+        tables.capture_context!.length,
+      ]
       const before = kept()
-      await edit(settings({ title: 'Drawer 5' }))
-      assert.strictEqual(kept(), before, 'the same place is not kept again')
+      const renamed = await edit(settings({ intent, title: 'Drawer 5' }))
+      assert.strictEqual(renamed.title, 'Drawer 5')
+      assert.deepEqual(kept(), before, 'the same place and context are not kept again')
+    })
 
-      const context = {
-        supplier: { mode: 'unset' },
-        purchase_date: { mode: 'unset' },
-        tags: { mode: 'unset' },
-      } as const
-      for (const change of [
-        { kind: 'settings', location: SHELF },
-        { kind: 'defaults', location: SHELF },
-        { kind: 'settings', context },
-      ] as Change[]) {
-        assert.strictEqual(await refusal(change), 'settings_intent_superseded')
-      }
-      assert.strictEqual(await refusal({ kind: 'settings', title: 'Drawer 6' }), 'accepted')
+    test('write no context while nothing in it was given', async () => {
+      const after = await capture().edit(settings())
+      assert.deepEqual(after.context, [])
     })
 
     test('ask for no purchase order while nothing can make one', async () => {
       const { refusal } = capture()
-      const intent = { ...captureIntentFromLegacy(undefined), purchase_order: orderSetting() }
+      const intent = { ...emptySettingsIntent(), purchase_order: orderSetting() }
       assert.strictEqual(await refusal(settings({ intent })), 'purchase_order_unavailable')
     })
 
@@ -109,7 +70,7 @@ describe('capture.service', () => {
         }),
       )
 
-      assert.deepInclude(after.stock!.defaults, { batch: set('B-1') })
+      assert.deepInclude(after.stock.defaults, { batch: set('B-1') })
     })
   })
 
@@ -132,14 +93,14 @@ describe('capture.service', () => {
       })
 
       assert.deepEqual(
-        after.context!.map((found) => found.value),
+        after.context.map((found) => found.value),
         [context],
       )
-      assert.deepInclude(after.stock!.lots[0], { lot_id: FIRST, batch: set('B-2') })
+      assert.deepInclude(after.stock.lots[0], { lot_id: FIRST, batch: set('B-2') })
     })
 
     test('with a price need a currency, from the lot or the defaults', async () => {
-      const { edit } = capture()
+      const { edit, service } = capture()
       const priced: Extract<Change, { kind: 'lot' }> = {
         kind: 'lot',
         id: FIRST,
@@ -149,15 +110,13 @@ describe('capture.service', () => {
 
       const own = { mode: 'set' as const, value: { amount: '1.5', currency: 'USD' } }
       const paid = await capture().edit({ ...priced, stock: { ...priced.stock!, price: own } })
-      assert.deepEqual(paid.stock!.lots.at(-1)!.price, own)
+      assert.deepEqual(paid.stock.lots.at(-1)!.price, own)
 
-      await edit({
-        kind: 'defaults',
-        stock: { currency: set('AUD'), base: { currency: { mode: 'unset' } } },
-      })
+      const read = (await service.read(BATCH)) as CaptureSnapshotDto
+      await edit(settingsSave(read, { stock: { currency: set('AUD') } }))
 
       const after = await edit(priced)
-      assert.deepEqual(after.stock!.lots.at(-1)!.price, price)
+      assert.deepEqual(after.stock.lots.at(-1)!.price, price)
     })
   })
 

@@ -9,7 +9,9 @@ export function display(
     return `Create Part · ${value.spec.name} · Human choice`
   }
   if (value.mode === 'inherit') {
-    return `Inherited · ${display(batch.defaults[field], batch, field)}`
+    return field === 'quantity'
+      ? 'Not given'
+      : `Inherited · ${display(batch.defaults.location, batch, field)}`
   }
   if (value.mode !== 'set') {
     return { unset: 'Not selected', unknown: 'Explicitly unknown', clear: 'Explicitly cleared' }[

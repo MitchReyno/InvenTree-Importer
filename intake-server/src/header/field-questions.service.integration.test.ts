@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import { runs } from '@invimport/test-kit'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -91,7 +92,7 @@ describe('field questions in the header', () => {
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
     const lot = lotOf(snapshot)
     const observation = snapshot.evidence_observations.find(
-      (item) => item.id === lot?.evidence_observation_ids?.[0],
+      (item) => item.id === lot?.evidence_observation_ids[0],
     )
     if (!lot || lot.retired || !observation) {
       return undefined
@@ -242,10 +243,12 @@ describe('field questions in the header', () => {
       return editLot(batch, { stock: { batch: value, base: { batch: base } } })
     },
     default_date_code: async (batch, next) => {
-      const { stock } = await snapshotOf(batch.fixture, batch.batchId)
-      const base = stock?.defaults.batch ?? { mode: 'unset' }
-      const value = pick(next, [{ mode: 'set', value: '2320' }, { mode: 'unset' }])
-      return change(batch, { kind: 'defaults', stock: { batch: value, base: { batch: base } } })
+      const read = await snapshotOf(batch.fixture, batch.batchId)
+      const value = pick(next, [
+        { mode: 'set' as const, value: '2320' },
+        { mode: 'unset' as const },
+      ])
+      return change(batch, settingsSave(read, { stock: { batch: value } }))
     },
     answer: async (batch, next) => {
       const read = await batch.fixture.http(`/batches/${batch.batchId}/field-questions`)
