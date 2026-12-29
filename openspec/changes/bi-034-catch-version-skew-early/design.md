@@ -175,7 +175,7 @@ Alternatives rejected:
 - **A per-operation level.** BI-028 chose one level and one latch.
 - **A runtime digest exchanged between browser and server.** The level already does this job at runtime; the gap is only that nothing forces a bump.
 
-Timing: land before or with BI-028 PR-B2, its first real bump, so that bump is the first one the test checks.
+Timing: BI-028's bumps landed first, so the first bump the test checks is the one after level 7.
 
 ### Write tools report what is known about their outcome
 

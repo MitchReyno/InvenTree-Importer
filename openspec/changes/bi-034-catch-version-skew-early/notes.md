@@ -90,6 +90,12 @@ None yet.
   - Its message told someone who had overwritten the current entry to append theirs, which repeats the level. It now says to raise `CLIENT_LEVEL` too.
   - **Impact check.** `fileAt` has one caller in the script now, `textAt`, used by the ledger and frozen checks alike. The other controls were searched for the same faults (`rg -n "properties\\.|parameters!" client-level.contract.test.ts`): each replaces a field or parameter whole rather than editing inside it, so a reference there does no harm. Both printed messages were followed by hand from an overwritten entry and end with a passing test and check.
 
+- **2026-12-29T18:15+11:00, PR-A review round 2 (ac74ff715, Codex gpt-6.3-astra):** two blocking findings, both a class round 1 had found, and one below the bar. All fixed.
+  - **Shared cause 1, controls tied to the real document.** A third control broke when a schema it edits was registered. The projection's controls now run on a small document of their own. Only three cases read the real one: the ledger, the list of writes and the frozen inbox shapes, and each reads it through the projection.
+  - **Shared cause 2, a message that leads to another failure.** After two branches took one level, the advice to renumber left the branch's old digest in place. The rule is that following a message once passes, so the test now works out the mended level and entries, prints them, and checks that each state's repair passes.
+  - **Below the bar, pre-existing.** The design still asked for this to land before BI-028's first bump.
+  - **Impact check.** Every state the ledger can be in (empty, a gap or repeat, a level behind, one ahead or further, a moved digest) reaches one repair, and all are in the table of cases. The history check's message defers to the contracts test for the entry, so it can't go stale.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
