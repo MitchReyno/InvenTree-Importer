@@ -7,6 +7,7 @@ import { leadSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.service.ts'
+import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { grantManual } from '#/review/grants.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -1647,9 +1648,9 @@ describe('evidence-observations', () => {
         mediaEnabled: true,
       }
       const workflow = async () =>
-        (await inboxProjection(fixture.api.pool, config, {}, fixture.config)).batches.find(
-          (batch) => batch.id === batchId,
-        )!.workflow
+        (
+          await inboxProjection(fixture.api.pool, config, {}, fixture.config, fieldQuestionMemory())
+        ).batches.find((batch) => batch.id === batchId)!.workflow
       const observe = async (x: number, marking: string) => {
         const current = await read()
         const seen = await write((client) =>

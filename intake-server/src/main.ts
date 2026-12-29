@@ -369,6 +369,7 @@ async function main(configure: typeof processingConfig) {
         processing,
         { reader },
         signIn?.gate.requireFreshAccess,
+        fieldQuestions,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {

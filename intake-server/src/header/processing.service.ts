@@ -17,11 +17,8 @@ import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { readMatchWork, waitingBatches } from '#/processing/match/work.service.ts'
 import { doubtfulBatches, jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
-import {
-  fieldQuestionBatches,
-  fieldQuestionCount,
-  type HeaderBatch,
-} from './field-questions.service.ts'
+import { fieldQuestionCount, type MatchedBatch } from '#/processing/open-questions.service.ts'
+import { fieldQuestionBatches } from './field-questions.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
@@ -89,7 +86,7 @@ export async function processingHeaderWork(
   const batchSteps: BatchSteps = []
 
   // A batch checked for a field question may then be counted, from the same read.
-  const batches = new Map<string, Promise<HeaderBatch>>()
+  const batches = new Map<string, Promise<MatchedBatch>>()
 
   const readBatch = (id: string) => {
     const read =
