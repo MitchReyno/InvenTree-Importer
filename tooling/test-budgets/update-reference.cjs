@@ -43,7 +43,8 @@ function timesAtReferenceSpeed({ files, elapsed = {} }, packageName, runSpeed, r
       .filter((file) => groups.includes(speedGroup(file)))
       .map((file) => ({ group: speedGroup(file), file: file.file, seconds: file.seconds / speed })),
     elapsed: groups
-      .filter((group) => typeof reference[group] === 'number' && elapsed[group] !== undefined)
+      // Only a run the report would measure by: one that crashed at its start has a time too.
+      .filter((group) => typeof reference[group] === 'number' && speeds[group] !== undefined)
       .map((group) => ({ group, seconds: elapsed[group] / speed })),
   }
 }

@@ -112,7 +112,7 @@ Track any slow-file exception with an issue. See [timing](docs/test-runners.md#s
 
 The frontend's, contracts' and the intake server's file budgets and enforced elapsed gates allow for a slow runner, by comparing the run's own files with a reference. The feature limit per test is fixed.
 **In the intake unit and component jobs, they cannot tell a slow runner from a change that slows most of those files at once**, such as every case taking 1.5 times as long. That can pass until the run reaches its gate's fixed ceiling.
-The other jobs compare several groups of tests, so a slower group does not loosen the limits there.
+The other jobs compare several groups of tests, and the one that slowed least sets the limits there.
 Check the run speed factor in the Test speed report after changing something most cases run, such as a shared `beforeEach`.
 
 ## Run profiles and the test kit

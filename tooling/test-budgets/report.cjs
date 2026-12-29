@@ -88,7 +88,7 @@ function groupSpeeds(groups, files, elapsed, reference, minimumFiles) {
  * How much slower this run is than the reference, per package: its slowest-changing group.
  *
  * A slow runner slows every group; a change that slows some leaves the others where they were, so
- * the lowest group keeps the slowed one from loosening its own limits. The groups come from
+ * the lowest of those bounds how far the slowed one can loosen its own limits. The groups come from
  * `runSpeed.groups`, and those another job runs are left out. A package none of whose groups can be
  * measured has no factor.
  */

@@ -89,10 +89,11 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 - **The speed factor** is worked out per job from the package's groups in `runSpeed.groups` in `budgets.json`, and is the lowest of them. A group is one of:
   - **A package's files of one kind or project.** Its speed is the median, over its files named in `tooling/test-budgets/reference.json`, of each file's time against its own time there. Files added or removed leave it alone. A group with fewer than five of them is not used.
   - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up.
-- Taking the lowest means a change that slows some groups loosens nothing: a slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
+- Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
   **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and passes until the gate's ceiling (#689). Slower imports or setup do not, because no file's time includes them.
-- Refresh the reference when a tooling test says too few files are left, or when a change makes one group quicker, which lowers the factor for its whole package. The summary shows each group's speed.
+- Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which lowers the factor for its whole package. The summary shows each group's speed.
   Download several CI runs' `test-speed-*` artifacts, slow and fast, of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the budgets and gates as strict as they were.
+  In a job that runs one group, making all of it quicker also shortens its gate. A refresh cannot tell that from a quicker runner, so it changes nothing.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Hang limits

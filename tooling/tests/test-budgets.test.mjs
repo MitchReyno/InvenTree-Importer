@@ -797,6 +797,17 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
     () => nextReference('a', [{ files: group('a', 1) }], runSpeed, reference),
     /no run has c test:unit's elapsed time/,
   )
+
+  // A run that crashed at its start leaves a time but no file, and is not a measure of its group.
+  const healthy = {
+    files: [...group('a', 1), ...group('b', 1), ...group('c', 0.01)],
+    elapsed: { 'c test:unit': 2 },
+  }
+  const crashed = {
+    files: [...group('a', 1), ...group('b', 1)],
+    elapsed: { 'c test:unit': 0.2 },
+  }
+  assert.deepEqual(nextReference('a', [healthy, crashed], runSpeed, reference), reference)
 })
 
 test('every speed group has a checked-in reference with files to spare', () => {
