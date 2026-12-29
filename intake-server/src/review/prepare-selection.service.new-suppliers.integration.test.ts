@@ -3,7 +3,7 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import type { BatchRecordDto, CapturePartSpecDto } from '@invimport/contracts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
-import { catalogueBatch } from '#test/support/catalogue-batch.ts'
+import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
@@ -192,18 +192,20 @@ describe('a new supplier through review, preparation and apply', () => {
           },
         }) as MatchReader,
     )
-    const { capture, prepared, applied, approve, tree } = batch
+    const { capture, addLotIn, supply, prepared, applied, approve, tree } = batch
+    // Its category is InvenTree's, so the supplier is all the two rounds share.
+    const other = await addLotIn(String(COMPONENTS))
+    await supply(capture.batch.lots.find(({ id }) => id === other)!.part_subject_id!, 'R-3')
     const first = await prepared()
-    // Once B's new category and supplier were looked for, and found in InvenTree by neither name.
-    let left = 2
+    let looked = 0
     afterLists = async () => {
-      left -= 1
-      if (left === 0) {
+      looked += 1
+      if (looked === 1) {
         await applied(first)
       }
     }
-    const crossed = await prepared([capture.b.id])
-    assert.isAtMost(left, 0)
+    const crossed = await prepared([other])
+    assert.isAtLeast(looked, 1)
     assert.include(
       crossed.supported_effects!.map(({ kind }) => kind),
       'create_company',
@@ -212,7 +214,7 @@ describe('a new supplier through review, preparation and apply', () => {
     const refused = await approve(crossed)
     assert.deepEqual([refused.status, refused.value.code], [409, 'stale_preparation'])
 
-    const again = await prepared([capture.b.id])
+    const again = await prepared([other])
     assert.notInclude(
       again.supported_effects!.map(({ kind }) => kind),
       'create_company',
