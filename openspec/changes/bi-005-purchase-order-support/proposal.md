@@ -52,7 +52,7 @@ The operator turns on **Create a purchase order** for a batch. The round then ma
 - The DigiKey sync, which stays with the importer.
 - App-wide defaults for the new settings. New batches start with the order off.
 
-**Authority.** This is a plan. It authorises no implementation, and no write to any InvenTree.
+**Authority.** Mitch agreed to this plan on 2026-12-29. Task 1 may write to the local InvenTree. Nothing here allows a write to any other.
 
 ## Reuse and dependency assessment
 

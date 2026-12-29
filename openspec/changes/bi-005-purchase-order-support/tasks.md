@@ -6,7 +6,7 @@
 - Related changes: [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md), [`bi-085-write-to-inventree-1-7`](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md), [`bi-086-write-to-external-inventree-from-dev`](../archive/2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md) and [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the deltas under [`specs/`](specs/).
 - Reuse decision: extend the app's own executor and plan version 5. The import archive's zip writer is chosen in task 7.
-- This plan authorises no implementation. Task 1 starts once Mitch agrees to the plan.
+- Mitch agreed to the plan on 2026-12-29 and asked for task 1 to run on the existing local InvenTree. Task 8 still needs a yes before it writes there.
 
 ## Completion and commit ordering
 
@@ -16,7 +16,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Task | Type                       | Outcome                                                                                                 | Prerequisites                                                       |
 | ---- | -------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 1    | Investigation and fixtures | 1.7.8 order requests and replies recorded, and the plan corrected to match                              | None; Mitch's yes to a throwaway server                             |
+| 1    | Investigation and fixtures | 1.7.8 order requests and replies recorded, and the plan corrected to match                              | None                                                                |
 | 2    | Transport                  | The transport can send and read each order request, and the fake answers as 1.7.8 does                  | 1                                                                   |
 | 3    | Behaviour                  | A supplier drafted in Capture can be used by a Part, and placeholder numbers exist and identify nothing | None; agree the order of work with whoever is fixing #1378          |
 | 4    | Behaviour                  | A batch keeps its order settings, and preparation plans the order or says why it can't                  | 2 and 3                                                             |
@@ -46,9 +46,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: 1.7.8 order requests and replies recorded, and the plan corrected to match.
 
-- Scope and approach: Run 1.7.8 in a separate throwaway Compose project with its own ports and volumes, as BI-085 did, so the local InvenTree isn't touched. Record as the non-staff writer. Commit trimmed recordings beside `intake-server/tests/fixtures/`'s 1.7 ones.
+- Scope and approach: Use the existing local InvenTree 1.7.8, as Mitch chose, and record as its non-staff writer. Work only on records made for the recording, under names that say so, and remove them afterwards. A global setting is changed only for the case that needs it and put back at once, even after a failure. Nothing is started, stopped or reset. Commit trimmed recordings beside `intake-server/tests/fixtures/`'s 1.7 ones.
 
-- Prerequisites: None; Mitch's yes to a throwaway server.
+- Prerequisites: None.
 
 - Acceptance: Each InvenTree fact in the proposal and design is confirmed or corrected from a recording.
 
@@ -58,7 +58,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A finding that contradicts the design changes the design and specs in this PR. D2 and D5 rest on it most.
 
-- [ ] 1.1 Start the throwaway server. Record an order create with a tag, supplier number, date and currency, one with no number, and the lookup by tag, by search and by primary key.
+- [ ] 1.1 Note the server's version, settings and record counts. Record an order create with a tag, supplier number, date and currency, one with no number, and the lookup by tag, by search and by primary key.
 
 - [ ] 1.2 Record line creates: two of one supplier part, one refused, one with a pack size, and the list of an order's lines. Show whether a refused line can be stored.
 
@@ -66,7 +66,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.4 Record a stock create that names an order and a supplier part, with and without a pack size, an order note, an order attachment, and the four global settings read by the reader and the writer. Show whether duplicating an order in InvenTree copies its tags.
 
-- [ ] 1.5 Correct the proposal, design and specs from what was recorded.
+- [ ] 1.5 Remove the recording's own records, and check the settings and counts against 1.1.
+
+- [ ] 1.6 Correct the proposal, design and specs from what was recorded.
 
 ## 2. Order reads, sends and the fake
 
