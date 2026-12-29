@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { cleanupScope, executedTuples, runs } from '@invimport/test-kit'
 import { researchSession, type LookupRow } from '#test/support/catalogue-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
-import { observe } from '#test/support/stage-profile.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import {
   CATALOGUE_LOOKUPS_PER_ATTEMPT,
   RESEARCH_OBSERVATION_CAPACITY,
@@ -95,12 +97,40 @@ async function run(t: T, seed: number, trace: string[]) {
   let companies = 0
   let made = 0
   const settled = new Map<string, string>()
-  /** The observations seen so far, in the order they were seen. */
-  const saved = new Set<string>()
   const calls: { args: { pk?: string }; answer: ReturnType<typeof session.look> }[] = []
 
   const lookups = async () =>
     (await db.query<Settled>('SELECT * FROM agent_catalogue_lookup ORDER BY created_at,id')).rows
+
+  /** The operator's reads as Capture saves them: under the batch's lock, each under its event. */
+  const observe = (rows: { model: string; pk: string; label: string; mapping: object }[]) =>
+    transaction(db, async (client) => {
+      const { rows: batches } = await client.query<{ stream_id: string }>(
+        'SELECT stream_id FROM capture_batch WHERE id=$1 FOR UPDATE',
+        [batchId],
+      )
+      for (const row of rows) {
+        const id = randomUUID()
+        await client.query(
+          `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,mapping)
+           SELECT $1,id,target_id,target_context_id,$3,$4,$5,$6 FROM capture_batch WHERE id=$2`,
+          [id, batchId, row.model, row.pk, row.label, row.mapping],
+        )
+        const event = { batch_id: batchId, observation_id: id }
+        await appendEvent(client, batches[0]!.stream_id, 'capture_observation', event)
+      }
+    })
+
+  /** The batch's observations in the order they were saved, which its own list doesn't give. */
+  const saves = async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `SELECT convert_from(e.public_bytes,'UTF8')::jsonb->>'observation_id' AS id
+       FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
+       WHERE b.id=$1 AND e.kind='capture_observation' ORDER BY e.sequence`,
+      [batchId],
+    )
+    return rows.map(({ id }) => id)
+  }
 
   const fill = async (length: number) => {
     const rows = Array.from({ length }, () => ({
@@ -109,7 +139,7 @@ async function run(t: T, seed: number, trace: string[]) {
       label: `Company ${companies}`,
       mapping: { kind: 'company', manufacturer: true, supplier: false },
     }))
-    await observe(fixture, batchId, rows)
+    await observe(rows)
   }
 
   /** Leaves the session room for only a few more lookups, of any kind. */
@@ -192,20 +222,15 @@ async function run(t: T, seed: number, trace: string[]) {
       label === OPERATOR_LABEL ||
       (model === 'company' ? Number(pk) > OPERATOR_COMPANIES : pk === OPERATOR_CATEGORY)
     // Research saves nothing once the batch holds its allowance, which is lower for templates.
-    const allowance = (item: (typeof observations)[number]) => {
-      if (operators(item)) {
-        return Number.MAX_SAFE_INTEGER
-      }
+    const order = await saves()
+    const beyond = observations.filter((item) => {
       const ofTemplate = item.model === 'parameter_template' || item.model === 'category_parameter'
-      return ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY
-    }
-    // The batch lists by time read, not saved, so those new since the last check are taken in the
-    // most lenient order they can have been saved in.
-    const added = observations.filter(({ id }) => !saved.has(id))
-    for (const item of added.sort((a, b) => allowance(a) - allowance(b))) {
-      assert.isBelow(saved.size, allowance(item), `${item.model} ${item.pk} saved past its limit`)
-      saved.add(item.id)
-    }
+      const capacity = ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY
+      const place = order.indexOf(item.id)
+      assert.notStrictEqual(place, -1)
+      return !operators(item) && place >= capacity
+    })
+    assert.deepEqual(beyond, [])
     // Never half a pair: a link Research saved has its template in the batch.
     for (const { model, mapping } of observations) {
       if (model === 'category_parameter' && mapping?.kind === 'category_parameter') {
@@ -261,7 +286,7 @@ async function run(t: T, seed: number, trace: string[]) {
       session.target.state.down = false
     },
     operator_reads: () =>
-      observe(fixture, batchId, [
+      observe([
         {
           model: 'category',
           pk: OPERATOR_CATEGORY,
@@ -270,7 +295,7 @@ async function run(t: T, seed: number, trace: string[]) {
         },
       ]),
     operator_reads_template: () =>
-      observe(fixture, batchId, [
+      observe([
         {
           model: 'parameter_template',
           pk: SHARED_TEMPLATE,

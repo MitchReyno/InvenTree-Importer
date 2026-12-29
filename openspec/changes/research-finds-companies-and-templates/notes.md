@@ -257,6 +257,8 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **Round 14**, Codex gpt-6.3-astra on `1ba136ccd`: none blocking, 1 not. The sequence test took the order records were read in for the order they were saved in, so two saves in one millisecond could fail it. It now follows them as they appear. Only the test changed.
 
+- **Round 15**, Codex gpt-6.3-astra on `253e9f48b`: none blocking, 1 not. That fix could miss a save past a limit in the same step. The test now takes the order from Capture's events, and its operator saves under the batch's lock with an event each, as Capture does.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
