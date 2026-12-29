@@ -817,13 +817,19 @@ Made each field required in the contract, regenerated the clients and followed t
 
 - **Review vectors.** The expected digests were computed by a script outside this code, which first reproduced all 14 earlier values. The Part's four are unchanged; the lots' and the selections' moved.
 
-- **Size.** A lot's row grows by about 200 bytes, and a batch by about 230. The snapshot's limit is unchanged, so a batch within that much of 240 KiB is now refused as `capture_capacity`.
+- **Size.** An untouched operator lot grows by 163 bytes, and an empty batch by 203. The snapshot's limit is unchanged, so a batch within that much of 240 KiB is now refused as `capture_capacity`.
 
 - **RED.** An empty batch's read carries every field; an untouched operator lot, an untouched agent lot and an excluded one stay distinct; the contract refuses a snapshot without any one of the nine batch fields.
 
-- **Test helpers.** `EMPTY_CAPTURE` and `OPERATOR_LOT` (`contracts/src/testing`) hold what an empty batch and an untouched operator lot carry, so fixtures name only what they set.
+- **Test helpers.** `EMPTY_CAPTURE`, `OPERATOR_LOT` and `AGENT_LOT` (`contracts/src/testing`) hold what an empty batch and an untouched lot of each origin carry, so fixtures name only what they set.
 
 - **Before round 1.** Tried: the notice of defaults a batch could not copy, with an empty list (it hides itself); the browser's stored batch view, which leaves the settings, drafts and session IDs out and still validates; a lot's value-change comparison, which reads both sides from one shape; the lead's brief, whose fields are the same as before; a lot whose observations were all removed (an empty list, which one test had read as true); a retried command from before the upgrade, which the write level refuses first.
+
+- **Runner image.** The guest checks a lot's manifest against the schema in its own image, so an older image refuses new lots. Managed `pnpm dev` rebuilds it; an unmanaged launcher needs `pnpm vm:setup`.
+
+- **Round 1** (Opus 5.6, `acf9c7075`): no fault in code. One blocking finding: two comments or guides still said a field is left out when empty, and the new README rule missed the observation fields. Fixed. Also taken: the size figures, the runner image note, leftover fallbacks and `undefined` parameters, a test title and fixture name that said "legacy", and full agent-lot fixtures that named no session, which now use `AGENT_LOT`. Not taken: pinning the exact field set in the migration `0014` test, which the strict contract and the empty-batch test cover. Test overrides that set only `origin: 'agent'` stay (Pre-existing; no test depends on the session).
+
+- **Before round 2.** Rerunning every contracts file that builds a snapshot found one support fixture still in the old shape (`tests/support/lot-fields.ts`), missed because it casts a variable, not an object. Fixed, and searched for other casts of that form. Checked each caller of the functions that no longer accept `undefined`.
 
 ## Open items
 

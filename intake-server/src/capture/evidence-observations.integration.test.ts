@@ -166,7 +166,7 @@ describe('evidence-observations', () => {
       assert.strictEqual(formed.agent_session_id, writer.sessionId)
       assert.strictEqual(formed.estimated_quantity, '500')
       assert.deepEqual(formed.quantity, { mode: 'inherit' })
-      assert.deepEqual([...formed.evidence_observation_ids!].sort(), [front.id, rear.id].sort())
+      assert.deepEqual([...formed.evidence_observation_ids].sort(), [front.id, rear.id].sort())
       assert.ok(formed.part_subject_id)
       assert.deepInclude(formed, { retired: false, operator_edited: false, reexamine: false })
       // Nobody excluded it, which its brief tells from a lot the operator changed.
@@ -322,7 +322,7 @@ describe('evidence-observations', () => {
       assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
       snapshot = await read()
       assert.deepEqual(
-        [...snapshot.lots.find((row) => row.id === lot.id)!.evidence_observation_ids!].sort(),
+        [...snapshot.lots.find((row) => row.id === lot.id)!.evidence_observation_ids].sort(),
         [tape.id, back.id].sort(),
       )
       assert.strictEqual(
@@ -412,7 +412,7 @@ describe('evidence-observations', () => {
         [],
       )
       assert.deepEqual(
-        [...snapshot.lots.find((row) => row.id === second.id)!.evidence_observation_ids!].sort(),
+        [...snapshot.lots.find((row) => row.id === second.id)!.evidence_observation_ids].sort(),
         [a.id, b.id].sort(),
       )
     })
@@ -796,7 +796,7 @@ describe('evidence-observations', () => {
       assert.strictEqual(merged.status, 200, JSON.stringify(merged.value))
       snapshot = await read()
       assert.deepEqual(
-        [...child('All capacitors').evidence_observation_ids!].sort(),
+        [...child('All capacitors').evidence_observation_ids].sort(),
         [one.id, two.id].sort(),
       )
     })
@@ -1558,7 +1558,7 @@ describe('evidence-observations', () => {
         }),
       )
       assert.ok(other.ok)
-      const count = async () => lotItemCount((await read()).evidence_observations ?? [], bag.id!)
+      const count = async () => lotItemCount((await read()).evidence_observations, bag.id!)
       assert.strictEqual(await count(), 400)
 
       const marked = await edit({

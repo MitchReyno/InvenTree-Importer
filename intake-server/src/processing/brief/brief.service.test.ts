@@ -6,6 +6,7 @@ import {
   examineFacts,
   examineIdentity,
   EMPTY_CAPTURE,
+  AGENT_LOT,
   OPERATOR_LOT,
 } from '@invimport/contracts/testing'
 import { briefScope, sessionLeadInputManifest } from '#/processing/session-input.ts'
@@ -130,12 +131,11 @@ describe('brief.service', () => {
           evidence_observation_ids: [IDS.obsA],
         },
         {
-          ...OPERATOR_LOT,
+          ...AGENT_LOT,
           id: IDS.lotB,
           label: 'Packet B',
           revision: '1',
           contribution_key: IDS.lotB,
-          origin: 'agent',
           part_subject_id: null,
           quantity: { mode: 'unset' },
           location: { mode: 'inherit' },

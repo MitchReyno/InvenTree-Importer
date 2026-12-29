@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { examineIdentity, testId, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { examineIdentity, testId, EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
@@ -25,7 +25,7 @@ function captured(
 ) {
   const snapshot = {
     ...EMPTY_CAPTURE,
-    lots: [{ ...OPERATOR_LOT, id: LOT, origin: 'agent', part_subject_id: 'part', ...lot }],
+    lots: [{ ...AGENT_LOT, id: LOT, part_subject_id: 'part', ...lot }],
     parts: [{ id: 'part', choice: { mode, spec: { name: 'Op-amp', ...spec } } }],
     observations: [
       { id: 'maker', label: 'Texas Instruments' },

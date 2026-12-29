@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
@@ -71,7 +71,7 @@ describe('a lot’s agent values in its plan', () => {
       parts: [{ id: partId, label: 'Regulator', revision: '2', choice: { mode: 'create', spec } }],
       lots: [
         {
-          ...OPERATOR_LOT,
+          ...AGENT_LOT,
           id: lotId,
           label: 'Regulator tube',
           revision: '2',
@@ -79,7 +79,6 @@ describe('a lot’s agent values in its plan', () => {
           part_subject_id: partId,
           quantity: { mode: 'inherit' },
           location: { mode: 'inherit' },
-          origin: 'agent',
           estimated_quantity: '50',
         },
       ],

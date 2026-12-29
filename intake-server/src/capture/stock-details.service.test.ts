@@ -151,7 +151,7 @@ describe('stock-details.service', () => {
       ['new', 'stock_tags', { mode: 'unknown' }],
       ['new', 'stock_notes', { mode: 'unknown' }],
     ])
-    assert.deepEqual(carriedStock(undefined, ['a']), {})
+    assert.deepEqual(carriedStock({ defaults: {}, lots: [] }, ['a']), {})
   })
 
   test('a priced active lot needs a currency of its own or by default', async () => {

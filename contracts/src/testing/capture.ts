@@ -102,6 +102,13 @@ export const OPERATOR_LOT = {
   observation_set_version: null,
 } satisfies Partial<CaptureLotDto>
 
+/** What a lot an agent formed carries before anyone edits it; the table requires its session. */
+export const AGENT_LOT = {
+  ...OPERATOR_LOT,
+  origin: 'agent',
+  agent_session_id: TEST_IDS.session,
+} as const
+
 /** One active operator lot with inherited quantity and location. */
 export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDto {
   checkedArgument('CaptureLot', overrides)

@@ -4,6 +4,7 @@ export { checked, checkedPart, type ContractName } from './checked.ts'
 export {
   captureLot,
   EMPTY_CAPTURE,
+  AGENT_LOT,
   OPERATOR_LOT,
   captureNote,
   captureSnapshot,

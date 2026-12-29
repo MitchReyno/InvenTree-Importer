@@ -137,7 +137,7 @@ export async function retainLotStock(
  * The approximate mark isn't carried, since the new lots' counts are typed by the operator.
  */
 export function carriedStock(
-  details: CaptureStockDetailsDto | undefined,
+  details: CaptureStockDetailsDto,
   sourceIds: readonly string[],
 ): CaptureLotStockDto {
   const sources = sourceIds.map((lotId) => lotStockSelections(details, lotId))

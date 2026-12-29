@@ -1249,7 +1249,7 @@ function savedWithStock(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDt
   const defaults = Object.fromEntries(
     Object.entries(sentDefaults(save)).filter(([, value]) => value.mode !== 'unset'),
   )
-  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock.lots ?? [] } }
+  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock.lots } }
 }
 
 test('stock defaults for every lot autosave with the batch settings, each save sending them all', async () => {

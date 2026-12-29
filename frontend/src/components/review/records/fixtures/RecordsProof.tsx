@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, AGENT_LOT, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import {
   applyRecordChange,
@@ -185,7 +185,7 @@ let current: CaptureSnapshotDto = {
     lot(5, '1N4148 diodes (loose)', 4),
     // Examine formed this lot from a photo; it has no Part until the operator confirms one.
     {
-      ...OPERATOR_LOT,
+      ...AGENT_LOT,
       id: id('5', 6),
       label: '16 MHz crystals — tray',
       revision: '1',
@@ -193,7 +193,6 @@ let current: CaptureSnapshotDto = {
       part_subject_id: null,
       quantity: { mode: 'inherit' as const },
       location: { mode: 'inherit' as const },
-      origin: 'agent' as const,
       estimated_quantity: '40',
       quantity_basis: 'Two rows of 20 in the tray.',
       evidence_observation_ids: [id('b', 1)],

@@ -76,7 +76,10 @@ export function stockDefaultFields(
   field: StockDefaultField,
   selection: Selection,
 ): Partial<StockDefaultValues> {
-  const shown = stockDefaultValues({ ...stockDefaults(undefined), [field]: selection })
+  const shown = stockDefaultValues({
+    ...stockDefaults({ defaults: {}, lots: [] }),
+    [field]: selection,
+  })
   return field === 'packaging'
     ? { packaging: shown.packaging, seal: shown.seal }
     : { [field]: shown[field] }
@@ -218,7 +221,7 @@ export function stockDefaultsProblem(values: SettingsValues, batch: Snapshot) {
   if (stockDefaultConflicts(values, batch).length) {
     return CHANGED_SINCE
   }
-  const details = { defaults: stored.defaults, lots: batch.stock.lots ?? [] }
+  const details = { defaults: stored.defaults, lots: batch.stock.lots }
   return currencyProblem(batch, details)
 }
 

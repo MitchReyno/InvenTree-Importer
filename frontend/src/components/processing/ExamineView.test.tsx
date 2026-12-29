@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
 import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
@@ -44,10 +44,9 @@ const batch = {
   observations: [],
   lots: [
     {
-      ...OPERATOR_LOT,
+      ...AGENT_LOT,
       id: 'led',
       label: 'LED reel',
-      origin: 'agent',
       operator_edited: false,
       estimated_quantity: '500',
       quantity_basis: 'label · same item in 2 photos',

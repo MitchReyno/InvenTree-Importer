@@ -11,7 +11,7 @@ import {
 import { EMPTY_CAPTURE } from './testing/index.ts'
 
 const legacy = JSON.parse(
-  readFileSync(new URL('../tests/fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
 ) as CaptureSnapshotDto
 
 const supplierRef = {
