@@ -1366,6 +1366,66 @@ Nothing blocking, and four non-blocking.
 - The pack told Research to use no value without a `values` entry, though an inbox item can give one with its reference. It now says so, in 0110, and the digests moved.
 - A stale amendment built on an identity that rests on a removed photo is still delivered. This was so before the change and is filed as [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526).
 
+## Implementation (PR-F)
+
+### Task 12: the live VM check, 2026-12-29
+
+One batch on `bench-agent-m1-local`, with Mitch's go-ahead: four photos of bagged diodes, `claude-haiku-5-5` for every stage (the saved default), `main` at `c1640a0b3`. Edits and answers went through the API that Review uses. Nothing was approved or written to InvenTree. Times are UTC. The evidence is the CLI's own transcripts, the inbox and the session history.
+
+**(a) holds: a notice sent during a turn is shown and acted on in that turn.** Examine had given a lot 30, and was publishing for the others when the quantity was set to 37.
+
+| Time     | Event                                                                                |
+| -------- | ------------------------------------------------------------------------------------ |
+| 05:32:24 | The `override` item is written                                                       |
+| 05:32:25 | The CLI takes it on stdin                                                            |
+| 05:32:31 | The CLI shows it to the model, once the tool calls of the current step have returned |
+
+Examine carried on with the other lots and never published that quantity again. Its turn was interrupted twice more, once by the worker stopping (below) and once cancelled; at the end it reported "1N914B quantity stays at operator's 37".
+
+**(b) is shown, not lost.** A message was sent while the model wrote its last text, with no tool call after it. The CLI took it at 05:50:59, finished the text at 05:51:08, then gave the message to the model as a further step in the same process. The model answered it, and only then did the turn settle and acknowledge it. The item was a chat to an Images session; an override travels the same way (`deliveryLoop`). Codex was not run: it would have meant changing Mitch's saved agents.
+
+**After the lead had finished.** A packaging was set to "Tube, sealed" where Examine gave a bag. The idle session woke about 65 s later, after the quiet period, and republished nothing. It asked one question that blocks approval, as the photo shows no tube. It also flagged a problem with an NSN and suggested a recount of a lot whose quantity had been changed. An earlier test message had told it to call no tools, so it asked only once that was lifted.
+
+**Research, a changed value.** Research had named a lot's quantity (5) and packaging. The quantity was set to 8: the output went stale and one `value` item was written in the same write. The idle session woke after the quiet period and published "Quantity: 8, as the operator's count" with the new reference, 86 s after the edit. It was told once.
+
+**How often values were given and named.**
+
+- Examine gave quantity and packaging for all four lots. It gave a date code for one and "could not determine" for three. It left condition out of all four, which the contract allows.
+- Two of Research's results used none of the values, and named none.
+- Five used them. Three named every value they used, one named the quantity but not the packaging, and one named neither.
+
+**What was wrong: Research wrote an old value from memory.** The result that named neither said "Count not settled: about 30 loose bodies", 16 minutes after the operator had set 37. Its session had read the lot before the edit. It hadn't named the quantity, so it wasn't told, and a result that names nothing can't be refused or go stale. In three of the other four, Research called `read_lot` first and had the current value. In the fourth, the notice gave it.
+
+**Fix (12.2), migration `0112`.** Research's pack now says to call `read_lot` before writing one of these facts anywhere, a note included, and to take none of them from an observation or photo. Not run live with the new words. It lowers the chance and doesn't remove it: see Open items.
+
+**Not caused by this change.** The Mac was at a load average of 40 to 65 for the first part, from other test runs.
+
+- [#1551](https://github.com/MitchReyno/InvenTree-Importer/issues/1551) (Medium, pre-existing): one inbox read that timed out ended Examine's first turn.
+- [#1552](https://github.com/MitchReyno/InvenTree-Importer/issues/1552) (Medium, pre-existing): one connection timeout stopped the agent worker, and `pnpm dev` with it.
+- One Examine session failed when the provider refused a test message that asked how it had decided each value. It was started fresh.
+
+### Task 13: no change needed
+
+(b) shows the item on the Claude CLI, so settlement already meets "A steered item is acknowledged only once the agent could see it" there. For Codex this rests on the code: a steer that misses the turn is refused and stays pending. So 13.2 to 13.4 are not needed. This was to be PR-G. It is recorded here instead, since a pull request for one note would add nothing.
+
+### Review round 1 (PR-F, an Opus 5.6 subagent on `0cca0babf`)
+
+Nothing blocking, and five non-blocking, all fixed. The reviewer rebuilt both packs from the migrations and got the same digests.
+
+- The pack didn't say what to do when the entry has no value for a field, or that the entry may be on a later page of `read_lot`. It now says both, and the digests moved again.
+- Task 13's record claimed more than a Claude-only run shows. It now says what Codex rests on.
+- One mention of PR-G was left, and three links had the wrong label.
+
+### Rows to remove before running (PR-F)
+
+Research sessions sealed under the old pack digest are refused at claim. Clear the batches with `pnpm dev:wipe-batches`.
+
+### Impact check (PR-F)
+
+- **The pack.** Its readers are the claim's digest check (`stagePacks`, moved for both profiles), the stage-policy test, and the session's prompt. Both edited sentences are in `shared-vm-agent/4` and `native-agent/3`; a read-only query on a migrated database gave both digests and confirmed both replacements.
+- **Tried to break it.** `read_lot` is a tool both profiles give Research. With no `values` entry the next sentence still says to use none. A `value` item still gives the value and its ref, and reading again returns the same or newer. An extra read costs one call, only when a fact is used.
+- The two `TODO` comments change no behaviour.
+
 ## Open items
 
 - From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.
@@ -1375,10 +1435,6 @@ Nothing blocking, and four non-blocking.
 - Known issue #1129 (pre-existing): session history worded every revision as the operator's correction. Fixed apart from this change, for its `override` and `value` notices too. Related: #1129.
 
 - Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
-
-- **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
-
-- **Unverified: models act on steered notices** (task 12's (a)). If they do not, it is raised with Mitch before PR-Z.
 
 - NS-5 option B: Research is not told when the operator edits its Part values. Follow-up change to be briefed.
 
@@ -1399,3 +1455,9 @@ Nothing blocking, and four non-blocking.
 - Known issue from PR-E: a lot's value read from a deleted photo still reaches Research when its observation had already left the lot ([#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525), Low).
 
 - Pre-existing, found in PR-E: [#1526](https://github.com/MitchReyno/InvenTree-Importer/issues/1526) (Low), above.
+
+- Not checked: whether Codex shows the model a steer it accepted at the very end of a turn. The live check ran Claude only.
+
+- Limit, from the live check: a Research output that uses a lot value without naming it is not told when the value changes, and doesn't go stale. The pack asks for the name and for a fresh read; the server can't tell from the text.
+
+- Pre-existing, found by the live check: [#1551](https://github.com/MitchReyno/InvenTree-Importer/issues/1551) and [#1552](https://github.com/MitchReyno/InvenTree-Importer/issues/1552) (both Medium), above.
