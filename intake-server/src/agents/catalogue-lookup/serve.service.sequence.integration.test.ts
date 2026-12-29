@@ -95,6 +95,8 @@ async function run(t: T, seed: number, trace: string[]) {
   let companies = 0
   let made = 0
   const settled = new Map<string, string>()
+  /** The observations seen so far, in the order they were seen. */
+  const saved = new Set<string>()
   const calls: { args: { pk?: string }; answer: ReturnType<typeof session.look> }[] = []
 
   const lookups = async () =>
@@ -190,12 +192,20 @@ async function run(t: T, seed: number, trace: string[]) {
       label === OPERATOR_LABEL ||
       (model === 'company' ? Number(pk) > OPERATOR_COMPANIES : pk === OPERATOR_CATEGORY)
     // Research saves nothing once the batch holds its allowance, which is lower for templates.
-    const beyond = observations.filter((item, at) => {
+    const allowance = (item: (typeof observations)[number]) => {
+      if (operators(item)) {
+        return Number.MAX_SAFE_INTEGER
+      }
       const ofTemplate = item.model === 'parameter_template' || item.model === 'category_parameter'
-      const capacity = ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY
-      return !operators(item) && at >= capacity
-    })
-    assert.deepEqual(beyond, [])
+      return ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY
+    }
+    // The batch lists by time read, not saved, so those new since the last check are taken in the
+    // most lenient order they can have been saved in.
+    const added = observations.filter(({ id }) => !saved.has(id))
+    for (const item of added.sort((a, b) => allowance(a) - allowance(b))) {
+      assert.isBelow(saved.size, allowance(item), `${item.model} ${item.pk} saved past its limit`)
+      saved.add(item.id)
+    }
     // Never half a pair: a link Research saved has its template in the batch.
     for (const { model, mapping } of observations) {
       if (model === 'category_parameter' && mapping?.kind === 'category_parameter') {
