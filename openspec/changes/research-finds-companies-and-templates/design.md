@@ -92,6 +92,6 @@ A migration in each delivery renames or extends the lookup's table and replaces 
 - **Research may ignore the instructions.** The outcome is then today's: a new company the operator checks. Preparation doesn't catch every second company of one name (`catalogue-clashes.ts` has its rule).
 - **A maker under an unrelated name.** "TI" isn't found by "Texas Instruments". The instructions ask for a second search with other names.
 - **A short name lists many companies.** "ON Semiconductor" is also searched as "on". D3's order puts agreeing names before the rest, and the total shows the list is partial.
-- **A held record can be out of date.** A search shows InvenTree's current role for a company, but the batch keeps the role it read, as it keeps a category's. If someone changes the role in between, the two differ, and Records goes by the batch's.
+- **A held record can be out of date.** A search shows InvenTree's current role for a company, but the batch keeps the role it read, as it keeps a category's. If someone changes the role in between, the two differ, and Records goes by the batch's. The same holds for a template disabled, or a category given only subcategories, after the batch read it. A search says so and leaves it out of the batch's own list, but asking for it by `pk` still gives the batch's record.
 - **No mark in Review for an unchecked company.** The operator sees the agent's reason only.
 - Open decisions: none.

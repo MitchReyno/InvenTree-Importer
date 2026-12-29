@@ -112,22 +112,19 @@ const link = (pk: number, category: string, more?: Partial<ListedTemplate>): Lin
 })
 
 describe('searching InvenTree for a parameter template', () => {
-  const searching = (rows: ListedTemplate[], count = rows.length) =>
+  const searching = (rows: ListedTemplate[]) =>
     inventreeLookups({
       ...unused,
-      match: { templates: async () => ({ kind: 'found', count, rows }) } as never,
+      match: { templates: async () => ({ kind: 'found', count: rows.length, rows }) } as never,
     }).search('parameter_template', 'time')
 
   test('says which ones a Part can use', async () => {
-    const found = await searching(
-      [
-        template('1', { units: 'ns' }),
-        template('2', { model_type: 'part.part' }),
-        template('3', { enabled: false }),
-        template('4', { model_type: 'build.build' }),
-      ],
-      9,
-    )
+    const found = await searching([
+      template('1', { units: 'ns' }),
+      template('2', { model_type: 'part.part' }),
+      template('3', { enabled: false }),
+      template('4', { model_type: 'build.build' }),
+    ])
     assert.deepEqual(
       found.matches.map((match) => 'usable' in match && [match.pk, match.units, match.usable]),
       [
@@ -137,7 +134,7 @@ describe('searching InvenTree for a parameter template', () => {
         ['4', null, false],
       ],
     )
-    assert.strictEqual(found.total, 9)
+    assert.strictEqual(found.total, 4)
   })
 
   test('is unusable when a name or its units are longer than an answer holds', async () => {

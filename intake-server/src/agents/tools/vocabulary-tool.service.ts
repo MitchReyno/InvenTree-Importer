@@ -249,6 +249,30 @@ function searched(
 }
 
 /**
+ * The batch's records, without those the search beside them shows no Part can use now. The batch
+ * may have read them before that changed.
+ */
+function withoutUnusable(
+  { vocabulary }: Partial<ReturnType<typeof vocabularyPage>>,
+  lookup: SettledLookup,
+) {
+  if (!vocabulary) {
+    return {}
+  }
+  const unusable = new Set(
+    (lookup.matches ?? [])
+      .filter(
+        (match) =>
+          ('usable' in match && !match.usable) || ('structural' in match && match.structural),
+      )
+      .map(({ pk }) => pk),
+  )
+  const entries = vocabulary.entries.filter(({ reference }) => !unusable.has(reference.pk))
+  const total = vocabulary.total - (vocabulary.entries.length - entries.length)
+  return { vocabulary: { ...vocabulary, entries, total } }
+}
+
+/**
  * `read_vocabulary`: the batch's catalogue records, and for the kinds a lookup covers
  * InvenTree's too. The call is checked and its lookup requested in one transaction, waited for
  * outside any, then answered in another that checks the session again.
@@ -318,7 +342,7 @@ export async function readVocabularyTool(
       return refuse(REFUSALS.not_found.code, REFUSALS.not_found.says(asked))
     }
     return ok(client, principal, {
-      ...page(observations),
+      ...withoutUnusable(page(observations), lookup),
       inventree: searched(model, lookup, (kind) =>
         heldRecords(observations, config.targetContextId, kind),
       ),

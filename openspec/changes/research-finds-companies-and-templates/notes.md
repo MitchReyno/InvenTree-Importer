@@ -192,6 +192,14 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 3.** Tried every order of two reads for both kinds. Other places that pick a held read take the latest from this same list.
 
+- **Round 3**, Codex gpt-6.3-astra on `7230dab64`: 2 blocking, 2 not. All fixed.
+  - A search could mark a template unusable and still list the batch's earlier read of it beside that. The same answer now leaves it out, for categories too. Asked for by ID, the batch's record is still given: a held record can be out of date, as the design's risks already said of companies and now say of all three kinds.
+  - `stages.md` promised both references for an inherited link.
+  - The owned mock listed links without their template, which InvenTree always gives, so a listing against it failed.
+  - Two fixtures had results InvenTree can't give.
+
+- **2026-12-30, impact check before round 4.** A page token is made from the whole list, before anything is left out, so later pages still continue. Of the mock's other link reads, only the list lacked the template.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

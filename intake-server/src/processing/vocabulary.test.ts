@@ -78,7 +78,7 @@ describe('vocabulary', () => {
 
   test('a template no Part can use is left out, and so is a read from when none could', () => {
     const read = (id: number, pk: string, enabled: boolean): CaptureObservationDto => ({
-      ...observation(id, 'parameter_template', 'Access Time'),
+      ...observation(id, 'parameter_template', `Template ${pk}`),
       pk,
       mapping: { kind: 'parameter_template', model_type: null, enabled },
     })

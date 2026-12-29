@@ -183,7 +183,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
         : {}),
     }))
     assert.deepEqual(inventree, { state: 'searched', kind: 'category', results, total: 9 })
-    assert.strictEqual(vocabulary?.total, 3)
+    assert.strictEqual(vocabulary?.total, 2)
   })
 
   test('a held category is given at once, its latest read when there are two', async () => {
@@ -352,6 +352,21 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       await read({ kind: 'category_parameter', pk: '81' })
       assert.deepEqual(held.asked, [{ model: 'category_parameter', pk: '81' }])
     }
+  })
+
+  test('a search leaves out a held record that no Part can use now', async () => {
+    held.observations = [templateOf(1)]
+    const template = { pk: '71', name: 'Access Time', units: 'ns' }
+    const search = async (usable: boolean) => {
+      held.settled = lookup({ matches: [{ ...template, usable }], total: 1 })
+      return read({ kind: 'parameter_template', search: 'access' })
+    }
+    assert.strictEqual((await search(true)).vocabulary?.total, 1)
+    const { vocabulary, inventree } = await search(false)
+    assert.deepEqual(vocabulary, { entries: [], total: 0 })
+    assert.deepEqual((inventree as { results: object[] }).results, [
+      { ...template, unusable: true },
+    ])
   })
 
   test('a listing gives each reference that can be cited, and none of the vocabulary', async () => {
