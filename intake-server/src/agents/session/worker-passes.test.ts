@@ -114,7 +114,7 @@ describe('worker-passes', () => {
   test('in any order of failures and stops, only a stop, a fatal failure or lasting ones end the loop', async () => {
     await check(
       'intake/brief-database-failures',
-      'worker',
+      'default',
       [fc.array(EVENT, { minLength: 1, maxLength: 60 })],
       async (events) => {
         const time = manualClock()

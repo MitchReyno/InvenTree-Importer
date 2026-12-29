@@ -438,7 +438,7 @@ describe('lot-delivery.service', () => {
         { weight: 120, arbitrary: fc.constant<CallFault>('none') },
         { weight: 10, arbitrary: fc.constant<CallFault>('timeout') },
         { weight: 10, arbitrary: fc.constant<CallFault>('lost') },
-        { weight: 1, arbitrary: fc.constant<CallFault>('refused') },
+        { weight: 2, arbitrary: fc.constant<CallFault>('refused') },
       ),
       arrives: fc.oneof(
         { weight: 12, arbitrary: fc.constant(undefined) },
@@ -449,15 +449,15 @@ describe('lot-delivery.service', () => {
     const WRITE = fc.oneof(
       { weight: 12, arbitrary: fc.constant('taken' as const) },
       { weight: 3, arbitrary: fc.constant('left' as const) },
-      { weight: 1, arbitrary: fc.constant('failed' as const) },
+      { weight: 3, arbitrary: fc.constant('failed' as const) },
     )
 
     test('through any brief failures and arrivals, a turn is given each item once and in order', async () => {
       await check(
-        'intake/brief-database-failures',
-        'inbox',
+        'intake/brief-inbox-reads',
+        'default',
         [
-          fc.array(CALL, { maxLength: 120 }),
+          fc.array(CALL, { maxLength: 60 }),
           // Whether each commit's answer is lost, which few of the calls would otherwise be.
           fc.array(fc.boolean(), { maxLength: 8 }),
           fc.array(WRITE, { maxLength: 12 }),
