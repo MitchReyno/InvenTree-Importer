@@ -10,7 +10,7 @@ import {
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
-import { workRestsOn } from './match/queue.service.ts'
+import { workRestsOn } from './match/stage-work.service.ts'
 import { decodeIdentity, lockMatch, readMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
