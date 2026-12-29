@@ -53,7 +53,16 @@ describe('new-record-issues', () => {
     const { template: observed } = EXISTING!
     assert(!('draft_id' in observed))
     const snapshot = {
-      observations: [{ id: observed.observation_id, label: 'Resistor value' }],
+      observations: [
+        {
+          id: observed.observation_id,
+          target_context_id: observed.target_context_id,
+          model: observed.model,
+          pk: observed.pk,
+          label: 'Resistor value',
+          observed_at: '2026-12-01T00:00:00.000Z',
+        },
+      ],
       catalogue_drafts: [],
     }
     const said = (spec: Partial<CapturePartSpecDto>, observations = snapshot.observations) => {
@@ -138,6 +147,14 @@ describe('new-record-issues', () => {
       assert.include(units, '“high”: it has no number, and the new parameter “Pull-up” is measured')
       const [checkbox] = said({ drafts: graded({ choices: [], checkbox: true }) })
       assert.include(checkbox, '“Military”: the new parameter “Grade” is a checkbox')
+    })
+
+    test('fits an issue however long the names, value and units', () => {
+      const { resistance } = DRAFTS
+      const spec = { ...resistance.spec, name: 'x'.repeat(100), units: 'u'.repeat(20) }
+      const parameters = [{ ...PULL_UP!, value: 'x'.repeat(256) }]
+      const drafts = { resistance: { ...resistance, spec } }
+      assert.lengthOf(said({ drafts, spec: { parameters } }), 1)
     })
 
     test('has no issue here once an earlier run made the Part or the template', () => {

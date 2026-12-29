@@ -634,7 +634,7 @@ A new Part's name, description, parameter values, MPN and SKU, and the name and 
 
 ### Requirement: Parameter values their templates would refuse
 
-A new Part's parameter value SHALL block its lots with `catalogue_value_refused`, naming the value and the template, when the template would refuse or replace it: a value outside its choices, a value with no number where it has units, or a word a checkbox doesn't take. A template InvenTree already has SHALL be judged as preparation's own read shows it, and one whose rules that read doesn't give SHALL count as unread. A changed or filled value on an existing Part that holds no number where its template has units SHALL be blocked with `parameter_value_refused`.
+A new Part's parameter value SHALL block its lots with `catalogue_value_refused`, naming the value and the template, when the template would refuse or replace it: a value outside its choices, a value with no number where it has units, or a word a checkbox doesn't take. A template InvenTree already has SHALL be judged as preparation's own read shows it, and one whose rules that read doesn't give SHALL count as unread. On a `/5` deployment, a changed or filled value on an existing Part that holds no number where its template has units SHALL be blocked with `parameter_value_refused`.
 A value that holds a number is left to InvenTree, because only InvenTree knows which units it converts.
 
 #### Scenario: Value outside a drafted template's choices

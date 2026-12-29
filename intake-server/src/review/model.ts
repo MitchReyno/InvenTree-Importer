@@ -240,7 +240,7 @@ function currentDisposition(
 
 const unresolvedLocation = { mode: 'unknown' } as const
 
-type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
+export type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
 
 /** A new-location draft as a plan holds it. */
 export const locationSpec = ({ name, description, parent }: LocationDraft) => ({

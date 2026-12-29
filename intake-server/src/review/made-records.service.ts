@@ -22,7 +22,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import type { RecordClaimRow } from '#/execution/claims.repository.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedRecord } from './catalogue-material.ts'
-import { locationSpec } from './model.ts'
+import { locationSpec, type LocationDraft } from './model.ts'
 import { roundsOf, type Reader, type Round } from './round-outcomes.service.ts'
 
 type Named = Omit<MadeRecord, 'round'>
@@ -58,7 +58,7 @@ function recordRound(state: SupportedState, { ref }: Round): MadeRecord['round']
   return { ...ref, outcome, ...(state.remotePks.length === 1 ? { pk: state.remotePks[0] } : {}) }
 }
 
-function plannedLocation(value: Parameters<typeof locationSpec>[0]) {
+function plannedLocation(value: LocationDraft) {
   const spec = locationSpec(value)
   return { name: spec.name, digest: recordSpecDigest(spec) }
 }

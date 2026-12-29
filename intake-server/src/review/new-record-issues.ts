@@ -2,6 +2,7 @@ import {
   isDraftReference,
   specReferenceLabel,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
   type ManualIssueDto,
 } from '@invimport/contracts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
@@ -42,7 +43,7 @@ function textRefusal(text: string, optional = false) {
 export function partTextIssues(
   material: Effects,
   parts: readonly PartBinding[],
-  snapshot: Parameters<typeof specReferenceLabel>[0],
+  snapshot: Pick<CaptureSnapshotDto, 'observations' | 'catalogue_drafts'>,
 ): ManualIssueDto[] {
   const valueOf = ({ template }: Parameter) =>
     `value for “${shortened(specReferenceLabel(snapshot, template) ?? 'a parameter', 40)}”`
@@ -103,7 +104,7 @@ function valueIssue(
   if (!refusal) {
     return []
   }
-  const quoted = `“${shortened(value)}”`
+  const quoted = `“${shortened(value, 40)}”`
   const reason = {
     choices: `InvenTree would refuse ${quoted}: it isn’t one of the choices of ${name}.`,
     units: `InvenTree would refuse ${quoted}: it has no number, and ${name} is measured in ${shortened(template.units ?? '', 20)}.`,

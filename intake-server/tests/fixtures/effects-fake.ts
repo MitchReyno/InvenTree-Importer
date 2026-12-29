@@ -45,7 +45,7 @@ export function unseededCatalogue(family: string, pk: string): Record<string, un
   }
   if (family === 'parameter/template') {
     const name = TEMPLATE_NAMES[pk] ?? 'Resistance'
-    // `template_read.json` (1.7.8) of a template with no units, choices or selection list.
+    // The rules `template_create_plain.json` recorded for a template that restricts nothing.
     const rules = { units: '', choices: '', checkbox: false, selectionlist: null }
     return { pk, name, model_type: 'part.part', enabled: true, ...rules }
   }
