@@ -37,7 +37,7 @@ A match says when InvenTree doesn't have it set up as a manufacturer. It can sti
 
 The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator chooses, with the reason to go by. Records' own suggestion (`likelyMatch`) works from names alone, so it may show another company or none, and its picker offers only companies set up for the role.
 
-More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once Research gives a maker for any lot of the Part, whether new or one that can't be used, and otherwise needs one company whose name differs only by such endings (`sameCompanyName`).
+More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current Research output about the Part or its lots gives a maker, whether new or one that can't be used, and otherwise needs one company whose name differs only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
 
 Rejected: the server marking a best match. Two makers can share a first word ("National Instruments"), and the agent has the sources to tell them apart.
 

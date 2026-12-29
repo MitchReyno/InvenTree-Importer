@@ -311,20 +311,20 @@ export interface PartInput {
   leftOut?: (candidate: Candidate) => boolean
 }
 
-/** Each subject's current typed output of a kind, the Part before its lots. */
+/** Every current typed output of a kind about the subjects, the Part's before its lots'. */
 function currentOutputs<T>(input: PartInput, schema: string) {
-  return input.subjects.flatMap((subject) => {
-    const found = (input.proposals.get(subject) ?? []).find(
-      (entry) =>
-        entry.current &&
-        (entry.proposal.value as { schema_version: string }).schema_version === schema,
+  return input.subjects
+    .flatMap((subject) => input.proposals.get(subject) ?? [])
+    .filter(
+      ({ current, proposal }) =>
+        current && (proposal.value as { schema_version: string }).schema_version === schema,
     )
-    return found ? [{ id: found.proposal.id, value: found.proposal.value as T }] : []
-  })
+    .map(({ proposal }) => ({ id: proposal.id, value: proposal.value as T }))
 }
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
 export function currentOutput<T>(input: PartInput, schema: string) {
+  // TODO(#1609): outputs that disagree are hidden, and one lot's are in no meaningful order.
   return currentOutputs<T>(input, schema).at(0)
 }
 
@@ -746,7 +746,7 @@ function mpnCandidate(
   const mergedMpn = mergedValue(input, merged.mpn)
   const mergedMaker = mergedValue(input, merged.manufacturer)
   const own = research?.value.manufacturer
-  // Once Research gives a maker for any of its lots, usable or not, another is the operator's choice.
+  // Once any Research output gives a maker, usable or not, another is the operator's choice.
   const makerGiven = currentOutputs<ResearchV1Dto>(input, 'research/1').some(
     ({ value }) => value.manufacturer,
   )
