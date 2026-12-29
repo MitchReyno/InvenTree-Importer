@@ -11,7 +11,13 @@ import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
-import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
+import {
+  IDENTITY_IDS,
+  identityBatch,
+  identityId,
+  identityRef,
+  identitySpec,
+} from '#/test/identity-batch'
 import {
   category as inInventree,
   categoryCatalogue,
@@ -143,7 +149,7 @@ describe('useIdentityAnswer', () => {
         },
         lot_ids: [lotId],
       },
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
     )
   })
 
@@ -168,7 +174,11 @@ describe('useIdentityAnswer', () => {
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
     await user.click(confirm)
     expect(save).toHaveBeenCalledOnce()
-    expect(save.mock.calls[0][1]).toEqual({ lot_id: lotId, basis: newer })
+    expect(save.mock.calls[0][1]).toEqual({
+      lot_id: lotId,
+      basis: newer,
+      manufacturer_name: 'Lite-On',
+    })
   })
 
   it('is unsaved from the first change until its answer is saved', async () => {
@@ -336,7 +346,7 @@ describe('useIdentityAnswer', () => {
           category: identityRef(IDENTITY_IDS.category, 'category', '81'),
         }),
       }),
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
     )
   })
 
@@ -349,14 +359,20 @@ describe('useIdentityAnswer', () => {
   })
 
   /** The batch once a save has drafted the manufacturer the catalogue lacked. */
-  const withMaker = (draftId: string) =>
-    ({
-      ...identityBatch(),
-      revision: '10',
+  const withMaker = (draftId: string, revision = '10', spec?: object) =>
+    identityBatch(spec && { mode: 'create', spec }, {
+      revision,
       catalogue_drafts: [
-        { draft_id: draftId, kind: 'manufacturer', value: { name: 'Kingbright' } },
+        {
+          draft_id: draftId,
+          kind: 'manufacturer',
+          value: { name: 'Kingbright' },
+          version: revision,
+          actor_id: identityId(4),
+          created_at: '2026-12-01T00:00:00.000Z',
+        },
       ],
-    }) as unknown as CaptureSnapshotDto
+    })
 
   /** Answers with a manufacturer the catalogue lacks, whose draft a save returns in the batch. */
   async function answerWithNewMaker(start: () => Promise<CaptureSnapshotDto | boolean>) {
@@ -378,9 +394,13 @@ describe('useIdentityAnswer', () => {
   it('drafts a manufacturer the catalogue lacks, then starts the Part on the batch that holds it', async () => {
     const { save, report } = await answerWithNewMaker(async () => true)
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
-    // The draft goes alone, with no basis: it answers nothing.
+    // The draft goes alone, checked as the answer is, so a name needing a choice drafts nothing.
     const [draftEdit, basisOfDraft] = save.mock.calls[0]
-    expect(basisOfDraft).toBeUndefined()
+    expect(basisOfDraft).toEqual({
+      lot_id: lotId,
+      basis: identityBasis,
+      manufacturer_name: 'Kingbright',
+    })
     const { draft_id } = (draftEdit as { drafts: { draft_id: string }[] }).drafts[0]
     // The start follows at the revision the draft was saved at, not the one on screen.
     expect(save.mock.calls[1]).toEqual([
@@ -393,10 +413,52 @@ describe('useIdentityAnswer', () => {
           },
         }),
       }),
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' },
       '10',
     ])
     expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  /** Answers with a manufacturer drafted already, whose save is answered with `saved`. */
+  async function answerWithDraft(draftId: string, saved: CaptureSnapshotDto) {
+    const user = userEvent.setup()
+    // The page knows of the draft, so it plans the start alone.
+    const shown = show(withMaker(draftId), questions, IDENTITY_IDS.category)
+    shown.save.mockResolvedValueOnce(saved)
+    await user.click(within(shown.lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(within(shown.lines).getByRole('button', { name: 'Kingbright' }))
+    await user.click(within(shown.lines).getByRole('button', { name: 'Confirm identity' }))
+    return shown
+  }
+
+  it('starts the Part when a retry is answered for a manufacturer draft sent before it', async () => {
+    // The draft the page knows was removed, and a new one sent in its place: two edits.
+    const redrafted = identityId(701)
+    const { save } = await answerWithDraft(identityId(700), withMaker(redrafted, '12'))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1]).toEqual([
+      expect.objectContaining({
+        kind: 'start_part',
+        spec: expect.objectContaining({
+          manufacturer: {
+            company: { draft_id: redrafted, kind: 'manufacturer' },
+            mpn: 'LTST-C191KRKT',
+          },
+        }),
+      }),
+      expect.anything(),
+      '12',
+    ])
+  })
+
+  it('keeps the answer when that save shows a Part another session gave another MPN', async () => {
+    const draftId = identityId(700)
+    const manufacturer = { company: { draft_id: draftId, kind: 'manufacturer' }, mpn: 'OTHER-1' }
+    const saved = withMaker(draftId, '11', identitySpec(manufacturer))
+    const { save, report } = await answerWithDraft(draftId, saved)
+    save.mockResolvedValue(false)
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith(true))
+    expect(screen.getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT')
   })
 
   it('keeps the answer when the Part can’t be started after its manufacturer was drafted', async () => {
@@ -426,7 +488,7 @@ describe('useIdentityAnswer', () => {
     // The manufacturer is saved, so only the start is sent again.
     expect(next.save).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'start_part' }),
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' },
     )
     expect(within(next.lines).queryByRole('textbox')).toBeNull()
   })
@@ -435,14 +497,7 @@ describe('useIdentityAnswer', () => {
     const user = userEvent.setup()
     const started = identityBatch({
       mode: 'create',
-      spec: {
-        name: 'Red LED',
-        category: identityRef(IDENTITY_IDS.category, 'category', '81'),
-        parameters: [],
-        manufacturer: null,
-        supplier: null,
-        tags: [],
-      },
+      spec: identitySpec(),
     })
     const { save, lines } = show(started)
     await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
@@ -455,7 +510,40 @@ describe('useIdentityAnswer', () => {
         target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
         operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT', base: null },
       },
-      { lot_id: lotId, basis: identityBasis },
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
+    )
+  })
+
+  it('asks which of two like-named manufacturers it is, and sends the one chosen', async () => {
+    const user = userEvent.setup()
+    const started = identityBatch({ mode: 'create', spec: identitySpec() })
+    const known = started.observations.find((item) => item.model === 'company')!
+    const other = { ...known, id: identityId(903), pk: '62', label: 'LITE-ON' }
+    const { save, lines } = show({ ...started, observations: [...started.observations, other] })
+    await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    const confirm = within(lines).getByRole('button', { name: 'Confirm identity' })
+    await user.click(confirm)
+    expect(within(lines).getByRole('alert')).toHaveTextContent('Lite-On (#61), LITE-ON (#62)')
+    expect(save).not.toHaveBeenCalled()
+
+    await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)', lines)
+    // Another name drops the choice made for this one.
+    const maker = within(lines).getByRole('textbox', { name: 'Manufacturer' })
+    await user.type(maker, 'x')
+    expect(within(lines).queryByRole('combobox', { name: 'Which manufacturer' })).toBeNull()
+    await user.type(maker, '{Backspace}')
+    await user.click(confirm)
+    expect(save).not.toHaveBeenCalled()
+
+    await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)', lines)
+    await user.click(confirm)
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        operation: expect.objectContaining({
+          company: identityRef(identityId(903), 'company', '62'),
+        }),
+      }),
+      { lot_id: lotId, basis: identityBasis, manufacturer_name: null },
     )
   })
 })

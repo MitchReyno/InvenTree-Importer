@@ -69,6 +69,7 @@ export * from './live.ts'
 export * from './client-level.ts'
 export * from './scalars.ts'
 export * from './capture.ts'
+export * from './capture-manufacturers.ts'
 export * from './category-check.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
@@ -232,6 +233,13 @@ export const ErrorDto = object({
   step_id: Type.Optional(QuestionStepId),
   /** `field_question_changed` only: the lot's field questions as they are now. */
   questions: Type.Optional(FieldQuestionChanged.properties.questions),
+  /** `manufacturer_ambiguous` only: the companies the name could be. */
+  companies: Type.Optional(
+    Type.Array(object({ pk: PositivePk, name: Type.String({ minLength: 1, maxLength: 256 }) }), {
+      minItems: 2,
+      maxItems: 100,
+    }),
+  ),
   /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */
   fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),

@@ -1,9 +1,10 @@
 import type { CaptureEditDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, expect, test, vi } from 'vitest'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
-import { BATCH, STREAM } from '#test/support/fake-manual-run.ts'
+import { BATCH, PART, STREAM } from '#test/support/fake-manual-run.ts'
 import {
   captureInTransaction,
   captureService,
@@ -14,7 +15,9 @@ import {
   lockCaptureForOperatorCommand,
   observationsInTransaction,
 } from './capture.service.ts'
-import { FIRST, SECOND, set, capture } from '#test/support/fake-capture.ts'
+import { FIRST, SECOND, SPEC, capture, set } from '#test/support/fake-capture.ts'
+
+vi.mock('#/processing/value-notices.service.ts', { spy: true })
 
 useSystemClock()
 
@@ -243,7 +246,7 @@ describe('capture.service', () => {
 
       await expect(
         edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
-          field_basis: { lot_id: FIRST, basis: answer.basis },
+          field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: null },
         }),
       ).rejects.toMatchObject({ code: 'field_answers_unavailable' })
     })
@@ -260,7 +263,7 @@ describe('capture.service', () => {
       })
 
       await edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
-        field_basis: { lot_id: FIRST, basis: answer.basis },
+        field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: null },
       })
 
       assert.deepEqual(seen, [
@@ -268,6 +271,77 @@ describe('capture.service', () => {
         ['applied', '2', 'lot', 0],
       ])
       assert.lengthOf(events(), 1)
+    })
+
+    test('uses the one manufacturer its name means now, whatever the page had read', async () => {
+      const { edit, events, tables } = capture({ async checkFieldBasis() {}, async afterEdit() {} })
+      const start = (manufacturer_name: string | null, company?: object) =>
+        edit(
+          {
+            kind: 'part',
+            id: PART,
+            choice: {
+              mode: 'create',
+              spec: {
+                ...SPEC,
+                manufacturer: { ...SPEC.manufacturer!, ...(company && { company }) },
+              } as typeof SPEC,
+            },
+          },
+          `start ${String(manufacturer_name)} ${JSON.stringify(company)}`,
+          { field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name } },
+        )
+      const maker = tables.capture_observation!.find((row) => row.model === 'company')!
+      const conflict = { statusCode: 412, code: 'revision_conflict' }
+
+      // The page drafted or chose something else than the company of that name.
+      const draft = { draft_id: testId('d', 1), kind: 'manufacturer' }
+      await expect(start('maker', draft)).rejects.toMatchObject(conflict)
+      await expect(start('Someone else')).rejects.toMatchObject(conflict)
+      const osram = { ...maker, id: testId('8', 41), pk: '8', label: 'Osram' }
+      tables.capture_observation!.push(osram)
+      await expect(start('Osram')).rejects.toMatchObject(conflict)
+      tables.capture_observation!.pop()
+
+      // Read since the page loaded the batch, with no new revision.
+      const other = { ...maker, id: testId('8', 40), pk: '7', label: 'MAKER' }
+      tables.capture_observation!.push(other)
+      await expect(start('Maker')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'manufacturer_ambiguous',
+        companies: [
+          { pk: '6', name: 'Maker' },
+          { pk: '7', name: 'MAKER' },
+        ],
+      })
+      // Nor is anything drafted for the name first, before the edit that uses it.
+      const drafted = (name: string) =>
+        edit(
+          {
+            kind: 'catalogue_draft',
+            op: 'create',
+            drafts: [{ draft_id: testId('d', 1), kind: 'manufacturer', value: { name } }],
+          },
+          `draft ${name}`,
+          { field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: name } },
+        )
+      await expect(drafted('Maker')).rejects.toMatchObject({ code: 'manufacturer_ambiguous' })
+      tables.capture_observation!.pop()
+      await expect(drafted('MAKER')).rejects.toMatchObject(conflict)
+      assert.lengthOf(events(), 0)
+      vi.mocked(valueNotices).mockClear()
+      const told = () => vi.mocked(valueNotices).mock.lastCall![2].answered
+      assert.lengthOf((await drafted('Kingbright')).catalogue_drafts, 1)
+      assert.deepEqual(told(), [], 'a draft answers nothing yet')
+
+      // The one company of that name, in any case, and then one the operator chose itself.
+      for (const name of ['MAKER', null]) {
+        const after = await start(name)
+        assert.deepEqual(told(), ['mpn', 'manufacturer'])
+        const made = after.parts.find((part) => part.id === PART)!
+        assert(made.choice.mode === 'create')
+        assert.deepEqual(made.choice.spec.manufacturer, SPEC.manufacturer)
+      }
     })
   })
 

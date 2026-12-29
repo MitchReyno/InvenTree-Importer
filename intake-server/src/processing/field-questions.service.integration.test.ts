@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
@@ -303,7 +304,7 @@ describe('field questions', () => {
     const start = async (basis: string) =>
       fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batchId)).revision,
-        field_basis: { lot_id: led.lot.id, basis },
+        field_basis: { lot_id: led.lot.id, basis, manufacturer_name: null },
         change: {
           kind: 'start_part',
           label: 'Red LED',
@@ -477,10 +478,10 @@ describe('field questions', () => {
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     }
     await publish({})
-    const edit = async (change: object, basis?: string) =>
+    const edit = async (change: object, basis?: string, name: string | null = null) =>
       fixture.http(`/batches/${batch.batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batch.batchId)).revision,
-        ...(basis ? { field_basis: { lot_id: led.lot.id, basis } } : {}),
+        ...(basis ? { field_basis: { lot_id: led.lot.id, basis, manufacturer_name: name } } : {}),
         change,
       })
     const identityAsked = async () =>
@@ -525,6 +526,24 @@ describe('field questions', () => {
     assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
     assert.strictEqual((stale.value as { code: string }).code, 'field_question_changed')
     assert.deepEqual(await snapshotOf(fixture, batchId), before)
+
+    // A session reads a company named the same but for its case, which only the operator can settle.
+    const known = before.observations.find((item) => item.id === refs.company.observation_id)!
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+       SELECT $1,batch_id,target_id,target_context_id,model,'9062',upper(label),observed_at+interval '1 second',mapping
+       FROM capture_observation WHERE id=$2`,
+      [randomUUID(), known.id],
+    )
+    const several = await edit(create, asked[0].basis, known.label)
+    assert.strictEqual(several.status, 409, JSON.stringify(several.value))
+    assert.deepInclude(several.value as object, {
+      code: 'manufacturer_ambiguous',
+      companies: [
+        { pk: known.pk, name: known.label },
+        { pk: '9062', name: known.label.toUpperCase() },
+      ],
+    })
 
     const created = await edit(create, asked[0].basis)
     assert.strictEqual(created.status, 200, JSON.stringify(created.value))

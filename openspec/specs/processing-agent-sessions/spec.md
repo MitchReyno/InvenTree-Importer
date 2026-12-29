@@ -2257,6 +2257,28 @@ On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered
 - **WHEN** the operator chooses 1N4148WS in the question
 - **THEN** Review's identity confirmation opens prefilled with 1N4148WS and its manufacturer, and nothing changes until the operator confirms
 
+### Requirement: An identity answer never picks between like-named manufacturers
+
+An identity answer SHALL carry the manufacturer name the operator gave, or say they chose the company itself. Under the batch's lock, the server SHALL find the companies the batch has read with that name in any case. With several, it SHALL refuse the answer and name each, and the form SHALL offer them. With one, an answer that doesn't give it SHALL be refused as made on an older batch, as SHALL one giving a company when none has the name.
+
+#### Scenario: Another session reads a like-named company
+
+- **GIVEN** an open answer naming "Lite-On", which one company the page knows of has
+- **WHEN** a session reads another company, "LITE-ON", into the batch and the operator confirms
+- **THEN** nothing is saved, the refusal names both companies with their IDs, and the form keeps the answer and asks which one it is
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused answer
+- **WHEN** the operator chooses "LITE-ON" and confirms
+- **THEN** the lot's Part has that company as its manufacturer
+
+#### Scenario: A company read since the page loaded the batch
+
+- **GIVEN** an answer naming a manufacturer the page's batch lacks
+- **WHEN** a session has read that company, and no other of its name, before the operator confirms
+- **THEN** the answer is planned again on the current batch and uses that company, not a new one
+
 ### Requirement: A stale field answer is refused
 
 An answer to a field question, including an identity answer through Review's confirmation, SHALL echo the `basis` of the question it was shown, and SHALL be refused, with the current question shown, if the basis worked out now differs or the field is no longer asked. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.

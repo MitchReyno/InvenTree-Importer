@@ -17,9 +17,13 @@ import { approvedRows, RUN, STOCK_PLAN } from './fake-executor.ts'
 import { fakeManualBatch, observation } from './fake-manual-batch.ts'
 import { BATCH } from './fake-manual-run.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from './order-plan.ts'
+import { heldOrder } from './order-round.ts'
 import { orderedSettings, orderSetting } from './order-settings.ts'
 
 const MAKER = testId('8', 23)
+
+/** What became of a round's create of its order. */
+type Made = 'waiting' | 'unknown' | 'made' | 'kept' | 'refused'
 
 /** A batch whose settings can ask for an order, over the real save and the real claims on one. */
 export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
@@ -65,7 +69,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
   }
 
   /** Approves a round that makes the order, and journals what became of its create. */
-  const order = async (made: 'waiting' | 'unknown' | 'made' | 'kept' | 'refused') => {
+  const order = async (made: Made) => {
     const { deploymentId, targetId, contextId, epoch, continuity, sourceId, originalSourceKey } =
       STOCK_PLAN
     const operations = orderPlan(undefined).plan.operations.map((line) => ({
@@ -124,4 +128,21 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
     world.tables.executor_guard![0]!.active_run = null
   }
   return { ...world, asked, ELEMENT14, order, save, setting }
+}
+
+/** What InvenTree shows of an order of this status. */
+export const foundOrder = (status: HeldOrder['status']) =>
+  ({ kind: 'found', value: heldOrder({ status }) }) as const
+
+/** A batch that asked for an order, with what became of it and what InvenTree now shows of it. */
+export async function orderedRound(made: Made, shown?: MatchRecordResult<HeldOrder>) {
+  const batch = orderedCapture(shown)
+  const { code } = await batch.save()
+  if (code !== 'saved') {
+    throw new Error(`the batch was not saved: ${code}`)
+  }
+  await batch.order(made)
+  const { setting, save } = batch
+  const off = { purchase_order: { ...setting, enabled: false } }
+  return { ...batch, turnOff: () => save(off), off }
 }
