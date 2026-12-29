@@ -11,7 +11,7 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { fail } from '#/processing/model.ts'
+import { fail, type StaleReason } from '#/processing/model.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
@@ -31,6 +31,7 @@ import {
   selectDeliverableItems,
   selectInboxItem,
   selectItemByKey,
+  selectToldStale,
   selectLastSeq,
   selectLineageBatch,
   selectLineageLive,
@@ -193,6 +194,21 @@ export async function revisionSent(client: PoolClient, lineageId: string, idempo
   return false
 }
 
+/**
+ * What items keyed `<prefix>:<id>` about these lots' identities called stale, with the reason told,
+ * to the batch's lead or to the lots' Research.
+ */
+export async function toldStale(
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+  prefixes: readonly string[],
+) {
+  const keys = prefixes.map((prefix) => `${prefix}:%`)
+  const { rows } = await selectToldStale(client, batchId, lotIds, keys)
+  return new Map(rows.map(({ id, reason }) => [id, reason as StaleReason]))
+}
+
 /** Whether the lineage has a session to tell, or a lot job one will claim. */
 export async function lineageLive(client: PoolClient, lineageId: string) {
   return Boolean((await selectLineageLive(client, lineageId)).rowCount)
@@ -296,6 +312,13 @@ export async function wakingSessionInbox(client: PoolClient, lineageId: string, 
   const acked = await ackedSeq(client, lineageId)
   const rows = await selectPendingCount(client, lineageId, reader, acked)
   return rows[0]?.waking ?? 0
+}
+
+/** Its pending value notices, which wake the session once they settle. */
+export async function settlingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectPendingCount(client, lineageId, reader, acked)
+  return rows[0]?.settling ?? 0
 }
 
 /**
