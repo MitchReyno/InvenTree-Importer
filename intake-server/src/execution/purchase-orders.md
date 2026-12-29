@@ -75,7 +75,7 @@ None is stored. `effects/order-facts.service.ts` works them out from the journal
 
 An order that wasn't made rules out everything on it. A line that wasn't made rules out its own lot. The order is still issued while one lot to be received has its line. An issue that wasn't done rules out the receipts. Any receipt that ends without its stock rules out the completion, so the order stays open.
 
-Each lot ruled out can be prepared again. So can one whose receipt was sent and then found to have made nothing (`receivedNothing`). One that ends as `order_line_received` or `attribution_key_taken` can't, because its stock may exist.
+Each lot ruled out can be prepared again. So can an order that ended as `order_differs` or `order_not_unique`, even one that was sent: once someone puts it right in InvenTree, the next round finds it by its tag. One the operator kept as found isn't used again, and lets Batch settings start another. So can one whose receipt was sent and then found to have made nothing (`receivedNothing`). One that ends as `order_line_received` or `attribution_key_taken` can't, because its stock may exist.
 
 A note rules out nothing. It goes again only with a new order.
 

@@ -64,12 +64,21 @@ async function priorOrder(
       'This batch’s order was made with another supplier, number or date. Set them back in Batch settings, or turn the order off and on there to start a new one.',
     )
   }
-  return orders.get(draftId)?.live?.outcome === 'gone'
-    ? refusal('order_ended', `This batch’s order was deleted in InvenTree. ${NEW_ORDER_ADVICE}`)
-    : refusal(
-        'prior_record_unconfirmed',
-        'An earlier round may have made this batch’s order, and that isn’t settled. Check that round’s page, then prepare again.',
-      )
+  const live = orders.get(draftId)?.live
+  if (live?.outcome === 'gone') {
+    return refusal(
+      'order_ended',
+      `This batch’s order was deleted in InvenTree. ${NEW_ORDER_ADVICE}`,
+    )
+  }
+  if (live?.outcome === 'kept') {
+    const kept = `You kept order #${live.state?.remotePks[0]} as it is, though it isn’t what this batch asked for.`
+    return refusal('order_differs', `${kept} ${NEW_ORDER_ADVICE}`)
+  }
+  return refusal(
+    'prior_record_unconfirmed',
+    'An earlier round may have made this batch’s order, and that isn’t settled. Check that round’s page, then prepare again.',
+  )
 }
 
 /**

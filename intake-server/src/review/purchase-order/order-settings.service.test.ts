@@ -59,6 +59,12 @@ describe('order-settings.service', () => {
     assert.strictEqual((await turnOff()).code, 'saved')
   })
 
+  test('one kept though it differs holds nothing, since no round adds to it', async () => {
+    const { save, turnOff, ELEMENT14 } = await ordered('kept', found('placed'))
+    assert.strictEqual((await save(NUMBERED, ELEMENT14)).code, 'saved')
+    assert.strictEqual((await turnOff()).code, 'saved')
+  })
+
   test('it is left only once InvenTree shows that it ended', async () => {
     for (const [shown, code] of [
       [found('placed'), 'order_already_made'],

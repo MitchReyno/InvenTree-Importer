@@ -520,11 +520,16 @@ const NOT_RECEIVED: ReadonlySet<string | null> = new Set([
 export const receivedNothing = ({ kind, conflict }: Pick<SupportedState, 'kind' | 'conflict'>) =>
   kind === 'create_stock' && NOT_RECEIVED.has(conflict)
 
+/** An order's create that found its tag on an order, or orders, the batch can't use as they are. */
+const foundUnusable = ({ kind, conflict }: Pick<SupportedState, 'kind' | 'conflict'>) =>
+  kind === 'create_order' && (conflict === 'order_differs' || conflict === 'order_not_unique')
+
 /**
- * Whether a step certainly made nothing and never will: InvenTree refused it, the operator said
- * nothing was made, a lost receive was found to have made nothing, or it was never sent and
- * something settled it or ruled it out. Each comes from
- * the append-only journal, so it stays true, and a later run may make the record instead.
+ * Whether a later run may do what a step was for, since it certainly made nothing and never will:
+ * InvenTree refused it, the operator said nothing was made, a lost receive was found to have made
+ * nothing, or it was never sent and something settled it or ruled it out. An order found unusable
+ * may be this step's own, and the later run finds that one by its tag once it is put right. Each
+ * comes from the append-only journal, so it stays true.
  */
 export function neverMade(
   state: Pick<
@@ -543,7 +548,7 @@ export function neverMade(
   }
   const settledUnsent = state.createIntentId === null && (state.conflict || neverSent(state))
   const madeNothing = state.conflict === 'create_not_made' || receivedNothing(state)
-  return state.rejected || madeNothing || Boolean(settledUnsent)
+  return state.rejected || madeNothing || foundUnusable(state) || Boolean(settledUnsent)
 }
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */

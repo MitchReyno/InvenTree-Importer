@@ -88,6 +88,7 @@ describe('order-request.service', () => {
     const stopped: [MadeRound, string][] = [
       [{ specDigest: 'ab'.repeat(32) }, 'order_differs'],
       [{ outcome: 'gone' }, 'order_ended'],
+      [{ outcome: 'kept' }, 'order_differs'],
       [{ outcome: 'unknown' }, 'prior_record_unconfirmed'],
     ]
     for (const [before, code] of stopped) {

@@ -70,7 +70,8 @@ export function orderSettings(
       const held = was?.purchase_order?.enabled
         ? await heldOrder(client, config, sourceKey, was)
         : null
-      if (!was || !held || held.outcome === 'gone') {
+      // No round adds to one that was deleted, or that the operator kept though it differs.
+      if (!was || !held || held.outcome === 'gone' || held.outcome === 'kept') {
         return
       }
       if (leavesOrder(was, now)) {

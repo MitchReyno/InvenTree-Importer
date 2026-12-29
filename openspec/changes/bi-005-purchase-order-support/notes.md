@@ -217,4 +217,16 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed:** a lot freed by a stopped second receipt could be split, which loses the link to what was sent. It is now refused as after "not received".
 - **Fixed in the seeded test:** a run that stopped just as it finished kept the batch. The runner frees it, and the test now does too.
 - The seeded test now checks confirmed steps, renames the order, stops most rounds just before a receipt, and changes InvenTree between choosing a second one and sending it.
-- **Departure:** its seven fixed seeds no longer reach linked stock or a refused line. Longer searches reach linked stock, and each has its own tests.
+- **Departure:** its seven fixed seeds no longer require linked stock or a refused line. Longer searches reach linked stock, and each has its own tests.
+
+**PR-E, round 2** (`752d95ed1`, the same reviewer). All seven fixes hold. Two new findings, both introduced here.
+
+- **Blocking, fixed:** an order whose reply was lost, and which someone then edited or copied, was later called deleted. Putting it right as the page asks never helped, and the only way on was a second order. Its claim is now released, so the next round finds it by its tag.
+- **For PR-F:** a second receipt stopped within five minutes of the first says nothing about why, or that it can be ended later. The step is right to wait. PR-F owns the pages' words for orders.
+
+**Own pass before round 3.** The fault was one rule read two ways: a step that was sent and then stopped was taken to mean "deleted". Listed every reader of that outcome, and every kind and reason that gives it.
+
+- **Fixed:** an order the operator kept as found could be neither added to nor left. Batch settings now lets go of it, and preparing says why it isn't used.
+- **Fixed:** a lot whose lost receipt found its line received, or its barcode taken, was said to be added and then deleted. It now says that its stock may be there.
+- **Fixed in the tests:** both order promises are also checked for an order that was sent. The seeded test loses more order creates, then has someone rename or copy the order, and put it right before the next round. CI runs a fixed list of seeds, since no short run of them reaches every outcome.
+- **For PR-F:** a lot ruled out by an order kept as found is told to choose another record. For an order that means starting a new one.

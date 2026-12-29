@@ -202,7 +202,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.1 RED: add failing page tests for the settings, the preparation, the results and each recovery choice.
 
-- [ ] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`).
+- [ ] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`). Add the words PR-E left to these pages, listed in `notes.md`.
 
 - [ ] 6.3 GREEN: show the order in What will change and Added, with This finishes the order.
 

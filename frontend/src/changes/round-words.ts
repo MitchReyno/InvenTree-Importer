@@ -451,6 +451,10 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
     case 'made':
       return `${name} added this lot to InvenTree${round.stock_item ? ` as ${item}` : ''}.`
     case 'gone':
+      if (round.conflict && MAY_BE_ADDED.has(round.conflict)) {
+        const why = whyNotMade(stockStep(round))
+        return `${name} sent this lot and got no answer, and then ${why}. Its stock may be in InvenTree already. ${PROMISES.never_again('added')}`
+      }
       return `${name} added this lot, and its stock item was deleted in InvenTree. ${PROMISES.never_again('added')}`
     case 'kept':
       return `You kept ${item} for this lot in ${later}.`
@@ -462,6 +466,12 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
       return notMadeText(name, round, closed)
   }
 }
+
+/** What stops a lot whose receipt was lost, without saying whether it landed. */
+const MAY_BE_ADDED: ReadonlySet<Conflict> = new Set([
+  'order_line_received',
+  'attribution_key_taken',
+])
 
 const stockStep = (round: LotRoundDto) => ({ ...round, kind: 'create_stock' as const })
 

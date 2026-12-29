@@ -328,6 +328,8 @@ describe('state-rules', () => {
       { targetDeleted: true },
       { ...sent, kind: 'create_stock', conflict: 'order_settings_changed' },
       { ...sent, kind: 'create_stock', conflict: 'order_line_differs' },
+      { ...sent, kind: 'create_order', conflict: 'order_differs' },
+      { ...sent, kind: 'create_order', conflict: 'order_not_unique' },
     ] as const) {
       assert.isTrue(neverMade(supportedState(state)), JSON.stringify(state))
     }
@@ -343,6 +345,7 @@ describe('state-rules', () => {
       { ...sent, kind: 'create_stock', conflict: 'order_line_received' },
       { ...sent, kind: 'create_stock', conflict: 'attribution_key_taken' },
       { ...sent, kind: 'create_order_line', conflict: 'order_line_differs' },
+      { ...sent, kind: 'issue_order', conflict: 'order_differs' },
     ] as const) {
       assert.isFalse(neverMade(supportedState(state)), JSON.stringify(state))
     }

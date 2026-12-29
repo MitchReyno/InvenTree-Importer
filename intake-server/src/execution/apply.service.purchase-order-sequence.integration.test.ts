@@ -23,10 +23,13 @@ useSystemClock()
  * the runner stops, before a round, between its attempts and between any two calls of one.
  */
 describe('purchase-order-sequence', () => {
-  // Seven seeds from here reach every outcome in `REACHED`.
-  const FIXED_SEED = 1
-  const SEEDS = Number(process.env.ORDER_SEQUENCE_SEEDS ?? 7)
-  const FIRST_SEED = Number(process.env.ORDER_SEQUENCE_FIRST_SEED ?? FIXED_SEED)
+  /** Together these reach every outcome in `REACHED`. */
+  const FIXED_SEEDS = [1, 2, 7, 10, 13, 16, 28]
+  const SEARCHED = Number(process.env.ORDER_SEQUENCE_SEEDS ?? 0)
+  const FIRST_SEED = Number(process.env.ORDER_SEQUENCE_FIRST_SEED ?? 1)
+  const SEEDS = SEARCHED
+    ? Array.from({ length: SEARCHED }, (_, index) => FIRST_SEED + index)
+    : FIXED_SEEDS
   const ROUNDS = 3
   const ATTEMPTS = 4
   const DRAIN_ROUNDS = 24
@@ -53,6 +56,7 @@ describe('purchase-order-sequence', () => {
     'delete_line',
     'edit_line',
     'rename',
+    'copy',
     'receive',
     'receive',
   ] as const
@@ -76,6 +80,8 @@ describe('purchase-order-sequence', () => {
     /** Orders and lines someone deleted, whose create may have been this app's. */
     deletedOrders: number
     deletedLines: number
+    /** The copy someone made of the order, until they put it right. */
+    copy: string | null
     /** How many requests InvenTree had answered when someone received a lot's line. */
     receivedAt: Map<LotName, number>
     reached: Set<string>
@@ -86,9 +92,10 @@ describe('purchase-order-sequence', () => {
   const LOTS: readonly LotName[] = ['a', 'b']
   const reference = (f: OrderEffects, lot: LotName) => orderLineKey(f.stock(lot).barcode)
 
+  /** The batch's order: the first with its tag, since a copy of it comes later. */
   async function heldOrder(f: OrderEffects) {
     const orders = (await f.fake.orders()) as unknown as StoredOrder[]
-    return orders[0] ?? null
+    return orders.toSorted((left, right) => left.pk - right.pk)[0] ?? null
   }
 
   const requestCount = async (f: OrderEffects) => (await f.fake.records()).length
@@ -121,6 +128,10 @@ describe('purchase-order-sequence', () => {
     if (act === 'rename') {
       await f.fake.renameOrder(pk, `SO-${await requestCount(f)}`)
     }
+    if (act === 'copy' && !world.copy) {
+      // InvenTree's own form for a copy keeps the tags.
+      return { ...world, copy: await f.addTagged() }
+    }
     if (act === 'delete_line' && line) {
       await f.fake.deleteOrderLine(String(line.pk))
       return { ...world, deletedLines: world.deletedLines + 1 }
@@ -149,8 +160,8 @@ describe('purchase-order-sequence', () => {
       case 'fault':
         return f.fake.fault(event.value)
       case 'by_hand': {
-        const { deletedOrders, deletedLines } = await byHand(world, event.act)
-        return void Object.assign(world, { deletedOrders, deletedLines })
+        const { copy, deletedOrders, deletedLines } = await byHand(world, event.act)
+        return void Object.assign(world, { copy, deletedOrders, deletedLines })
       }
       case 'auto_complete':
         world.autoComplete = !world.autoComplete
@@ -224,7 +235,7 @@ describe('purchase-order-sequence', () => {
 
   /**
    * After every attempt:
-   * - this app made at most one order with the batch's tag, and one line for a lot on it;
+   * - this app made at most one order with the batch's tag, whoever copied it, and one line for a lot on it;
    * - a lot's barcode is on at most one item, and no receive follows a read that showed something
    *   received on its line;
    * - each write to the order follows a read of it that showed a status which takes the write;
@@ -237,7 +248,8 @@ describe('purchase-order-sequence', () => {
     const records = await f.fake.records()
     const orders = (await f.fake.orders()) as unknown as StoredOrder[]
     const tag = orderTag(f.source.original_key, ORDER_DRAFT)
-    assert.ok(orders.filter(({ tags }) => tags.includes(tag)).length <= 1, 'one order for a batch')
+    const tagged = orders.filter(({ pk, tags }) => tags.includes(tag) && String(pk) !== world.copy)
+    assert.ok(tagged.length <= 1, 'one order for a batch')
     for (const { lines } of orders) {
       const references = lines.map((line) => line.reference)
       assert.strictEqual(new Set(references).size, references.length, 'one line for a lot')
@@ -316,15 +328,25 @@ describe('purchase-order-sequence', () => {
       })
       .join(' ')
 
-  /** Whether the write about to be sent is a lot's receive. */
-  async function receiving(f: OrderEffects, runId: string) {
+  /** The write a run last kept. */
+  async function lastWrite(f: OrderEffects, runId: string) {
     const { rows } = await f.fixture.db.pool.query<{ asked: Buffer }>(
       `SELECT request_bytes AS asked FROM executor_supported_intent
        WHERE run_id = $1 ORDER BY sequence DESC LIMIT 1`,
       [runId],
     )
-    const asked = JSON.parse(rows[0]!.asked.toString('utf8')) as { kind: string; order?: string }
+    return JSON.parse(rows[0]!.asked.toString('utf8')) as { kind: string; order?: string }
+  }
+
+  /** Whether the write about to be sent is a lot's receive. */
+  async function receiving(f: OrderEffects, runId: string) {
+    const asked = await lastWrite(f, runId)
     return asked.kind === 'create_stock' && Boolean(asked.order)
+  }
+
+  async function lostOrder(f: OrderEffects, runId: string) {
+    const order = (await f.states(runId)).find(({ kind }) => kind === 'create_order')
+    return order?.certainty === 'unknown' && !order.conflict
   }
 
   async function attempt(world: World, runId: string, recoveryIds: string[], quiet = false) {
@@ -344,6 +366,16 @@ describe('purchase-order-sequence', () => {
           if (sending && !world.interrupted.has(runId) && next() < 0.5) {
             world.interrupted.add(runId)
             await land(world, { kind: 'crash' }, at)
+          }
+          const ordering =
+            at === 'intent_committed/create' && (await lastWrite(f, runId)).kind === 'create_order'
+          if (ordering && next() < 0.35) {
+            await land(world, { kind: 'fault', value: 'order_create_lost' }, at)
+          }
+          // An order changed before its lost create is looked for has to be put right.
+          const madeOrder = at === 'result_committed/create' && (await lostOrder(f, runId))
+          if (madeOrder && next() < 0.6) {
+            await land(world, { kind: 'by_hand', act: pick(next, ['rename', 'copy']) }, at)
           }
           if (!quiet && next() < 0.09) {
             await land(world, anyEvent(next), at)
@@ -411,6 +443,8 @@ describe('purchase-order-sequence', () => {
    */
   async function nextRound(world: World, rounds: string[]) {
     const { f, next } = world
+    const prior = await madeBefore(world, rounds)
+    await putRight(world, prior === null)
     const order = await heldOrder(f)
     const status = order?.status_text.toLowerCase()
     if (world.deletedOrders || (status && !['pending', 'placed'].includes(status))) {
@@ -430,7 +464,6 @@ describe('purchase-order-sequence', () => {
       const row = order?.lines.find((held) => held.reference === reference(f, lot))?.pk
       return [lot, { stock: lot === 'a' ? PRICED : {}, ...(row ? { row: String(row) } : {}) }]
     })
-    const prior = await madeBefore(world, rounds)
     const receiving = next() < 0.8 ? 'receive' : 'link'
     const input = {
       lots: Object.fromEntries(planned) as NonNullable<Parameters<typeof f.reserve>[0]>['lots'],
@@ -446,6 +479,19 @@ describe('purchase-order-sequence', () => {
     return prior
       ? f.reserve({ ...input, note: null, prior, status: status as 'pending' | 'placed' })
       : f.reserve(input)
+  }
+
+  /** Does what the pages ask before a round can use an order found with its tag. */
+  async function putRight(world: World, byTag: boolean) {
+    const { f, copy } = world
+    if (copy) {
+      await f.fake.deleteOrder(copy)
+      world.copy = null
+    }
+    const order = await heldOrder(f)
+    if (order && byTag) {
+      await f.fake.renameOrder(String(order.pk), 'SO-1')
+    }
   }
 
   const withoutRows = (lots: Record<string, object>) =>
@@ -474,6 +520,7 @@ describe('purchase-order-sequence', () => {
       stopping: false,
       deletedOrders: 0,
       deletedLines: 0,
+      copy: null,
       receivedAt: new Map(),
       reached: new Set(),
       interrupted: new Set(),
@@ -519,6 +566,8 @@ describe('purchase-order-sequence', () => {
 
   const REACHED = [
     'create_order confirmed',
+    'create_order order_differs',
+    'create_order order_not_unique',
     'order_note confirmed',
     'create_order_line confirmed',
     'create_order_line create_not_made',
@@ -533,22 +582,18 @@ describe('purchase-order-sequence', () => {
     'complete_order confirmed',
   ]
 
-  test(
-    `${SEEDS} seeds from ${FIRST_SEED} keep every invariant`,
-    { timeout: 600_000 },
-    async (t) => {
-      const reached = new Set<string>()
-      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-        for (const outcome of await sequence(t, seed)) {
-          reached.add(outcome)
-        }
+  test(`seeds ${SEEDS.join(', ')} keep every invariant`, { timeout: 600_000 }, async (t) => {
+    const reached = new Set<string>()
+    for (const seed of SEEDS) {
+      for (const outcome of await sequence(t, seed)) {
+        reached.add(outcome)
       }
-      if (process.env.ORDER_SEQUENCE_TRACE) {
-        console.log([...reached].sort().join('\n'))
-      }
-      if (FIRST_SEED === FIXED_SEED) {
-        assert.includeMembers([...reached], REACHED)
-      }
-    },
-  )
+    }
+    if (process.env.ORDER_SEQUENCE_TRACE) {
+      console.log([...reached].sort().join('\n'))
+    }
+    if (!SEARCHED) {
+      assert.includeMembers([...reached], REACHED)
+    }
+  })
 })

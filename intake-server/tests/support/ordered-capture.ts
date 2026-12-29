@@ -5,6 +5,7 @@ import { retainSupportedIndex } from '#/execution/effects/effects-index.service.
 import {
   authorizeSupportedRequest,
   checkpointSupportedRequest,
+  recordSupportedConflict,
 } from '#/execution/effects/effects-journal.service.ts'
 import { orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
@@ -64,7 +65,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
   }
 
   /** Approves a round that makes the order, and journals what became of its create. */
-  const order = async (made: 'waiting' | 'unknown' | 'made' | 'refused') => {
+  const order = async (made: 'waiting' | 'unknown' | 'made' | 'kept' | 'refused') => {
     const { deploymentId, targetId, contextId, epoch, continuity, sourceId, originalSourceKey } =
       STOCK_PLAN
     const operations = orderPlan(undefined).plan.operations.map((line) => ({
@@ -94,6 +95,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
       const sent = await authorizeSupportedRequest(context, step, 'create', step.input, undefined)
       const reply = {
         unknown: null,
+        kept: null,
         made: { status: 201, bytes: Buffer.from('{"pk":12}') },
         refused: { status: 400, bytes: Buffer.from('{"supplier":["Invalid pk"]}') },
       }[made]
@@ -106,6 +108,18 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
         reply,
         { pks: made === 'made' ? ['12'] : [], confirmed: made === 'made' },
       )
+      if (made === 'kept') {
+        const asked = { kind: 'get_order', order: '12' }
+        const read = await authorizeSupportedRequest(context, step, 'verify', asked, undefined)
+        const { runId } = RUN
+        await recordSupportedConflict(
+          world.pool,
+          runId,
+          key,
+          read!.intentId,
+          'record_kept_as_found',
+        )
+      }
     }
     world.tables.executor_guard![0]!.active_run = null
   }

@@ -13,6 +13,8 @@ useSystemClock()
 
 interface StoredOrder {
   pk: number
+  supplier: number
+  tags: string[]
   status_text: string
   supplier_reference: string
   lines: { quantity: number; received: number }[]
@@ -46,6 +48,25 @@ async function orderRounds(t: TestContext) {
     assert.isEmpty(await fake.items())
     return { conflict: order.conflict, pks }
   }
+  /** A round whose order was made, with its reply lost, and changed by someone before the look. */
+  const lost = async (change: (pk: string) => Promise<unknown>) => {
+    const runId = await rounds.approved(await batch.prepared())
+    let made: string | undefined
+    await fake.fault('order_create_lost')
+    await rounds.apply(runId, {
+      checkpoint: async (phase, kind) => {
+        const [order] = await orders()
+        if (!made && order && phase === 'result_committed' && kind === 'create') {
+          made = String(order.pk)
+          await change(made)
+        }
+      },
+    })
+    await fake.fault('none')
+    const order = (await rounds.states(runId)).find(({ kind }) => kind === 'create_order')!
+    assert.isNotNull(order.createIntentId)
+    return { conflict: order.conflict, pk: made! }
+  }
   /** The lot's next round is received on `pk`, the only order there. */
   const usesOrder = async (pk: string) => {
     const { result } = await rounds.round()
@@ -59,7 +80,7 @@ async function orderRounds(t: TestContext) {
     )
     assert.lengthOf(await fake.items(), 1)
   }
-  return { ...batch, ...rounds, orders, stopped, usesOrder }
+  return { ...batch, ...rounds, lost, orders, stopped, usesOrder }
 }
 
 const CASES: Record<OrderPromise, (t: TestContext) => Promise<void>> = {
@@ -70,18 +91,33 @@ const CASES: Record<OrderPromise, (t: TestContext) => Promise<void>> = {
     assert.isNotEmpty(await codes())
     await fake.deleteOrder(pks[1]!)
     await usesOrder(pks[0]!)
+
+    const sent = await orderRounds(t)
+    let copy: string
+    const { conflict: ended, pk } = await sent.lost(async () => {
+      const [{ supplier, tags }] = (await sent.orders()) as [StoredOrder]
+      copy = await sent.fake.addToOrders('order', { supplier: String(supplier), tags })
+    })
+    assert.strictEqual(ended, 'order_not_unique')
+    assert.include(await sent.codes(), 'order_not_unique')
+    await sent.fake.deleteOrder(copy!)
+    await sent.usesOrder(pk)
   },
 
   async order_put_right(t) {
-    const { stopped, usesOrder, codes, fixture } = await orderRounds(t)
+    const { stopped, usesOrder, codes, fake } = await orderRounds(t)
     const { conflict, pks } = await stopped([{ supplier_reference: 'SO-78' }])
     assert.strictEqual(conflict, 'order_differs')
     assert.isNotEmpty(await codes())
-    await fixture.db.pool.query(
-      `UPDATE fake_order SET supplier_reference = 'SO-77' WHERE pk = $1`,
-      [pks[0]],
-    )
+    await fake.renameOrder(pks[0]!, 'SO-77')
     await usesOrder(pks[0]!)
+
+    const sent = await orderRounds(t)
+    const { conflict: ended, pk } = await sent.lost((made) => sent.fake.renameOrder(made, 'SO-78'))
+    assert.strictEqual(ended, 'order_differs')
+    assert.include(await sent.codes(), 'order_differs')
+    await sent.fake.renameOrder(pk, 'SO-77')
+    await sent.usesOrder(pk)
   },
 }
 

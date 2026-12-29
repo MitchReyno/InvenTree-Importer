@@ -298,6 +298,10 @@ describe('what became of a lot in its last round', () => {
       'Round 2 added this lot, and its stock item was deleted in InvenTree. It isn’t added again.',
     ],
     [
+      { ...live, outcome: 'gone', conflict: 'order_line_received' },
+      'Round 2 sent this lot and got no answer, and then something was already received on its order line. Its stock may be in InvenTree already. It isn’t added again.',
+    ],
+    [
       { ...live, outcome: 'kept', stock_item: '60' },
       'You kept stock item #60 for this lot in round 2.',
     ],
