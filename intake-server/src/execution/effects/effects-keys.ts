@@ -10,6 +10,10 @@ export function logicalEffectKey(subjectId: string, kind: string, discriminator 
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
+export function companyCreateKey(draftId: string) {
+  return logicalEffectKey(draftId, 'create_company')
+}
+
 /** A plan object with exactly these keys; anything else is not an effects plan. */
 export function planRecord(value: unknown, keys: string[]): Record<string, unknown> {
   if (

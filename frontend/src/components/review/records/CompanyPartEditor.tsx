@@ -117,7 +117,7 @@ function heldNote(
 
 /**
  * The manufacturer or supplier part one approval adds to an existing Part: a company the batch has
- * read, or a manufacturer it drafted, and its number.
+ * read or drafted for that role, and its number.
  */
 export function CompanyPartEditor({
   batch,
@@ -145,7 +145,7 @@ export function CompanyPartEditor({
   const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
   const { value, dirty, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const choices = companyChoices(batch, role)
+  const choices = companyChoices(batch, role, chosen?.company)
   const picked = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === picked)
   const offered = companyNamed(choices, proposed?.company)

@@ -29,6 +29,7 @@ const row = (fields: object = {}) => ({
   target_context_id: TEST_IDS.targetContext,
   company_pk: '72',
   draft_id: null,
+  supplier_draft_id: null,
   number: 'SKU-1',
   ...fields,
 })
@@ -77,8 +78,9 @@ async function batch() {
       { match: 'SELECT DISTINCT ON (c.lot_id', reply: () => saved.slice(-1) },
       {
         match: 'INSERT INTO public.capture_company_part_confirmation',
-        reply: ([, , lot, part, role, read, draft, number]) => {
-          const key = { lot_id: lot, part_pk: part, role, observation_id: read, draft_id: draft }
+        reply: ([, , lot, part, role, read, draft, supplier, number]) => {
+          const drafts = { draft_id: draft, supplier_draft_id: supplier }
+          const key = { lot_id: lot, part_pk: part, role, observation_id: read, ...drafts }
           const named = read === null ? {} : { target_context_id: STOCK_PLAN.contextId }
           saved.push(row({ ...key, target_context_id: null, ...named, number }))
           return []

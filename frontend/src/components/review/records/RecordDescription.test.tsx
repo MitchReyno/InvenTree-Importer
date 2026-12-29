@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { ExistingValuesState } from '#/records/useBatchRecords'
 import { batch, entry, id } from '#/test/records-stage'
+import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
 import { render } from '#/test/render'
 import { RecordDescription } from './RecordDescription'
 
@@ -119,6 +120,17 @@ test('a new location shows the description entered with it', () => {
   expect(
     screen.getByRole('button', { name: 'Source: You, Entered in Capture. Show details.' }),
   ).toBeVisible()
+})
+
+test('a new supplier shows the description entered with it', () => {
+  const record = entry({
+    key: `company:supplier:draft:${DRAFT_SUPPLIER.draft_id}`,
+    type: 'company',
+    label: 'Rockby (new)',
+    supplier_draft: { draft_id: DRAFT_SUPPLIER.draft_id },
+  })
+  const described = withNewSupplier({ description: 'Melbourne surplus shop' })
+  expect(show(record, undefined, described)).toHaveTextContent('Melbourne surplus shop')
 })
 
 test('a stock item has none, nor a location whose draft is gone', () => {

@@ -11,7 +11,13 @@ import { selectedPartTransfers } from './part-attachments.service.ts'
 import { namingBasis, preparationBasis } from './record-basis.service.ts'
 import type { RecordBasis } from '#/execution/record-files/basis.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
+import {
+  knownCompanies,
+  knownPartBindings,
+  knownRecordBindings,
+  supportedPlan,
+} from './effects-plan.service.ts'
 import { approvedCatalogueBindings } from './catalogue-bindings.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -197,6 +203,7 @@ export async function approvePreparation(
         const catalogue = isEffectsBinding(binding)
           ? await approvedCatalogueBindings(client, capture.source, material, parts, claims)
           : []
+        const { companies } = await knownCompanies(client, capture.source, material, parts, claims)
         const stage = await stageScope(
           client,
           config,
@@ -209,7 +216,7 @@ export async function approvePreparation(
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
             placesDatasheets: datasheetPlacementAdmitted(binding.capability),
-            catalogue,
+            drafts: planDrafts({ catalogue, companies }),
             madeBefore: await madeByEarlierRounds(
               client,
               config.targetId,
@@ -255,7 +262,7 @@ export async function approvePreparation(
                     (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                   ),
                   {
-                    ...(await knownRecordBindings(client, capture.source, material, claims)),
+                    ...(await knownRecordBindings(client, capture.source, material, parts, claims)),
                     catalogue,
                   },
                   stage,

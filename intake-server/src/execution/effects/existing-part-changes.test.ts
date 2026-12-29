@@ -7,6 +7,8 @@ import { existingPartChangeKey, type ExistingPartChange } from './existing-part-
 import type { GapsFill } from './stage-effects-scope.ts'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
+import { SUPPLIER, supplierBinding } from '#test/support/new-supplier.ts'
+import { companyCreateKey } from './effects-keys.ts'
 import {
   changesPlan,
   everyChange,
@@ -91,6 +93,29 @@ describe('existing-part-changes', () => {
     assert.strictEqual(maker!.input.manufacturer, '1500')
     assert.deepEqual(supplier!.dependencies, [])
     assert.strictEqual(supplier!.input.manufacturer_part, '88')
+  })
+
+  test('a supplier part of a new supplier waits for its create, or names the one made earlier', () => {
+    const maker = manufacturerPartAddition()
+    const added = suppliedBy(maker, { supplier: { draftId: SUPPLIER.draftId } })
+    const create = companyCreateKey(SUPPLIER.draftId)
+    const { plan } = changesPlan([maker, added], {
+      companies: [supplierBinding({ onlyForParts: true })],
+    })
+    const step = plan.effects.find(({ kind }) => kind === 'add_supplier_part')!
+    assert.deepEqual(step.dependencies, [create, existingPartChangeKey(maker)])
+    assert.strictEqual(step.input.supplier_operation_key, create)
+    assert.deepEqual(decode(plan), plan)
+
+    const prior = { runId: id(901), intentId: id(902), pk: '1500' }
+    const made = { companies: [supplierBinding({ onlyForParts: true, prior })] }
+    const known = changesPlan([maker, added], made).plan.effects.at(-2)!
+    assert.deepEqual(known.dependencies, [existingPartChangeKey(maker)])
+    assert.strictEqual(known.input.supplier, '1500')
+    // It is then the company of that number, which the Part can't be given twice.
+    const again = supplierPartAddition({ supplier: '1500', partSubjectId: id(406) })
+    assert.throws(() => changesPlan([maker, added, again], made), /duplicate_existing_part_change/)
+    assert.throws(() => changesPlan([maker, added]), /catalogue_draft_missing/)
   })
 
   test('a plan of no change holds an empty section', () => {

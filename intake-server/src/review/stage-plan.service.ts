@@ -35,7 +35,7 @@ import { evidenceVersion } from './media/media-plan.ts'
 import { currentDatasheet, researchDatasheet } from '#/processing/research-datasheet.service.ts'
 import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
-import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import type { DraftBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { manufacturerDatasheetScope, newPartMakers } from './datasheet-placement.ts'
@@ -210,7 +210,7 @@ export interface StageOptions {
   /** Whether datasheets go on new Parts and manufacturer parts as such, as `/5` does. */
   placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
-  catalogue?: readonly CatalogueBinding[]
+  drafts?: readonly DraftBinding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
   madeBefore?: (lotId: string) => MadeByLot
 }
@@ -248,7 +248,7 @@ export async function stageScope(
     confirmedFills = noConfirmedFills,
     changesExistingParts = false,
     placesDatasheets = false,
-    catalogue = [],
+    drafts = [],
     madeBefore = () => NOTHING_MADE,
   }: StageOptions = {},
 ): Promise<StageScope> {
@@ -625,7 +625,7 @@ export async function stageScope(
           ]
         : []
     })
-    const scope = existingPartScope(changed, parameters, catalogue, nameOf)
+    const scope = existingPartScope(changed, parameters, drafts, nameOf)
     existingPartChanges = scope.changes
     makers = [...makers, ...(placesDatasheets ? scope.makers : [])]
     issues.push(...scope.issues)

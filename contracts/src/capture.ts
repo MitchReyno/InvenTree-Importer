@@ -51,6 +51,7 @@ import {
   CaptureSettingNoteRecord,
   CaptureSettingsIntentRecord,
   captureIntentSchemas,
+  MAX_REFERENCE_DRAFTS,
 } from './capture-intent.ts'
 
 export { CaptureRef }
@@ -289,7 +290,7 @@ export const CaptureSnapshot = object({
   /** Null until batch settings are saved; `effectiveSettingsIntent` reads the context instead. */
   settings_intent: Type.Union([CaptureSettingsIntentRecord, Type.Null()]),
   setting_notes: Type.Array(CaptureSettingNoteRecord, { maxItems: 2 }),
-  reference_drafts: Type.Array(CaptureReferenceDraftRecord, { maxItems: 16 }),
+  reference_drafts: Type.Array(CaptureReferenceDraftRecord, { maxItems: MAX_REFERENCE_DRAFTS }),
   /** Active catalogue drafts in draft-identity order. */
   catalogue_drafts: Type.Array(CaptureCatalogueDraftRecord, { maxItems: MAX_CATALOGUE_DRAFTS }),
   /** App-level defaults this batch could not copy at creation. */

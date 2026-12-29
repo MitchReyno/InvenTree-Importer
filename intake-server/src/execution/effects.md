@@ -37,16 +37,16 @@ and source-hold updates use Drizzle on the same caller-owned client.
 
 `bench-effects-plan/2` (build `bench-effects/2`, capability `owned-fake-effects/2`, its own
 supported-effects manifest) adds `create_location` and `create_company` beside the `/1`
-effects; `/1` decode, bodies, manifest and recovery are unchanged. A deployment row and its
+effects. A deployment row and its
 runner run one build, so retained `/1` runs keep their `/1` deployment. Both new effects derive
 from typed draft bindings keyed by the stable `draft_id`, have no dependencies and run before
 any Part or stock step. A new location's parent is an existing observed PK, re-read before its
 create. A stock line takes either an observed location or a `locationOperationKey`, never both,
 and resolves that PK only from a confirmed single-PK create that no inspection found missing,
 changed or unavailable; every new
-location must be consumed by a stock line. A company is a standalone output (`is_supplier: true`,
-`is_manufacturer` from the draft) with no supplier-part links. An optional logo is plan evidence
-sent as the company `image` in one multipart create, confirmed only when the output carries an
+location must be consumed by a stock line. A company has `is_supplier: true` and
+`is_manufacturer` from the draft. A `/5` supplier part may name it; one marked `onlyForParts`
+holds only the lots whose Parts need it. An optional logo is sent as the company `image` in one multipart create, confirmed only when the output carries an
 image. Migration `0016_record_effects.sql` admits the capability and kinds and adds
 `executor_record_identity`; a later run of the same source reuses a confirmed, verified output
 by draft identity and never creates again. New stock waits while its new location, or any
@@ -235,6 +235,6 @@ An effect that names a record this run will make holds `<field>_operation_key` i
 - **Unknown** creates stop the run, and are never looked for by name. They take the operator's answer ([A refused write, and a create with no retained record](#a-refused-write-and-a-create-with-no-retained-record)).
 - **Read before sending.** A child category reads its parent, and a link reads its category and template. A Part reads every record its spec names, the run's own included. A record that is gone is [proven deleted](#effects-on-a-deleted-record), and rules out what needs it.
 - **Used once.** `executor_record_identity` keeps each created record's PK by draft. A later run of the source binds a made one as `prior` and creates nothing. A plan prepared before that is refused at approval.
-- **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers catalogue creates only.
+- **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers only drafts' creates, a new supplier's included.
 
 Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, and `review/catalogue-material.ts` checks the text, options and values.

@@ -1,4 +1,4 @@
-import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import type { DraftBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ChangeReads } from './match/change-reads.service.ts'
 import type { MadeByLot } from './earlier-rounds.service.ts'
 import type { ManualMaterial } from './model.ts'
@@ -9,7 +9,8 @@ interface Standing {
 }
 
 interface Scope {
-  catalogue: readonly CatalogueBinding[]
+  /** The drafts the changes name, with any an earlier run made. */
+  drafts: readonly DraftBinding[]
   madeBefore: (lotId: string) => Pick<MadeByLot, 'parameter'>
   /** Whether the deployment changes existing Parts. */
   changesExistingParts: boolean
@@ -25,7 +26,7 @@ interface Scope {
 export function changeReads(
   { partChanges, partFills }: Pick<ManualMaterial, 'partChanges' | 'partFills'>,
   standings: readonly Standing[],
-  { catalogue, madeBefore, changesExistingParts, datasheetLots = new Set() }: Scope,
+  { drafts, madeBefore, changesExistingParts, datasheetLots = new Set() }: Scope,
 ): Map<string, ChangeReads> {
   const reads = new Map<string, ChangeReads>()
   for (const { lotId, targetPartPk } of standings) {
@@ -58,7 +59,7 @@ export function changeReads(
       if ('pk' in company) {
         return { role, pk: company.pk, name, number, ...datasheet }
       }
-      const made = catalogue.find((item) => item.draftId === company.draft_id)?.prior
+      const made = drafts.find((item) => item.draftId === company.draft_id)?.prior
       return { role, pk: made?.pk ?? null, name: null, number, ...datasheet }
     })
     reads.set(lotId, { part, parameters, companies })

@@ -58,8 +58,16 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 ## Departures
 
 - Task 1 ran on the existing local InvenTree, as Mitch chose, and not on a throwaway one. Its settings and record counts matched the start afterwards. Its internal record IDs have moved on.
+
 - Task 2 leaves `RECORD_FILE_MODELS` alone. Adding an order there would let a provenance file be planned that the database refuses.
+
 - The transport can also read one order line by its primary key. The step that confirms any created record reads it back that way. The spec now says so.
+
+- **Task 3 is split.** The choice between a Part's supplier parts and the placeholder rule do nothing until an order is planned, so they move to a new task 9, delivered by PR-I after task 4. PR-C is only the new supplier, which fixes #1529 by itself.
+
+- **A new supplier outlives the settings that added it.** The settings page sends only what it uses, so changing the supplier would have removed the one a Part names. The server now keeps it. The spec says so.
+
+- **A picker still marks a made supplier as new.** Its record and the Part's say created. Pickers do the same for a manufacturer, so the spec now asks for it only of the records.
 
 ## Open items
 
@@ -107,3 +115,13 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - Not changed: a description with half of a surrogate pair passes the check all stored text shares. Normal input can't hold one.
 
 **Round 2 (`9b6757744`, the same reviewer).** Nothing blocks. With the new fault, a repeat of the receipt that completed an order was refused for the order's status. InvenTree loaded the order before that receipt, so it refuses the barcode instead. Fixed, with a test. The commit's impact record says a fault clears itself after one request. It doesn't; each test clears it first.
+
+**PR-C, own pass before round 1.** Walked the whole flow in a browser on the fake InvenTree, at 1440 and 390 px, and tried to lose, double or misplace a new supplier.
+
+- An existing Part's new supplier was refused in a batch with no catalogue draft, since the server only asked whether it may create records when there was one. It now asks for a new supplier too.
+- Kept suppliers counted towards nothing, so a batch could pass its limit of 16 new records and then fail to load. A save over the limit is refused.
+- After a round made the supplier, its record still said to change it in Capture. It no longer does.
+- A round can now make several suppliers, and Added called them all "Create new supplier company". Each now has its name.
+- Typing the name of a supplier the batch still holds made a second one, which stops the preparation. It now chooses the one held, which is also how one that only Parts use is edited.
+- The plan digest tests pass unchanged, so a plan without such a supplier keeps its bytes.
+- Not changed: a browser page left open from an older build can't read a batch once a Part names a new supplier, as with new categories and manufacturers. It needs a reload.

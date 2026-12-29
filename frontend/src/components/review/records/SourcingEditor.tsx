@@ -1,8 +1,9 @@
 import {
   specReferenceLabel,
   type CaptureSnapshotDto,
-  type CapturePartSpecDto,
+  type ManufacturerReferenceDto,
   type RecordChangeDto,
+  type SupplierReferenceDto,
 } from '@invimport/contracts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
@@ -12,8 +13,6 @@ import {
 } from '#/records/company-choices'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
-
-type Observed = NonNullable<CapturePartSpecDto['supplier']>['company']
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -43,7 +42,10 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
   const known = choices.some((item) => item.value === chosen)
   const code = role === 'manufacturer' ? 'MPN' : 'SKU'
 
-  /** The edit saving `next` over `base`, the company and code the Part had when it was made. */
+  /**
+   * The edit saving `next` over `base`, the company and code the Part had when it was made. The
+   * casts hold because the choices are the role's own.
+   */
   function edit(next: Sourcing & { company: CompanyReference }, base: Sourcing): RecordChangeDto {
     return role === 'manufacturer'
       ? {
@@ -51,9 +53,12 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
           target: { kind: 'manufacturer_part', part_subject_id: partId },
           operation: {
             op: 'set_mpn',
-            company: next.company,
+            company: next.company as ManufacturerReferenceDto,
             mpn: next.code,
-            base: base.company && { company: base.company, mpn: base.code },
+            base: base.company && {
+              company: base.company as ManufacturerReferenceDto,
+              mpn: base.code,
+            },
           },
         }
       : {
@@ -61,9 +66,12 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
           target: { kind: 'supplier_part', part_subject_id: partId },
           operation: {
             op: 'set_sku',
-            company: next.company as Observed,
+            company: next.company as SupplierReferenceDto,
             sku: next.code,
-            base: base.company && { company: base.company as Observed, sku: base.code },
+            base: base.company && {
+              company: base.company as SupplierReferenceDto,
+              sku: base.code,
+            },
           },
         }
   }

@@ -197,6 +197,9 @@ describe('catalogue-bindings.service', () => {
     const repeated = (draftId: string) => [['catalogue_draft_repeated', draftId, LOTS[0]]]
     assert.deepEqual(issues({ drafts: { grade: twin } }), repeated(grade.draftId))
     assert.deepEqual(issues({}, ['Acme']), repeated(acme.draftId))
+    // InvenTree keeps one company of a name, so two new suppliers of it can't both be made.
+    const twice = issues({ drafts: { acme: { ...acme, spec: { name: 'Zeta' } } } }, ['A', 'B', 'A'])
+    assert.deepEqual(twice, [['supplier_draft_repeated', undefined, null]])
     // `Memory` was made, so a category drafted beside it by its PK is the same place as inside it.
     const memory = { runId: id(901), intentId: id(902), pk: '610' }
     const beside = {

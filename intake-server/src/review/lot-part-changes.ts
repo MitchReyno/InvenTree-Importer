@@ -1,11 +1,14 @@
-import { isDraftReference, type CaptureSnapshotDto } from '@invimport/contracts'
+import { isDraftReference, supplierDraft, type CaptureSnapshotDto } from '@invimport/contracts'
 import type { CompanyPartChoiceOf } from '#/capture/existing-part-choices.service.ts'
 import type { ParameterConfirmation } from '#/records/fills.service.ts'
 import type { LotPartChanges } from './existing-part-choices.ts'
 
 /** What the operator confirmed for the existing Part a lot uses now, or undefined for nothing. */
 export function lotPartChanges(
-  snapshot: Pick<CaptureSnapshotDto, 'lots' | 'parts' | 'observations' | 'catalogue_drafts'>,
+  snapshot: Pick<
+    CaptureSnapshotDto,
+    'lots' | 'parts' | 'observations' | 'catalogue_drafts' | 'reference_drafts'
+  >,
   lotId: string,
   confirmed: readonly ParameterConfirmation[],
   chosen: readonly CompanyPartChoiceOf[],
@@ -26,7 +29,8 @@ export function lotPartChanges(
     .map(({ role, choice: { company, number } }): LotPartChanges['companies'][number] => {
       if (isDraftReference(company)) {
         const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === company.draft_id)
-        const name = draft?.kind === 'manufacturer' ? draft.value.name : ''
+        const maker = draft?.kind === 'manufacturer' ? draft : undefined
+        const name = (maker ?? supplierDraft(snapshot, company.draft_id))?.value.name ?? ''
         return { role, company: { draft_id: company.draft_id }, name, number }
       }
       const observed = snapshot.observations.find((item) => item.id === company.observation_id)

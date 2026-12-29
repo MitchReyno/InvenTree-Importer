@@ -197,10 +197,10 @@ test('mapping a company changes only that role on every Part using it', () => {
     ),
   )
   assert.deepEqual([...result.specs.keys()], [partA, partB])
-  assert.strictEqual(result.specs.get(partA)!.supplier!.company.pk, '602')
+  assert.strictEqual(pkOf(result.specs.get(partA)!.supplier!.company), '602')
   assert.strictEqual(result.specs.get(partA)!.supplier!.sku, 'S-1')
   assert.strictEqual(pkOf(result.specs.get(partA)!.manufacturer!.company), '12')
-  assert.strictEqual(result.specs.get(partB)!.supplier!.company.pk, '602')
+  assert.strictEqual(pkOf(result.specs.get(partB)!.supplier!.company), '602')
 })
 
 test('mapping a company to one observed without that role, or not observed, is refused', () => {

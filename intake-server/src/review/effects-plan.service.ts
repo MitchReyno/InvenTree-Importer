@@ -18,6 +18,7 @@ import {
   effectsPlanManifestDigest,
   effectsVersionFor,
   companyCreateKey,
+  namedSuppliers,
   locationCreateKey,
   recordEffects,
   recordSpecDigest,
@@ -132,11 +133,67 @@ async function priorRecord(claims: ClaimsReader, source: Source, draft: SourceDr
   return typeof prior === 'string' ? fail(prior, 409) : prior
 }
 
+/**
+ * The new suppliers this plan is to have, each with the record an earlier run of this source made;
+ * `refused` says why one can't be used, which counts as new here. One that only Parts an earlier
+ * run made still name is left out.
+ */
+export async function knownCompanies(
+  client: PoolClient,
+  source: Source,
+  material: Pick<ManualMaterial, 'companies' | 'partChanges'>,
+  parts: readonly PartBinding[],
+  claims: ClaimsReader = claimsReader(client),
+): Promise<{ companies: CompanyBinding[]; refused: PriorRefusal | null }> {
+  const named = new Set([
+    ...namedSuppliers(parts, []),
+    ...[...material.partChanges.values()].flatMap((changes) =>
+      changes.companies.flatMap(({ company }) => ('draft_id' in company ? [company.draft_id] : [])),
+    ),
+  ])
+  let refused: PriorRefusal | null = null
+  // TODO(#1378): a supplier InvenTree already has as a company is only refused when it is sent.
+  const companies: CompanyBinding[] = []
+  for (const {
+    draftId,
+    onlyForParts,
+    logoVersions: versions = [],
+    ...company
+  } of material.companies) {
+    if (onlyForParts && !named.has(draftId)) {
+      continue
+    }
+    const spec = {
+      ...company.spec,
+      logo: versions.length ? evidenceVersion(versions[0], versions) : null,
+    }
+    const specDigest = recordSpecDigest(spec)
+    const prior = await findPriorRecord(claims, source, {
+      draftId,
+      operationKey: companyCreateKey(draftId),
+      specDigest,
+      record: { kind: 'company', spec },
+    })
+    if (typeof prior === 'string') {
+      refused ??= prior
+    }
+    companies.push({
+      draftId,
+      spec,
+      specDigest,
+      prior: typeof prior === 'string' ? null : prior,
+      ...(onlyForParts ? { onlyForParts } : {}),
+    })
+  }
+  return { companies, refused }
+}
+
 /** A draft already created by an earlier run of this source reuses that exact confirmed output. */
 export async function knownRecordBindings(
   client: PoolClient,
   source: Source,
   material: ManualMaterial,
+  parts: readonly PartBinding[],
   claims: ClaimsReader = claimsReader(client),
 ): Promise<RecordBindings> {
   const locations: LocationBinding[] = []
@@ -154,28 +211,8 @@ export async function knownRecordBindings(
       }),
     })
   }
-  // TODO(#1378): a supplier InvenTree already has as a company is only refused when it is sent.
-  const companies: CompanyBinding[] = []
-  for (const company of material.companies) {
-    const versions = company.logoVersions ?? []
-    const spec = {
-      ...company.spec,
-      logo: versions.length ? evidenceVersion(versions[0], versions) : null,
-    }
-    const specDigest = recordSpecDigest(spec)
-    companies.push({
-      draftId: company.draftId,
-      spec,
-      specDigest,
-      prior: await priorRecord(claims, source, {
-        draftId: company.draftId,
-        operationKey: companyCreateKey(company.draftId),
-        specDigest,
-        record: { kind: 'company', spec },
-      }),
-    })
-  }
-  return { locations, companies }
+  const { companies, refused } = await knownCompanies(client, source, material, parts, claims)
+  return refused === null ? { locations, companies } : fail(refused, 409)
 }
 
 export function supportedPlan(
@@ -194,12 +231,19 @@ export function supportedPlan(
   const stagePlan = stageEffectsAdmitted(binding.capability)
   const recordPlan = capabilityAdmits(binding.capability, 'create_location')
   const version = effectsVersionFor(binding.capability)
-  const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
-    ...(recordPlan ? material.companies : []).flatMap((company) => company.logoVersions ?? []),
-    ...(stagePlan ? stage.versions : []),
-  ])
   const fifth = version === FIFTH_EFFECTS_VERSION
   const changes = fifth ? stage.existingPartChanges : []
+  const suppliers = namedSuppliers(parts, changes)
+  const companies = records.companies.filter(
+    ({ draftId, onlyForParts }) => !onlyForParts || suppliers.has(draftId),
+  )
+  const logos = material.companies.filter(({ draftId }) =>
+    companies.some((company) => company.draftId === draftId),
+  )
+  const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
+    ...(recordPlan ? logos : []).flatMap((company) => company.logoVersions ?? []),
+    ...(stagePlan ? stage.versions : []),
+  ])
   const datasheets = fifth ? stage.manufacturerDatasheets : []
   // A draft only a change InvenTree already holds named has no use in the plan.
   const catalogue = fifth ? catalogueFor(records.catalogue ?? [], parts, changes) : []
@@ -228,12 +272,12 @@ export function supportedPlan(
     ...(stagePlan ? stage.attachments : []),
   ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey))
   const effects = [
-    ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
+    ...(recordPlan ? recordEffects(records.locations, companies) : []),
     ...catalogueCreates(catalogue),
-    ...parts.flatMap((part) => partEffects(part, catalogue)),
+    ...parts.flatMap((part) => partEffects(part, catalogue, companies)),
     ...partTransferEffects(partAttachments),
     ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
-    ...existingPartEffects(changes, catalogue),
+    ...existingPartEffects(changes, catalogue, companies),
     ...manufacturerDatasheetEffects(datasheets),
     ...(isRealServerVersion(version) ? stockSteps(operations, attachments) : []),
   ]
@@ -254,7 +298,7 @@ export function supportedPlan(
     partAttachments,
     effects,
     operations,
-    ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
+    ...(recordPlan ? { locations: records.locations, companies } : {}),
     ...(fifth
       ? { catalogue, existingPartChanges: changes, manufacturerDatasheets: datasheets }
       : {}),

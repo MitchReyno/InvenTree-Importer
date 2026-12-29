@@ -9,6 +9,7 @@ import {
 import { Confidence, SourceKind } from './value-evidence.ts'
 import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
+import type { CaptureReferenceDraftRecordDto } from './capture-intent.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
 import { AskingFieldName } from './asking-fields.ts'
 import { LotRound, PlannedRound, RecordRound } from './round-steps.ts'
@@ -21,11 +22,14 @@ import {
   CategoryReference,
   LinkReference,
   ManufacturerReference,
+  PartCompanyReference,
+  SupplierReference,
   TemplateReference,
   isDraftReference,
   referenceKey,
   sameReference,
   sameValue,
+  supplierDraft,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
 } from './capture-catalogue.ts'
@@ -126,11 +130,11 @@ export const RecordOperation = Type.Union([
   }),
   object({
     op: Type.Literal('set_sku'),
-    company: mappedReference('company'),
+    company: SupplierReference,
     sku: text,
     /** The supplier the edit was made from, null when none. */
     base: Type.Optional(
-      Type.Union([Type.Null(), object({ company: mappedReference('company'), sku: text })]),
+      Type.Union([Type.Null(), object({ company: SupplierReference, sku: text })]),
     ),
   }),
 ])
@@ -442,11 +446,11 @@ export const ConfirmFillChange = object({
 export const COMPANY_PART_NUMBER_MAX_CHARACTERS = 100
 
 /**
- * A company part to add: a manufacturer, which may be a draft, with an MPN, or a supplier with a
- * SKU.
+ * A company part to add: a manufacturer with an MPN, or a supplier with a SKU. Either company may
+ * be one of the batch's drafts, of that role's kind.
  */
 export const CompanyPartChoice = object({
-  company: ManufacturerReference,
+  company: PartCompanyReference,
   number: Type.String({ minLength: 1, maxLength: COMPANY_PART_NUMBER_MAX_CHARACTERS }),
 })
 
@@ -698,6 +702,8 @@ export const BatchRecord = object({
   draft_offers: Type.Optional(Type.Array(RecordDraftOffer, { minItems: 1, maxItems: 34 })),
   /** The batch's catalogue draft this record is. */
   catalogue_draft: Type.Optional(object({ draft_id: Id, kind: CatalogueDraftKindSchema })),
+  /** The new supplier of the batch's settings this record is. */
+  supplier_draft: Type.Optional(object({ draft_id: Id })),
   /** On a draft: this deployment can't create catalogue records yet, so nothing is created. */
   catalogue_unapplied: Type.Optional(Type.Literal(true)),
   /** Present when Capture maps the record to one in the target. */
@@ -968,6 +974,7 @@ export interface RecordSnapshot {
   lots: readonly { id: string; part_subject_id: string | null; retired: boolean }[]
   observations: readonly Observation[]
   catalogue_drafts: readonly CaptureCatalogueDraftRecordDto[]
+  reference_drafts: readonly CaptureReferenceDraftRecordDto[]
 }
 
 export interface RecordScope {
@@ -1372,8 +1379,13 @@ export function applyRecordChange(
         if (target.kind !== 'supplier_part') {
           throw invalid()
         }
-        requireRole(snapshot, operation.company, 'supplier')
-        const supplier = { company: operation.company, sku: operation.sku }
+        const company = operation.company
+        if (!('draft_id' in company)) {
+          requireRole(snapshot, company, 'supplier')
+        } else if (!supplierDraft(snapshot, company.draft_id)) {
+          throw new RecordEditError('supplier_draft_missing')
+        }
+        const supplier = { company, sku: operation.sku }
         requireBase({ base: operation.base, current: spec.supplier, next: supplier }, partId)
         next.set(partId, { ...spec, supplier })
         break

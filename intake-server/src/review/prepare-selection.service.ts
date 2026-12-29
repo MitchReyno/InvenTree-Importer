@@ -10,6 +10,7 @@ import {
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
   maxCatalogueEffects,
+  type CompanyBinding,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import {
@@ -43,12 +44,21 @@ import {
   type ManualAttachmentRead,
 } from './part-attachments.service.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import {
+  knownCompanies,
+  knownPartBindings,
+  knownRecordBindings,
+  supportedPlan,
+} from './effects-plan.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
-import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import {
-  catalogueFor,
+  partSupplierDraftId,
+  planDrafts,
+  type CatalogueBinding,
+} from '#/execution/effects/catalogue-plan.ts'
+import {
+  draftsOfParts,
   knownCatalogueBindings,
   lotOfDraft,
   draftedValueIssues,
@@ -60,6 +70,7 @@ import {
 import {
   catalogueDetailReads,
   madeCatalogueReads,
+  type MadeBinding,
   madeRecordUsable,
   catalogueNotes,
   observeCatalogueClashes,
@@ -186,6 +197,8 @@ interface PreparationContext {
   parts: PartBinding[]
   /** The catalogue drafts the Parts need, with any an earlier run created. */
   catalogue: CatalogueBinding[]
+  /** The new suppliers the lots need, likewise. */
+  companies: CompanyBinding[]
   partTransfers: PartTransfer[]
   /** Each selected lot's settled Match outcome, which pass 3 measures against. */
   matchStandings: ValidationStanding[]
@@ -206,6 +219,14 @@ function lotOfPart({ capture, material }: PreparationContext, partSubjectId: str
   return material.effects.find(({ lot_id: lotId }) =>
     capture.snapshot.lots.some((lot) => lot.id === lotId && lot.part_subject_id === partSubjectId),
   )!.lot_id
+}
+
+function lotOfMade(context: PreparationContext, made: MadeBinding) {
+  if ('kind' in made) {
+    return lotOfDraft(context.material, made.draftId)
+  }
+  const part = context.parts.find((item) => partSupplierDraftId(item) === made.draftId)!
+  return lotOfPart(context, part.subjectId)
 }
 
 async function boundedRead(
@@ -248,17 +269,18 @@ async function observePreparation(
       label: string
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
-      made?: CatalogueBinding
+      made?: MadeBinding
       /** What to say of a record an earlier round made, once `found` with something else, or not. */
       madeIssue?: (found: boolean) => ManualIssueDto
     }
   >()
-  for (const read of madeCatalogueReads(catalogueFor(context.catalogue, context.parts))) {
+  for (const read of madeCatalogueReads(
+    draftsOfParts(context.catalogue, context.companies, context.parts),
+  )) {
     requests.set(`${read.model}:${read.pk}`, {
       ...read,
       label: draftName(read.made),
-      madeIssue: (found) =>
-        madeRecordIssue(read.made, lotOfDraft(context.material, read.made.draftId), found),
+      madeIssue: (found) => madeRecordIssue(read.made, lotOfMade(context, read.made), found),
     })
   }
   for (const effect of context.material.effects) {
@@ -538,6 +560,13 @@ export async function prepareSelection(
           parts,
           claims,
         )
+        const { companies } = await knownCompanies(
+          client,
+          selected.capture.source,
+          selected.material,
+          parts,
+          claims,
+        )
         const unusable = [
           ...priorDraftIssues(selected.material, refused),
           ...repeatedDraftIssues(selected.material, catalogue),
@@ -593,6 +622,7 @@ export async function prepareSelection(
           reviewBytes,
           parts,
           catalogue,
+          companies,
           partTransfers,
           matchStandings: gate.standings,
           madeBefore: await madeByEarlierRounds(
@@ -664,7 +694,7 @@ export async function prepareSelection(
     retained.matchStandings,
     deadline,
     changeReads(retained.material, retained.matchStandings, {
-      catalogue: retained.catalogue,
+      drafts: planDrafts(retained),
       madeBefore: retained.madeBefore,
       changesExistingParts: existingPartChangesAdmitted(retained.binding.capability),
       ...(datasheetPlacementAdmitted(retained.binding.capability)
@@ -723,7 +753,7 @@ export async function prepareSelection(
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
             placesDatasheets: datasheetPlacementAdmitted(binding.capability),
-            catalogue: retained.catalogue,
+            drafts: planDrafts(retained),
             madeBefore: retained.madeBefore,
           },
         )
@@ -772,7 +802,13 @@ export async function prepareSelection(
             retained.parts,
             retained.partTransfers,
             {
-              ...(await knownRecordBindings(client, capture.source, material, claims)),
+              ...(await knownRecordBindings(
+                client,
+                capture.source,
+                material,
+                retained.parts,
+                claims,
+              )),
               catalogue: retained.catalogue,
             },
             stage,

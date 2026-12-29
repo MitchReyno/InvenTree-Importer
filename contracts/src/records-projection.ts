@@ -7,6 +7,8 @@ import {
 } from './capture-location.ts'
 import {
   isDraftReference,
+  supplierDraft,
+  supplierDraftsInUse,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
   type DraftReferenceDto,
@@ -507,7 +509,7 @@ function originsFromOne(
     supplier: () =>
       when(
         spec.supplier !== null &&
-          existingPk(catalogue?.supplier?.company) === spec.supplier.company.pk,
+          existingPk(catalogue?.supplier?.company) === specPk(spec.supplier.company),
         catalogue?.supplier && company(catalogue.supplier),
         existingPk(catalogue?.supplier?.company),
       ),
@@ -515,7 +517,7 @@ function originsFromOne(
       when(
         spec.supplier !== null &&
           catalogue?.supplier?.sku === spec.supplier.sku &&
-          existingPk(catalogue.supplier.company) === spec.supplier.company.pk,
+          existingPk(catalogue.supplier.company) === specPk(spec.supplier.company),
         catalogue?.supplier,
         catalogue?.supplier?.sku ?? undefined,
       ),
@@ -603,7 +605,7 @@ const NEAREST: Record<CatalogueUnsupportedReason, string> = {
   parameter_category_incompatible: 'Choose a category this template applies to.',
   category_not_applicable: 'Choose an existing category first.',
   new_manufacturer: 'Use an existing manufacturer company.',
-  new_supplier: 'Use an existing supplier company.',
+  new_supplier: 'Use an existing supplier, or the new one in this batch’s settings.',
   supplier_sku_missing: 'Enter the supplier’s SKU.',
   supplier_price_unsupported: 'Record the price in InvenTree after approval.',
   company_role_incompatible: 'Choose a company set up for that role.',
@@ -619,7 +621,7 @@ const WHY: Record<CatalogueUnsupportedReason, string> = {
   parameter_category_incompatible: "This parameter template does not apply to the Part's category.",
   category_not_applicable: 'This parameter waits for an existing category.',
   new_manufacturer: 'Creating a manufacturer is not supported yet.',
-  new_supplier: 'Creating a supplier is not supported yet.',
+  new_supplier: 'Records doesn’t create suppliers; Capture’s batch settings can add one.',
   supplier_sku_missing: 'A supplier part needs a SKU.',
   supplier_price_unsupported: 'Supplier prices are not supported yet.',
   company_role_incompatible: 'This company is not set up for that role in InvenTree.',
@@ -748,12 +750,27 @@ type SpecReference = { observation_id: string; pk: string } | DraftReferenceDto
 export const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDto['type']> = {
   category: 'category',
   manufacturer: 'company',
+  company: 'company',
   parameter_template: 'parameter_template',
   // A link is listed with the templates, as Records has no type of its own for it.
   category_parameter: 'parameter_template',
 }
 
 type Made = ReturnType<typeof madeRecords>
+
+/** The draft a record is, and that this deployment can't create a catalogue one. */
+function draftFields(
+  draft: DraftReferenceDto | undefined,
+  catalogueCreation: boolean,
+): Pick<BatchRecordDto, 'catalogue_draft' | 'supplier_draft' | 'catalogue_unapplied'> {
+  if (!draft) {
+    return {}
+  }
+  if (draft.kind === 'company') {
+    return { supplier_draft: { draft_id: draft.draft_id } }
+  }
+  return { catalogue_draft: draft, ...(catalogueCreation ? {} : { catalogue_unapplied: true }) }
+}
 
 /** Mapped records already exist; a draft may; tags apply to the Parts the batch creates. */
 function sharedState(
@@ -766,10 +783,14 @@ function sharedState(
   return { state: value.type === 'tag' ? 'update' : 'exists' }
 }
 
+const DRAFT_KEY_PREFIXES: Partial<Record<DraftReferenceDto['kind'], string>> = {
+  manufacturer: 'company:manufacturer',
+  company: 'company:supplier',
+}
+
 /** A draft's record key: by kind, so a draft never collides with an existing record's key. */
 function draftRecordKey(reference: DraftReferenceDto) {
-  const prefix = reference.kind === 'manufacturer' ? 'company:manufacturer' : reference.kind
-  return `${prefix}:draft:${reference.draft_id}`
+  return `${DRAFT_KEY_PREFIXES[reference.kind] ?? reference.kind}:draft:${reference.draft_id}`
 }
 
 function draftName(drafts: Drafts, draftId: string) {
@@ -811,7 +832,7 @@ function companyDecisionDetail(
   catalogueCreation: boolean,
 ) {
   if (role === 'supplier') {
-    return 'Creating a supplier here is not supported yet. Use an existing company or pick another.'
+    return 'Use an existing company, or a new supplier added in Capture’s batch settings.'
   }
   if (catalogueCreation) {
     return clip(`Use an existing company, pick another, or create ${name} as a new manufacturer.`)
@@ -915,13 +936,18 @@ export function projectRecords({
 
   const made = madeRecords(roundRecords)
 
-  const draftLabel = (draftId: string) => catalogueDraftLabel(drafts, made, draftId, label)
+  const draftLabel = ({ draft_id: draftId, kind }: DraftReferenceDto) => {
+    if (kind !== 'company') {
+      return catalogueDraftLabel(drafts, made, draftId, label)
+    }
+    const name = supplierDraft(capture, draftId)?.value.name
+    const exists = made.has({ kind: 'draft', subject_id: draftId })
+    return name === undefined ? 'Missing draft' : clip(exists ? name : `${name} (new)`)
+  }
 
   /** A spec reference's label: an observed record's, or a draft's. */
   const referenceLabel = (reference: SpecReference, fallback: string) =>
-    isDraftReference(reference)
-      ? draftLabel(reference.draft_id)
-      : label(reference.observation_id, fallback)
+    isDraftReference(reference) ? draftLabel(reference) : label(reference.observation_id, fallback)
 
   // Retired and excluded lots add nothing to the target.
   const activeLots = capture.lots.filter((lot) => !lot.retired && !lot.excluded)
@@ -1222,7 +1248,7 @@ export function projectRecords({
     share(
       draftRecordKey(reference),
       DRAFT_RECORD_TYPES[reference.kind],
-      draftLabel(reference.draft_id),
+      draftLabel(reference),
       null,
       partId,
       undefined,
@@ -1233,6 +1259,9 @@ export function projectRecords({
   // Every active draft is listed, used or not, so the operator can edit or retire it.
   for (const draft of drafts.values()) {
     shareDraft({ draft_id: draft.draft_id, kind: draft.kind }, null)
+  }
+  for (const { draft_id } of supplierDraftsInUse(capture)) {
+    shareDraft({ draft_id, kind: 'company' }, null)
   }
 
   // An edit of a shared record rewrites captured specs, so one that only accepted agent values use
@@ -1303,8 +1332,7 @@ export function projectRecords({
       target: value.target,
       part_ids: value.parts,
       ...(value.mapped ? { mapped: value.mapped } : {}),
-      ...(value.draft ? { catalogue_draft: value.draft } : {}),
-      ...(value.draft && !catalogueCreation ? { catalogue_unapplied: true as const } : {}),
+      ...draftFields(value.draft, catalogueCreation),
     })
   }
 
@@ -1404,7 +1432,7 @@ export function projectRecords({
           fields: [
             field(
               'company',
-              label(spec.supplier.company.observation_id, spec.supplier.company.pk),
+              referenceLabel(spec.supplier.company, specPk(spec.supplier.company)),
               origin.supplier(),
             ),
             field('sku', spec.supplier.sku, origin.sku()),

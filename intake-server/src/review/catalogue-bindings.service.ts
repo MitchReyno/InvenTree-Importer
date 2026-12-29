@@ -11,14 +11,20 @@ import {
   referencesOf,
   type CatalogueBinding,
 } from '#/execution/effects/catalogue-plan.ts'
-import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
+import {
+  logicalEffectKey,
+  namedSuppliers,
+  type CompanyBinding,
+  type PartBinding,
+} from '#/execution/effects/effects-plan.ts'
 import {
   changeDraftIds,
   type ExistingPartChange,
 } from '#/execution/effects/existing-part-changes.ts'
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
-import { draftIssue, draftName, refusedValueIssues } from './catalogue-material.ts'
+import { draftIssue, draftName, refusedValueIssues, shortened } from './catalogue-material.ts'
+import { issue } from './issue.ts'
 import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
@@ -29,10 +35,12 @@ interface KnownCatalogue {
   refused: { binding: CatalogueBinding; code: PriorRefusal }[]
 }
 
-/** The manufacturers drafted for parts to add to existing Parts, in lot order. */
+/** The manufacturers drafted for parts to add to existing Parts, in lot order. A supplier is not one. */
 function changeDrafts({ partChanges }: Pick<ManualMaterial, 'partChanges'>) {
   return [...partChanges.values()].flatMap(({ companies }) =>
-    companies.flatMap(({ company }) => ('draft_id' in company ? [company.draft_id] : [])),
+    companies.flatMap(({ role, company }) =>
+      role === 'manufacturer' && 'draft_id' in company ? [company.draft_id] : [],
+    ),
   )
 }
 
@@ -89,6 +97,19 @@ export function catalogueFor(
 ) {
   const drafts = new Map(catalogue.map((binding) => [binding.draftId, binding]))
   return orderedCatalogue(parts, drafts, changeDraftIds(changes))
+}
+
+/** The drafts a plan's new Parts use: the catalogue's, then the suppliers. */
+export function draftsOfParts(
+  catalogue: readonly CatalogueBinding[],
+  companies: readonly CompanyBinding[],
+  parts: readonly PartBinding[],
+): (CatalogueBinding | CompanyBinding)[] {
+  const suppliers = namedSuppliers(parts, [])
+  return [
+    ...catalogueFor(catalogue, parts),
+    ...companies.filter(({ draftId }) => suppliers.has(draftId)),
+  ]
 }
 
 /** The drafts as approval binds them: preparation has already named any it couldn't use. */
@@ -191,10 +212,21 @@ export function repeatedDraftIssues(
   material: Pick<ManualMaterial, 'catalogue' | 'companies'>,
   catalogue: readonly CatalogueBinding[],
 ) {
-  const seen = new Set(
-    material.companies.map((company) => companyRecordKey(storedText(company.spec.name))),
-  )
-  return catalogue
+  const seen = new Set<string>()
+  const suppliers = material.companies.flatMap(({ spec: { name } }) => {
+    const key = companyRecordKey(storedText(name))
+    if (!seen.has(key)) {
+      seen.add(key)
+      return []
+    }
+    return [
+      issue(
+        'supplier_draft_repeated',
+        `This batch adds the supplier “${shortened(name)}” twice, and InvenTree would refuse the second. Choose one of them for both in Records.`,
+      ),
+    ]
+  })
+  const drafts = catalogue
     .filter((binding) => !binding.prior)
     .flatMap((binding) => {
       const key = catalogueRecordKey(catalogue, binding)
@@ -211,4 +243,5 @@ export function repeatedDraftIssues(
         ),
       ]
     })
+  return [...suppliers, ...drafts]
 }

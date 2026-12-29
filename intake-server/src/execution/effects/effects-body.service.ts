@@ -11,9 +11,9 @@ import { sentDetails } from './stock-line-details.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { provenDeleted, supportedStates } from './effects-state.service.ts'
 import { dependencyMet, recordUsable } from './state-rules.ts'
-import { partSpecDraftIds, type InventoryPartSpecDto } from '@invimport/contracts'
+import { mappedPartSpec, type InventoryPartSpecDto } from '@invimport/contracts'
 import { catalogueCreateBody, plannedPartSpec, resolvedInput, usablePks } from './catalogue-body.ts'
-import { isCatalogueCreateKind } from './catalogue-plan.ts'
+import { isCatalogueCreateKind, planDrafts } from './catalogue-plan.ts'
 import type { EffectStep } from './effects-step.ts'
 import { isCompanyPartKind } from './existing-part-changes.ts'
 
@@ -92,9 +92,7 @@ export async function supportedCreateBody(
   if (step.kind === 'create_part') {
     const binding = plan.parts.find((part) => part.subjectId === step.partSubjectId)!
     // A Part that names no draft has nothing to wait for.
-    const states = partSpecDraftIds(binding.spec).length
-      ? await supportedStates(pool, runId, plan)
-      : []
+    const states = mappedPartSpec(binding.spec) ? [] : await supportedStates(pool, runId, plan)
     return partCreateBody(plannedPartSpec(plan, binding, usablePks(states)))
   }
   if (step.kind === 'part_attachment') {
@@ -115,19 +113,19 @@ export async function supportedCreateBody(
   if (!part) {
     return null
   }
-  if (step.kind === 'parameter' || step.kind === 'manufacturer') {
-    const input = plan.catalogue?.length
-      ? resolvedInput(step.input, usablePks(await supportedStates(pool, runId, plan)))
-      : step.input
-    if (!input || step.kind === 'manufacturer') {
-      return input && { ...input, part }
-    }
+  const input = planDrafts(plan).length
+    ? resolvedInput(step.input, usablePks(await supportedStates(pool, runId, plan)))
+    : step.input
+  if (!input) {
+    return null
+  }
+  if (step.kind === 'parameter') {
     return { ...input, model_type: parameterModelType(plan), model_id: part }
   }
   if (step.kind === 'supplier' && step.dependencies.length > 1) {
-    return supplierCreateBody(pool, runId, plan, step, part)
+    return supplierCreateBody(pool, runId, plan, step.partSubjectId, { ...input, part })
   }
-  return { ...step.input, part }
+  return { ...input, part }
 }
 
 /** What a new Part is created with, once every record its spec names has a PK. */
@@ -201,16 +199,16 @@ async function supplierCreateBody(
   pool: Pool,
   runId: string,
   plan: EffectsPlan,
-  step: EffectOperation,
-  part: string,
+  subjectId: string,
+  body: SupportedCreateBody,
 ): Promise<SupportedCreateBody | null> {
   const manufacturer = (await supportedStates(pool, runId, plan)).find(
-    (state) => state.operationKey === logicalEffectKey(step.partSubjectId, 'manufacturer'),
+    (state) => state.operationKey === logicalEffectKey(subjectId, 'manufacturer'),
   )
   if (manufacturer?.certainty !== 'confirmed' || manufacturer.remotePks.length !== 1) {
     return null
   }
-  return { ...step.input, part, manufacturer_part: manufacturer.remotePks[0] }
+  return { ...body, manufacturer_part: manufacturer.remotePks[0] }
 }
 
 /** A new location's PK comes only from its confirmed single-PK create; `undefined` waits. */

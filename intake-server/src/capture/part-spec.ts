@@ -7,6 +7,7 @@ import {
   type CaptureCatalogueDraftRecordDto,
   type CaptureObservationDto,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -44,12 +45,13 @@ export function validatePartSpec(
   contextId: string,
   observations: readonly CaptureObservationDto[],
   drafts: readonly CaptureCatalogueDraftRecordDto[] = [],
+  suppliers: Pick<CaptureSnapshotDto, 'reference_drafts'> = { reference_drafts: [] },
 ) {
   if (!approvedTagNamesValid(spec.tags)) {
     throw new PartSpecError('invalid_or_duplicate_tag_name')
   }
   try {
-    checkPartSpecDrafts(spec, drafts)
+    checkPartSpecDrafts(spec, drafts, suppliers)
   } catch (error) {
     if (error instanceof CatalogueDraftError) {
       // TODO(#739): the contract error is dropped; keep it as the cause.

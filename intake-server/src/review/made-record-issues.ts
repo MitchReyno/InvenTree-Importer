@@ -1,5 +1,6 @@
 import type { ManualIssueDto } from '@invimport/contracts'
 import type { CatalogueRecord } from '#/execution/effects/catalogue-plan.ts'
+import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
 import { draftIssue, draftName, shortened } from './catalogue-material.ts'
 import { issue } from './model.ts'
 
@@ -17,7 +18,7 @@ function problem(
 }
 
 export function madeRecordIssue(
-  record: CatalogueRecord,
+  record: CatalogueRecord | CompanyBinding,
   lotId: string,
   found: boolean,
 ): ManualIssueDto {
@@ -25,7 +26,9 @@ export function madeRecordIssue(
     changed: 'can no longer be used. Look at it in InvenTree, or draft a new one.',
     deleted: 'draft a new one.',
   })
-  return draftIssue(codeOf(found), message, record, lotId)
+  return 'kind' in record
+    ? draftIssue(codeOf(found), message, record, lotId)
+    : issue(codeOf(found), message, lotId)
 }
 
 export function madePartIssue(name: string, lotId: string, found: boolean): ManualIssueDto {

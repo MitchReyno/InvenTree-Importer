@@ -95,6 +95,49 @@ describe('made-records.service', () => {
     })
   })
 
+  test('a new supplier the settings chose is among them, and says what changed since', async () => {
+    const { batch, keys, plan, read } = await appliedRecords()
+    const [supplier] = plan.companies!
+    const supplied = (value: object = {}, chosen = true) => {
+      const snapshot = batch()
+      const { name, description, isManufacturer, logo } = supplier!.spec
+      snapshot.reference_drafts.push({
+        draft_id: supplier!.draftId,
+        kind: 'company',
+        value: {
+          name,
+          description,
+          also_manufacturer: isManufacturer,
+          logo: logo && { version_id: logo.versionId },
+          ...value,
+        },
+      } as never)
+      if (chosen) {
+        const selection = { mode: 'draft', draft_id: supplier!.draftId } as const
+        Object.assign(snapshot.settings_intent!.value, { supplier: { absent: false, selection } })
+      }
+      return snapshot
+    }
+    const round = async (snapshot: CaptureSnapshotDto) =>
+      (await read(snapshot)).find(
+        (made) => 'subject_id' in made && made.subject_id === supplier!.draftId,
+      )?.round
+    assert.isDefined(keys.createCompany)
+    const made = await round(supplied())
+    assert.deepInclude(made, { outcome: 'made' })
+    assert.notProperty(made, 'changed_since')
+    assert.deepInclude(await round(supplied({ name: 'Rockby' })), {
+      changed_since: true,
+      made_as: supplier!.spec.name,
+    })
+    for (const value of [{ description: 'Reels' }, { logo: { version_id: testId('e', 1) } }]) {
+      const changed = await round(supplied(value))
+      assert.isTrue(changed!.changed_since)
+      assert.notProperty(changed, 'made_as')
+    }
+    assert.isUndefined(await round(supplied({}, false)), 'nothing in the batch uses it now')
+  })
+
   test('what InvenTree refused is left out, though its Part was made', async () => {
     const { apply, read } = await newRecords({ makes: 'each' }, ([method, kind]) =>
       method === 'sendSupported' && kind === 'supplier'

@@ -1736,6 +1736,79 @@ test('every draft is a new record, named as new, and says this deployment doesnâ
   assert.strictEqual(parameter?.label, 'Tolerance (new): 1%')
 })
 
+test('a new supplier is one record, with every Part that names it, and exists once a round made it', () => {
+  const [chosen, named] = [960, 961]
+  const settings = { ...draftSettings(id(1)), default_location_draft: null }
+  const supplier = (n: number, name: string) =>
+    draft(n, 'company', { name, description: '', also_manufacturer: false, logo: null })
+  const input = {
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: {
+      ...capture,
+      settings_intent: {
+        ...settings,
+        value: {
+          ...settings.value,
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: id(chosen) } },
+        },
+      },
+      reference_drafts: [
+        supplier(chosen, 'Rockby'),
+        supplier(named, 'Mouser'),
+        supplier(962, 'Old'),
+      ],
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? {
+              ...part,
+              choice: {
+                mode: 'create',
+                spec: {
+                  ...specB,
+                  supplier: { company: { draft_id: id(named), kind: 'company' }, sku: 'M-1' },
+                },
+              },
+            }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto,
+    processing: undefined,
+    lotGroups: null,
+  }
+  const result = projectRecords(input)
+  validate('BatchRecords', result)
+  const suppliers = (records: typeof result.records) =>
+    records
+      .filter((record) => record.supplier_draft)
+      .map((record) => [record.key, record.label, record.state, record.part_ids])
+  assert.deepEqual(suppliers(result.records), [
+    [`company:supplier:draft:${id(chosen)}`, 'Rockby (new)', 'new', []],
+    [`company:supplier:draft:${id(named)}`, 'Mouser (new)', 'new', [partB]],
+  ])
+  const field = (records: typeof result.records) =>
+    records
+      .find((record) => record.key === `supplier_part:${partB}`)
+      ?.fields?.find(({ name }) => name === 'company')?.value
+  assert.strictEqual(field(result.records), 'Mouser (new)')
+  // It needs no catalogue creation, so nothing says it can't be made.
+  assert.isFalse(
+    result.records.some((record) => record.supplier_draft && record.catalogue_unapplied),
+  )
+
+  const made = projectRecords({
+    ...input,
+    madeRecords: [
+      {
+        kind: 'draft',
+        subject_id: id(named),
+        round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '64' },
+      },
+    ],
+  })
+  assert.deepEqual(suppliers(made.records)[1]!.slice(1, 3), ['Mouser', 'exists'])
+  assert.strictEqual(field(made.records), 'Mouser')
+})
+
 test('with catalogue creation, a value the Part already takes from a draft is not offered again', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,

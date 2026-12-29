@@ -14,7 +14,7 @@ import {
   plannedPartSpec,
   usablePks,
 } from './catalogue-body.ts'
-import { isCatalogueCreateKind } from './catalogue-plan.ts'
+import { isCatalogueCreateKind, planDrafts } from './catalogue-plan.ts'
 import {
   companyRoleFinding,
   partPurchaseableFinding,
@@ -168,7 +168,7 @@ async function plannedPart(
   step: EffectStep,
   body: SupportedCreateBody,
 ): Promise<PlannedPart | null> {
-  const states = plan.catalogue?.length ? await supportedStates(pool, runId, plan) : []
+  const states = planDrafts(plan).length ? await supportedStates(pool, runId, plan) : []
   if ('kind' in step) {
     const binding = plan.parts.find((part) => part.subjectId === step.partSubjectId)
     if (step.kind !== 'create_part' || !binding) {

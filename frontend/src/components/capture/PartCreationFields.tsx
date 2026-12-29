@@ -1,6 +1,10 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray } from 'react-hook-form'
-import { specReferenceLabel, type CaptureObservationDto } from '@invimport/contracts'
+import {
+  specReferenceLabel,
+  supplierDraftsInUse,
+  type CaptureObservationDto,
+} from '@invimport/contracts'
 import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
@@ -202,6 +206,10 @@ export function PartCreationFields({
                 batch,
                 (item) => item.mapping?.kind === 'company' && item.mapping.supplier,
               ),
+              ...supplierDraftsInUse(batch).map(({ draft_id, value }) => ({
+                value: `draft:${draft_id}`,
+                label: `${value.name} (new)`,
+              })),
             ]}
             value={field.value}
             disabled={disabled}

@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureSettingsIntentDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
 import {
   catalogueMaterial,
   catalogueSnapshot,
@@ -9,6 +10,13 @@ import {
 } from '#test/support/catalogue-snapshot.ts'
 import { reviewVectorSnapshot, VECTOR_LOT_A, VECTOR_PART } from '#test/support/review-vectors.ts'
 
+const batchSettings = (
+  selection: CaptureSettingsIntentDto['supplier']['selection'],
+): CaptureSettingsIntentDto => ({
+  supplier: { absent: false, selection },
+  order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+  shared_tags: { manual: [], auto: false },
+})
 const codes = (snapshot: CaptureSnapshotDto, creates = true) =>
   catalogueMaterial(snapshot, creates).issues.map(({ code, lot_id }) => [code, lot_id])
 const digest = (snapshot: CaptureSnapshotDto, id: string) =>
@@ -77,5 +85,46 @@ describe('review of a Part made from catalogue drafts', () => {
       assert.deepEqual(issue.catalogue, { draft_id: MEMORY, kind: 'category', existing: null })
     }
     assert.deepEqual(codes(catalogueSnapshot({ memory: { name: 'I/O & memory' } })), [])
+  })
+
+  describe('and a new supplier', () => {
+    const named = (n: number) => ({ draft_id: testId('e', n), kind: 'company' as const })
+    const snapshot = ({ drafted = 1, chosen = null as number | null, name = 'Rockby' } = {}) => {
+      const supplier = { company: named(1), sku: 'R-1' }
+      const batch = catalogueSnapshot({}, { supplier })
+      const saved = { version: '1', actor_id: batch.actor_id, created_at: batch.updated_at }
+      batch.reference_drafts = Array.from({ length: drafted }, (_, n) => ({
+        ...named(n + 1),
+        value: { name, description: '', also_manufacturer: false, logo: null },
+        ...saved,
+      }))
+      if (chosen !== null) {
+        const intent = batchSettings({ mode: 'draft', draft_id: named(chosen).draft_id })
+        batch.settings_intent = { value: intent, default_location_draft: null, ...saved }
+      }
+      return batch
+    }
+
+    test('the supplier a Part names is planned beside the one the settings choose', () => {
+      const companies = (batch: CaptureSnapshotDto) =>
+        catalogueMaterial(batch).companies.map((item) => [item.draftId, item.onlyForParts])
+      assert.deepEqual(companies(snapshot()), [[named(1).draft_id, true]])
+      // Chosen in the settings too, every line is from it.
+      assert.deepEqual(companies(snapshot({ chosen: 1 })), [[named(1).draft_id, undefined]])
+      assert.deepEqual(companies(snapshot({ chosen: 2, drafted: 2 })), [
+        [named(2).draft_id, undefined],
+        [named(1).draft_id, true],
+      ])
+    })
+
+    test('changing it voids the review of its Part, and a missing one blocks the lots', () => {
+      const [plain, renamed] = [snapshot(), snapshot({ name: 'Rockby Electronics' })]
+      assert.notStrictEqual(digest(renamed, VECTOR_PART), digest(plain, VECTOR_PART))
+      assert.notStrictEqual(digest(renamed, VECTOR_LOT_A), digest(plain, VECTOR_LOT_A))
+      const missing = codes(snapshot({ drafted: 0 })).map(([code]) => code)
+      assert.deepEqual(missing, ['supplier_draft_missing', 'supplier_draft_missing'])
+      const unable = codes(snapshot(), false).map(([code]) => code)
+      assert.deepEqual(unable, ['catalogue_draft_unplanned', 'catalogue_draft_unplanned'])
+    })
   })
 })
