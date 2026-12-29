@@ -1,4 +1,4 @@
-import { AGENT_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import { AGENT_LOT, captureSnapshot } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 
 /** IDs for identity-answer fixtures; the counter keeps them stable in each test file. */
@@ -32,18 +32,29 @@ export const identityRef = (id: string, model: string, pk: string) => ({
   pk,
 })
 
+/** A new Part's spec, with the manufacturer given. */
+export const identitySpec = (manufacturer: object | null = null) => ({
+  name: 'Red LED',
+  category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+  parameters: [],
+  manufacturer,
+  supplier: null,
+  tags: [],
+})
+
 /**
  * A batch with one agent-made LED lot, an observed category and Lite-On as a manufacturer;
- * `part` links the lot to a Part with that choice.
+ * `part` links the lot to a Part with that choice. Checked against the contract, `overrides` too.
  */
-export function identityBatch(part?: { mode: 'unset' } | { mode: 'create'; spec: object }) {
-  return {
-    ...EMPTY_CAPTURE,
+export function identityBatch(
+  part?: { mode: 'unset' } | { mode: 'create'; spec: object } | { mode: 'set'; value: object },
+  overrides: object = {},
+) {
+  return captureSnapshot({
     id: identityId(1),
     title: 'Bench drawer',
     revision: '9',
     cursor: { stream_id: identityId(2), sequence: '9' },
-    archived: false,
     target_context_id: context,
     defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
     parts: part ? [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice: part }] : [],
@@ -67,8 +78,6 @@ export function identityBatch(part?: { mode: 'unset' } | { mode: 'create'; spec:
         supplier: false,
       }),
     ],
-    notes: [],
-    selections: [],
-    catalogue_drafts: [],
-  } as unknown as CaptureSnapshotDto
+    ...overrides,
+  } as Partial<CaptureSnapshotDto>)
 }

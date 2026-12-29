@@ -11,7 +11,13 @@ import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
-import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
+import {
+  IDENTITY_IDS,
+  identityBatch,
+  identityId,
+  identityRef,
+  identitySpec,
+} from '#/test/identity-batch'
 import {
   category as inInventree,
   categoryCatalogue,
@@ -353,14 +359,20 @@ describe('useIdentityAnswer', () => {
   })
 
   /** The batch once a save has drafted the manufacturer the catalogue lacked. */
-  const withMaker = (draftId: string) =>
-    ({
-      ...identityBatch(),
-      revision: '10',
+  const withMaker = (draftId: string, revision = '10', spec?: object) =>
+    identityBatch(spec && { mode: 'create', spec }, {
+      revision,
       catalogue_drafts: [
-        { draft_id: draftId, kind: 'manufacturer', value: { name: 'Kingbright' } },
+        {
+          draft_id: draftId,
+          kind: 'manufacturer',
+          value: { name: 'Kingbright' },
+          version: '10',
+          actor_id: identityId(4),
+          created_at: '2026-12-01T00:00:00.000Z',
+        },
       ],
-    }) as unknown as CaptureSnapshotDto
+    })
 
   /** Answers with a manufacturer the catalogue lacks, whose draft a save returns in the batch. */
   async function answerWithNewMaker(start: () => Promise<CaptureSnapshotDto | boolean>) {
@@ -421,7 +433,7 @@ describe('useIdentityAnswer', () => {
 
   it('starts the Part when a retry is answered for a manufacturer draft sent before it', async () => {
     const draftId = identityId(700)
-    const { save } = await answerWithDraft(draftId, { ...withMaker(draftId), revision: '11' })
+    const { save } = await answerWithDraft(draftId, withMaker(draftId, '11'))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     expect(save.mock.calls[1]).toEqual([
       expect.objectContaining({ kind: 'start_part' }),
@@ -433,9 +445,7 @@ describe('useIdentityAnswer', () => {
   it('keeps the answer when that save shows a Part another session gave another MPN', async () => {
     const draftId = identityId(700)
     const manufacturer = { company: { draft_id: draftId, kind: 'manufacturer' }, mpn: 'OTHER-1' }
-    const spec = { name: 'Red LED', parameters: [], supplier: null, manufacturer }
-    const { parts, lots } = identityBatch({ mode: 'create', spec })
-    const saved = { ...withMaker(draftId), parts, lots, revision: '11' }
+    const saved = withMaker(draftId, '11', identitySpec(manufacturer))
     const { save, report } = await answerWithDraft(draftId, saved)
     save.mockResolvedValue(false)
     await waitFor(() => expect(report).toHaveBeenLastCalledWith(true))
@@ -478,14 +488,7 @@ describe('useIdentityAnswer', () => {
     const user = userEvent.setup()
     const started = identityBatch({
       mode: 'create',
-      spec: {
-        name: 'Red LED',
-        category: identityRef(IDENTITY_IDS.category, 'category', '81'),
-        parameters: [],
-        manufacturer: null,
-        supplier: null,
-        tags: [],
-      },
+      spec: identitySpec(),
     })
     const { save, lines } = show(started)
     await user.click(within(lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
@@ -501,9 +504,10 @@ describe('useIdentityAnswer', () => {
       { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
     )
   })
+
   it('asks which of two like-named manufacturers it is, and sends the one chosen', async () => {
     const user = userEvent.setup()
-    const started = identityBatch({ mode: 'create', spec: { manufacturer: null } })
+    const started = identityBatch({ mode: 'create', spec: identitySpec() })
     const known = started.observations.find((item) => item.model === 'company')!
     const other = { ...known, id: identityId(903), pk: '62', label: 'LITE-ON' }
     const { save, lines } = show({ ...started, observations: [...started.observations, other] })

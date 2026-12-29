@@ -7,12 +7,20 @@ import {
   manufacturersNamed,
   type BatchRecordDto,
   type CaptureSnapshotDto,
+  type CatalogueDraftDto,
   type FieldQuestionDto,
 } from '@invimport/contracts'
+import { nextCapture } from '@invimport/contracts/testing'
 import type { CaptureEdit, Replan } from '#/capture/types'
 import { forgetSent } from '#/records/sent-answers'
 import { deferred } from '#/test/deferred'
-import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
+import {
+  IDENTITY_IDS,
+  identityBatch,
+  identityId,
+  identityRef,
+  identitySpec,
+} from '#/test/identity-batch'
 import { render } from '#/test/render'
 import { ExamineView } from './ExamineView'
 
@@ -30,13 +38,15 @@ import { ExamineView } from './ExamineView'
  * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
  * intake-server `capture.service.ts`), and one whose manufacturer isn't the only one its name could
  * be (`checkNamedManufacturer`, there too), so only a save it could accept is accepted here. A
- * company a session reads joins the server's batch with an event and no new revision (`observe`, there too), and
- * `Batch.tsx` takes what was read since once an answer needs a choice (`takeObservations`). Agents'
- * publishes move the batch's revision on while the page keeps the one it opened with; the server
- * refuses a save naming an older one (`lockCaptureForEdit`), and `Batch.tsx` has it planned again.
+ * company a session reads joins the server's batch with an event and no new revision (`observe`,
+ * there too), and `Batch.tsx` takes what was read since once an answer needs a choice
+ * (`takeObservations`). Agents' publishes move the batch's revision on while the page keeps the one
+ * it opened with; the server refuses a save naming an older one (`lockCaptureForEdit`), and
+ * `Batch.tsx` has it planned again.
  */
 
 const lotId = IDENTITY_IDS.lot
+type Part = CaptureSnapshotDto['parts'][number]
 const AGENT = { mpn: 'LTST-C191KRKT', maker: 'Lite-On' }
 
 const generator = (seed: number) => {
@@ -57,6 +67,7 @@ function sixLots(): CaptureSnapshotDto {
     ...batch.lots[0],
     id: identityId(400 + index),
     label: `Lot ${index}`,
+    contribution_key: identityId(450 + index),
   }))
   const lots = [...others, batch.lots[0]].map((lot, index) => ({
     ...lot,
@@ -65,6 +76,11 @@ function sixLots(): CaptureSnapshotDto {
   const evidence_observations = lots.map((lot, index) => ({
     id: identityId(500 + index),
     evidence_version_id: identityId(600),
+    supersedes_observation_id: null,
+    origin: 'agent',
+    agent_session_id: lot.agent_session_id,
+    operator_edited: false,
+    revision: '1',
     page: 1,
     region: {
       kind: 'pixels',
@@ -81,7 +97,7 @@ function sixLots(): CaptureSnapshotDto {
     lot_id: lot.id,
     suggested_lot_ids: [],
   }))
-  return { ...batch, lots, evidence_observations } as unknown as CaptureSnapshotDto
+  return identityBatch(undefined, { lots, evidence_observations })
 }
 
 const FIELDS = ['mpn', 'manufacturer'] as const
@@ -149,26 +165,20 @@ const canPress = (name: string | RegExp) => button(name)?.disabled === false
 const sentMpn = (change: Parameters<CaptureEdit>[0]) =>
   change.kind === 'start_part' ? change.spec?.manufacturer?.mpn : undefined
 
-/** The batch once the lot's Part is started with the identity, as `start_part` applies it. */
-function withIdentity(batch: CaptureSnapshotDto, manufacturer: object) {
-  const category = identityRef(IDENTITY_IDS.category, 'category', '81')
-  const spec = { name: 'Red LED', category, parameters: [], supplier: null, tags: [] }
-  const choice = { mode: 'create', spec: { ...spec, manufacturer } }
-  return {
-    ...batch,
-    parts: [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice }],
-    lots: batch.lots.map((lot) =>
-      lot.id === lotId
-        ? {
-            ...lot,
-            part_subject_id: IDENTITY_IDS.part,
-            revision: String(Number(lot.revision) + 1),
-            operator_edited: true,
-          }
-        : lot,
-    ),
-  } as CaptureSnapshotDto
-}
+/** The batch once `start_part` has started the lot's Part with the identity. */
+const withIdentity = (batch: CaptureSnapshotDto, manufacturer: object) =>
+  nextCapture(batch, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => {
+    const choice = { mode: 'create', spec: identitySpec(manufacturer) } as Part['choice']
+    return {
+      ...read,
+      parts: [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice }],
+      lots: read.lots.map((lot) =>
+        lot.id === lotId
+          ? { ...lot, part_subject_id: IDENTITY_IDS.part, operator_edited: true }
+          : lot,
+      ),
+    }
+  })
 
 const LIKELY = new Set([
   'type an MPN',
@@ -239,19 +249,19 @@ async function run(seed: number, steps: number) {
     return out.reply.promise
   }
 
-  // Every change to the batch is an event; only an edit raises its revision too.
-  const nextCursor = () => ({
-    ...server.cursor,
-    sequence: String(Number(server.cursor.sequence) + 1),
-  })
-
-  const movedOn = (drafts: readonly object[]) =>
-    ({
-      ...server,
-      cursor: nextCursor(),
-      revision: String(Number(server.revision) + 1),
-      catalogue_drafts: [...server.catalogue_drafts, ...drafts],
-    }) as CaptureSnapshotDto
+  const movedOn = (drafts: readonly CatalogueDraftDto[]) =>
+    nextCapture(server, { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      catalogue_drafts: [
+        ...read.catalogue_drafts,
+        ...drafts.map((draft) => ({
+          ...draft,
+          version: read.revision,
+          actor_id: read.actor_id,
+          created_at: '2026-12-01T00:00:00.000Z',
+        })),
+      ],
+    }))
 
   const view = () => (
     <ExamineView
@@ -276,6 +286,9 @@ async function run(seed: number, steps: number) {
     answer !== null && (answer.mpn !== AGENT.mpn || answer.maker !== AGENT.maker || chosen !== null)
 
   /** What the server makes of the manufacturer sent, by the name it was found from. */
+  // The question is checked first, and one that moved on is refused whatever the name means.
+  const stillAsked = () => asking.fields.length > 0 && out!.basis === asking.basis.repeat(64)
+
   const makerVerdict = () => {
     const { change, name } = out!
     if (typeof name !== 'string') {
@@ -347,20 +360,19 @@ async function run(seed: number, steps: number) {
       can: () =>
         out !== null &&
         out.revision === server.revision &&
-        makerVerdict() === 'taken' &&
-        (out.basis === undefined ||
-          (asking.fields.length > 0 && out.basis === asking.basis.repeat(64))),
+        stillAsked() &&
+        makerVerdict() === 'taken',
       act: async () => {
         const { change, reply: sent } = out!
         out = null
         const drafts =
           change.kind === 'catalogue_draft' && change.op === 'create' ? change.drafts : []
-        server = movedOn(drafts)
-        batch = server
         const given = editedManufacturer(change)
+        server = given
+          ? withIdentity(server, { company: given, mpn: sentMpn(change)! })
+          : movedOn(drafts)
+        batch = server
         if (given) {
-          server = withIdentity(server, { company: given, mpn: sentMpn(change)! })
-          batch = server
           const pks = manufacturersNamed(server, answer!.maker).map(({ pk }) => pk)
           const pk = isDraftReference(given) ? undefined : given.pk
           expect(pk, 'the company saved').toBe(pks.length > 1 ? chosen : pks[0])
@@ -381,7 +393,11 @@ async function run(seed: number, steps: number) {
       },
     },
     'name the companies': {
-      can: () => out !== null && out.revision === server.revision && makerVerdict() === 'ambiguous',
+      can: () =>
+        out !== null &&
+        out.revision === server.revision &&
+        stillAsked() &&
+        makerVerdict() === 'ambiguous',
       act: async () => {
         const { reply: sent } = out!
         out = null
@@ -422,14 +438,17 @@ async function run(seed: number, steps: number) {
         ])
         const read = { ...company, id: identityId(800 + Number(pk)), pk, label }
         if (!server.observations.some(({ id }) => id === read.id)) {
-          const observations = [...server.observations, read]
-          server = { ...server, observations, cursor: nextCursor() }
+          server = nextCapture(server, { events: 1 }, (held) => ({
+            ...held,
+            observations: [...held.observations, read],
+          }))
         }
       },
     },
     'plan it again': {
       can: () =>
-        out !== null && (out.revision !== server.revision || makerVerdict() === 'moved on'),
+        out !== null &&
+        (out.revision !== server.revision || (stillAsked() && makerVerdict() === 'moved on')),
       act: async () => {
         const next = out!.replan(server)
         if ('problem' in next) {

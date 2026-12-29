@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { identityAnswerEdits, identityAnswerKind } from './identity-answer'
-import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
+import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
 
 const ids = () => {
   let n = 0
@@ -188,7 +188,7 @@ describe('identityAnswerEdits', () => {
   })
 
   it('takes no identity edit for a lot mapped to an existing Part', () => {
-    const batch = identityBatch({ mode: 'existing' } as never)
+    const batch = identityBatch({ mode: 'set', value: identityRef(identityId(904), 'part', '7') })
     expect(identityAnswerKind(batch, IDENTITY_IDS.lot)).toBeUndefined()
   })
 })

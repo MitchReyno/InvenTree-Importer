@@ -465,7 +465,7 @@ function makerOf({ parts: [{ choice }] }: CaptureSnapshotDto) {
   return choice.mode === 'create' ? choice.spec.manufacturer : null
 }
 
-/** A lot whose quantity, or other `field`, is asked and holds approval, until it is answered. */
+/** A lot asked for its quantity, which holds approval, or for its manufacturer, until answered. */
 function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   const server = batchServer(
     editedRead(fixture, (read) => ({
@@ -485,8 +485,10 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   const answered = () =>
     field === 'manufacturer' ? makerOf(server.batch) !== null : answers.length > 0
 
-  // An asked identity holds the lot's stages, and its other fields only approval (`fieldLine`).
-  const line = field === 'manufacturer' ? 'holds_stages' : 'holds_approval'
+  // By the default settings, a quantity not known holds approval, and a manufacturer read with low
+  // confidence is used and only asked about (`valueOutcome` and `askedLines` in contracts).
+  const holds = field === 'quantity'
+  const line = holds ? 'holds_approval' : 'question'
 
   const message = 'Answer the question about this lot’s quantity before approving it.'
   server.on('GET /api/v1/batches/{id}/manual', () => {
@@ -494,7 +496,7 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
     const issue = { code: 'field_unanswered', message, lot_id: lotId, run_id: null }
     return {
       ...workspace,
-      lots: workspace.lots.map((lot) => ({ ...lot, issues: answered() ? [] : [issue] })),
+      lots: workspace.lots.map((lot) => ({ ...lot, issues: holds && !answered() ? [issue] : [] })),
     }
   })
   server.on('GET /api/v1/batches/{id}/records', () => {
