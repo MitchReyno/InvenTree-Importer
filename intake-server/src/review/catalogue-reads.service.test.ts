@@ -187,7 +187,7 @@ describe('catalogue-reads.service', () => {
           true,
           forParts,
           LOT,
-          '“Rockby”: it already has a company of that name with no email. Use it instead.',
+          '“Rockby”: it already has a company of that name with no email (#9). Use it instead.',
         ],
         [false, forParts, LOT, 'Mark it as a supplier there, then use it instead.'],
         [true, {}, null, 'Use it instead in Batch settings.'],
@@ -205,7 +205,10 @@ describe('catalogue-reads.service', () => {
       useClock(t, manualClock().clock)
       const name = 'R'.repeat(100)
       const binding = supplierBinding({ spec: { ...supplierBinding().spec, name } })
-      const { issues } = await check([{ ...company, name, is_supplier: false }], binding)
+      const { issues } = await check(
+        [{ ...company, pk: '9'.repeat(19), name, is_supplier: false }],
+        binding,
+      )
       // `observed` holds each issue to its contract, whose message has at most 256 characters.
       assert.include(issues[0]!.message, 'Mark it as a supplier there')
     })

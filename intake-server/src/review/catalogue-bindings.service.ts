@@ -258,6 +258,7 @@ export function repeatedDraftIssues(
   material: LotMaterial & Pick<ManualMaterial, 'companies'>,
   parts: readonly PartBinding[],
   catalogue: readonly CatalogueBinding[],
+  companies: readonly CompanyBinding[],
 ) {
   const seen = new Set<string>()
   const suppliers = material.companies.flatMap(({ spec: { name } }) => {
@@ -273,13 +274,17 @@ export function repeatedDraftIssues(
       ),
     ]
   })
-  const supplierKeys = new Set(seen)
+  // One an earlier round made is a company InvenTree has, which the check of its records finds.
+  const supplierKeys = new Set(
+    companies.filter(({ prior }) => !prior).map(({ spec }) => companyRecordKey(spec.name)),
+  )
+  const drafted = new Set(supplierKeys)
   const drafts = catalogue
     .filter((binding) => !binding.prior)
     .flatMap((binding) => {
       const key = catalogueRecordKey(catalogue, binding)
-      if (!seen.has(key)) {
-        seen.add(key)
+      if (!drafted.has(key)) {
+        drafted.add(key)
         return []
       }
       return [

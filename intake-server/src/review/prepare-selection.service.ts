@@ -595,7 +595,7 @@ export async function prepareSelection(
         const unusable = [
           ...priorDraftIssues(selected.material, parts, { catalogue, refused }),
           ...priorSupplierIssues(selected.material, parts, refusedSuppliers),
-          ...repeatedDraftIssues(selected.material, parts, catalogue),
+          ...repeatedDraftIssues(selected.material, parts, catalogue, companies),
           ...partTextIssues(selected.material, parts, selected.capture.snapshot),
           ...batchRecordTextIssues(selected.material, companies),
           ...draftedValueIssues(selected.material, parts, catalogue),

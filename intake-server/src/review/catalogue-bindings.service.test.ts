@@ -20,7 +20,7 @@ import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
 import { SUPPLIER, supplierBinding, suppliedPlan } from '#test/support/new-supplier.ts'
 import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
-import { type PartBinding } from '#/execution/effects/effects-plan.ts'
+import type { PartBinding, RecordPrior } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
   catalogueFor,
@@ -234,15 +234,24 @@ describe('catalogue-bindings.service', () => {
 
   test('two drafts that would be one record are named, once each', () => {
     const { grade, acme } = DRAFTS
-    const repeats = (records: CatalogueRecords, companies: string[] = []) =>
-      repeatedDraftIssues(
+    const repeats = (records: CatalogueRecords, names: string[] = [], prior?: RecordPrior) => {
+      const companies = names.map((name, index) =>
+        supplierBinding({
+          draftId: id(850 + index),
+          spec: { ...SUPPLIER.spec, name },
+          prior: prior ?? null,
+        }),
+      )
+      return repeatedDraftIssues(
         {
           ...material(records),
-          companies: companies.map((name) => ({ spec: { name } })) as ManualMaterial['companies'],
+          companies: companies.map(({ draftId, spec }) => ({ draftId, spec, logo: null })),
         },
         [draftedPart(records).binding],
         [...draftBindings(records).values()],
+        companies,
       )
+    }
     const issues = (...args: Parameters<typeof repeats>) =>
       repeats(...args).map((issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id])
 
@@ -252,6 +261,8 @@ describe('catalogue-bindings.service', () => {
     assert.deepEqual(issues({ drafts: { grade: twin } }), repeated(grade.draftId))
     assert.deepEqual(issues({}, ['Acme']), repeated(acme.draftId))
     assert.include(repeats({}, ['Acme'])[0]!.message, 'Create it there as both')
+    const made = { runId: id(901), intentId: id(902), pk: '620' }
+    assert.isEmpty(issues({}, ['Acme'], made), 'an earlier run made the supplier')
     assert.include(repeats({ drafts: { grade: twin } })[0]!.message, 'Use one draft for both')
     // InvenTree keeps one company of a name, so two new suppliers of it can't both be made.
     const twice = issues({ drafts: { acme: { ...acme, spec: { name: 'Zeta' } } } }, ['A', 'B', 'A'])
@@ -280,6 +291,7 @@ describe('catalogue-bindings.service', () => {
         ...draftBindings({ priors: { memory } }).values(),
         { ...beside, specDigest: catalogueSpecDigest(spec), prior: null },
       ],
+      [],
     )
     assert.deepEqual(
       issues.map(({ code, catalogue, lot_id }) => [code, catalogue?.draft_id, lot_id]),

@@ -95,12 +95,12 @@ function uncheckedText(binding: RecordDraft, reason: 'unknown' | 'too_many') {
     : `Too many InvenTree records match the name of ${draftName(binding)} to check it. Use a record InvenTree has, or a longer name.`
 }
 
-function clashText(binding: RecordDraft, { lacksRole, label }: Clash) {
+function clashText(binding: RecordDraft, { lacksRole, pk, label }: Clash) {
   const kind = 'kind' in binding ? binding.kind : 'supplier'
   // A company's name is always its draft's, which the issue has named already.
   const held =
     kind === 'supplier' || kind === 'manufacturer'
-      ? 'a company of that name with no email'
+      ? `a company of that name with no email (#${pk})`
       : `this record${kind === 'category_parameter' ? '' : ` “${shortened(label)}”`}`
   const place = 'kind' in binding || binding.onlyForParts ? '' : ' in Batch settings'
   const use = lacksRole
