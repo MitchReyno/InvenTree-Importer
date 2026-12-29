@@ -89,6 +89,8 @@ describe('made-records.service', () => {
     const draft = async (snapshot = batch()) =>
       (await read(snapshot)).find(({ kind }) => kind === 'draft')!.round
     assert.notProperty(await draft(), 'changed_since')
+    // The round held it as InvenTree stores it.
+    assert.notProperty(await draft(batch(`${location.spec.name}\u00a0`)), 'changed_since')
     assert.deepInclude(await draft(batch('Shelf D')), {
       changed_since: true,
       made_as: location.spec.name,

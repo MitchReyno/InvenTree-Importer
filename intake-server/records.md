@@ -21,8 +21,8 @@ names drafts by `{draft_id, kind}`; `validatePartSpec` checks them, the review m
 Part with `catalogue_draft_unplanned` unless the deployment plans creates (`/5`), and the records read lists each
 draft as a new record, offering "create as draft" only while `catalogueDraftsDeployed` (the
 `catalogue_create` capability, which only `/5` admits) holds. `review/catalogue-material.ts` checks the drafts a selected lot's Part needs against what InvenTree would refuse
-(`catalogue_draft_refused`). Preparation then checks a new Part's values against its drafts' choices
-(`catalogue_value_refused`) and looks for a record that is already there (`catalogue_record_exists`; [catalogue creates](src/execution/effects.md#effects-plan-5-catalogue-creates)).
+(`catalogue_draft_refused`). Preparation then checks a new Part's text (`part_text_unsupported`) and its values against their templates
+(`catalogue_value_refused`; `review/new-record-issues.ts`), and looks for a record that is already there (`catalogue_record_exists`; [catalogue creates](src/execution/effects.md#effects-plan-5-catalogue-creates)).
 
 ## Record edits and the records read
 

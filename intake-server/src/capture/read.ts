@@ -9,6 +9,7 @@ import {
 import type { ReadOperation } from '#/inventory/transport.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
+import { templateValues } from '#/inventory/parameter-values.ts'
 import type { CaptureRead, CaptureReadOperation } from './routes.ts'
 import { CaptureError, fail } from './model.ts'
 import { readBoundedBody } from './bounded-body.ts'
@@ -149,11 +150,13 @@ export function decodeInventoryObservation(operation: CaptureReadOperation, byte
       partIdentity = { category_id: category }
     }
   }
+  const values = operation.model === 'parameter_template' ? templateValues(row) : null
   const placement = operation.model === 'category' ? categoryPlacement(row) : {}
   return {
     label,
     ...(mapping ? { mapping } : {}),
     ...placement,
     ...(partIdentity ? { partIdentity } : {}),
+    ...(values ? { templateValues: values } : {}),
   }
 }

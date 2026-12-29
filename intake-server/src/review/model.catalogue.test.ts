@@ -33,6 +33,19 @@ describe('review of a Part made from catalogue drafts', () => {
     }
   })
 
+  test('the Part is planned as InvenTree stores it, and reviewed as it was typed', () => {
+    const typed = catalogueSnapshot({}, { name: '27C256\u00a0', description: ' EPROM\u200e' })
+    const [part] = catalogueMaterial(typed).parts
+    assert.deepInclude(part!.spec, { name: '27C256', description: 'EPROM' })
+    assert.isTrue(catalogueMaterial(typed).effects.every((item) => item.part_label === '27C256'))
+    const clean = catalogueSnapshot({}, { name: '27C256', description: 'EPROM' })
+    assert.notStrictEqual(digest(typed, VECTOR_PART), digest(clean, VECTOR_PART))
+
+    const emptied = catalogueMaterial(catalogueSnapshot({}, { name: '\u200e' }))
+    assert.strictEqual(emptied.parts[0]!.spec.name, '')
+    assert.strictEqual(emptied.effects[0]!.part_label, '\u200e', 'a label is never empty')
+  })
+
   test('a deployment that can’t create them still says so, and plans none', () => {
     const snapshot = catalogueSnapshot()
     const material = catalogueMaterial(snapshot, false)

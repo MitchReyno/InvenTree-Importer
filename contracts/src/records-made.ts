@@ -1,6 +1,7 @@
 import { sameValue, type CapturePartSpecDto } from './capture-catalogue.ts'
 import type { BatchRecordDto } from './records.ts'
 import type { RecordRoundDto, RoundOutcomeDto } from './round-steps.ts'
+import { storedPartSpec } from './stored-text.ts'
 
 /** A new record an import round has: a draft, a new Part, or a part or value made with that Part. */
 export interface MadeRecord {
@@ -50,11 +51,12 @@ function planned({ kind, template }: Named, { spec, complete }: PartNow) {
 }
 
 /** The round of a record of a Part, told whether the batch has changed the record since. */
-function roundOf({ round, approved, ...record }: MadeRecord, now: PartNow | undefined) {
+function roundOf({ round, approved, ...record }: MadeRecord, typed: PartNow | undefined) {
   // A later round never uses one that was kept, changed or not.
-  if (!approved || !now || round.outcome !== 'made') {
+  if (!approved || !typed || round.outcome !== 'made') {
     return round
   }
+  const now = { ...typed, spec: storedPartSpec(typed.spec) }
   const then = { spec: approved, complete: now.complete }
   if (sameValue(planned(record, then), planned(record, now))) {
     return round

@@ -45,7 +45,9 @@ export function unseededCatalogue(family: string, pk: string): Record<string, un
   }
   if (family === 'parameter/template') {
     const name = TEMPLATE_NAMES[pk] ?? 'Resistance'
-    return { pk, name, model_type: 'part.part', enabled: true }
+    // `template_read.json` (1.7.8) of a template with no units, choices or selection list.
+    const rules = { units: '', choices: '', checkbox: false, selectionlist: null }
+    return { pk, name, model_type: 'part.part', enabled: true, ...rules }
   }
   if (family === 'part/category/parameters') {
     const link = CATEGORY_PARAMETERS[pk] ?? { category: '81', template: '201' }
