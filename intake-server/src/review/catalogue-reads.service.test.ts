@@ -206,7 +206,7 @@ describe('catalogue-reads.service', () => {
       const name = 'R'.repeat(100)
       const binding = supplierBinding({ spec: { ...supplierBinding().spec, name } })
       const { issues } = await check(
-        [{ ...company, pk: '9'.repeat(19), name, is_supplier: false }],
+        [{ ...company, pk: String(Number.MAX_SAFE_INTEGER), name, is_supplier: false }],
         binding,
       )
       // `observed` holds each issue to its contract, whose message has at most 256 characters.

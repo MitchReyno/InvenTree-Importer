@@ -255,13 +255,15 @@ export function staffTemplateIssues(
  * become one when their text is cleaned or when a draft one of them names has been created.
  */
 export function repeatedDraftIssues(
-  material: LotMaterial & Pick<ManualMaterial, 'companies'>,
+  material: LotMaterial,
   parts: readonly PartBinding[],
   catalogue: readonly CatalogueBinding[],
   companies: readonly CompanyBinding[],
 ) {
   const seen = new Set<string>()
-  const suppliers = material.companies.flatMap(({ spec: { name } }) => {
+  // One an earlier round made is a company InvenTree has, which the check of its records finds.
+  const created = companies.filter(({ prior }) => !prior)
+  const suppliers = created.flatMap(({ spec: { name } }) => {
     const key = companyRecordKey(name)
     if (!seen.has(key)) {
       seen.add(key)
@@ -274,17 +276,13 @@ export function repeatedDraftIssues(
       ),
     ]
   })
-  // One an earlier round made is a company InvenTree has, which the check of its records finds.
-  const supplierKeys = new Set(
-    companies.filter(({ prior }) => !prior).map(({ spec }) => companyRecordKey(spec.name)),
-  )
-  const drafted = new Set(supplierKeys)
+  const supplierKeys = new Set(seen)
   const drafts = catalogue
     .filter((binding) => !binding.prior)
     .flatMap((binding) => {
       const key = catalogueRecordKey(catalogue, binding)
-      if (!drafted.has(key)) {
-        drafted.add(key)
+      if (!seen.has(key)) {
+        seen.add(key)
         return []
       }
       return [
